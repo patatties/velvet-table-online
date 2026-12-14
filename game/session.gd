@@ -138,3 +138,19 @@ static func cmdline_options() -> PackedStringArray:
 	if user.is_empty() and not OS.has_feature("editor"):
 		return OS.get_cmdline_args()
 	return user
+
+## --maxtime SEC: het hele proces stopt na SEC seconden (exitcode 3), in elke modus: autoplay, --hud-demo,
+## hoofdmenu, avatar-scherm, LAN of gewoon spelen. Eén timer op de SceneTree (overleeft scènewissels en herstarts
+## van de tafel), eenmalig gezet vanuit het hoofdmenu na het lezen van de opdrachtregel.
+static var _max_time_armed := false
+
+static func arm_max_time(tree: SceneTree) -> bool:
+	if max_time <= 0.0 or _max_time_armed or tree == null:
+		return false
+	_max_time_armed = true
+	tree.create_timer(max_time, true, false, true).timeout.connect(_max_time_hit.bind(tree))
+	return true
+
+static func _max_time_hit(tree: SceneTree) -> void:
+	preload("res://game/game_log.gd").error("maximale testtijd bereikt (--maxtime %.0f s); afgebroken" % max_time)
+	tree.quit(3)

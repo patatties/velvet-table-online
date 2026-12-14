@@ -39,6 +39,7 @@ func _ready() -> void:
 	if not _args_done:
 		_args_done = true
 		Session.parse_args(Session.cmdline_options())
+		Session.arm_max_time(get_tree())
 		if Session.avatar_name != "":
 			var pr = AvatarAppearance.preset_by_name(Session.avatar_name)
 			if pr != null:
@@ -412,7 +413,3 @@ func _start_cmdline_net() -> void:
 			if not NetSession.current or not NetSession.current.client.started:
 				GameLog.error("LAN gestopt voor de start: " + reason)
 				get_tree().quit(4))
-	if Session.max_time > 0.0:
-		get_tree().create_timer(Session.max_time).timeout.connect(func():
-			GameLog.error("maximale testtijd bereikt; afgebroken")
-			get_tree().quit(3))

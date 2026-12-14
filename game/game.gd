@@ -103,8 +103,6 @@ func _ready() -> void:
 			var cam_pos := mid.lerp(Vector3(0, 1.62, 0), 0.6)
 			view.debug_pose = view._cam_transform(cam_pos, mid)
 			view.rig.transform = view.debug_pose
-	if Session.max_time > 0.0:
-		get_tree().create_timer(Session.max_time).timeout.connect(_on_max_time)
 	GameLog.info("tafel gestart: %s bots=%d stack=%d blinds=%d/%d autoplay=%d" % ["LAN" if ctrl.get("is_network") == true else "lokaal", Session.num_bots, Session.start_stack, ctrl.small_blind, ctrl.big_blind, Session.autoplay])
 	ctrl.start()
 
@@ -149,10 +147,6 @@ func _to_menu() -> void:
 		NetSession.current.shutdown()
 	var tree := get_tree()
 	Fade.out_then(tree, func(): tree.change_scene_to_file("res://scenes/main.tscn"), 0.4)
-
-func _on_max_time() -> void:
-	GameLog.error("maximale testtijd bereikt; afgebroken")
-	get_tree().quit(3)
 
 func _on_session_finished(summary: Dictionary) -> void:
 	if Session.autoplay > 0:
