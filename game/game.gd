@@ -46,6 +46,9 @@ func _ready() -> void:
 	hud.emote_requested.connect(ctrl.human_emote)
 	view.cinema.state_changed.connect(hud.set_cinematic)
 	ctrl.session_finished.connect(_on_session_finished)
+	if Session.no_hud:
+		hud.hide()
+		view.plates.hide()
 	if Session.screenshot_path != "" and Session.view_mode == "auto:result":
 		ctrl.hand_finished.connect(_on_result_shot)
 	elif Session.screenshot_path != "" and Session.view_mode.begins_with("auto:"):
@@ -65,6 +68,19 @@ func _ready() -> void:
 			if f.size() == 6:
 				view.debug_pose = view._cam_transform(Vector3(f[0], f[1], f[2]), Vector3(f[3], f[4], f[5]))
 				view.rig.transform = view.debug_pose
+		elif Session.view_mode.begins_with("seat:"):
+			# close-up van een stoel: --view seat:N[:hoek_graden[:afstand[:hoogte]]] (hoek 0 = vanaf de tafel, 90 = rechts)
+			var p := Session.view_mode.split(":")
+			var si := clampi(int(p[1]), 0, view.seats.size() - 1)
+			var ang := deg_to_rad(float(p[2]) if p.size() > 2 else 25.0)
+			var dist := float(p[3]) if p.size() > 3 else 1.5
+			var hgt := float(p[4]) if p.size() > 4 else 1.25
+			var r: Node3D = view.seats[si]["root"]
+			var focus := Vector3(0, 0.88, -0.12)
+			var cam_l := focus + Vector3(sin(ang) * dist, hgt - focus.y, -cos(ang) * dist)
+			view.debug_pose = view._cam_transform(r.transform * cam_l, r.transform * focus)
+			view.rig.transform = view.debug_pose
+			view.seats[si]["avatar"].visible = true
 		elif Session.view_mode.begins_with("close"):
 			# close-up van twee buren: --view close:N (stoel N en N+1, gezien vanaf de overkant)
 			var si := clampi(int(Session.view_mode.get_slice(":", 1)) if Session.view_mode.contains(":") else 1, 0, view.seats.size() - 1)
@@ -151,8 +167,8 @@ func _maybe_screenshot(_seat: int, _is_human: bool, _secs: float) -> void:
 	if ctrl.pot_display_total() < ctrl.big_blind * 3:
 		return
 	_shot_done = true
-	ctrl.hold = true
-	var wait := 2.8
+	ctrl.hold = not Session.shot_live
+	var wait := 2.8 if not Session.shot_live else 0.2
 	if Session.emote_demo != "" or Session.mood_demo >= 0:
 		# demo voor screenshots: de bots doen een emote of krijgen een stemming
 		for s in range(1, view.seats.size()):
@@ -165,12 +181,18 @@ func _maybe_screenshot(_seat: int, _is_human: bool, _secs: float) -> void:
 		view.cinema.play_demo()
 		wait = 3.6
 	await get_tree().create_timer(wait).timeout
-	await RenderingServer.frame_post_draw
-	if DisplayServer.get_name() != "headless":
-		var img := get_viewport().get_texture().get_image()
-		DirAccess.make_dir_recursive_absolute(Session.screenshot_path.get_base_dir())
-		var err := img.save_png(Session.screenshot_path)
-		GameLog.info("screenshot %s (%d) %dx%d (venster %s, 3D-schaal %.2f)" % [Session.screenshot_path, err, img.get_width(), img.get_height(), str(get_window().size), get_viewport().scaling_3d_scale])
+	for k in Session.shots:
+		if k > 0:
+			await get_tree().create_timer(Session.shot_interval).timeout
+		await RenderingServer.frame_post_draw
+		if DisplayServer.get_name() != "headless":
+			var img := get_viewport().get_texture().get_image()
+			var path := Session.screenshot_path
+			if Session.shots > 1:
+				path = path.get_basename() + "_%d.png" % k
+			DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+			var err := img.save_png(path)
+			GameLog.info("screenshot %s (%d) %dx%d (venster %s, 3D-schaal %.2f)" % [path, err, img.get_width(), img.get_height(), str(get_window().size), get_viewport().scaling_3d_scale])
 	ctrl.hold = false
 	if Session.screenshot_quit:
 		get_tree().quit(0)

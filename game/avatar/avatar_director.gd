@@ -185,6 +185,11 @@ func on_hand_finished(result: Dictionary) -> void:
 				a.gesture_collect(d["root"].to_local(view.ship.to_global(d["stack_pos"])))
 		elif showdown and not _folded[i] and _bot(i) and _invested[i] > 0:
 			a.set_temp_mood(Social.DISAPPOINTED if rng.randf() < 0.7 else Social.IRRITATED, 7.0)
+			if gestures_on() and view.seats[i]["avatar"].visible and rng.randf() < 0.65:
+				var who = a
+				view.get_tree().create_timer(rng.randf_range(0.3, 1.2)).timeout.connect(func():
+					if is_instance_valid(who):
+						who.gesture_lose())
 	# een grote pot: iemand applaudisseert of knikt
 	if payouts[best] >= big * 15 and gestures_on():
 		var cands: Array = []

@@ -34,8 +34,8 @@ func set_hips(y: float, z := 0.0) -> void:
 
 func set_stance(sit: bool) -> void:
 	seated = sit
-	var thigh := PI * 0.5 if sit else 0.0
-	var knee := -PI * 0.5 if sit else 0.0
+	var thigh := PI * 0.5 - 0.2 if sit else 0.0          # hoge stoel: dijen iets omlaag, scheen verticaal
+	var knee := -(PI * 0.5 - 0.2) if sit else 0.0
 	for s in ["Left", "Right"]:
 		var sg := -1.0 if s == "Left" else 1.0
 		bones[s + "UpperLeg"].rotation = Vector3(thigh, 0, sg * (0.07 if sit else 0.03))
@@ -93,6 +93,10 @@ func set_brows(inner: float, raise: float) -> void:
 		b.position = rest + Vector3(0, raise * 0.006 + inner * 0.0012, 0)
 		# fronsen: binnenkant omlaag (rotatie om z; links/rechts spiegelen)
 		b.rotation = Vector3(0, 0, sg * inner * 0.34 * -1.0)
+
+## Procedurele mond heeft geen kaak-blendshape.
+func set_jaw(_open: float, _shrug_lower := 0.0) -> void:
+	pass
 
 func set_mouth(smile: float, asym := 0.0, press := 0.0) -> void:
 	var key := "%.2f|%.2f|%.2f" % [smile, asym, press]

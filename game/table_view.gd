@@ -192,6 +192,29 @@ func _rim_distance(pos: Vector3, yaw: float) -> float:
 		return 0.5
 	return (-b - sqrt(disc)) / (2.0 * a)
 
+## Afstanden tot de tafelrand langs -Z voor x = -0.6 .. 0.6 (stap 0.1) in de stoelruimte (voor de handen, per stoel).
+func _rim_samples(pos: Vector3, yaw: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var right := Vector3(cos(yaw), 0, -sin(yaw))
+	for k in 13:
+		out.append(_rim_distance(pos + right * (-0.6 + 0.1 * k), yaw))
+	return out
+
+const SEAT_RIM := 0.41      # afstand van het midden van de stoel tot de middellijn van de leren rand (alle stoelen gelijk)
+
+## Plaats en draaiing van stoel `theta`: iedereen even ver van de rand, gedraaid tussen het midden van de tafel en
+## de loodlijn op de rand (zo zit niemand scheef voor de rand, en kijkt iedereen toch naar de pot).
+func _seat_place(theta: float) -> Array:
+	var out := _seat_pos(1.0, theta, 0.0).normalized()
+	var edge := _seat_pos(1.0, theta, 0.0)
+	var normal := Vector3(edge.x / (A * A), 0, edge.z / (B * B)).normalized()
+	var yaw := lerp_angle(atan2(out.x, out.z), atan2(normal.x, normal.z), 0.55)
+	var pos := _seat_pos(1.30, theta, 0.0)
+	var fwd := Vector3(sin(yaw), 0, cos(yaw))
+	for k in 6:
+		pos += fwd * (SEAT_RIM - _rim_distance(pos, yaw))
+	return [pos, yaw]
+
 func _on_appearance_changed(i: int) -> void:
 	if i < 0 or i >= seats.size():
 		return
@@ -206,6 +229,7 @@ func _on_appearance_changed(i: int) -> void:
 	d["root"].add_child(na)
 	na.setup(builder.build(look), true, 2000 + i * 17)
 	na.set_reach(_rim_distance(d["root"].position, d["yaw"]))
+	na.set_rim(_rim_samples(d["root"].position, d["yaw"]))
 	na.set_rest_gaze(ship.to_global(Vector3(0, TOP_Y + 0.05, 0.0)))
 	na.gesture_event.connect(func(kind): _on_gesture_event(i, kind))
 	na.visible = vis
@@ -277,15 +301,18 @@ func _build_table() -> void:
 func _seat_pos(f: float, theta: float, y := TOP_Y) -> Vector3:
 	return Vector3(A * f * sin(theta), y, B * f * cos(theta))
 
+const CHAIR_LIFT := 0.08    # zitting op 0.58 m: bij de hoge leren rand (0.985 m) zitten de onderarmen natuurlijk op de rand
+
 ## Stoel: gestoffeerde zitting en rug (leer met naden), messing voet.
 func _build_chair(root: Node3D, chair_mat: Material, post_mat: Material) -> void:
-	_add_mesh(MeshUtil.rounded_box(Vector3(0.6, 0.11, 0.58), 0.04, 5), chair_mat, Vector3(0, 0.445, 0.08), Vector3.ONE, root)
-	var back := _add_mesh(MeshUtil.rounded_box(Vector3(0.58, 0.66, 0.11), 0.05, 5), chair_mat, Vector3(0, 0.83, 0.36), Vector3.ONE, root)
+	var up := Vector3(0, CHAIR_LIFT, 0)
+	_add_mesh(MeshUtil.rounded_box(Vector3(0.6, 0.11, 0.58), 0.04, 5), chair_mat, Vector3(0, 0.445, 0.08) + up, Vector3.ONE, root)
+	var back := _add_mesh(MeshUtil.rounded_box(Vector3(0.58, 0.66, 0.11), 0.05, 5), chair_mat, Vector3(0, 0.83, 0.36) + up, Vector3.ONE, root)
 	back.rotation_degrees.x = 7.0
-	_add_mesh(_cyl(0.035, 0.4), post_mat, Vector3(0, 0.2, 0.08), Vector3.ONE, root)
+	_add_mesh(_cyl(0.035, 0.4 + CHAIR_LIFT), post_mat, Vector3(0, 0.2 + CHAIR_LIFT * 0.5, 0.08), Vector3.ONE, root)
 	_add_mesh(MeshUtil.lathe(PackedVector2Array([Vector2(0, 0), Vector2(0.28, 0), Vector2(0.28, 0.012), Vector2(0.28, 0.012), Vector2(0.06, 0.04), Vector2(0.06, 0.04), Vector2(0, 0.04)]), 32), Mats.brass(), Vector3(0, 0.0, 0.08), Vector3.ONE, root)
 	for sx in [-1.0, 1.0]:
-		_add_mesh(MeshUtil.rounded_box(Vector3(0.07, 0.05, 0.5), 0.02, 3), chair_mat, Vector3(sx * 0.32, 0.665, 0.1), Vector3.ONE, root)
+		_add_mesh(MeshUtil.rounded_box(Vector3(0.07, 0.05, 0.5), 0.02, 3), chair_mat, Vector3(sx * 0.32, 0.665, 0.1) + up, Vector3.ONE, root)
 
 func _chair_mats() -> Array:
 	var chair_mat := Mats.leather(Color(0.17, 0.045, 0.06), true, false)
@@ -304,7 +331,8 @@ func _build_seats() -> void:
 	for i in n:
 		var theta: float = TAU * slots[i] / SLOT_COUNT
 		var out := _seat_pos(1.0, theta, 0.0).normalized()
-		var yaw := atan2(out.x, out.z)
+		var place := _seat_place(theta)
+		var yaw: float = place[1]
 		var right := Vector3(out.z, 0, -out.x)
 		var d := {}
 		d["theta"] = theta
@@ -315,7 +343,7 @@ func _build_seats() -> void:
 		d["bet_pos"] = _seat_pos(0.64, theta) - right * 0.12
 		d["button_pos"] = _seat_pos(0.58, theta) - right * 0.5
 		var root := Node3D.new()
-		root.position = _seat_pos(1.30, theta, 0.0)
+		root.position = place[0]
 		root.rotation.y = yaw
 		ship.add_child(root)
 		d["root"] = root
@@ -327,6 +355,7 @@ func _build_seats() -> void:
 		var look = ctrl.seat_appearance(i)
 		actor.setup(builder.build(look), true, 1000 + i * 17)
 		actor.set_reach(_rim_distance(root.position, yaw))
+		actor.set_rim(_rim_samples(root.position, yaw))
 		d["avatar"] = actor
 		d["actor"] = actor
 		d["look_key"] = look.key()

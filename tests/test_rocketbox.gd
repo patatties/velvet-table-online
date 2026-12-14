@@ -93,6 +93,7 @@ func test_fallback_procedureel() -> void:
 func test_skelet_volgt_de_ik_handen_op_doel() -> void:
 	for model in [0, 6, 10]:
 		var a = _actor(model, true)
+		a.disable_mocap()     # rustdoel = procedurele houding (mocap: zie test_mocap_*)
 		a.set_reach(0.5)
 		_step(a, 6)
 		for side in ["R", "L"]:
@@ -125,7 +126,7 @@ func test_zittend_voeten_op_de_vloer_en_niet_door_de_zitting() -> void:
 			var knee: Vector3 = a.rig.bone_root_pos("Bip01 %s Calf" % s)
 			assert_true(absf(foot.y - a.rig.dims["ankle_h"]) < 0.03, "enkel op hoogte (%.3f, model %d)" % [foot.y, model])
 			assert_true(toe.y > -0.02 and toe.y < 0.06, "tenen op de vloer (%.3f, model %d)" % [toe.y, model])
-			assert_true(knee.z < foot.z + 0.15 and knee.y > 0.4, "knie gebogen boven de voet")
+			assert_true(knee.y > 0.4 and knee.y > foot.y + 0.3, "knie boven de voet (%.2f / %.2f)" % [knee.y, foot.y])
 		var pel: Vector3 = a.rig.bone_root_pos("Bip01 Pelvis")
 		assert_true(pel.y > a.rig.SEAT_TOP + 0.04, "bekken boven de zitting (%.3f)" % pel.y)
 		_cleanup(a)
@@ -191,4 +192,104 @@ func test_emotes_en_gebaren_zonder_fouten() -> void:
 	a.look_at_point(Vector3(0, 1.4, 6.0), 3.0)
 	_step(a, 40)
 	assert_true(a.rig.bone_root_pos("Bip01 Head").y > 1.0, "hoofd nog op zijn plek")
+	_cleanup(a)
+
+# ------------------------------------------------------------------ motion capture (Rocketbox-animaties, mocap_layer.gd)
+
+const MocapLayer = preload("res://game/avatar/mocap_layer.gd")
+
+## Tafelrand zoals in table_view.gd (SEAT_RIM): overal even ver.
+func _rim() -> PackedFloat32Array:
+	var r := PackedFloat32Array()
+	for k in 13:
+		r.append(0.41 + absf(k - 6) * 0.004)
+	return r
+
+func test_mocap_bibliotheek_compleet_en_gecomprimeerd() -> void:
+	var lib: AnimationLibrary = MocapLayer.library()
+	assert_true(lib != null, "assets/animations/seated.res aanwezig")
+	for sex in ["m", "f"]:
+		for c in ["breathe", "neutral1", "neutral2", "relaxed", "waiting", "look", "touchface", "shrug", MocapLayer.LEAN]:
+			var n: String = sex + "_" + c
+			assert_true(lib.has_animation(n), "clip %s" % n)
+			var a: Animation = lib.get_animation(n)
+			assert_true(a.length > 1.0 and a.get_track_count() == 21, "%s: %.1f s, %d sporen" % [n, a.length, a.get_track_count()])
+	assert_true(FileAccess.file_exists("res://assets/animations/LICENSE-Rocketbox-animations.txt"), "licentie en bronvermelding")
+
+func test_mocap_zitten_handen_voeten_en_tafel() -> void:
+	for model in [0, 4, 6, 9]:
+		var a = _actor(model, true)
+		assert_true(a.mocap != null, "mocap actief (model %d)" % model)
+		a.set_rim(_rim())
+		var worst_hand := 1.0
+		var worst_foot := 0.0
+		for i in 240:
+			a._update(0.05)
+			a.rig.sync(0.05)
+			for s in ["L", "R"]:
+				var w: Vector3 = a.rig.bone_root_pos("Bip01 %s Hand" % s)
+				var surf: float = a.table_surface(w.x, -w.z)
+				if surf > 0.0:
+					worst_hand = minf(worst_hand, w.y - surf)
+				var ft: Vector3 = a.rig.bone_root_pos("Bip01 %s Foot" % s)
+				worst_foot = maxf(worst_foot, absf(ft.y - a.rig.dims["ankle_h"]))
+				var toe: Vector3 = a.rig.bone_root_pos("Bip01 %s Toe0" % s)
+				assert_true(toe.y > -0.03, "tenen niet door de vloer (%.3f)" % toe.y)
+			var pel: Vector3 = a.rig.bone_root_pos("Bip01 Pelvis")
+			assert_true(pel.y > a.rig.SEAT_TOP + 0.03 and pel.y < a.rig.SEAT_TOP + 0.16, "bekken op de zitting (%.3f)" % pel.y)
+		assert_true(worst_hand > 0.0, "polsen nooit in de tafel (min %.3f m boven het oppervlak, model %d)" % [worst_hand, model])
+		assert_true(worst_foot < 0.03, "enkels op de vloer (max %.3f, model %d)" % [worst_foot, model])
+		_cleanup(a)
+
+func test_mocap_skelet_volgt_proxy_exact() -> void:
+	var a = _actor(10, true)
+	a.set_rim(_rim())
+	_step(a, 30)
+	for pr in a.rig.PROXIES:
+		var p: Vector3 = a.local_xf(a.rig.bone(pr[0])).origin
+		assert_true(a.rig.bone_root_pos(pr[1]).distance_to(p) < 0.002, "%s volgt" % pr[0])
+	_cleanup(a)
+
+func test_mocap_niet_twee_tegelijk_hetzelfde() -> void:
+	var actors: Array = []
+	for i in 6:
+		actors.append(_actor([6, 7, 8, 9, 10, 11][i], true))
+	var bases := {}
+	for a in actors:
+		bases[a.mocap.current()["base"]] = true
+	assert_true(bases.size() >= 5, "6 mannen, minstens 5 verschillende idles (%d)" % bases.size())
+	# friemelen: nooit twee tegelijk dezelfde clip
+	for k in 400:
+		var fids := {}
+		for a in actors:
+			a._update(0.05)
+			var f: String = a.mocap.current()["fidget"]
+			if f != "":
+				assert_true(not fids.has(f), "friemel-clip %s maar bij een persoon tegelijk" % f)
+				fids[f] = true
+	for a in actors:
+		_cleanup(a)
+
+func test_mocap_gebaar_neemt_arm_over_en_geeft_terug() -> void:
+	var a = _actor(2, true)
+	a.set_rim(_rim())
+	_step(a, 10)
+	var rest_r: Vector3 = a._eff["R"]
+	var c := Vector3(0.1, 0.9, -0.75)
+	a.gesture_bet(c, c + Vector3(0, 0, -0.2))
+	assert_true(a.mocap.suspended, "geen friemel-clips tijdens een gebaar")
+	assert_true(a.hand_r.distance_to(rest_r) < 0.001, "gebaar begint waar de hand echt is")
+	# gebaar volledig: de pols gaat naar het gebaardoel
+	a._g_tween.kill()
+	a._w_tween.kill()
+	a.gw_r = 1.0
+	a.hand_r = Vector3(0.16, 1.02, -0.45)
+	_step(a, 40)
+	var got: Vector3 = a.local_xf(a.rig.bone("RightHand")).origin
+	assert_true(got.distance_to(a.hand_r) < 0.02, "pols op het gebaardoel (%s -> %s, schouder %s)" % [a.hand_r, got, a.local_xf(a.rig.bone("RightUpperArm")).origin])
+	# gewicht terug naar 0: de pols volgt weer de mocap (en zit dus niet meer op het gebaardoel)
+	a.gw_r = 0.0
+	a.mocap.suspended = false
+	_step(a, 2)
+	assert_true(a._eff["R"].distance_to(a.local_xf(a.rig.bone("RightHand")).origin) < 0.02, "mocap-pols")
 	_cleanup(a)

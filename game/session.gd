@@ -28,6 +28,10 @@ static var window_size := Vector2i.ZERO
 static var view_mode := ""        # "", "seat", "overview", "cine"
 static var fps_report := false
 static var screenshot_quit := false
+static var shots := 1              # --shots K: reeks van K screenshots (naam_0..naam_K-1)
+static var shot_interval := 0.5    # --shot-interval SEC
+static var shot_live := false      # --shot-live: spel loopt door tijdens de reeks (gebaren vastleggen)
+static var no_hud := false         # --no-hud: geen HUD en naamplaatjes (schone screenshots)
 static var speed_override := 0.0
 # LAN (zie net/): --host, --join ip:poort, --name N, --port P, --bind IP, --min-players K, --table-name T
 static var net_mode := ""          # "", "host", "join"
@@ -72,6 +76,10 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--no-cinematic": cinematic_off = true
 			"--fps-report": fps_report = true
 			"--screenshot-quit": screenshot_quit = true
+			"--shots": shots = clampi(_int_arg(args, i), 1, 60); i += 1
+			"--shot-interval": shot_interval = clampf(float(_str_arg(args, i)), 0.02, 10.0); i += 1
+			"--shot-live": shot_live = true
+			"--no-hud": no_hud = true
 			"--speed": speed_override = float(args[i + 1]) if i + 1 < args.size() else 0.0; i += 1
 			"--view": view_mode = args[i + 1] if i + 1 < args.size() else ""; i += 1
 			"--host": net_mode = "host"

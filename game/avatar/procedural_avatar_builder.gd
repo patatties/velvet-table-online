@@ -92,7 +92,7 @@ func _dims() -> Dictionary:
 	d["arm_r"] = (0.040 if not fem else 0.033) * [0.92, 1.0, 1.14][bi]
 	d["neck_r"] = (0.049 if not fem else 0.041) * [0.94, 1.0, 1.1][bi]
 	d["thigh_r"] = (0.080 if not fem else 0.083) * [0.9, 1.0, 1.15][bi]
-	d["hips_seated"] = 0.585          # zitting aan tafel op 0.50 m
+	d["hips_seated"] = 0.665          # zitting aan tafel op 0.58 m (dijen iets omlaag, zie avatar_rig.gd)
 	d["hips_standing"] = 0.94
 	d["shoulder_y"] = 0.47
 	d["upper_len"] = UPPER_LEN

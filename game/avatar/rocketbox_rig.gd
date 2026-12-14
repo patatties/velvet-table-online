@@ -11,10 +11,11 @@ extends RefCounted
 ## kloppen ook voor het echte skelet. Botten die de actor niet kent (vingers, gezicht) krijgen eigen houdingen.
 
 const HAND_POSES := ["relaxed", "open", "fist_thumb"]
-const SEAT_TOP := 0.50            # hoogte van de zitting van de stoelen aan tafel (zie table_view.gd)
+const SEAT_TOP := 0.58            # hoogte van de zitting van de stoelen aan tafel (zie table_view.gd, CHAIR_LIFT)
 const SEAT_PELVIS := 0.09         # bekkengewricht boven de zitting
 const FOOT_FORWARD := 0.36        # voeten zoveel voor de heupen (zittend)
-const SEAT_FORWARD := -0.1         # zittend iets naar voren op de zitting (dichter bij de tafel)
+const SEAT_FORWARD := 0.0          # Rocketbox: bekken ~0,22 m voor de rugleuning (zittend met mocap)
+const FOOT_MIN_Z := -0.24         # enkels minstens zo ver voor het midden van de stoel (niet onder de zitting)
 
 ## proxy-naam, Rocketbox-bot, ouder-proxy (leeg = wortel)
 const PROXIES := [
@@ -24,18 +25,18 @@ const PROXIES := [
 	["Spine", "Bip01 Spine2", "SpineMid"],
 	["Neck", "Bip01 Neck", "Spine"],
 	["Head", "Bip01 Head", "Neck"],
-	["LeftShoulder", "Bip01 L Clavicle", "Spine"],
+	["LeftShoulder", "Bip01 L Clavicle", "Neck"],        # zoals in het Biped-skelet: sleutelbeen onder de nek
 	["LeftUpperArm", "Bip01 L UpperArm", "LeftShoulder"],
 	["LeftLowerArm", "Bip01 L Forearm", "LeftUpperArm"],
 	["LeftHand", "Bip01 L Hand", "LeftLowerArm"],
-	["RightShoulder", "Bip01 R Clavicle", "Spine"],
+	["RightShoulder", "Bip01 R Clavicle", "Neck"],
 	["RightUpperArm", "Bip01 R UpperArm", "RightShoulder"],
 	["RightLowerArm", "Bip01 R Forearm", "RightUpperArm"],
 	["RightHand", "Bip01 R Hand", "RightLowerArm"],
-	["LeftUpperLeg", "Bip01 L Thigh", "Hips"],
+	["LeftUpperLeg", "Bip01 L Thigh", "SpineLow"],       # dij onder Bip01 Spine (niet onder het bekken)
 	["LeftLowerLeg", "Bip01 L Calf", "LeftUpperLeg"],
 	["LeftFoot", "Bip01 L Foot", "LeftLowerLeg"],
-	["RightUpperLeg", "Bip01 R Thigh", "Hips"],
+	["RightUpperLeg", "Bip01 R Thigh", "SpineLow"],
 	["RightLowerLeg", "Bip01 R Calf", "RightUpperLeg"],
 	["RightFoot", "Bip01 R Foot", "RightLowerLeg"],
 ]
@@ -79,6 +80,14 @@ var _eye_pitch := 0.0
 var _lid_open := 0.82
 var _glow := -1.0
 var _sg: Array = []
+## Motion-capture-basis (zie mocap_layer.gd): proxy-naam -> lokale Basis, plus heupverschuiving (in dijbeenlengtes).
+## Leeg = geen mocap (alleen procedureel, zoals eerst). De procedurele lagen komen er bovenop.
+var mocap := {}
+var mocap_hips := Vector3.ZERO
+var floor_y := 0.0                # hoogte van de vloer t.o.v. de wortel
+var _shrug_mouth := 0.0
+var _shrug_lip := 0.0
+var _foot_lock := {}              # "Left"/"Right" -> vergrendelde enkelpositie (wortel-ruimte)
 
 ## Bouwt de rig voor een skelet dat ergens onder `p_root` hangt. `p_face` = mesh met de gezichtsblendshapes (mag null).
 static func create(p_root: Node3D, p_skel: Skeleton3D, p_face: MeshInstance3D):
@@ -243,9 +252,20 @@ func bone(n: String) -> Node3D:
 	return bones.get(n)
 
 func set_hips(y: float, z := 0.0) -> void:
-	bones["Hips"].position = Vector3(0, y, z + (SEAT_FORWARD if seated else 0.0))
+	var pos := Vector3(0, y, z + (SEAT_FORWARD if seated else 0.0))
+	if seated and not mocap.is_empty():
+		# mocap: kleine heupverschuivingen (gewicht verplaatsen), maar de zitbeenderen blijven op de zitting
+		var d: Vector3 = mocap_hips * float(dims["thigh_len"])
+		pos += Vector3(clampf(d.x, -0.05, 0.05), clampf(d.y, -0.03, 0.02), clampf(d.z, -0.06, 0.05))
+		bones["Hips"].basis = mocap.get("Hips", Basis.IDENTITY)
+	else:
+		bones["Hips"].basis = Basis.IDENTITY
+	bones["Hips"].position = pos
 	if seated:
-		_solve_legs()
+		if mocap.is_empty():
+			_solve_legs()
+		else:
+			_solve_legs_mocap()
 
 func set_stance(sit: bool) -> void:
 	seated = sit
@@ -255,35 +275,116 @@ func set_stance(sit: bool) -> void:
 		bones[s + "Foot"].basis = Basis.IDENTITY
 	set_hips(dims["hips_seated"] if sit else dims["hips_standing"])
 
-## Zittend: twee-botten-IK per been zodat de voeten plat op de vloer staan, iets voor de knieen.
+## Zittend zonder mocap: twee-botten-IK per been zodat de voeten plat op de vloer staan, iets voor de knieen.
 func _solve_legs() -> void:
-	var hips: Vector3 = bones["Hips"].position
-	var l1: float = dims["thigh_len"]
-	var l2: float = dims["shin_len"]
 	for s in ["Left", "Right"]:
 		var sg := -1.0 if s == "Left" else 1.0
-		var h: Vector3 = hips + bones[s + "UpperLeg"].position
-		# in het yz-vlak: (z, y)
-		var a := Vector2(h.z - FOOT_FORWARD, dims["ankle_h"])
-		var hv := Vector2(h.z, h.y)
-		var v := a - hv
-		var dist := clampf(v.length(), 0.1, l1 + l2 - 0.002)
-		var dir_ang := atan2(-v.x, -v.y)               # 0 = recht omlaag, positief = naar voren (-z)
-		var c := clampf((l1 * l1 + dist * dist - l2 * l2) / (2.0 * l1 * dist), -1.0, 1.0)
-		var a1 := dir_ang + acos(c)                    # dijbeen: knie naar voren/boven
-		var knee := hv + Vector2(-sin(a1), -cos(a1)) * l1
-		var foot := hv + v.normalized() * dist
-		var w := foot - knee
-		var a2 := atan2(-w.x, -w.y)
-		bones[s + "UpperLeg"].basis = Basis.from_euler(Vector3(a1, sg * 0.05, sg * 0.07))
-		bones[s + "LowerLeg"].basis = Basis.from_euler(Vector3(a2 - a1, 0, -sg * 0.07))
-		bones[s + "Foot"].basis = Basis.from_euler(Vector3(-a2, -sg * 0.12, 0))
+		var up: Node3D = bones[s + "UpperLeg"]
+		var hip: Vector3 = proxy_xf(up.get_parent()) * up.position
+		var tgt := Vector3(hip.x + sg * 0.03, floor_y + float(dims["ankle_h"]), hip.z - FOOT_FORWARD)
+		var nb := solve_chain(up, bones[s + "LowerLeg"], bones[s + "Foot"], tgt, Vector3(sg * 0.12, 0.3, -1.0), Basis.IDENTITY, Basis.IDENTITY)
+		bones[s + "Foot"].basis = (nb.inverse() * Basis(Vector3.UP, -sg * 0.12)).orthonormalized()
 
 func set_spine(pitch: float, roll := 0.0, yaw := 0.0) -> void:
 	var e := Vector3(pitch, yaw, roll)
-	bones["SpineLow"].basis = Basis.from_euler(e * SPINE_W[0])
-	bones["SpineMid"].basis = Basis.from_euler(e * SPINE_W[1])
-	bones["Spine"].basis = Basis.from_euler(e * SPINE_W[2])
+	bones["SpineLow"].basis = _mb("SpineLow") * Basis.from_euler(e * SPINE_W[0])
+	bones["SpineMid"].basis = _mb("SpineMid") * Basis.from_euler(e * SPINE_W[1])
+	bones["Spine"].basis = _mb("Spine") * Basis.from_euler(e * SPINE_W[2])
+	bones["LeftShoulder"].basis = _mb("LeftShoulder")
+	bones["RightShoulder"].basis = _mb("RightShoulder")
+	if seated:
+		_legs()
+
+func _legs() -> void:
+	if mocap.is_empty():
+		_solve_legs()
+	else:
+		_solve_legs_mocap()
+
+func _mb(n: String) -> Basis:
+	return mocap.get(n, Basis.IDENTITY)
+
+func has_mocap() -> bool:
+	return not mocap.is_empty()
+
+## Wereld (wortel-ruimte) van een proxy, zonder SceneTree.
+func proxy_xf(n: Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var cur: Node = n
+	while cur != null and cur != root:
+		xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+## Twee-botten-IK voor een proxy-keten (bovenarm/onderarm/hand of dij/kuit/voet) in wortel-ruimte.
+## `want_up`/`want_low`: gewenste wereldbasis (bv. uit mocap) waarvan alleen de draaiing om de lengteas behouden
+## blijft; `pole`: richting waarin het middelste gewricht (elleboog/knie) moet wijzen.
+## Geeft de nieuwe wereldbasis van het onderste bot terug.
+func solve_chain(up: Node3D, low: Node3D, end: Node3D, target: Vector3, pole: Vector3, want_up: Basis, want_low: Basis) -> Basis:
+	var pw := proxy_xf(up.get_parent())
+	var s: Vector3 = pw * up.position
+	var l1 := low.position.length()
+	var l2 := end.position.length()
+	var v := target - s
+	var dist := clampf(v.length(), absf(l1 - l2) + 0.02, l1 + l2 - 0.002)
+	var dir := v.normalized() if v.length() > 0.0001 else Vector3.DOWN
+	var a := (l1 * l1 - l2 * l2 + dist * dist) / (2.0 * dist)
+	var h := sqrt(maxf(l1 * l1 - a * a, 0.0))
+	var perp := pole - dir * pole.dot(dir)
+	if perp.length() < 0.0001:
+		perp = Vector3.FORWARD - dir * Vector3.FORWARD.dot(dir)
+	perp = perp.normalized()
+	var e := s + dir * a + perp * h
+	var t := s + dir * dist
+	var bu := _align(want_up, (e - s).normalized())
+	var bl := _align(want_low, (t - e).normalized())
+	up.basis = (pw.basis.orthonormalized().inverse() * bu).orthonormalized()
+	low.basis = (bu.inverse() * bl).orthonormalized()
+	return bl
+
+## Draait basis b zo weinig mogelijk zodat zijn -Y-as (de lengteas van een proxy) langs `d` wijst.
+static func _align(b: Basis, d: Vector3) -> Basis:
+	var cur := -(b.y.normalized())
+	if cur.dot(d) > 0.99999:
+		return b
+	if cur.dot(d) < -0.9999:
+		return Basis(b.x.normalized(), PI) * b
+	return Basis(Quaternion(cur, d)) * b
+
+## Zittend met mocap: dij/kuit uit de mocap, maar de enkels op de vloer (voetvergrendeling) en de voetzolen plat.
+func _solve_legs_mocap() -> void:
+	var par_xf := proxy_xf(bones["LeftUpperLeg"].get_parent())
+	var ankle_h: float = dims["ankle_h"]
+	for s in ["Left", "Right"]:
+		var up: Node3D = bones[s + "UpperLeg"]
+		var low: Node3D = bones[s + "LowerLeg"]
+		var ft: Node3D = bones[s + "Foot"]
+		var mu: Basis = _mb(s + "UpperLeg")
+		var ml: Basis = _mb(s + "LowerLeg")
+		var mf: Basis = _mb(s + "Foot")
+		# voorwaartse kinematica van de mocap
+		var hip_w: Vector3 = par_xf * up.position
+		var bu_w: Basis = par_xf.basis * mu
+		var knee: Vector3 = hip_w + bu_w * low.position
+		var bl_w: Basis = bu_w * ml
+		var ankle: Vector3 = knee + bl_w * ft.position
+		var bf_w: Basis = bl_w * mf
+		# enkel op de vloer, voor de zitting langs, binnen bereik
+		var tgt := Vector3(ankle.x, floor_y + ankle_h, clampf(ankle.z, hip_w.z - 0.56, FOOT_MIN_Z))
+		var lk: Vector3 = _foot_lock.get(s, tgt)
+		# vergrendelen: kleine verschuivingen negeren, een bewuste verplaatsing glijdt er rustig heen
+		var gap := lk.distance_to(tgt)
+		if gap > 0.035:
+			lk = lk.move_toward(tgt, minf(gap - 0.03, 0.012))
+		_foot_lock[s] = lk
+		var pole: Vector3 = knee - (hip_w + ankle) * 0.5
+		pole.z = minf(pole.z, -0.05)
+		var nb := solve_chain(up, low, ft, lk, pole, bu_w, bl_w)
+		# voetzool plat: alleen de draaiing om de verticale as van de mocap-voet behouden
+		var fwd: Vector3 = bf_w * Vector3(0, 0, -1)
+		fwd.y = 0.0
+		var yaw := atan2(-fwd.x, -fwd.z) if fwd.length() > 0.001 else 0.0
+		ft.basis = (nb.inverse() * Basis(Vector3.UP, yaw)).orthonormalized()
 
 ## Ademhaling zit al in de rompbeweging van de actor; schalen van de borst zou hoofd en armen meeschalen.
 func set_chest_scale(_s: float) -> void:
@@ -296,8 +397,8 @@ func set_arm(side: String, upper: Basis, lower: Basis, hand: Basis) -> void:
 	bones[pre + "Hand"].basis = hand
 
 func set_neck_head(neck: Basis, head: Basis) -> void:
-	bones["Neck"].basis = neck
-	bones["Head"].basis = head
+	bones["Neck"].basis = _mb("Neck") * neck
+	bones["Head"].basis = _mb("Head") * head
 
 func set_hand_pose(side: String, pose: String) -> void:
 	if CURL.has(pose):
@@ -339,6 +440,12 @@ func set_brows(inner: float, raise: float) -> void:
 	_set_bs("NoseSneerLeft", sneer)
 	_set_bs("NoseSneerRight", sneer)
 
+## Kaak open (0..1) en onderlip omhoog (MouthShrugLower, 0..1).
+func set_jaw(open: float, shrug_lower := 0.0) -> void:
+	_set_bs("JawOpen", open)
+	_shrug_lip = shrug_lower
+	_set_bs("MouthShrugLower", maxf(_shrug_mouth, _shrug_lip))
+
 ## smile: -1 (mondhoeken omlaag) .. 1; asym: 0..1 scheve glimlach (links sterker); press: lippen op elkaar.
 func set_mouth(smile: float, asym := 0.0, press := 0.0) -> void:
 	var sm := maxf(smile, 0.0)
@@ -353,7 +460,8 @@ func set_mouth(smile: float, asym := 0.0, press := 0.0) -> void:
 	_set_bs("MouthDimpleRight", sm * 0.25 * (1.0 - asym))
 	_set_bs("MouthFrownLeft", fr * 0.7)
 	_set_bs("MouthFrownRight", fr * 0.7)
-	_set_bs("MouthShrugLower", fr * 0.3 + press * 0.15)
+	_shrug_mouth = fr * 0.3 + press * 0.15
+	_set_bs("MouthShrugLower", maxf(_shrug_mouth, _shrug_lip))
 	_set_bs("MouthPressLeft", press * 0.55)
 	_set_bs("MouthPressRight", press * 0.55)
 
