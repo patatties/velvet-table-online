@@ -12,6 +12,10 @@ const Graphics = preload("graphics.gd")
 const Settings = preload("settings.gd")
 const Session = preload("session.gd")
 const Cinematic = preload("cinematic.gd")
+const AvatarActor = preload("res://game/avatar/avatar_actor.gd")
+const AvatarBuilder = preload("res://game/avatar/procedural_avatar_builder.gd")
+const AvatarDirector = preload("res://game/avatar/avatar_director.gd")
+const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 
 const A := 2.55          # halve breedte van de tafel (x)
 const B := 1.40          # halve diepte (z)
@@ -45,6 +49,8 @@ var _t := 0.0
 var _look := Vector2.ZERO
 var _look_target := Vector2.ZERO
 var _looking := false
+var builder
+var director
 
 func spd() -> float:
 	return ctrl.speed if ctrl != null else 1.0
@@ -86,8 +92,56 @@ func setup(controller) -> void:
 	ctrl.turn_ended.connect(_on_turn_ended)
 	ctrl.showdown.connect(_on_showdown)
 	ctrl.hand_finished.connect(_on_hand_finished)
+	director = AvatarDirector.new()
+	director.setup(self)
+	for i in seats.size():
+		var a = seats[i]["actor"]
+		a.set_rest_gaze(ship.to_global(Vector3(0, TOP_Y + 0.05, 0.0)))
+		var si := i
+		a.gesture_event.connect(func(kind): _on_gesture_event(si, kind))
+	ctrl.appearance_changed.connect(_on_appearance_changed)
+	ctrl.mood_changed.connect(func(s, m): director.on_mood(s, m))
+	ctrl.emote_played.connect(func(s, e): director.on_emote(s, e))
 	for i in seats.size():
 		_refresh_seat(i)
+
+func is_bot_seat(i: int) -> bool:
+	if ctrl.get("is_network") == true:
+		return i < ctrl.table.kinds.size() and ctrl.table.kinds[i] == "bot"
+	return i != 0 or not ctrl.human_controlled
+
+## Afstand van de stoel tot de middenlijn van de tafelrand, langs de kijkrichting van de stoel.
+func _rim_distance(pos: Vector3, yaw: float) -> float:
+	var f := Vector3(-sin(yaw), 0, -cos(yaw))
+	var a := pow(f.x / A, 2.0) + pow(f.z / B, 2.0)
+	var b := 2.0 * (pos.x * f.x / (A * A) + pos.z * f.z / (B * B))
+	var c := pow(pos.x / A, 2.0) + pow(pos.z / B, 2.0) - 1.0
+	var disc := b * b - 4.0 * a * c
+	if disc < 0.0 or a <= 0.0:
+		return 0.5
+	return (-b - sqrt(disc)) / (2.0 * a)
+
+func _on_appearance_changed(i: int) -> void:
+	if i < 0 or i >= seats.size():
+		return
+	var d: Dictionary = seats[i]
+	var look = ctrl.seat_appearance(i)
+	if look.key() == d.get("look_key", ""):
+		return
+	var old: Node3D = d["actor"]
+	var vis := old.visible
+	var na := AvatarActor.new()
+	na.name = "Actor"
+	d["root"].add_child(na)
+	na.setup(builder.build(look), true, 2000 + i * 17)
+	na.set_reach(_rim_distance(d["root"].position, d["yaw"]))
+	na.set_rest_gaze(ship.to_global(Vector3(0, TOP_Y + 0.05, 0.0)))
+	na.gesture_event.connect(func(kind): _on_gesture_event(i, kind))
+	na.visible = vis
+	d["avatar"] = na
+	d["actor"] = na
+	d["look_key"] = look.key()
+	old.queue_free()
 
 func _mat(col: Color, rough := 0.6, metal := 0.0) -> StandardMaterial3D:
 	return Mats.std(col, rough, metal)
@@ -157,6 +211,7 @@ func _seat_pos(f: float, theta: float, y := TOP_Y) -> Vector3:
 	return Vector3(A * f * sin(theta), y, B * f * cos(theta))
 
 func _build_seats() -> void:
+	builder = AvatarBuilder.new()
 	var n: int = ctrl.table.seats.size()
 	var slots: Array = SLOTS_FOR[clampi(n, 1, 6)]
 	var chair_mat := Mats.leather(Color(0.17, 0.045, 0.06), true, false)
@@ -172,12 +227,12 @@ func _build_seats() -> void:
 		d["theta"] = theta
 		d["yaw"] = yaw
 		d["right"] = right
-		d["card_pos"] = [_seat_pos(0.8, theta) - right * 0.08, _seat_pos(0.8, theta) + right * 0.08]
-		d["stack_pos"] = _seat_pos(0.66, theta) + right * 0.42
-		d["bet_pos"] = _seat_pos(0.52, theta) - right * 0.12
+		d["card_pos"] = [_seat_pos(0.83, theta) - right * 0.08, _seat_pos(0.83, theta) + right * 0.08]
+		d["stack_pos"] = _seat_pos(0.8, theta) + right * 0.42
+		d["bet_pos"] = _seat_pos(0.64, theta) - right * 0.12
 		d["button_pos"] = _seat_pos(0.58, theta) - right * 0.5
 		var root := Node3D.new()
-		root.position = _seat_pos(1.36, theta, 0.0)
+		root.position = _seat_pos(1.30, theta, 0.0)
 		root.rotation.y = yaw
 		ship.add_child(root)
 		d["root"] = root
@@ -189,29 +244,16 @@ func _build_seats() -> void:
 		_add_mesh(MeshUtil.lathe(PackedVector2Array([Vector2(0, 0), Vector2(0.28, 0), Vector2(0.28, 0.012), Vector2(0.28, 0.012), Vector2(0.06, 0.04), Vector2(0.06, 0.04), Vector2(0, 0.04)]), 32), Mats.brass(), Vector3(0, 0.0, 0.08), Vector3.ONE, root)
 		for sx in [-1.0, 1.0]:
 			_add_mesh(MeshUtil.rounded_box(Vector3(0.07, 0.05, 0.5), 0.02, 3), chair_mat, Vector3(sx * 0.32, 0.72, 0.1), Vector3.ONE, root)
-		# speler: jasje met schouders, hoofd en armen op de rand van de tafel
-		var avatar := Node3D.new()
-		root.add_child(avatar)
-		var cloth := Mats.std(AVATAR_COLORS[slots[i] % AVATAR_COLORS.size()], 0.75)
-		cloth.rim_enabled = true
-		cloth.rim = 0.2
-		cloth.rim_tint = 0.5
-		var skin := _mat(SKIN_COLORS[slots[i] % SKIN_COLORS.size()], 0.55)
-		var tp := PackedVector2Array([Vector2(0.0, 0.55), Vector2(0.20, 0.56), Vector2(0.23, 0.80), Vector2(0.215, 1.05), Vector2(0.235, 1.26),
-			Vector2(0.20, 1.38), Vector2(0.09, 1.43), Vector2(0.06, 1.47), Vector2(0.0, 1.47)])
-		_add_mesh(MeshUtil.lathe(tp, 32), cloth, Vector3(0, 0, 0.02), Vector3(1.0, 1.0, 0.72), avatar)
-		var head := _add_mesh(_sphere(0.115, 1.12), skin, Vector3(0, 1.6, -0.01), Vector3.ONE, avatar)
-		head.rotation_degrees.x = 6
-		var hair := _add_mesh(_sphere(0.122, 1.0), Mats.std(Color(0.08, 0.05, 0.04).lerp(Color(0.3, 0.2, 0.1), (i % 3) * 0.3), 0.6), Vector3(0, 1.64, 0.015), Vector3(1.0, 0.85, 1.0), avatar)
-		hair.rotation_degrees.x = -8
-		for sx in [-1.0, 1.0]:
-			var sh := Vector3(sx * 0.25, 1.28, 0.0)
-			var hand := Vector3(sx * 0.19, 0.99, -0.56)
-			var arm := _add_mesh(_capsule(0.055, 0.7), cloth, (sh + hand) * 0.5, Vector3.ONE, avatar)
-			arm.transform.basis = Basis.looking_at(hand - sh, Vector3.UP) * Basis(Vector3.RIGHT, -PI * 0.5)
-			_add_mesh(_sphere(0.05, 1.0), skin, hand, Vector3.ONE, avatar)
-		d["avatar"] = avatar
-		d["body_mat"] = cloth
+		# speler: personage (AvatarBuilder) met eigen leven (AvatarActor)
+		var actor := AvatarActor.new()
+		actor.name = "Actor"
+		root.add_child(actor)
+		var look = ctrl.seat_appearance(i)
+		actor.setup(builder.build(look), true, 1000 + i * 17)
+		actor.set_reach(_rim_distance(root.position, yaw))
+		d["avatar"] = actor
+		d["actor"] = actor
+		d["look_key"] = look.key()
 		# naam + stack
 		var lbl := Label3D.new()
 		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -329,6 +371,8 @@ func show_human_avatar(on: bool) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if director != null:
+		director.tick(delta)
 	if not _looking:
 		_look_target = _look_target.lerp(Vector2.ZERO, 1.0 - exp(-1.3 * delta))
 	_look = _look.lerp(_look_target, 1.0 - exp(-14.0 * delta))
@@ -419,6 +463,8 @@ func _on_hand_started(hand) -> void:
 			delay += 0.12
 	for i in n:
 		_refresh_seat(i)
+	if director != null:
+		director.on_hand_started(hand)
 
 func _on_action(seat: int, entry: Dictionary) -> void:
 	var d: Dictionary = seats[seat]
@@ -433,19 +479,58 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 		"allin":
 			d["action"] = "ALL-IN"
 			cinema.request_allin(seat)
+	var gesture: bool = director != null and director.gestures_on() and d["avatar"].visible
 	if entry["t"] == "fold":
 		d["folded"] = true
-		for c in d["cards"]:
-			var t := _tween()
-			t.tween_property(c, "position", DECK_POS + Vector3(0, 0.03, 0), 0.4).set_trans(Tween.TRANS_QUAD)
-			t.tween_callback(func(): c.visible = false)
+		var cards_away := func():
+			for c in d["cards"]:
+				var t := _tween()
+				t.tween_property(c, "position", DECK_POS + Vector3(0, 0.03, 0), 0.4).set_trans(Tween.TRANS_QUAD)
+				t.tween_callback(func(): c.visible = false)
+		_defer(seat, "fold_push", cards_away, gesture)
 	var bet: int = ctrl.disp_bet[seat]
 	if bet != d["bet"].amount:
-		d["bet"].set_amount(bet)
-		d["bet"].position = d["stack_pos"]
-		var t2 := _tween()
-		t2.tween_property(d["bet"], "position", d["bet_pos"], 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		var chips_move := func():
+			d["bet"].set_amount(bet)
+			d["bet"].position = d["stack_pos"]
+			var t2 := _tween()
+			if gesture:
+				t2.tween_interval(0.12)
+			t2.tween_property(d["bet"], "position", d["bet_pos"], 0.38 if gesture else 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_defer(seat, "chips_grab", chips_move, gesture)
 	_refresh_seat(seat)
+	if director != null:
+		director.on_action(seat, entry)
+
+## Voert `fn` uit als het gebaar de gebeurtenis `kind` meldt (of na een korte reservetijd, of meteen zonder gebaar).
+func _defer(seat: int, kind: String, fn: Callable, gesture: bool) -> void:
+	if not gesture:
+		fn.call()
+		return
+	var d: Dictionary = seats[seat]
+	d["defer_" + kind] = fn
+	get_tree().create_timer(1.6 / maxf(spd(), 0.1)).timeout.connect(func():
+		if d.has("defer_" + kind) and d["defer_" + kind] == fn:
+			d.erase("defer_" + kind)
+			fn.call())
+
+func _on_gesture_event(seat: int, kind: String) -> void:
+	var d: Dictionary = seats[seat]
+	var key := "defer_" + kind
+	if d.has(key):
+		var fn: Callable = d[key]
+		d.erase(key)
+		fn.call()
+	if kind == "peek_lift" and not d["cards"].is_empty() and not d["folded"]:
+		var c = d["cards"][0]
+		var t := create_tween().set_parallel(true)
+		t.tween_property(c, "rotation:x", -0.5, 0.35).set_trans(Tween.TRANS_SINE)
+		t.tween_property(c, "position:y", c.position.y + 0.012, 0.35)
+	elif kind == "peek_drop" and not d["cards"].is_empty() and not d["folded"]:
+		var c2 = d["cards"][0]
+		var t3 := create_tween().set_parallel(true)
+		t3.tween_property(c2, "rotation:x", 0.0, 0.3).set_trans(Tween.TRANS_SINE)
+		t3.tween_property(c2, "position:y", TOP_Y + 0.002, 0.3)
 
 func _on_swept() -> void:
 	for i in seats.size():
@@ -464,6 +549,8 @@ func _on_swept() -> void:
 		_refresh_seat(i)
 
 func _on_board(_phase: int, cards: Array) -> void:
+	if director != null:
+		director.on_board(_phase, cards)
 	var delay := 0.0
 	for c in cards:
 		var idx := board_cards.size()
@@ -482,18 +569,18 @@ func _on_turn_started(seat: int, is_human: bool, _secs: float) -> void:
 		cinema.abort(true)
 	_turn_seat = seat
 	_refresh_seat(seat)
-	var mat: StandardMaterial3D = seats[seat]["body_mat"]
-	mat.emission_enabled = true
-	mat.emission = Color(0.55, 0.4, 0.1)
-	mat.emission_energy_multiplier = 0.6
+	if director != null:
+		director.on_turn_started(seat, is_human)
 
 func _on_turn_ended(seat: int) -> void:
 	_turn_seat = -1
-	var mat: StandardMaterial3D = seats[seat]["body_mat"]
-	mat.emission_enabled = false
+	if director != null:
+		director.on_turn_ended(seat)
 	_refresh_seat(seat)
 
 func _on_showdown(hands: Dictionary) -> void:
+	if director != null:
+		director.on_showdown(hands)
 	if ctrl.pot_display_total() >= ctrl.big_blind * 6:
 		cinema.request_showdown()
 	for i in hands:
@@ -507,6 +594,8 @@ func _on_showdown(hands: Dictionary) -> void:
 			t.tween_property(c, "rotation:z", 0.0, 0.4)
 
 func _on_hand_finished(result: Dictionary) -> void:
+	if director != null:
+		director.on_hand_finished(result)
 	var payouts: Array = result["payouts"]
 	var total := 0
 	for p in payouts:

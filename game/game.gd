@@ -9,6 +9,7 @@ const Settings = preload("res://game/settings.gd")
 const GameLog = preload("res://game/game_log.gd")
 const NetTableController = preload("res://game/net_table_controller.gd")
 const NetSession = preload("res://net/net_session.gd")
+const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 
 var ctrl
 var view
@@ -37,6 +38,9 @@ func _ready() -> void:
 	hud.menu_requested.connect(_to_menu)
 	hud.restart_requested.connect(func(): get_tree().reload_current_scene())
 	hud.camera_requested.connect(view.toggle_camera)
+	hud._on_log("Druk op E voor stemmingen en emotes.")
+	hud.mood_requested.connect(ctrl.human_mood)
+	hud.emote_requested.connect(ctrl.human_emote)
 	view.cinema.state_changed.connect(hud.set_cinematic)
 	ctrl.session_finished.connect(_on_session_finished)
 	if Session.screenshot_path != "" and Session.view_mode.begins_with("auto:"):
@@ -121,6 +125,14 @@ func _maybe_screenshot(_seat: int, _is_human: bool, _secs: float) -> void:
 	_shot_done = true
 	ctrl.hold = true
 	var wait := 2.8
+	if Session.emote_demo != "" or Session.mood_demo >= 0:
+		# demo voor screenshots: de bots doen een emote of krijgen een stemming
+		for s in range(1, view.seats.size()):
+			if Session.emote_demo != "":
+				view.director.on_emote(s, AvatarSocial.emote_index(Session.emote_demo))
+			if Session.mood_demo >= 0:
+				view.director.on_mood(s, Session.mood_demo)
+		wait = 1.9
 	if Session.view_mode == "cine":
 		view.cinema.play_demo()
 		wait = 3.6

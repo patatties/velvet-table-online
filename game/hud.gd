@@ -3,10 +3,13 @@ extends CanvasLayer
 
 const UiTheme = preload("ui_theme.gd")
 const ChipStack = preload("chip_stack.gd")
+const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 
 signal menu_requested
 signal restart_requested
 signal camera_requested
+signal mood_requested(mood: int)
+signal emote_requested(emote: int)
 
 var ctrl
 var root: Control
@@ -26,6 +29,7 @@ var presets: Array = []
 var action_panel: Control
 var end_panel: PanelContainer
 var end_label: Label
+var emote_panel: PanelContainer
 var _deadline_ms := 0
 var _timer_total := 1.0
 var _human_turn := false
@@ -43,6 +47,7 @@ func setup(controller) -> void:
 	_build_log()
 	_build_actions()
 	_build_end_panel()
+	_build_emote_menu()
 	if ctrl.get("is_network") == true:
 		_build_chat()
 	ctrl.hand_started.connect(_on_hand_started)
@@ -206,6 +211,45 @@ func _build_end_panel() -> void:
 	b2.pressed.connect(func(): menu_requested.emit())
 	v.add_child(b2)
 
+## Emote-menu (toets E): stemming kiezen of een emote afspelen. Het personage reageert aan tafel; in LAN zien anderen het ook.
+func _build_emote_menu() -> void:
+	emote_panel = PanelContainer.new()
+	emote_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	emote_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	emote_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	emote_panel.position = Vector2(-14, 0)
+	emote_panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0.075, 0.055, 0.06, 0.9), UiTheme.GOLD_DIM, 1, 8, 12))
+	emote_panel.visible = false
+	root.add_child(emote_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	emote_panel.add_child(v)
+	v.add_child(UiTheme.label("Stemming", 14, UiTheme.GOLD_DIM))
+	for m in AvatarSocial.MOOD_COUNT:
+		var b := Button.new()
+		b.text = "%d  %s" % [m + 1, AvatarSocial.MOOD_NAMES[m]]
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(210, 32)
+		b.add_theme_font_size_override("font_size", 16)
+		var mm: int = m
+		b.pressed.connect(func(): mood_requested.emit(mm))
+		v.add_child(b)
+	v.add_child(UiTheme.label("Emotes", 14, UiTheme.GOLD_DIM))
+	var keys := ["6", "7", "8", "9", "0"]
+	for e in AvatarSocial.EMOTE_COUNT:
+		var b2 := Button.new()
+		b2.text = "%s  %s" % [keys[e], AvatarSocial.EMOTE_NAMES[e]]
+		b2.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b2.focus_mode = Control.FOCUS_NONE
+		b2.custom_minimum_size = Vector2(210, 32)
+		b2.add_theme_font_size_override("font_size", 16)
+		var ee: int = e
+		b2.pressed.connect(func(): emote_requested.emit(ee))
+		v.add_child(b2)
+	var hint := UiTheme.label("E: menu sluiten", 12, UiTheme.GOLD_DIM)
+	v.add_child(hint)
+
 # ------------------------------------------------------------------ gedrag
 
 func _process(_dt: float) -> void:
@@ -219,11 +263,28 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match event.keycode:
 		KEY_TAB: camera_requested.emit()
-		KEY_ESCAPE: menu_requested.emit()
+		KEY_ESCAPE:
+			if emote_panel.visible:
+				emote_panel.visible = false
+			else:
+				menu_requested.emit()
 		KEY_F: if not btn_fold.disabled: _on_fold()
 		KEY_C: if not btn_call.disabled: _on_call()
 		KEY_R: if not btn_raise.disabled: _on_raise()
 		KEY_A: if not btn_allin.disabled: _on_allin()
+		KEY_E: emote_panel.visible = not emote_panel.visible
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
+			if not emote_panel.visible:
+				return
+			mood_requested.emit(event.keycode - KEY_1)
+		KEY_6, KEY_7, KEY_8, KEY_9:
+			if not emote_panel.visible:
+				return
+			emote_requested.emit(event.keycode - KEY_6)
+		KEY_0:
+			if not emote_panel.visible:
+				return
+			emote_requested.emit(4)
 		_: return
 	get_viewport().set_input_as_handled()
 

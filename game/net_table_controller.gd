@@ -8,6 +8,7 @@ const Protocol = preload("res://net/protocol.gd")
 const TableMirror = preload("res://net/table_mirror.gd")
 const Card = preload("res://core/card.gd")
 const GameLog = preload("game_log.gd")
+const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)
@@ -20,6 +21,9 @@ signal hand_finished(result: Dictionary)
 signal session_finished(summary: Dictionary)
 signal log_line(text: String)
 signal invalid_action(message: String)
+signal appearance_changed(seat: int)
+signal mood_changed(seat: int, mood: int)
+signal emote_played(seat: int, emote: int)
 
 var is_network := true
 
@@ -44,6 +48,7 @@ var disp_bet: Array = []
 var disp_pot := 0
 
 var _awaiting := false
+var _look_cache := {}
 var _turn_seat := -1
 
 ## Bouwt de spiegel uit de laatste state-snapshot van de client (moet er zijn: de tafel start pas na "state").
@@ -59,6 +64,9 @@ func setup() -> void:
 	if snap.is_empty():
 		snap = _empty_state()
 	_apply_state(snap, false)
+	table.apply_lobby_apps(client.lobby)
+	client.lobby_updated.connect(_on_lobby)
+	client.social.connect(_on_social)
 	client.closed.connect(_on_closed)
 	client.status_changed.connect(func(st):
 		if st == "reconnecting":
@@ -81,6 +89,40 @@ func seat_name(i: int) -> String:
 	if i < table.conn.size() and not table.conn[i] and table.kinds[i] == "human":
 		n += " (weg)"
 	return n
+
+## Personage van een stoel (weergave-index): wat de host stuurde, anders een preset op naam of op stoelnummer.
+func seat_appearance(i: int):
+	if i < 0 or i >= table.apps.size():
+		return AvatarAppearance.presets()[0]
+	var w: Dictionary = table.apps[i]
+	if not w.is_empty():
+		var k := JSON.stringify(w)
+		if not _look_cache.has(k):
+			_look_cache[k] = AvatarAppearance.from_wire(w)
+		return _look_cache[k]
+	var pr = AvatarAppearance.preset_by_name(table.seats[i].name)
+	return pr if pr != null else AvatarAppearance.presets()[i % 8]
+
+func _on_lobby(lobby: Dictionary) -> void:
+	if table.apply_lobby_apps(lobby):
+		for i in table.seats.size():
+			appearance_changed.emit(i)
+
+func _on_social(msg: Dictionary) -> void:
+	var i: int = table.d(msg["s"])
+	if i < 0 or i >= table.seats.size():
+		return
+	if msg["t"] == "mood":
+		mood_changed.emit(i, msg["m"])
+	else:
+		emote_played.emit(i, msg["e"])
+
+## Stemming/emote van de eigen speler: naar de host; die stuurt het terug naar iedereen (ook naar ons).
+func human_mood(m: int) -> void:
+	client.send_mood(m)
+
+func human_emote(e: int) -> void:
+	client.send_emote(e)
 
 func is_human(i: int) -> bool:
 	return human_controlled and i == human_seat

@@ -10,8 +10,11 @@ const CryptoRng = preload("res://core/crypto_rng.gd")
 const Evaluator = preload("res://core/hand_evaluator.gd")
 const Card = preload("res://core/card.gd")
 const GameLog = preload("game_log.gd")
+const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+const AvatarStore = preload("res://game/avatar/avatar_store.gd")
+const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 
-const BOT_NAMES := ["Marlène", "Victor", "Isa", "Bruno", "Dolores", "Casper"]
+const BOT_NAMES := ["Marlène", "Victor", "Isa", "Bruno", "Dolores", "Casper", "Yara", "Kenji"]   # = namen van de personage-presets
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)     # blinds, fold/check/call/bet/raise/allin
@@ -25,6 +28,9 @@ signal session_finished(summary: Dictionary)
 signal log_line(text: String)
 signal invalid_action(message: String)
 signal human_decided(choice: Dictionary)
+signal appearance_changed(seat: int)
+signal mood_changed(seat: int, mood: int)
+signal emote_played(seat: int, emote: int)
 
 var table
 var hand
@@ -42,6 +48,8 @@ var turn_time := 30.0
 var speed := 1.0
 var max_hands := 0             # 0 = tot er een winnaar is
 var rng_seed := -1
+var appearances: Array = []       # per stoel: AvatarAppearance (mens = eigen personage, bots = preset met dezelfde naam)
+var _last_social := -99.0
 var hold := false              # presentatie (screenshot) kan de flow even vasthouden
 
 var hands_played := 0
@@ -69,13 +77,20 @@ func setup() -> void:
 		_ui_rng.randomize()
 	table = PokerTable.new(rng, small_blind, big_blind)
 	table.add_seat("Jij", start_stack)
+	var me = AvatarStore.load_current()
 	var names := BOT_NAMES.duplicate()
+	if names.has(me.name) and names.size() - 1 >= num_bots:
+		names.erase(me.name)           # kiest de mens een preset, dan krijgt geen bot dezelfde look
 	names.shuffle()
 	for i in num_bots:
 		var s: int = table.add_seat(names[i], start_stack)
 		bots[s] = Bot.new(i % 3, _bot_rng(i))
 	if not human_controlled:
 		bots[0] = Bot.new(0, _bot_rng(99))
+	appearances = [me]
+	for i in range(1, table.seats.size()):
+		var pr = AvatarAppearance.preset_by_name(table.seats[i].name)
+		appearances.append(pr if pr != null else AvatarAppearance.presets()[i % 8])
 	expected_total = table.total_chips()
 	disp_stack = []
 	disp_bet = []
@@ -97,6 +112,23 @@ func start() -> void:
 
 func seat_name(i: int) -> String:
 	return table.seats[i].name
+
+func seat_appearance(i: int):
+	return appearances[i] if i >= 0 and i < appearances.size() else AvatarAppearance.presets()[0]
+
+## De mens kiest een stemming of emote (kort na elkaar spammen wordt genegeerd).
+func human_mood(m: int) -> void:
+	if AvatarSocial.mood_ok(m):
+		mood_changed.emit(human_seat, m)
+
+func human_emote(e: int) -> void:
+	if not AvatarSocial.emote_ok(e):
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _last_social < 0.8:
+		return
+	_last_social = now
+	emote_played.emit(human_seat, e)
 
 func is_human(i: int) -> bool:
 	return human_controlled and i == human_seat
