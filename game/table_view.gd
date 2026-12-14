@@ -25,27 +25,33 @@ const Dims = preload("table_dims.gd")
 const RocketboxCatalog = preload("res://game/avatar/rocketbox_catalog.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const YachtDressing = preload("res://game/env/yacht_dressing.gd")
-const A := Dims.A             # halve lengte van de tafel (x), tot de middellijn van de leren rand
-const B := Dims.B             # halve diepte (z)
+var A := Dims.A               # halve lengte van de tafel (x), tot de middellijn van de leren rand (per aantal spelers, zie Dims.table_size)
+var B := Dims.B               # halve diepte (z)
 const TOP_Y := Dims.TOP_Y     # bovenkant van het vilt
 const FELT_PRINT := "res://assets/brand/felt_print.png"
 const SLOT_COUNT := 6
-const SLOTS_FOR := {1: [0], 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 5], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5]}
 const DECK_POS := Vector3(0.31, TOP_Y + 0.012, -0.2)
 const POT_POS := Vector3(0.0, TOP_Y, -0.19)
-const BOARD_Z := 0.02
-const BOARD_STEP := 0.072     # kaarten van 63 mm met een vingerbreedte ertussen
+const BOARD_Z := 0.05         # iets naar de speler toe: leesbaarder vanuit de stoelcamera, pot erachter
+const BOARD_SCALE := 1.28    # bordkaarten iets groter dan echt (81 x 113 mm), voor leesbaarheid vanuit de stoel
+const BOARD_STEP := 0.072 * BOARD_SCALE   # met een vingerbreedte ertussen
 ## Plekken per stoel in stoelruimte: [x (rechts van de speler), afstand voorbij de middellijn van de rand]
 const CARD_SPOT := [0.026, 0.135]
 const STACK_SPOT := [0.17, 0.095]
 const BET_SPOT := [-0.03, 0.28]
 const BUTTON_SPOT := [-0.2, 0.21]
-## Stoelcamera: net boven de ogen van de speler aan tafel (zitting 0,48 m), niet erachter: zo vallen de
-## buren grotendeels buiten beeld (hooguit een schouder of hand aan de rand) en vult de overbuur ~45% van de hoogte.
-const SEAT_CAM_POS := Vector3(0.0, 1.33, 0.98)
-const SEAT_CAM_TARGET := Vector3(0.0, 0.78, -0.5)
-const SEAT_CAM_FOV := 46.0
-const OVERVIEW_POS := Vector3(0.0, 2.75, 1.8)
+## Stoelcamera (standaard): op ooghoogte van de speler aan tafel (zitting 0,48 m, ogen ~1,2 m), iets achter de rand,
+## kijkt over het bord naar de overkant. De tafel vult de onderste helft, de tegenstanders staan groot in beeld.
+## Positie volgt de tafelmaat (zie _setup_cameras). Overzicht blijft als optie (Camera-knop / Tab).
+const SEAT_CAM_EYE_Y := 1.25
+const SEAT_CAM_BACK := 0.10      # achter het midden van de eigen stoel (zitting), de speler leunt iets naar voren
+const SEAT_CAM_LOOK_Y := 0.80
+const SEAT_CAM_PITCH := 18.0     # graden omlaag: overbuur met hoofd bovenin, bord net onder het midden
+const SEAT_CAM_FOV := 54.0       # verticaal bij 16:9 (horizontaal ~84 graden)
+const CAM_MAX_HFOV := 96.0       # bredere schermen (21:9, 32:9): horizontaal nooit breder, verticaal wordt dan kleiner
+var SEAT_CAM_POS := Vector3(0.0, SEAT_CAM_EYE_Y, 0.9)
+var SEAT_CAM_TARGET := Vector3(0.0, SEAT_CAM_LOOK_Y, -0.45)
+var OVERVIEW_POS := Vector3(0.0, 2.75, 1.8)      # voor de 6-max-tafel; kleinere tafels: dichterbij (zie _build_camera)
 const OVERVIEW_TARGET := Vector3(0.0, 0.6, -0.08)
 const AVATAR_COLORS := [Color(0.16, 0.19, 0.30), Color(0.34, 0.14, 0.14), Color(0.13, 0.27, 0.22), Color(0.30, 0.24, 0.12), Color(0.24, 0.14, 0.30), Color(0.14, 0.22, 0.30)]
 const SKIN_COLORS := [Color(0.78, 0.60, 0.50), Color(0.55, 0.38, 0.28), Color(0.86, 0.70, 0.60), Color(0.42, 0.28, 0.2), Color(0.72, 0.55, 0.42), Color(0.9, 0.75, 0.65)]
@@ -104,6 +110,9 @@ func setup(controller) -> void:
 	yacht.tod_rate = 0.0 if Session.freeze_time else Settings.time_rate()
 	yacht.set_time(Session.time_override if Session.time_override >= 0.0 else Settings.start_time())
 	CardArt.ensure(self)
+	var tsz := Dims.table_size(ctrl.table.seats.size())
+	A = tsz.x
+	B = tsz.y
 	_build_table()
 	_build_seats()
 	_build_camera()
@@ -112,7 +121,7 @@ func setup(controller) -> void:
 	cinema.name = "Cinematic"
 	add_child(cinema)
 	cinema.setup(self)
-	pot_stack = ChipStack.new(true)
+	pot_stack = ChipStack.new(false)   # geen 3D-getal: de pot staat groot in de HUD
 	pot_stack.pile = true
 	pot_stack.position = POT_POS
 	ship.add_child(pot_stack)
@@ -158,7 +167,7 @@ func build_backdrop(quality: int) -> void:
 	_build_table()
 	var cm := _chair_mats()
 	for k in SLOT_COUNT:
-		var theta := TAU * k / SLOT_COUNT
+		var theta: float = seat_thetas(SLOT_COUNT)[k]
 		var place := _seat_place(theta)
 		var root := Node3D.new()
 		root.position = place[0] + Vector3(sin(place[1]), 0, cos(place[1])) * 0.12   # lege stoelen iets naar achteren
@@ -182,6 +191,7 @@ func build_backdrop(quality: int) -> void:
 		var c := CardNode.new()
 		c.set_card(flop[k])
 		c.position = Vector3((k - 2) * BOARD_STEP, TOP_Y + 0.002, BOARD_Z)
+		c.scale = Vector3.ONE * BOARD_SCALE
 		c.rotation.y = randf_range(-0.04, 0.04)
 		ship.add_child(c)
 	dealer_button = Node3D.new()
@@ -338,6 +348,7 @@ func _build_table() -> void:
 	var top_card := CardNode.new()
 	top_card.set_card(-1)
 	top_card.set_open(false)
+	top_card.table_shadow = false
 	top_card.position = Vector3(0, 0.0085, 0)
 	deck.add_child(top_card)
 
@@ -367,13 +378,13 @@ func _chair_mats() -> Array:
 func _build_seats() -> void:
 	builder = AvatarBuilder.new()
 	var n: int = ctrl.table.seats.size()
-	var slots: Array = SLOTS_FOR[clampi(n, 1, 6)]
+	var thetas := seat_thetas(n)
 	var chair_mat := Mats.leather(Color(0.17, 0.045, 0.06), true, false)
 	chair_mat.set_shader_parameter("stitch_v", Vector2(0.12, 0.88))
 	chair_mat.set_shader_parameter("stitch_density", 14.0)
 	var post_mat := _mat(Color(0.05, 0.04, 0.04), 0.35, 0.7)
 	for i in n:
-		var theta: float = TAU * slots[i] / SLOT_COUNT
+		var theta: float = thetas[i]
 		var out := _seat_pos(1.0, theta, 0.0).normalized()
 		var place := _seat_place(theta)
 		var yaw: float = place[1]
@@ -393,7 +404,7 @@ func _build_seats() -> void:
 		ship.add_child(root)
 		d["root"] = root
 		_build_chair(root, chair_mat, post_mat)
-		yacht.dressing.add_seat_side(root, slots[i])
+		yacht.dressing.add_seat_side(root, i)
 		# speler: personage (AvatarBuilder) met eigen leven (AvatarActor)
 		var actor := AvatarActor.new()
 		actor.name = "Actor"
@@ -523,11 +534,17 @@ func _capsule(r: float, h: float) -> CapsuleMesh:
 # ------------------------------------------------------------------ camera's
 
 func _build_camera() -> void:
+	# stoelcamera volgt de tafelmaat: ogen boven de eigen stoel, blik over het bord naar de overkant
+	var seat_z := B + SEAT_RIM
+	SEAT_CAM_POS = Vector3(0.0, SEAT_CAM_EYE_Y, seat_z + SEAT_CAM_BACK)
+	var ov := lerpf(1.0, A / Dims.A, 0.6)   # kleinere tafel: overzicht dichterbij
+	OVERVIEW_POS = OVERVIEW_TARGET + (Vector3(0.0, 2.75, 1.8) - OVERVIEW_TARGET) * ov   # zelfde hoek, kortere afstand
+	SEAT_CAM_TARGET = SEAT_CAM_POS + Vector3(0.0, SEAT_CAM_LOOK_Y - SEAT_CAM_EYE_Y, -(SEAT_CAM_EYE_Y - SEAT_CAM_LOOK_Y) / tan(deg_to_rad(SEAT_CAM_PITCH)))
 	rig = Node3D.new()
 	rig.name = "CameraRig"
 	ship.add_child(rig)
 	camera = Camera3D.new()
-	camera.fov = SEAT_CAM_FOV
+	camera.fov = fov_for_aspect()
 	camera.near = 0.05
 	camera.far = 9000.0
 	rig.add_child(camera)
@@ -593,11 +610,11 @@ func _process(delta: float) -> void:
 		var s := _shake * _shake
 		off += Vector3(sin(_shake_t * 31.0) * 0.006, sin(_shake_t * 23.0 + 1.0) * 0.005, 0.0) * s
 		rot.z += sin(_shake_t * 17.0) * 0.004 * s
-		camera.fov = SEAT_CAM_FOV - 3.0 * sin(minf(_shake_t / 1.2, 1.0) * PI) * (1.0 if _shake_t < 1.2 else 0.0)
+		camera.fov = fov_for_aspect() - 3.0 * sin(minf(_shake_t / 1.2, 1.0) * PI) * (1.0 if _shake_t < 1.2 else 0.0)
 	else:
 		_shake = 0.0
 		_shake_t = 0.0
-		camera.fov = SEAT_CAM_FOV
+		camera.fov = fov_for_aspect()
 	camera.transform = Transform3D(Basis.from_euler(rot), off)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -635,12 +652,12 @@ func _refresh_seat(i: int) -> void:
 
 # ------------------------------------------------------------------ signalen
 
-const HUMAN_LIFT_Z := 0.55       # eigen kaarten: boven de rand, naar de speler toe getild (in de onderkant van de stoelcamera)
-const HUMAN_LIFT_Y := 0.25
+const HUMAN_LIFT := Vector3(-0.035, -0.33, -0.36)   # eigen kaarten: opgetild, t.o.v. de stoelcamera (onderin beeld, onder het bord)
 const HUMAN_TILT := 1.05
-const HUMAN_SCALE := 0.95
+const HUMAN_SCALE := 0.88
 
 func _clear_hand() -> void:
+	_muck_n = 0
 	for d in seats:
 		for c in d["cards"]:
 			c.queue_free()
@@ -708,7 +725,7 @@ func _on_hand_started(hand) -> void:
 			if _is_human_cards(i):
 				# eigen kaarten: optillen naar de speler en omdraaien, groter en goed leesbaar
 				var side := -1.0 if r == 0 else 1.0
-				var lift := Vector3(side * 0.036 - 0.03, TOP_Y + HUMAN_LIFT_Y + 0.003 * r, HUMAN_LIFT_Z)
+				var lift := SEAT_CAM_POS + HUMAN_LIFT + Vector3(side * 0.033, 0.003 * r, 0.0)
 				t.tween_interval(0.12)
 				t.tween_callback(func(): Audio.play_at(ship, lift, "card_flip", -8.0))
 				t.tween_property(card, "rotation:z", 0.0, 0.32).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -760,12 +777,7 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 				d["actor"].set_cards(null)
 			if not d["cards"].is_empty():
 				Audio.play_at(ship, d["cards"][0].position, "card_slide", -10.0)
-			for c in d["cards"]:
-				var t := _tween_on(c)
-				t.tween_property(c, "position", DECK_POS + Vector3(0, 0.03, 0), 0.4).set_trans(Tween.TRANS_QUAD)
-				t.parallel().tween_property(c, "rotation:x", 0.0, 0.3)
-				t.parallel().tween_property(c, "scale", Vector3.ONE, 0.3)
-				t.tween_callback(func(): c.visible = false)
+			_muck(d["cards"])
 		_defer(seat, "fold_push", cards_away, gesture)
 	var bet: int = ctrl.disp_bet[seat]
 	if bet != d["bet"].amount:
@@ -900,6 +912,7 @@ func _on_board(_phase: int, cards: Array) -> void:
 		var idx := board_cards.size()
 		var card := _make_card(c)
 		board_cards.append(card)
+		card.scale = Vector3.ONE * BOARD_SCALE
 		var dest := Vector3((idx - 2) * BOARD_STEP, TOP_Y + 0.002, BOARD_Z)
 		var t := _tween_on(card)
 		t.tween_interval(delay)
@@ -1016,7 +1029,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 	# pot naar de winnaar(s): even wachten zodat de winnende kaarten gezien worden, dan in een boog
 	var wait := 0.55 if showdown else 0.1
 	for i in winners:
-		var share := ChipStack.new(true)
+		var share := ChipStack.new(false)
 		share.pile = true
 		share.set_amount(payouts[i])
 		share.position = POT_POS
@@ -1091,7 +1104,7 @@ func demo_gesture(kind: String) -> void:
 		var root: Node3D = d["root"]
 		var stack_l: Vector3 = root.to_local(ship.to_global(d["stack_pos"]))
 		var bet_l: Vector3 = root.to_local(ship.to_global(d["bet_pos"]))
-		var chips := ChipStack.new(true)
+		var chips := ChipStack.new(false)
 		chips.pile = kind != "bet"
 		chips.set_amount(600 if kind != "bet" else 75)
 		ship.add_child(chips)
@@ -1112,3 +1125,79 @@ func demo_gesture(kind: String) -> void:
 			a.gesture_allin(stack_l, bet_l)
 		else:
 			a.gesture_bet(stack_l, bet_l)
+
+## Verticale beeldhoek voor de huidige beeldverhouding: bij 16:9 SEAT_CAM_FOV. Smaller (16:10, 4:3): dezelfde
+## horizontale hoek als 16:9 (de tafel blijft passen). Breder (21:9, 32:9): eerst meer zijkant, maar horizontaal nooit
+## meer dan CAM_MAX_HFOV (anders rekken de personages aan de rand uit).
+func fov_for_aspect() -> float:
+	var vp := get_viewport()
+	var sz := Vector2(1920, 1080) if vp == null else vp.get_visible_rect().size
+	var aspect := sz.x / maxf(sz.y, 1.0)
+	var t := tan(deg_to_rad(SEAT_CAM_FOV) * 0.5)
+	var base := 16.0 / 9.0
+	if aspect < base:
+		return rad_to_deg(2.0 * atan(t * base / aspect))
+	var t_max := tan(deg_to_rad(CAM_MAX_HFOV) * 0.5)
+	return rad_to_deg(2.0 * atan(minf(t, t_max / aspect)))
+
+## Hoeken (theta, zie _seat_pos) van `n` stoelen, op gelijke afstand langs de omtrek op stoelafstand van de rand
+## (niet op gelijke hoeken: dan vallen er op een ovale tafel gaten midden op de lange zijden). Stoel 0 (de speler)
+## zit midden op de lange zijde aan de kant van de camera.
+func seat_thetas(n: int) -> Array:
+	var steps := 720
+	var a := A + SEAT_RIM
+	var b := B + SEAT_RIM
+	var cum := PackedFloat32Array([0.0])
+	var prev := Vector2(0.0, b)
+	for k in range(1, steps + 1):
+		var th := TAU * k / steps
+		var p := Vector2(a * sin(th), b * cos(th))
+		cum.append(cum[k - 1] + p.distance_to(prev))
+		prev = p
+	var total: float = cum[steps]
+	var out: Array = []
+	var k2 := 0
+	for i in maxi(n, 1):
+		var s := total * i / maxi(n, 1)
+		while k2 < steps and cum[k2 + 1] < s:
+			k2 += 1
+		var f := 0.0 if k2 >= steps else (s - cum[k2]) / maxf(cum[k2 + 1] - cum[k2], 1e-6)
+		out.append(TAU * (k2 + f) / steps)
+	return out
+
+# ------------------------------------------------------------------ muck
+
+const MUCK_POS := Vector3(0.17, TOP_Y + 0.002, -0.33)   # stapeltje weggegooide kaarten bij de dealer, naast de pot
+var _muck_n := 0
+
+## Gefolde kaarten: dicht, met een korte schuifbeweging over het vilt naar de muck bij de dealer; daar blijven ze als
+## een rommelig stapeltje liggen tot de volgende hand (dan ruimt _clear_hand ze op).
+func _muck(cards: Array) -> void:
+	for c in cards:
+		if not is_instance_valid(c) or not c.visible:
+			continue
+		var k := _muck_n
+		_muck_n += 1
+		var dest := MUCK_POS + Vector3(randf_range(-0.018, 0.018), 0.0007 * k, randf_range(-0.014, 0.014))
+		var lifted: bool = c.has_meta("lifted")
+		if lifted:
+			c.remove_meta("lifted")
+		var from: Vector3 = c.position
+		var y0: float = c.rotation.y
+		var y1: float = randf_range(-0.6, 0.6)
+		var t := _tween_on(c)
+		if lifted:
+			# eigen kaarten: eerst dicht en plat op het vilt leggen
+			t.tween_property(c, "rotation", Vector3(0.0, y0, PI), 0.22).set_trans(Tween.TRANS_SINE)
+			t.parallel().tween_property(c, "scale", Vector3.ONE, 0.22)
+			t.parallel().tween_property(c, "position", Vector3(from.x, TOP_Y + 0.003, from.z - 0.12), 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		else:
+			t.tween_property(c, "rotation:x", 0.0, 0.15)
+		t.tween_callback(func(): c.set_meta("from", c.position))
+		t.tween_method(func(w: float):
+			var f: Vector3 = c.get_meta("from", from)
+			var e := 1.0 - pow(1.0 - w, 3.0)
+			var p := f.lerp(dest, e)
+			p.y += sin(w * PI) * 0.004
+			c.position = p
+			c.rotation.y = lerp_angle(y0, y1, e), 0.0, 1.0, 0.45)
