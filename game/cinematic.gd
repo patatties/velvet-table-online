@@ -1,5 +1,6 @@
 extends Node
-## Korte automatische camerashots (dolly/orbit met scherptediepte) bij all-in, showdown en een grote pot.
+## Korte automatische camerashots (dolly met scherptediepte) bij all-in en een grote pot zonder showdown.
+## De showdown en de all-in-runout gebruiken geen shot maar het bovenaanzicht (TableView.auto_overview).
 ## Altijd overslaanbaar (klik of toets), uit te zetten in de instellingen, en weg zodra de mens aan de beurt is.
 
 const Settings = preload("settings.gd")
@@ -50,17 +51,6 @@ func request_allin(seat: int) -> void:
 	_play("allin", func(w: float) -> Transform3D:
 		return _look_at(p0.lerp(p1, w), tgt0.lerp(tgt1, w)),
 		func(w: float) -> Vector3: return tgt0.lerp(tgt1, w), 3.6, seat)
-
-func request_showdown() -> void:
-	if not enabled() or not _cooldown_ok():
-		return
-	var c := Vector3(0, 0.8, 0.02)
-	_play("showdown", func(w: float) -> Transform3D:
-		var a := lerpf(deg_to_rad(-32), deg_to_rad(34), w)
-		var r := lerpf(2.25, 1.75, w)
-		var h := lerpf(1.75, 1.38, w)
-		return _look_at(Vector3(sin(a) * r, h, cos(a) * r + 0.05), c + Vector3(0, 0, -0.05)),
-		func(_w: float) -> Vector3: return c, 4.4, -1)
 
 func request_win(seat: int, amount: int) -> void:
 	if not enabled():
