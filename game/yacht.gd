@@ -17,6 +17,10 @@ const SUN_AZIMUTH_DEG := 24.0
 const E_START := 11.0         # zonshoogte (graden) bij t = 0 (gouden uur)
 const E_END := -16.0          # bij t = 1 (vroege avond)
 const SKY_DIR := "res://assets/environment/sky/"
+const EXPOSURE := 1.0
+const AMBIENT_SKY := 0.72      # deel van het omgevingslicht uit de lucht; de rest is een koel-neutrale basis
+const LAMP_Y := 2.06           # onderkant van de hanglamp boven de tafel (buiten beeld van de stoel- en overzichtscamera)
+const ROOF_Y := 3.4            # plafond van de hardtop (zie env/yacht_dressing.gd)
 
 var ship: Node3D
 var world: Node3D
@@ -29,6 +33,11 @@ var sky: Sky
 var sea_mat: ShaderMaterial
 var lanterns: Array = []       # OmniLight3D (lantaarns en windlichten, uit de aankleding)
 var table_spot: SpotLight3D
+var table_fill: OmniLight3D     # zacht, koel-neutraal vullicht van de kant van de salon
+var lamp_glow: StandardMaterial3D
+var seat_light: SpotLight3D     # subtiele spot/rim op de speler die aan de beurt is (set_active_seat)
+var _seat_target: Node3D
+var _seat_k := 0.0              # 0..1, faden in/uit
 var dressing                    # env/yacht_dressing.gd
 var seascape                    # env/seascape.gd
 
@@ -119,36 +128,38 @@ func _build_sky_and_env() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 1.0
+	# niet alleen de (warme) lucht: een koel-neutrale basis houdt huid en kleding natuurlijk
+	env.ambient_light_sky_contribution = AMBIENT_SKY
+	env.ambient_light_color = Color(0.60, 0.67, 0.78)
 	env.ambient_light_energy = 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.08
-	env.tonemap_white = 10.0
+	env.tonemap_exposure = EXPOSURE
+	env.tonemap_white = 12.0
 	env.glow_enabled = true
-	env.glow_intensity = 0.32
-	env.glow_strength = 0.9
+	env.glow_intensity = 0.16
+	env.glow_strength = 0.8
 	env.glow_bloom = 0.0
-	env.glow_hdr_threshold = 2.4
+	env.glow_hdr_threshold = 3.2
 	env.glow_hdr_scale = 1.0
-	env.glow_hdr_luminance_cap = 6.0
+	env.glow_hdr_luminance_cap = 4.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.1
-	env.adjustment_saturation = 1.12
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.0
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_density = 0.0011
-	env.fog_aerial_perspective = 0.7
+	env.fog_density = 0.0005
+	env.fog_aerial_perspective = 0.75
 	env.fog_sky_affect = 0.0
-	env.fog_light_color = Color(0.85, 0.6, 0.45)
+	env.fog_light_color = Color(0.82, 0.78, 0.74)
 	env.fog_light_energy = 1.0
 	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.004
-	env.volumetric_fog_albedo = Color(1.0, 0.86, 0.7)
+	env.volumetric_fog_density = 0.0016
+	env.volumetric_fog_albedo = Color(0.92, 0.9, 0.88)
 	env.volumetric_fog_length = 40.0
-	env.volumetric_fog_anisotropy = 0.35
-	env.volumetric_fog_ambient_inject = 0.4
+	env.volumetric_fog_anisotropy = 0.25
+	env.volumetric_fog_ambient_inject = 0.25
 	env.ssao_enabled = true
 	env.ssao_radius = 0.7
 	env.ssao_intensity = 2.0
@@ -181,13 +192,16 @@ func _build_sky_and_env() -> void:
 	sun.directional_shadow_split_3 = 0.5
 	sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	world.add_child(sun)
+	# koel hemellicht van de kant tegenover de zon (blauwe lucht achter de camera): vult gezichten en kleding
+	# die van de laagstaande zon wegkijken, zodat niet alles oranje wordt; 's avonds het schemerlicht.
 	moon = DirectionalLight3D.new()
-	moon.name = "Twilight"
-	moon.light_color = Color(0.45, 0.55, 0.95)
-	moon.light_energy = 0.0
+	moon.name = "SkyFill"
+	moon.light_color = Color(0.68, 0.78, 1.0)
+	moon.light_energy = 0.3
+	moon.light_specular = 0.25
 	moon.shadow_enabled = false
 	moon.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
-	moon.rotation_degrees = Vector3(-52, 160, 0)
+	moon.rotation_degrees = Vector3(-34, 20, 0)
 	world.add_child(moon)
 
 func _build_sea() -> void:
@@ -312,26 +326,100 @@ func _build_rails() -> void:
 			var c2 := _mi(ship, _cyl(0.005, 1.0, 6), steel, Vector3(sx, yy, (zs + ze) * 0.5), Vector3(90, 0, 0), Vector3(1, side_len, 1))
 			c2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-## Spot boven de tafel (zit in de overstek/lichtsnoeren; geen zichtbare lamp meer) en een zacht vullicht.
+## Hanglamp boven de tafel: een lange, lage lamp van donker brons met messing kopse kanten en een opaal
+## diffusor, aan twee kabels onder de hardtop. Een warme spot (2700 K) geeft de lichtpoel op het vilt met
+## zachte schaduwen (lichtgrootte -> PCSS); een koel-neutraal vullicht van de salonkant houdt gezichten natuurlijk.
 func _build_table_light() -> void:
+	var lamp := Node3D.new()
+	lamp.name = "TableLamp"
+	lamp.position = Vector3(0, LAMP_Y, -0.02)
+	ship.add_child(lamp)
+	var bronze := EnvMats.metal(Color(0.09, 0.07, 0.05), 0.38, "lamp_bronze")
+	var brass := EnvMats.metal(Color(0.72, 0.56, 0.32), 0.32, "lamp_brass")   # geborsteld messing
+	lamp_glow = StandardMaterial3D.new()
+	lamp_glow.albedo_color = Color(0.95, 0.92, 0.86)
+	lamp_glow.emission_enabled = true
+	lamp_glow.emission = Color(1.0, 0.80, 0.58)
+	lamp_glow.emission_energy_multiplier = 2.0
+	lamp_glow.roughness = 0.5
+	var L := 1.25
+	var body := _mi(lamp, MeshUtil.rounded_box(Vector3(L, 0.085, 0.17), 0.03, 4), bronze, Vector3(0, 0.062, 0))
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var diff := _mi(lamp, _box(Vector3(L - 0.06, 0.006, 0.13)), lamp_glow, Vector3(0, 0.018, 0))
+	diff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for sx in [-1.0, 1.0]:
+		var cap := _mi(lamp, MeshUtil.rounded_box(Vector3(0.018, 0.095, 0.18), 0.008, 2), brass, Vector3(sx * (L * 0.5 + 0.002), 0.062, 0))
+		cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# kabel naar het plafond + rozet
+		var h := ROOF_Y - LAMP_Y - 0.1
+		var cab := _mi(lamp, _cyl(0.0025, h, 6), brass, Vector3(sx * L * 0.36, 0.1 + h * 0.5, 0))
+		cab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_mi(lamp, _cyl(0.045, 0.02, 20), brass, Vector3(sx * L * 0.36, ROOF_Y - LAMP_Y - 0.01, 0))
 	table_spot = SpotLight3D.new()
-	table_spot.position = Vector3(0, 3.2, 0.1)
+	table_spot.name = "TableSpot"
+	table_spot.position = Vector3(0, LAMP_Y + 0.005, -0.02)
 	table_spot.rotation_degrees = Vector3(-90, 0, 0)
-	table_spot.light_color = Color(1.0, 0.82, 0.6)
-	table_spot.light_energy = 6.0
-	table_spot.spot_range = 7.0
+	table_spot.light_color = Color(1.0, 0.80, 0.60)
+	table_spot.light_energy = 5.0
+	table_spot.light_size = 0.12          # zachte schaduwen van handen, kaarten en fiches
+	table_spot.light_specular = 0.35
+	table_spot.spot_range = 3.2
 	table_spot.spot_angle = 42.0
-	table_spot.spot_attenuation = 0.7
+	table_spot.spot_angle_attenuation = 1.3   # poel: helder midden, zachte val naar de rand
+	table_spot.spot_attenuation = 0.6
 	table_spot.shadow_enabled = true
-	table_spot.light_volumetric_fog_energy = 0.7
+	table_spot.shadow_bias = 0.02
+	table_spot.shadow_normal_bias = 0.6
+	table_spot.light_volumetric_fog_energy = 0.25
 	ship.add_child(table_spot)
-	var fill := OmniLight3D.new()
-	fill.position = Vector3(0, 2.7, 3.4)
-	fill.light_color = Color(1.0, 0.78, 0.6)
-	fill.light_energy = 0.7
-	fill.omni_range = 9.0
-	fill.shadow_enabled = false
-	ship.add_child(fill)
+	table_fill = OmniLight3D.new()
+	table_fill.name = "SalonFill"
+	table_fill.position = Vector3(0, 2.6, 3.4)
+	table_fill.light_color = Color(0.86, 0.9, 1.0)
+	table_fill.light_energy = 0.45
+	table_fill.light_specular = 0.2
+	table_fill.omni_range = 9.0
+	table_fill.shadow_enabled = false
+	ship.add_child(table_fill)
+	# spot voor de speler aan de beurt (standaard uit)
+	seat_light = SpotLight3D.new()
+	seat_light.name = "ActiveSeatLight"
+	seat_light.light_color = Color(1.0, 0.93, 0.84)
+	seat_light.light_energy = 0.0
+	seat_light.light_specular = 0.35
+	seat_light.spot_range = 2.6
+	seat_light.spot_angle = 24.0
+	seat_light.spot_angle_attenuation = 1.4
+	seat_light.shadow_enabled = false
+	seat_light.light_volumetric_fog_energy = 0.0
+	seat_light.visible = false
+	ship.add_child(seat_light)
+
+## Zet een subtiele spot/rim op de speler die aan de beurt is (stoelwortel uit table_view), of null = uit.
+## Het licht komt van schuin achter en boven het hoofd: een randje licht op haar en schouders, en een zachte
+## poel op zijn plek aan de tafel. Faden gebeurt in _process.
+func set_active_seat(seat_root: Node3D) -> void:
+	_seat_target = seat_root if is_instance_valid(seat_root) else null
+	if _seat_target != null:
+		_place_seat_light()
+
+func _place_seat_light() -> void:
+	var p := ship.to_local(_seat_target.global_position)
+	var out := Vector3(p.x, 0.0, p.z)
+	out = out.normalized() if out.length() > 0.01 else Vector3(0, 0, 1)
+	var head := Vector3(p.x, 1.2, p.z) - out * 0.12
+	var from := head + out * 0.75 + Vector3(0, 1.05, 0)
+	seat_light.transform = Transform3D(Basis.looking_at(head - from + Vector3(0, -0.15, 0) - out * 0.1, Vector3.UP), from)
+
+func _update_seat_light(delta: float) -> void:
+	if seat_light == null:
+		return
+	var want := 1.0 if _seat_target != null and is_instance_valid(_seat_target) else 0.0
+	_seat_k = move_toward(_seat_k, want, delta * 2.5)
+	if want > 0.0 and _seat_k < 1.0:
+		_place_seat_light()
+	seat_light.visible = _seat_k > 0.001
+	seat_light.light_energy = 2.2 * smoothstep(0.0, 1.0, _seat_k)
 
 # ------------------------------------------------------------------ tijd en schommelen
 
@@ -351,30 +439,38 @@ func apply_tod(t: float) -> void:
 	sky_mat.set_shader_parameter("sun_dir", sv)
 	_apply_sky(e)
 	sun.transform.basis = Basis.looking_at(-sv, Vector3.UP)
-	# zonlicht: goudgeel -> diep oranje, uit zodra de zon onder is
-	var col := Color(1.0, 0.80, 0.52).lerp(Color(1.0, 0.52, 0.22), clampf(1.0 - e / 11.0, 0.0, 1.0))
+	# zonlicht: zacht warm-wit bij het gouden uur -> amber bij zonsondergang, uit zodra de zon onder is.
+	# Bewust minder verzadigd dan een "echte" ondergaande zon: de lucht en de nevel vertellen het tijdstip al.
+	var col := Color(1.0, 0.86, 0.70).lerp(Color(1.0, 0.68, 0.42), clampf(1.0 - (e - 2.0) / 9.0, 0.0, 1.0))
 	if e < 2.0:
-		col = col.lerp(Color(1.0, 0.36, 0.12), clampf((2.0 - e) / 3.0, 0.0, 1.0))
+		col = col.lerp(Color(1.0, 0.55, 0.30), clampf((2.0 - e) / 3.0, 0.0, 1.0))
 	sun.light_color = col
-	var sun_energy := lerpf(0.0, 2.6, clampf((e + 1.5) / 6.0, 0.0, 1.0))
+	var sun_energy := lerpf(0.0, 2.3, clampf((e + 1.5) / 6.0, 0.0, 1.0))
 	sun.light_energy = sun_energy
 	sun.visible = sun_energy > 0.02
 	var dusk := clampf((4.0 - e) / 16.0, 0.0, 1.0)   # 0 overdag, 1 laat
-	moon.light_energy = lerpf(0.0, 0.5, dusk)
-	moon.light_color = Color(0.55, 0.6, 0.95).lerp(Color(0.4, 0.5, 0.95), dusk)
-	env.ambient_light_energy = lerpf(1.0, 1.25, dusk)
-	env.tonemap_exposure = lerpf(1.08, 1.22, dusk)
-	var haze := Color(1.0, 0.78, 0.55).lerp(Color(0.9, 0.45, 0.30), clampf(1.0 - e / 8.0, 0.0, 1.0))
-	haze = haze.lerp(Color(0.18, 0.2, 0.38), clampf((-e) / 12.0, 0.0, 1.0))
+	# koel hemellicht: overdag een lichte blauwe vulling, in de schemering het hoofdlicht van buiten
+	moon.light_energy = lerpf(0.3, 0.42, dusk)
+	moon.light_color = Color(0.70, 0.79, 1.0).lerp(Color(0.48, 0.56, 0.95), dusk)
+	env.ambient_light_energy = lerpf(1.0, 1.2, dusk)
+	env.ambient_light_color = Color(0.60, 0.67, 0.78).lerp(Color(0.32, 0.38, 0.6), dusk)
+	env.tonemap_exposure = lerpf(EXPOSURE, EXPOSURE + 0.12, dusk)
+	var haze := Color(0.86, 0.80, 0.73).lerp(Color(0.86, 0.64, 0.52), clampf(1.0 - e / 6.0, 0.0, 1.0))
+	haze = haze.lerp(Color(0.2, 0.22, 0.38), clampf((-e) / 12.0, 0.0, 1.0))
 	env.fog_light_color = haze
-	env.volumetric_fog_albedo = haze.lightened(0.2)
-	env.volumetric_fog_ambient_inject = lerpf(0.25, 0.8, dusk)
-	sea_mat.set_shader_parameter("scatter_energy", lerpf(0.06, 1.0, clampf((e + 6.0) / 17.0, 0.0, 1.0)))
+	env.volumetric_fog_albedo = haze.lightened(0.15)
+	env.volumetric_fog_ambient_inject = lerpf(0.2, 0.6, dusk)
+	sea_mat.set_shader_parameter("scatter_energy", lerpf(0.06, 0.8, clampf((e + 6.0) / 17.0, 0.0, 1.0)))
 	sea_mat.set_shader_parameter("uw_light", 0.8 * _smooth(1.0, -6.0, e))
+	sea_mat.set_shader_parameter("sun_dir_w", sv)
+	sea_mat.set_shader_parameter("haze_color", haze)
 	# lantaarns gaan aan rond de schemering
 	var lan := clampf((3.0 - e) / 10.0, 0.0, 1.0)
 	_set_lanterns(lan)
-	table_spot.light_energy = lerpf(5.0, 6.5, dusk)
+	# de tafellamp brandt altijd, maar telt pas echt als het buiten donkerder wordt
+	table_spot.light_energy = lerpf(3.2, 5.0, dusk)
+	lamp_glow.emission_energy_multiplier = lerpf(1.6, 3.5, dusk)
+	table_fill.light_energy = lerpf(0.45, 0.6, dusk)
 
 ## HDRI-overvloeiing en kleuring per zonshoogte (graden).
 func _apply_sky(e: float) -> void:
@@ -386,16 +482,16 @@ func _apply_sky(e: float) -> void:
 	sky_mat.set_shader_parameter("weights", w)
 	var dark := lerpf(1.0, 0.07, _smooth(-6.0, -16.0, e))
 	sky_mat.set_shader_parameter("gains", Vector3(0.4, 0.34, 0.45 * dark))
-	sky_mat.set_shader_parameter("tint_a", Color(1.12, 0.94, 0.78))
-	sky_mat.set_shader_parameter("tint_b", Color(1.18, 0.86, 0.74).lerp(Color(0.78, 0.8, 1.08), _smooth(0.0, -6.0, e)))
+	sky_mat.set_shader_parameter("tint_a", Color(1.0, 0.97, 0.94))
+	sky_mat.set_shader_parameter("tint_b", Color(1.06, 0.93, 0.88).lerp(Color(0.78, 0.8, 1.08), _smooth(0.0, -6.0, e)))
 	sky_mat.set_shader_parameter("tint_c", Color(0.6, 0.64, 1.0).lerp(Color(0.4, 0.5, 1.0), _smooth(-8.0, -16.0, e)))
-	sky_mat.set_shader_parameter("saturation", lerpf(1.25, 1.1, bc))
-	var sc := Color(1.0, 0.78, 0.5).lerp(Color(1.0, 0.45, 0.16), _smooth(9.0, 0.0, e))
-	sky_mat.set_shader_parameter("sun_color", sc * 1.4)
+	sky_mat.set_shader_parameter("saturation", lerpf(0.92, 1.02, ab) * lerpf(1.0, 1.05, bc))
+	var sc := Color(1.0, 0.86, 0.66).lerp(Color(1.0, 0.56, 0.28), _smooth(9.0, 0.0, e))
+	sky_mat.set_shader_parameter("sun_color", sc * 1.15)
 	sky_mat.set_shader_parameter("sun_disc", _smooth(-2.0, 0.5, e))
-	var haze := Color(1.0, 0.62, 0.34).lerp(Color(0.95, 0.42, 0.3), _smooth(4.0, -3.0, e)).lerp(Color(0.25, 0.22, 0.42), _smooth(-4.0, -14.0, e))
+	var haze := Color(0.92, 0.80, 0.68).lerp(Color(0.92, 0.6, 0.45), _smooth(4.0, -3.0, e)).lerp(Color(0.25, 0.22, 0.42), _smooth(-4.0, -14.0, e))
 	sky_mat.set_shader_parameter("haze_color", haze)
-	sky_mat.set_shader_parameter("haze_amount", lerpf(0.35, 0.12, _smooth(-4.0, -14.0, e)) * lerpf(0.6, 1.0, _smooth(10.0, 2.0, e)))
+	sky_mat.set_shader_parameter("haze_amount", lerpf(0.3, 0.12, _smooth(-4.0, -14.0, e)) * lerpf(0.6, 1.0, _smooth(10.0, 2.0, e)))
 	sky_mat.set_shader_parameter("night", _smooth(-7.0, -15.0, e))
 
 static func _smooth(a: float, b: float, x: float) -> float:
@@ -419,6 +515,7 @@ func _process(delta: float) -> void:
 	if seascape != null:
 		seascape.tick(_clock, delta)
 	_sway(delta)
+	_update_seat_light(delta)
 
 func _sway(_delta: float) -> void:
 	if not sway_on:
