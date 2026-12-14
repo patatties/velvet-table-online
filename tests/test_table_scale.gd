@@ -44,3 +44,38 @@ func test_stapels_zien_eruit_als_echte_stapels() -> void:
 	for pair in ChipStack.display_breakdown(965):
 		n += pair[1]
 	assert_true(n >= 20, "965 = minstens 20 fiches (%d)" % n)
+
+func test_stapels_groeien_met_het_bedrag() -> void:
+	var prev := 0
+	for v in [35, 350, 1000, 5000, 20000, 100000]:
+		var n := 0
+		for pair in ChipStack.display_breakdown(v):
+			n += pair[1]
+		assert_true(n > prev, "%d: meer fiches dan een kleiner bedrag (%d <= %d)" % [v, n, prev])
+		prev = n
+
+func test_tafel_en_stoelen_per_aantal_spelers() -> void:
+	var TableView = load("res://game/table_view.gd")
+	var last := 0.0
+	for n in range(2, 7):
+		var sz: Vector2 = Dims.table_size(n)
+		assert_true(sz.x >= last, "tafel groeit mee met het aantal spelers (%d)" % n)
+		last = sz.x
+		var v = TableView.new()
+		v.A = sz.x
+		v.B = sz.y
+		var th: Array = v.seat_thetas(n)
+		assert_eq(th.size(), n, "%d stoelen" % n)
+		assert_true(absf(th[0]) < 0.001, "stoel 0 midden op de lange zijde")
+		# gelijke afstanden tussen buren (geen gaten): gelijke boog langs de omtrek; de koorden (rechte afstanden) verschillen hooguit 25%
+		var dmin := 99.0
+		var dmax := 0.0
+		for i in n:
+			var pa := Vector3((v.A + Dims.SEAT_RIM) * sin(th[i]), 0, (v.B + Dims.SEAT_RIM) * cos(th[i]))
+			var pb := Vector3((v.A + Dims.SEAT_RIM) * sin(th[(i + 1) % n]), 0, (v.B + Dims.SEAT_RIM) * cos(th[(i + 1) % n]))
+			var d := pa.distance_to(pb)
+			dmin = minf(dmin, d)
+			dmax = maxf(dmax, d)
+		if n >= 3:
+			assert_true(dmax <= dmin * 1.25, "%d spelers: stoelen gelijk verdeeld (%.2f - %.2f m)" % [n, dmin, dmax])
+		v.free()

@@ -132,12 +132,16 @@ static func c_origin(c: Control, flipped: float) -> Vector2:
 	return _cell_origin + Vector2(CW, CH) * flipped
 
 static func _corner(c: Control, label: String, suit: int, col: Color) -> void:
+	# grote, vette hoekindex (jumbo-index): op tafel ligt de kaart plat en zie je hem schuin, dus de index moet
+	# veel groter en dikker zijn dan op een gewone kaart (anders onleesbaar vanuit de stoel)
 	var font := Mats.serif_bold()
-	var fs := 74 if label.length() == 1 else 60
+	var fs := 100 if label.length() == 1 else 76
 	var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var cx := 44.0
-	c.draw_string(font, Vector2(cx - w * 0.5, 82), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
-	_suit(c, suit, Vector2(cx, 118), 17.0, col, false)
+	var cx := 47.0
+	var at := Vector2(cx - w * 0.5, 100)
+	c.draw_string_outline(font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, col)
+	c.draw_string(font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	_suit(c, suit, Vector2(cx, 140), 25.0, col, false)
 
 static func _pips(c: Control, rank: int, suit: int, col: Color) -> void:
 	var layouts := {
@@ -151,11 +155,11 @@ static func _pips(c: Control, rank: int, suit: int, col: Color) -> void:
 		9: [[0, 0.0], [1, 0.0], [0, 0.333], [1, 0.333], [0.5, 0.5], [0, 0.667], [1, 0.667], [0, 1.0], [1, 1.0]],
 		10: [[0, 0.0], [1, 0.0], [0.5, 0.167], [0, 0.333], [1, 0.333], [0, 0.667], [1, 0.667], [0.5, 0.833], [0, 1.0], [1, 1.0]],
 	}
-	var area := Rect2(80, 66, CW - 160, CH - 132)
+	var area := Rect2(96, 70, CW - 192, CH - 140)   # iets naar binnen: ruimte voor de grote hoekindex
 	for p in layouts[rank]:
 		var pos := Vector2(area.position.x + float(p[0]) * area.size.x, area.position.y + float(p[1]) * area.size.y)
 		var flip: bool = p[1] > 0.5
-		_suit(c, suit, pos, 29.0, col, flip)
+		_suit(c, suit, pos, 27.0, col, flip)
 
 static func _ace(c: Control, suit: int, col: Color) -> void:
 	var ctr := Vector2(CW * 0.5, CH * 0.5)
@@ -168,7 +172,7 @@ static func _ace(c: Control, suit: int, col: Color) -> void:
 		_diamond(c, p, 5.0, GOLD)
 
 static func _court(c: Control, rank: int, suit: int, col: Color) -> void:
-	var box := Rect2(70, 64, CW - 140, CH - 128)
+	var box := Rect2(84, 64, CW - 168, CH - 128)
 	_rr(c, box, col.lerp(PAPER, 0.93), 10, GOLD, 4)
 	_rr(c, box.grow(-9), Color(0, 0, 0, 0), 6, col.lerp(PAPER, 0.35), 1)
 	# diagonale scheiding in twee tinten

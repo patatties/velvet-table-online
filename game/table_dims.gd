@@ -25,3 +25,13 @@ const CHIP_H := 0.0034
 
 static func rail_top() -> float:
 	return RAIL_Y + RAIL_FLAT * RAIL_R
+
+## Tafelmaat (halve lengte A, halve diepte B tot de middellijn van de rand) voor `players` spelers.
+## Vijf of zes spelers: de echte 6-max-tafel hierboven. Minder spelers: een kleinere ovale tafel, zodat er geen grote
+## gaten tussen de stoelen vallen (echte heads-up-/4-handed-tafels zijn ook kleiner).
+static func table_size(players: int) -> Vector2:
+	match clampi(players, 1, 6):
+		1, 2: return Vector2(0.74, 0.47)     # 1,60 x 1,06 m
+		3: return Vector2(0.84, 0.50)        # 1,80 x 1,12 m
+		4: return Vector2(0.95, 0.52)        # 2,02 x 1,16 m
+		_: return Vector2(A, B)              # 2,30 x 1,20 m

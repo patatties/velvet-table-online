@@ -1,22 +1,40 @@
 extends Node3D
 ## Een speelkaart als twee dunne quads (voor- en achterkant) met het gedeelde kaartmateriaal (atlas).
 ## rotation.z = PI betekent gesloten (voorkant naar beneden).
+## Met een zachte contactschaduw op het vilt zolang de kaart (bijna) op tafel ligt (ouder = scheepsruimte).
 
 const CardArt = preload("card_art.gd")
+const Dims = preload("table_dims.gd")
 
-const SIZE := preload("table_dims.gd").CARD_SIZE   # 63 x 88 mm
+const SIZE := Dims.CARD_SIZE   # 63 x 88 mm
+const SHADOW_GROW := 1.16      # schaduw iets groter dan de kaart (zachte rand)
+const SHADOW_LIFT := 0.035     # hoger dan dit boven het vilt: geen schaduw meer
 
 static var _mesh: QuadMesh = null
+static var _shadow_mesh: QuadMesh = null
+static var _shadow_mat: ShaderMaterial = null
 
 var card := -1
+var table_shadow := true     # uit voor kaarten die niet direct in de scheepsruimte liggen (bv. bovenop de dealerstapel)
 var _front: MeshInstance3D
 var _back: MeshInstance3D
+var _shadow: MeshInstance3D
 
 static func _get_mesh() -> QuadMesh:
 	if _mesh == null:
 		_mesh = QuadMesh.new()
 		_mesh.size = SIZE
 	return _mesh
+
+static func _get_shadow() -> Array:
+	if _shadow_mesh == null:
+		_shadow_mesh = QuadMesh.new()
+		_shadow_mesh.size = SIZE * SHADOW_GROW
+		_shadow_mesh.orientation = PlaneMesh.FACE_Y
+		_shadow_mat = ShaderMaterial.new()
+		_shadow_mat.shader = load("res://game/shaders/card_shadow.gdshader")
+		_shadow_mat.set_shader_parameter("aspect", SIZE.y / SIZE.x)
+	return [_shadow_mesh, _shadow_mat]
 
 func _init() -> void:
 	var mat := CardArt.material()
@@ -34,6 +52,25 @@ func _init() -> void:
 	_back.set_instance_shader_parameter("cell", CardArt.back_cell())
 	_back.scale.x = -1.0   # achterkant spiegelen zodat het ontwerp goed staat
 	add_child(_back)
+	var sh := _get_shadow()
+	_shadow = MeshInstance3D.new()
+	_shadow.mesh = sh[0]
+	_shadow.material_override = sh[1]
+	_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_shadow.top_level = true
+	_shadow.visible = false
+	add_child(_shadow)
+
+func _process(_delta: float) -> void:
+	var p := get_parent() as Node3D
+	var h := position.y - Dims.TOP_Y
+	var on := table_shadow and p != null and is_visible_in_tree() and h < SHADOW_LIFT
+	_shadow.visible = on
+	if not on:
+		return
+	var b := Basis(Vector3.UP, rotation.y).scaled(scale)
+	_shadow.global_transform = p.global_transform * Transform3D(b, Vector3(position.x, Dims.TOP_Y + 0.0006, position.z))
+	_shadow.set_instance_shader_parameter("fade", clampf(1.0 - h / SHADOW_LIFT, 0.0, 1.0))
 
 func set_card(c: int) -> void:
 	card = c
