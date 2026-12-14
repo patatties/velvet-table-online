@@ -21,6 +21,7 @@ Materialen (textures/, 2k)
   leather_white            Leather White                Rob Tuytel                       https://polyhaven.com/a/leather_white
   rough_linen              Rough Linen                  colormass, Rico Cilliers         https://polyhaven.com/a/rough_linen
   velour_velvet            Velour Velvet                colormass, Rico Cilliers         https://polyhaven.com/a/velour_velvet
+  caban                    Caban (pokervilt: diff + nor_gl) colormass, Rico Cilliers       https://polyhaven.com/a/caban
 
 Modellen (models/)
   Ottoman_01               Ottoman 01                   Caspian Fortune                  https://polyhaven.com/a/Ottoman_01
