@@ -1,0 +1,638 @@
+extends RefCounted
+## Host-autoritatieve pokertafel over het netwerk. De host draait PokerTable/PokerHand en de bots;
+## clients sturen alleen intenties (actie + bedrag + volgnummer). Alles wordt hier gevalideerd.
+## Elke speler krijgt een eigen view: nooit gatkaarten van anderen, behalve bij de showdown.
+## Geen SceneTree nodig: roep tick(delta) regelmatig aan (NetSession doet dat; tests draaien het zelf).
+## De speler op de host-pc is een gewone NetClient die via attach_local() zonder netwerk verbonden is.
+
+const Protocol = preload("protocol.gd")
+const PokerTable = preload("res://core/poker_table.gd")
+const Bot = preload("res://core/bot.gd")
+const CryptoRng = preload("res://core/crypto_rng.gd")
+
+signal log_line(text: String)
+signal lobby_changed
+signal session_finished(summary: Dictionary)
+
+enum State { LOBBY, PLAYING, FINISHED, CLOSED }
+
+const LOCAL_PEER := 1
+const BOT_NAMES := ["Marlène", "Victor", "Isa", "Bruno", "Dolores", "Casper"]
+const HELLO_TIMEOUT := 5.0
+const RATE_WINDOW := 1.0
+const RATE_MAX := 30          # berichten per seconde per peer; daarboven: verbinding verbroken
+const INVALID_MAX := 20       # ongeldige berichten per peer; daarboven: verbinding verbroken
+
+var transport = null
+var state := State.LOBBY
+var table_name := "Velvet Table"
+var max_players := 6
+var small_blind := 5
+var big_blind := 10
+var start_stack := 1000
+var num_bots := 0
+var turn_time := 30.0
+var reconnect_time := 60.0
+var hand_pause := 3.0
+var speed := 1.0
+var max_hands := 0
+var rng_seed := -1
+var version := ""
+var record := false            # tests: bewaar per hand alle gatkaarten in history
+
+var meta: Array = []           # per stoel: {kind, name, peer, token, conn, dc_at, last_seq, leaving}
+var table
+var hand
+var bots := {}
+var hands_played := 0
+var expected_total := 0
+var chip_violations := 0
+var history := {}              # hand_no -> {stoel: [k1, k2]}
+var summary := {}
+var clock := 0.0
+var lobby_id := ""
+
+var _wait := 0.0
+var _log_idx := 0
+var _turn_key := ""
+var _turn_deadline := 0.0
+var _peer_seat := {}           # peer -> stoel
+var _pending := {}             # peer -> moment van verbinden (wacht op hello)
+var _kick := {}                # peer -> moment van verbreken
+var _rate := {}                # peer -> [venster-start, aantal]
+var _invalid := {}             # peer -> aantal ongeldige berichten
+var _local_client = null
+var _local_inbox: Array = []
+var _ui_rng := RandomNumberGenerator.new()
+var _close_at := -1.0
+
+# ------------------------------------------------------------------ openen / sluiten
+
+## Opent de tafel (wachtkamer). transport mag null zijn (alleen lokale speler + bots).
+## Geeft "" terug bij succes, anders een foutmelding.
+func open(p_transport) -> String:
+	meta = []
+	for i in clampi(max_players, 2, Protocol.MAX_SEATS):
+		meta.append(_empty_meta())
+	max_players = meta.size()
+	if rng_seed >= 0:
+		_ui_rng.seed = rng_seed + 7
+	else:
+		_ui_rng.randomize()
+	transport = p_transport
+	if transport != null:
+		transport.peer_connected.connect(_on_peer_connected)
+		transport.peer_disconnected.connect(_on_peer_disconnected)
+		transport.message_received.connect(_on_message)
+		lobby_id = transport.host_lobby(_lobby_info())
+		if lobby_id == "":
+			var why: String = transport.get("last_error") if transport.get("last_error") != null else ""
+			return why if why != "" else "Kan de tafel niet openen"
+	state = State.LOBBY
+	_log("tafel '%s' geopend (%s), max %d spelers" % [table_name, lobby_id, max_players])
+	return ""
+
+func _empty_meta() -> Dictionary:
+	return {"kind": "empty", "name": "", "peer": 0, "token": "", "conn": false, "dc_at": 0.0, "last_seq": 0, "leaving": false}
+
+## Koppelt de speler op deze pc (NetClient) zonder netwerk.
+func attach_local(client) -> void:
+	_local_client = client
+
+func local_send(data: PackedByteArray) -> void:
+	_local_inbox.append(data)
+
+## Tafel sluiten: iedereen krijgt een duidelijke melding. De verbindingen blijven nog `linger` seconden
+## open (tick blijft pollen), zodat het "closed"-bericht echt aankomt.
+func close(reason := "De host heeft de tafel gesloten.", linger := 0.4) -> void:
+	if state == State.CLOSED:
+		return
+	_to_all({"t": "closed", "reason": reason.left(200)})
+	state = State.CLOSED
+	_close_at = clock + linger
+	if linger <= 0.0:
+		_finish_close()
+	_log("tafel gesloten: " + reason)
+
+func _finish_close() -> void:
+	_close_at = -1.0
+	if transport != null:
+		transport.leave_lobby()
+
+func is_closing() -> bool:
+	return state == State.CLOSED and _close_at >= 0.0
+
+# ------------------------------------------------------------------ instellingen en start
+
+func set_settings(p_stack: int, p_bots: int) -> void:
+	if state != State.LOBBY:
+		return
+	start_stack = maxi(100, p_stack)
+	var bb := maxi(10, int(round(start_stack / 100.0 / 5.0)) * 5)
+	big_blind = bb
+	small_blind = maxi(5, bb / 2)
+	num_bots = clampi(p_bots, 0, max_players - human_count())
+	_broadcast_lobby()
+
+func human_count() -> int:
+	var k := 0
+	for m in meta:
+		if m["kind"] == "human":
+			k += 1
+	return k
+
+func can_start() -> bool:
+	return state == State.LOBBY and human_count() + mini(num_bots, max_players - human_count()) >= 2
+
+func start_game() -> bool:
+	if not can_start():
+		return false
+	var rng
+	if rng_seed >= 0:
+		rng = RandomNumberGenerator.new()
+		rng.seed = rng_seed
+	else:
+		rng = CryptoRng.new()
+	table = PokerTable.new(rng, small_blind, big_blind)
+	var names := BOT_NAMES.duplicate()
+	if rng_seed < 0:
+		names.shuffle()
+	var bots_left := mini(num_bots, max_players - human_count())
+	for i in meta.size():
+		var m: Dictionary = meta[i]
+		if m["kind"] == "empty" and bots_left > 0:
+			bots_left -= 1
+			m["kind"] = "bot"
+			m["name"] = _unique_name(names[bots.size() % names.size()])
+			m["conn"] = true
+			var r := RandomNumberGenerator.new()
+			r.seed = (rng_seed * 31 + i) if rng_seed >= 0 else randi()
+			bots[i] = Bot.new(bots.size() % 3, r)
+		var occupied: bool = m["kind"] != "empty"
+		table.add_seat(m["name"], start_stack if occupied else 0)
+	expected_total = table.total_chips()
+	state = State.PLAYING
+	hands_played = 0
+	_wait = 0.5
+	for p in _peer_seat:
+		_send(p, _state_for(_peer_seat[p]))
+	_broadcast_lobby()
+	_log("spel gestart: %d spelers, blinds %d/%d, stack %d" % [table.players_with_chips(), small_blind, big_blind, start_stack])
+	return true
+
+func _unique_name(want: String) -> String:
+	var name := want
+	var k := 2
+	while _name_taken(name):
+		name = "%s %d" % [want, k]
+		k += 1
+	return name
+
+func _name_taken(name: String) -> bool:
+	for m in meta:
+		if m["kind"] != "empty" and m["name"] == name:
+			return true
+	return false
+
+# ------------------------------------------------------------------ tick
+
+func tick(delta: float) -> void:
+	clock += delta
+	if transport != null and (state != State.CLOSED or _close_at >= 0.0):
+		transport.poll(delta)
+	if _close_at >= 0.0 and clock >= _close_at:
+		_finish_close()
+	while not _local_inbox.is_empty():
+		_on_message(LOCAL_PEER, Protocol.decode(_local_inbox.pop_front(), Protocol.MAX_FROM_CLIENT))
+	_housekeeping()
+	if state != State.PLAYING:
+		return
+	if _wait > 0.0:
+		_wait -= delta * speed
+		if _wait > 0.0:
+			return
+	_step()
+
+func _housekeeping() -> void:
+	for p in _pending.keys():
+		if clock - _pending[p] > HELLO_TIMEOUT:
+			_pending.erase(p)
+			_drop(p)
+	for p in _kick.keys():
+		if clock >= _kick[p]:
+			_kick.erase(p)
+			_drop(p)
+	if state == State.PLAYING:
+		for i in meta.size():
+			var m: Dictionary = meta[i]
+			if m["kind"] == "human" and not m["conn"] and not m["leaving"] and clock - m["dc_at"] > reconnect_time:
+				m["leaving"] = true
+				_info("%s is niet teruggekomen en verlaat de tafel na deze hand." % m["name"])
+				if hand == null or hand.is_over():
+					_remove_leavers()
+
+func _drop(p: int) -> void:
+	if transport != null and p != LOCAL_PEER:
+		transport.disconnect_peer(p)
+
+# ------------------------------------------------------------------ verbindingen
+
+func _on_peer_connected(p: int) -> void:
+	_pending[p] = clock
+
+func _on_peer_disconnected(p: int) -> void:
+	_pending.erase(p)
+	_rate.erase(p)
+	_invalid.erase(p)
+	_kick.erase(p)
+	if not _peer_seat.has(p):
+		return
+	var seat: int = _peer_seat[p]
+	_peer_seat.erase(p)
+	var m: Dictionary = meta[seat]
+	if m["peer"] != p:
+		return
+	if state == State.LOBBY:
+		_info("%s heeft de wachtkamer verlaten." % m["name"])
+		meta[seat] = _empty_meta()
+	else:
+		m["conn"] = false
+		m["dc_at"] = clock
+		m["peer"] = 0
+		_info("%s heeft de verbinding verloren (%d s om terug te komen)." % [m["name"], int(reconnect_time)])
+	_broadcast_lobby()
+
+func _on_message(p: int, raw: Dictionary) -> void:
+	if state == State.CLOSED:
+		return
+	if not _rate_ok(p):
+		return
+	var msg := Protocol.validate(raw, false)
+	if msg.is_empty():
+		_invalid[p] = _invalid.get(p, 0) + 1
+		if _invalid[p] > INVALID_MAX:
+			_log("peer %d stuurt rommel; verbinding verbroken" % p)
+			_drop(p)
+		return
+	match msg["t"]:
+		"hello": _on_hello(p, msg)
+		"action": _on_action(p, msg)
+		"chat": _on_chat(p, msg)
+		"bye": _on_bye(p)
+
+func _rate_ok(p: int) -> bool:
+	if p == LOCAL_PEER:
+		return true
+	var r: Array = _rate.get(p, [clock, 0])
+	if clock - r[0] > RATE_WINDOW:
+		r = [clock, 0]
+	r[1] += 1
+	_rate[p] = r
+	if r[1] > RATE_MAX:
+		if r[1] == RATE_MAX + 1:
+			_log("peer %d stuurt te veel berichten; verbinding verbroken" % p)
+			_drop(p)
+		return false
+	return true
+
+func _reject(p: int, code: String, reason: String) -> void:
+	_send(p, {"t": "reject", "code": code, "reason": reason})
+	_pending.erase(p)
+	_kick[p] = clock + 0.5
+
+func _on_hello(p: int, msg: Dictionary) -> void:
+	if _peer_seat.has(p):
+		return
+	if msg["game"] != Protocol.GAME_ID:
+		_reject(p, "game", "Dit is geen Velvet Table-tafel.")
+		return
+	if msg["proto"] != Protocol.PROTO:
+		_reject(p, "proto", "Andere versie: de host gebruikt protocol %d, jij %d. Werk Velvet Table bij." % [Protocol.PROTO, msg["proto"]])
+		return
+	if state == State.FINISHED or state == State.CLOSED:
+		_reject(p, "closed", "Deze tafel is afgelopen.")
+		return
+	var token: String = msg.get("token", "")
+	var seat := -1
+	var back := false
+	if token != "":
+		for i in meta.size():
+			if meta[i]["kind"] == "human" and meta[i]["token"] == token:
+				seat = i
+				back = true
+	if seat >= 0 and meta[seat]["conn"] and meta[seat]["peer"] != p:
+		# oude verbinding van dezelfde speler: die vervalt
+		var old: int = meta[seat]["peer"]
+		_peer_seat.erase(old)
+		_drop(old)
+	if seat < 0:
+		for i in meta.size():
+			if meta[i]["kind"] == "empty":
+				seat = i
+				break
+		if seat < 0:
+			_reject(p, "full", "De tafel is vol.")
+			return
+		var m := _empty_meta()
+		m["kind"] = "human"
+		m["name"] = _unique_name(Protocol.clean_name(msg["name"]))
+		m["token"] = Crypto.new().generate_random_bytes(16).hex_encode()
+		meta[seat] = m
+		if state == State.PLAYING:
+			# meedoen tussen handen: de stoel krijgt een startstack en speelt vanaf de volgende hand mee
+			table.seats[seat].name = m["name"]
+			table.seats[seat].stack = start_stack
+			expected_total += start_stack
+	var mm: Dictionary = meta[seat]
+	_pending.erase(p)
+	_peer_seat[p] = seat
+	mm["peer"] = p
+	mm["conn"] = true
+	mm["leaving"] = false
+	mm["last_seq"] = 0 if not back else mm["last_seq"]
+	_send(p, {"t": "welcome", "proto": Protocol.PROTO, "seat": seat, "token": mm["token"], "table": table_name, "max": max_players})
+	if state == State.PLAYING:
+		_send(p, _state_for(seat))
+		if hand != null and not hand.is_over() and hand.current == seat:
+			_turn_key = ""      # beurt opnieuw aanbieden aan de teruggekeerde speler
+	_info(("%s is terug aan tafel." if back else "%s schuift aan.") % mm["name"])
+	_broadcast_lobby()
+
+func _on_bye(p: int) -> void:
+	if not _peer_seat.has(p):
+		return
+	var seat: int = _peer_seat[p]
+	if state == State.PLAYING:
+		meta[seat]["leaving"] = true
+	_on_peer_disconnected(p)
+	_drop(p)
+
+func _on_chat(p: int, msg: Dictionary) -> void:
+	if not _peer_seat.has(p):
+		return
+	var text := Protocol.clean_text(msg["text"], Protocol.MAX_CHAT)
+	if text == "":
+		return
+	var seat: int = _peer_seat[p]
+	_to_all({"t": "chat", "s": seat, "name": meta[seat]["name"], "text": text})
+
+func _on_action(p: int, msg: Dictionary) -> void:
+	if not _peer_seat.has(p):
+		return
+	var seat: int = _peer_seat[p]
+	var m: Dictionary = meta[seat]
+	if msg["seq"] <= m["last_seq"]:
+		return          # dubbel of oud
+	m["last_seq"] = msg["seq"]
+	if state != State.PLAYING or hand == null or hand.is_over() or hand.current != seat or _turn_key != _key(seat):
+		_send(p, {"t": "nack", "seq": msg["seq"], "reason": "Je bent niet aan de beurt."})
+		return
+	var choice := {"action": msg["a"], "amount": msg.get("n", 0)}
+	if not Protocol.ACTIONS.has(msg["a"]) or not _legal(seat, choice):
+		_send(p, {"t": "nack", "seq": msg["seq"], "reason": "Die actie kan nu niet."})
+		return
+	_apply(seat, choice)
+
+# ------------------------------------------------------------------ spelverloop
+
+func _key(seat: int) -> String:
+	return "%d:%d:%d" % [hands_played, seat, hand.action_log.size()]
+
+func _step() -> void:
+	if hand == null or hand.is_over():
+		_start_hand()
+		return
+	var i: int = hand.current
+	var m: Dictionary = meta[i]
+	var key := _key(i)
+	if _turn_key != key:
+		_turn_key = key
+		_turn_deadline = clock + turn_time
+		_send_turn(i)
+		if m["kind"] == "bot":
+			_wait = _ui_rng.randf_range(0.7, 1.8)
+		return
+	if m["kind"] == "bot":
+		var choice: Dictionary = bots[i].decide(hand, i)
+		_apply(i, choice)
+	elif not m["conn"] or m["kind"] != "human":
+		_auto(i, false)
+	elif clock >= _turn_deadline:
+		_auto(i, true)
+
+func _auto(i: int, timeout: bool) -> void:
+	var can_check: bool = hand.legal_actions(i)["can_check"]
+	var fold: bool = meta[i]["leaving"] or not can_check
+	if timeout:
+		_info("Tijd om voor %s: automatisch %s." % [meta[i]["name"], "fold" if fold else "check"])
+	_apply(i, {"action": "fold" if fold else "check"})
+
+func _legal(i: int, choice: Dictionary) -> bool:
+	var lg: Dictionary = hand.legal_actions(i)
+	var amount: int = choice.get("amount", 0)
+	match choice.get("action", ""):
+		"fold": return true
+		"check": return lg["can_check"]
+		"call": return lg["can_call"]
+		"allin": return lg["can_raise"] or lg["can_call"]
+		"bet", "raise":
+			return lg["can_raise"] and choice["action"] == lg["kind"] \
+				and amount >= lg["min_raise_to"] and amount <= lg["max_raise_to"]
+	return false
+
+func _apply(i: int, choice: Dictionary) -> void:
+	if not _legal(i, choice):
+		choice = {"action": "check" if hand.legal_actions(i)["can_check"] else "fold"}
+	if not hand.act(i, choice.get("action", "fold"), choice.get("amount", 0)):
+		if not hand.act(i, "check"):
+			hand.act(i, "fold")
+	_turn_key = ""
+	_flush_events()
+
+func _send_turn(i: int) -> void:
+	var ms := int(turn_time * 1000.0) if meta[i]["kind"] == "human" else 0
+	for p in _peer_seat:
+		var msg := {"t": "turn", "s": i, "ms": ms}
+		if _peer_seat[p] == i:
+			msg["legal"] = hand.legal_actions(i)
+			msg["cur_bet"] = hand.current_bet
+			msg["last_raise"] = hand.last_raise
+		_send(p, msg)
+
+func _start_hand() -> void:
+	_remove_leavers()
+	if max_hands > 0 and hands_played >= max_hands:
+		_end("klaar")
+		return
+	if table.players_with_chips() < 2:
+		_end("winnaar")
+		return
+	hand = table.begin_hand()
+	if hand == null:
+		_end("winnaar")
+		return
+	hands_played += 1
+	_log_idx = 0
+	_turn_key = ""
+	var in_hand: Array = []
+	var names: Array = []
+	for s in table.seats:
+		in_hand.append(1 if s.in_hand else 0)
+		names.append(s.name)
+	if record:
+		var holes := {}
+		for i in table.seats.size():
+			holes[i] = table.seats[i].hole.duplicate()
+		history[hands_played] = holes
+	for p in _peer_seat:
+		_send(p, _hand_msg(_peer_seat[p], in_hand, names))
+	_log("hand %d: knop=%d stacks=%s" % [hands_played, hand.button, str(hand.start_stacks)])
+	_wait = Protocol.PACE_HAND_START
+	_flush_events()
+
+## Het start-bericht van een hand voor één stoel: alleen de eigen gatkaarten.
+func _hand_msg(seat: int, in_hand: Array, names: Array) -> Dictionary:
+	var hole: Array = []
+	if seat >= 0 and seat < table.seats.size() and table.seats[seat].in_hand:
+		hole = table.seats[seat].hole.duplicate()
+	return {"t": "hand", "no": hands_played, "button": hand.button, "stacks": hand.start_stacks.duplicate(),
+		"in_hand": in_hand, "names": names, "hole": hole}
+
+func _flush_events() -> void:
+	while _log_idx < hand.action_log.size():
+		var e: Dictionary = hand.action_log[_log_idx]
+		_log_idx += 1
+		var t: String = e["t"]
+		if Protocol.ENTRY_KINDS.has(t):
+			var msg := {"t": "act", "s": e["seat"], "a": t, "n": int(e.get("amount", 0))}
+			if e.has("to"):
+				msg["to"] = e["to"]
+			_to_all(msg)
+			_wait += Protocol.PACE_ACTION
+		elif t == "street":
+			_to_all({"t": "board", "ph": e["phase"], "c": e["cards"].duplicate()})
+			_wait += Protocol.PACE_SWEEP + (Protocol.PACE_FLOP if e["cards"].size() == 3 else Protocol.PACE_STREET)
+	if hand.is_over():
+		_finish_hand()
+
+func _finish_hand() -> void:
+	var res: Dictionary = hand.result
+	_wait += Protocol.PACE_SWEEP
+	if res.get("showdown", false):
+		var shown: Array = []
+		for i in table.seats.size():
+			if table.seats[i].active():
+				shown.append({"s": i, "c": table.seats[i].hole.duplicate(), "d": str(res["descriptions"].get(i, "")).left(40)})
+		_to_all({"t": "show", "hands": shown})
+		_wait += Protocol.PACE_SHOWDOWN
+	var desc: Array = []
+	for i in table.seats.size():
+		desc.append(str(res["descriptions"].get(i, "")).left(40))
+	_to_all({"t": "result", "payouts": res["payouts"].duplicate(), "stacks": _stacks(), "board": hand.board.duplicate(),
+		"showdown": res.get("showdown", false), "desc": desc})
+	if table.total_chips() != expected_total:
+		chip_violations += 1
+		push_error("NetHost: fiches kloppen niet: %d, verwacht %d" % [table.total_chips(), expected_total])
+	_wait += hand_pause
+	_log("hand %d klaar: payouts=%s stacks=%s" % [hands_played, str(res["payouts"]), str(_stacks())])
+
+func _remove_leavers() -> void:
+	var changed := false
+	for i in meta.size():
+		var m: Dictionary = meta[i]
+		if m["kind"] == "human" and not m["conn"] and (m["leaving"] or clock - m["dc_at"] > reconnect_time):
+			if table != null:
+				expected_total -= table.seats[i].stack      # de fiches gaan met de speler mee
+				table.seats[i].stack = 0
+				table.seats[i].name = ""
+			_info("%s heeft de tafel verlaten." % m["name"])
+			meta[i] = _empty_meta()
+			changed = true
+	if changed:
+		_broadcast_lobby()
+
+func _end(reason: String) -> void:
+	state = State.FINISHED
+	var stacks := _stacks()
+	var total: int = table.total_chips()
+	summary = {"hands": hands_played, "total": total, "expected": expected_total, "violations": chip_violations,
+		"reason": reason, "stacks": stacks, "ok": total == expected_total and chip_violations == 0}
+	_to_all({"t": "end", "reason": reason, "hands": hands_played, "stacks": stacks})
+	_broadcast_lobby()
+	_log("SESSIE KLAAR (host): %s" % JSON.stringify(summary))
+	session_finished.emit(summary)
+
+## Alle fiches aan tafel: stacks plus wat er in een lopende hand in de pot zit.
+func chips_on_table() -> int:
+	var t: int = table.total_chips()
+	if hand != null and not hand.is_over():
+		t += hand.pot_total()
+	return t
+
+func _stacks() -> Array:
+	var out: Array = []
+	for s in table.seats:
+		out.append(s.stack)
+	return out
+
+## Volledige toestand voor één stoel (bij start, meedoen en terugkomen). Alleen de eigen gatkaarten.
+func _state_for(seat: int) -> Dictionary:
+	var active: bool = hand != null and not hand.is_over()
+	var ps: Array = []
+	for i in table.seats.size():
+		var s = table.seats[i]
+		ps.append({"name": s.name, "kind": meta[i]["kind"], "conn": meta[i]["conn"], "stack": s.stack,
+			"bet": s.bet if active else 0, "total": s.total if active else 0, "in_hand": active and s.in_hand,
+			"folded": active and s.folded, "all_in": active and s.all_in})
+	var hole: Array = []
+	if active and seat >= 0 and table.seats[seat].in_hand:
+		hole = table.seats[seat].hole.duplicate()
+	return {"t": "state", "you": seat, "hand_no": hands_played, "active": active,
+		"button": maxi(table.button, 0), "sb": small_blind, "bb": big_blind,
+		"board": hand.board.duplicate() if active else [], "hole": hole,
+		"current": hand.current if active else -1, "cur_bet": hand.current_bet if active else 0,
+		"last_raise": hand.last_raise if active else big_blind, "seats": ps}
+
+# ------------------------------------------------------------------ versturen
+
+func _send(p: int, msg: Dictionary) -> void:
+	if p == LOCAL_PEER and _local_client != null:
+		_local_client.receive_bytes(Protocol.encode(msg))
+	elif transport != null and p != LOCAL_PEER:
+		transport.send_message(p, msg)
+
+func _to_all(msg: Dictionary) -> void:
+	for p in _peer_seat:
+		_send(p, msg)
+
+func _info(text: String) -> void:
+	_log(text)
+	_to_all({"t": "info", "text": text.left(200)})
+
+func _log(text: String) -> void:
+	log_line.emit(text)
+
+func _lobby_info() -> Dictionary:
+	var players := 0
+	for m in meta:
+		if m["kind"] != "empty":
+			players += 1
+	return {"name": table_name, "game": Protocol.GAME_ID, "proto": Protocol.PROTO, "max_players": max_players,
+		"players": players, "sb": small_blind, "bb": big_blind, "ver": version, "started": state != State.LOBBY}
+
+func lobby_msg() -> Dictionary:
+	var players: Array = []
+	for i in meta.size():
+		var m: Dictionary = meta[i]
+		if m["kind"] == "empty":
+			continue
+		var st: int = table.seats[i].stack if table != null else start_stack
+		players.append({"seat": i, "name": m["name"], "kind": m["kind"], "conn": m["conn"], "stack": st})
+	return {"t": "lobby", "name": table_name, "max": max_players, "sb": small_blind, "bb": big_blind,
+		"stack": start_stack, "bots": num_bots, "started": state != State.LOBBY, "players": players}
+
+func _broadcast_lobby() -> void:
+	_to_all(lobby_msg())
+	if transport != null and state != State.CLOSED:
+		transport.update_lobby_info(_lobby_info())
+	lobby_changed.emit()
