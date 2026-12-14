@@ -618,11 +618,11 @@ func _process(delta: float) -> void:
 		var s := _shake * _shake
 		off += Vector3(sin(_shake_t * 31.0) * 0.006, sin(_shake_t * 23.0 + 1.0) * 0.005, 0.0) * s
 		rot.z += sin(_shake_t * 17.0) * 0.004 * s
-		camera.fov = fov_for_aspect() - 3.0 * sin(minf(_shake_t / 1.2, 1.0) * PI) * (1.0 if _shake_t < 1.2 else 0.0)
+		camera.fov = cam_fov() - 3.0 * sin(minf(_shake_t / 1.2, 1.0) * PI) * (1.0 if _shake_t < 1.2 else 0.0)
 	else:
 		_shake = 0.0
 		_shake_t = 0.0
-		camera.fov = fov_for_aspect()
+		camera.fov = cam_fov()
 	_dolly = cam_dolly() if _dolly < 0.0 else lerpf(_dolly, cam_dolly(), 1.0 - exp(-6.0 * delta))
 	off.z += _dolly
 	camera.transform = Transform3D(Basis.from_euler(rot), off)
@@ -1171,12 +1171,44 @@ func demo_gesture(kind: String) -> void:
 ## (CAM_MAX_HFOV); dan schuift de camera zo ver terug dat de overbuur even groot blijft als bij 16:9.
 const SEAT_CAM_DOLLY := 0.16
 func cam_dolly() -> float:
-	if overview or (cinema != null and cinema.active) or debug_pose != null:
+	if (cinema != null and cinema.active) or debug_pose != null:
 		return 0.0
 	var t := tan(deg_to_rad(SEAT_CAM_FOV) * 0.5)
 	var t2 := tan(deg_to_rad(fov_for_aspect()) * 0.5)
+	if overview:
+		return overview_frame().x
 	var dist := 2.0 * (B + SEAT_RIM) + SEAT_CAM_BACK     # ongeveer tot de overbuur
 	return SEAT_CAM_DOLLY + maxf(0.0, dist * (t / maxf(t2, 0.01) - 1.0))
+
+## Beeldhoek van de camera nu: in het overzicht zie overview_frame, anders fov_for_aspect.
+func cam_fov() -> float:
+	if overview and debug_pose == null and not (cinema != null and cinema.active):
+		return overview_frame().y
+	return fov_for_aspect()
+
+## Overzichtscamera op brede schermen (21:9, 32:9): de verticale beeldhoek wordt daar kleiner (CAM_MAX_HFOV), waardoor
+## de hoofden aan de overkant en de eigen stoel buiten beeld vielen. Net als de stoelcamera schuift hij dan terug
+## langs de kijkrichting tot de 16:9-hoogte weer past, maar nooit door het plafond van de hardtop. Wat dan nog
+## ontbreekt, komt uit een iets bredere beeldhoek (horizontaal tot OVERVIEW_MAX_HFOV). -> (terugschuif m, verticale fov)
+const OVERVIEW_MAX_HFOV := 116.0
+const OVERVIEW_CEIL_GAP := 0.3          # minimaal zoveel onder het plafond (Yacht.ROOF_Y) blijven
+func overview_frame() -> Vector2:
+	var base := fov_for_aspect()
+	var t := tan(deg_to_rad(SEAT_CAM_FOV) * 0.5)
+	var t2 := tan(deg_to_rad(base) * 0.5)
+	if t2 >= t - 0.0001:
+		return Vector2(0.0, base)
+	var d := OVERVIEW_POS.distance_to(OVERVIEW_TARGET)
+	var up := (OVERVIEW_POS - OVERVIEW_TARGET).normalized().y
+	var s_max := maxf(0.0, (Yacht.ROOF_Y - OVERVIEW_CEIL_GAP - OVERVIEW_POS.y) / maxf(up, 0.05))
+	var s := minf(d * (t / t2 - 1.0), s_max)
+	var tv := t * d / (d + s)                   # wat er na het terugschuiven nog nodig is voor de 16:9-hoogte
+	var vp := get_viewport()
+	var sz := Vector2(1920, 1080) if vp == null else vp.get_visible_rect().size
+	var aspect := sz.x / maxf(sz.y, 1.0)
+	tv = minf(tv, tan(deg_to_rad(OVERVIEW_MAX_HFOV) * 0.5) / aspect)
+	tv = maxf(tv, t2)
+	return Vector2(s, rad_to_deg(2.0 * atan(tv)))
 
 ## Verticale beeldhoek voor de huidige beeldverhouding: bij 16:9 SEAT_CAM_FOV. Smaller (16:10, 4:3): dezelfde
 ## horizontale hoek als 16:9 (de tafel blijft passen). Breder (21:9, 32:9): eerst meer zijkant, maar horizontaal nooit
