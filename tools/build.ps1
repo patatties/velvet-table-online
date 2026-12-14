@@ -93,6 +93,10 @@ try {
   if (Test-Path $infoPath) { Remove-Item $infoPath -Force }
 }
 
+# --- Windows: DPI-awareness PerMonitorV2 in het manifest (Godot zet zelf alleen system-aware)
+& (Join-Path $PSScriptRoot "set_dpi_manifest.ps1") -Exe (Join-Path $winDir "Velvet Table.exe")
+if (-not $?) { Fail "DPI-manifest zetten mislukt" }
+
 # --- release-assets
 $winZip = Join-Path $relDir "VelvetTable-$ver-windows-x64.zip"
 $linTgz = Join-Path $relDir "VelvetTable-$ver-linux-x64.tar.gz"
