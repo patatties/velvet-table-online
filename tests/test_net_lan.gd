@@ -1,0 +1,284 @@
+extends "case_base.gd"
+## Integratietests LAN: host (met eigen lokale speler) + 2 clients via ENet op 127.0.0.1, alles in dit proces.
+## Clients spelen via bot-logica (autoplay). Controleert chipbehoud, gelijke publieke toestand, dat clients
+## nooit andermans kaarten kregen vóór de showdown, disconnect/reconnect, weigering bij ander proto,
+## rommelberichten en het wegvallen van de host. Alles op loopback (geen firewall-prompt).
+
+const Protocol = preload("res://net/protocol.gd")
+const NetHost = preload("res://net/net_host.gd")
+const NetClient = preload("res://net/net_client.gd")
+const Enet = preload("res://net/enet_transport.gd")
+
+const PORT := 47681
+const DISC_PORT := 47682
+
+var _port := PORT
+
+func _factory() -> Callable:
+	var port := _port
+	return func():
+		var t := Enet.new()
+		t.bind_address = "127.0.0.1"
+		t.port = port
+		t.discovery_port = DISC_PORT
+		return t
+
+## Laat host en clients draaien (echte tijd) tot until() waar is of max_s verstreken is.
+func _pump(host, clients: Array, max_s: float, until: Callable) -> bool:
+	var t0 := Time.get_ticks_msec()
+	var last := t0
+	while Time.get_ticks_msec() - t0 < int(max_s * 1000.0):
+		var now := Time.get_ticks_msec()
+		var dt := (now - last) / 1000.0
+		last = now
+		if host != null:
+			host.tick(dt)
+		for c in clients:
+			c.tick(dt)
+		if until.call():
+			return true
+		OS.delay_msec(1)
+	return false
+
+func _make_host(bots: int, max_players := 4):
+	var host := NetHost.new()
+	host.table_name = "Testtafel"
+	host.max_players = max_players
+	host.num_bots = bots
+	host.speed = 60.0
+	host.hand_pause = 0.3
+	host.turn_time = 5.0
+	host.reconnect_time = 60.0
+	host.rng_seed = 5
+	host.record = true
+	host.version = "test"
+	var err: String = host.open(_factory().call())
+	assert_eq(err, "", "host opent op loopback")
+	return host
+
+func _client(name: String):
+	var c := NetClient.new()
+	c.player_name = name
+	c.autoplay = true
+	c.record = true
+	c.reconnect_window = 8.0
+	return c
+
+## Controleert dat een client nooit gatkaarten van anderen kreeg behalve in "show", en dat "show" alleen
+## spelers bevat die niet gepast hebben en pas komt als het bord compleet is.
+func _check_no_leaks(c, host) -> int:
+	var leaks := 0
+	var hand_no := 0
+	var folded := {}
+	var board_n := 0
+	var my_hole: Array = []
+	for msg in c.received:
+		match msg["t"]:
+			"hand":
+				hand_no = msg["no"]
+				folded = {}
+				board_n = 0
+				my_hole = host.history[hand_no][c.seat] if host.history.has(hand_no) else []
+				if msg["in_hand"][c.seat] == 1:
+					if msg["hole"] != my_hole:
+						leaks += 1
+				elif not msg["hole"].is_empty():
+					leaks += 1
+			"state":
+				# snapshot midden in een hand (start of terugkomen): daarna gaat de hand gewoon verder
+				hand_no = msg["hand_no"]
+				board_n = msg["board"].size()
+				folded = {}
+				for i in msg["seats"].size():
+					if msg["seats"][i]["folded"]:
+						folded[i] = true
+				if msg["active"] and msg["hole"].size() > 0:
+					if host.history.has(msg["hand_no"]) and msg["hole"] != host.history[msg["hand_no"]][msg["you"]]:
+						leaks += 1
+			"act":
+				if msg["a"] == "fold":
+					folded[msg["s"]] = true
+			"board":
+				board_n += msg["c"].size()
+			"show":
+				if board_n != 5:
+					leaks += 1
+				for h in msg["hands"]:
+					if folded.has(h["s"]):
+						leaks += 1
+					if host.history.has(hand_no) and h["c"] != host.history[hand_no][h["s"]]:
+						leaks += 1
+	return leaks
+
+func test_lan_host_twee_clients_spelen_handen_met_reconnect() -> void:
+	_port = PORT
+	var host = _make_host(1)
+	var me = _client("Host")
+	me.connect_local(host)
+	# LAN-ontdekking: een luisteraar ziet de tafel via de beacon
+	var finder = _factory().call()
+	finder.list_lobbies()
+	var found := _pump(host, [], 4.0, func():
+		finder.poll(0.016)
+		return finder.list_lobbies().size() > 0)
+	assert_true(found, "tafel gevonden via LAN-beacon")
+	if found:
+		var lob: Dictionary = finder.list_lobbies()[0]
+		assert_eq(lob["name"], "Testtafel")
+		assert_eq(lob["game"], Protocol.GAME_ID)
+		assert_true(lob["compatible"], "zelfde proto")
+		assert_eq(lob["id"], "127.0.0.1:%d" % PORT)
+	finder.stop_discovery()
+
+	var a = _client("Anna")
+	var b = _client("Bram")
+	assert_eq(a.connect_remote("127.0.0.1:%d" % PORT, _factory()), OK)
+	assert_eq(b.connect_remote("127.0.0.1:%d" % PORT, _factory()), OK)
+	var clients := [me, a, b]
+	var joined := _pump(host, clients, 6.0, func(): return host.human_count() == 3 and a.status == "waiting" and b.status == "waiting")
+	assert_true(joined, "beide clients in de wachtkamer (status a=%s b=%s)" % [a.status, b.status])
+	_pump(host, clients, 0.3, func(): return false)
+	assert_eq(a.lobby.get("players", []).size(), 3, "wachtkamer toont 3 spelers")
+	assert_true(a.seat != b.seat and a.seat >= 0 and b.seat >= 0, "eigen stoelen")
+
+	host.max_hands = 12
+	assert_true(host.start_game(), "host start")
+	var mid := _pump(host, clients, 30.0, func(): return host.hands_played >= 4)
+	assert_true(mid, "4 handen gespeeld")
+
+	# disconnect: B valt weg en verbindt vanzelf opnieuw met hetzelfde token
+	var b_seat: int = b.seat
+	b.simulate_drop()
+	_pump(host, clients, 3.0, func(): return not host.meta[b_seat]["conn"])
+	assert_true(not host.meta[b_seat]["conn"], "host ziet B als weggevallen")
+	var back := _pump(host, clients, 10.0, func(): return host.meta[b_seat]["conn"] and b.status == "playing")
+	assert_true(back, "B is teruggekomen (reconnects=%d, status=%s)" % [b.reconnects, b.status])
+	assert_eq(b.seat, b_seat, "zelfde stoel na reconnect")
+
+	var done := _pump(host, clients, 60.0, func(): return host.state == NetHost.State.FINISHED)
+	assert_true(done, "sessie afgerond (handen=%d)" % host.hands_played)
+	_pump(host, clients, 0.5, func(): return a.ended and b.ended and me.ended)
+
+	assert_eq(host.summary.get("hands", 0), 12, "12 handen")
+	assert_true(host.summary.get("ok", false), "fiches kloppen bij de host: " + JSON.stringify(host.summary))
+	for c in clients:
+		assert_eq(c.invalid_count, 0, "%s: geen ongeldige berichten" % c.player_name)
+		assert_eq(c.model.desyncs, 0, "%s: publieke toestand gelijk aan de host na elke hand" % c.player_name)
+		assert_eq(c.model.public_state()["stacks"], host._stacks(), "%s: eindstacks gelijk aan de host" % c.player_name)
+		assert_eq(_check_no_leaks(c, host), 0, "%s: nooit andermans kaarten vóór de showdown" % c.player_name)
+		assert_true(c.ended, "%s kreeg het einde" % c.player_name)
+	var shows := 0
+	for msg in a.received:
+		if msg["t"] == "show":
+			shows += 1
+	assert_gt(shows, 0, "er was minstens één showdown om te controleren")
+	print("    lan: %d handen, %d showdowns gezien door Anna, reconnects B=%d, stacks=%s" % [host.hands_played, shows, b.reconnects, str(host._stacks())])
+	host.close()
+	for c in clients:
+		c.leave()
+
+func test_lan_reconnect_verloopt_en_stoel_komt_vrij() -> void:
+	_port = PORT + 10
+	var host = _make_host(3, 5)
+	host.reconnect_time = 1.5
+	var me = _client("Host")
+	me.connect_local(host)
+	var a = _client("Anna")
+	a.connect_remote("127.0.0.1:%d" % _port, _factory())
+	var clients := [me, a]
+	assert_true(_pump(host, clients, 6.0, func(): return a.status == "waiting"), "Anna verbonden")
+	host.max_hands = 30
+	assert_true(host.start_game())
+	assert_true(_pump(host, clients, 20.0, func(): return host.hands_played >= 2), "2 handen")
+	var seat: int = a.seat
+	# Anna verdwijnt definitief (geen reconnect)
+	a.reconnect_window = 0.0
+	a.simulate_drop()
+	var freed := _pump(host, [me, a], 20.0, func(): return host.meta[seat]["kind"] == "empty")
+	assert_true(freed, "stoel komt vrij na de reconnect-time-out")
+	assert_eq(host.table.seats[seat].stack, 0, "fiches van de vertrokken speler zijn van tafel")
+	assert_eq(host.chips_on_table(), host.expected_total, "chipbehoud na vertrek")
+	assert_eq(a.status, "closed", "Anna's client is gestopt")
+	# meedoen tussen handen: een nieuwe speler neemt de vrije stoel
+	var c = _client("Cas")
+	c.connect_remote("127.0.0.1:%d" % _port, _factory())
+	assert_true(_pump(host, [me, c], 6.0, func(): return c.status == "playing"), "Cas doet mee tijdens het spel")
+	assert_eq(c.seat, seat, "Cas krijgt de vrijgekomen stoel")
+	var h0: int = host.hands_played
+	assert_true(_pump(host, [me, c], 20.0, func(): return host.hands_played >= h0 + 2 or host.state == NetHost.State.FINISHED), "verder gespeeld")
+	var played := false
+	for msg in c.received:
+		if msg["t"] == "hand" and msg["in_hand"][c.seat] == 1:
+			played = true
+	assert_true(played or host.state == NetHost.State.FINISHED, "Cas speelt mee vanaf een volgende hand")
+	assert_eq(host.chips_on_table(), host.expected_total, "chipbehoud na meedoen")
+	assert_eq(c.model.desyncs, 0, "Cas ziet dezelfde publieke toestand")
+	host.close()
+	_pump(host, [me, c], 1.0, func(): return c.status == "closed")
+	assert_eq(c.status, "closed", "Cas krijgt 'tafel gesloten'")
+	assert_true(c.closed_reason.contains("gesloten"), "duidelijke melding: " + c.closed_reason)
+
+func test_lan_ander_proto_en_rommel_worden_geweigerd() -> void:
+	_port = PORT + 20
+	var host = _make_host(2)
+	var raw = _factory().call()
+	var got: Array = []
+	raw.message_received.connect(func(_f, m): got.append(m))
+	var connected := [false]
+	raw.peer_connected.connect(func(_id): connected[0] = true)
+	assert_eq(raw.join_lobby("127.0.0.1:%d" % _port), OK)
+	assert_true(_pump(host, [], 5.0, func():
+		raw.poll(0.01)
+		return connected[0]), "ruwe verbinding")
+	raw.send_message(1, {"t": "hello", "proto": Protocol.PROTO + 99, "game": Protocol.GAME_ID, "name": "Oud"})
+	_pump(host, [], 2.0, func():
+		raw.poll(0.01)
+		return not got.is_empty())
+	var rej := Protocol.validate(got[0] if not got.is_empty() else {}, true)
+	assert_eq(rej.get("t", ""), "reject", "ander proto -> reject")
+	assert_eq(rej.get("code", ""), "proto")
+	assert_true(str(rej.get("reason", "")).contains("protocol"), "duidelijke melding")
+	assert_eq(host.human_count(), 0, "geen stoel voor een ander proto")
+	raw.leave_lobby()
+
+	# rommel: onbekende types, verkeerde types, te lange tekst, acties zonder stoel -> genegeerd, daarna verbroken
+	var junk = _factory().call()
+	var dropped := [false]
+	junk.peer_disconnected.connect(func(_id): dropped[0] = true)
+	var jc := [false]
+	junk.peer_connected.connect(func(_id): jc[0] = true)
+	junk.join_lobby("127.0.0.1:%d" % _port)
+	_pump(host, [], 5.0, func():
+		junk.poll(0.01)
+		return jc[0])
+	var bad := [{"t": "bestaat-niet"}, {"t": "action", "seq": "x", "a": "fold"}, {"t": "hello", "proto": 1},
+		{"t": "chat", "text": "x".repeat(5000)}, {"t": "action", "seq": 1, "a": "allin", "n": 1 << 50}, {"geen": "type"}]
+	for k in 8:
+		for m in bad:
+			junk.send_message(1, m)
+	_pump(host, [], 3.0, func():
+		junk.poll(0.01)
+		return dropped[0])
+	assert_true(dropped[0], "host verbreekt de verbinding na veel rommel")
+	assert_eq(host.human_count(), 0, "rommel kreeg geen stoel")
+	assert_eq(host.state, NetHost.State.LOBBY, "host draait gewoon door")
+	junk.leave_lobby()
+	host.close()
+
+func test_lan_host_valt_weg_client_stopt_met_melding() -> void:
+	_port = PORT + 30
+	var host = _make_host(1)
+	var me = _client("Host")
+	me.connect_local(host)
+	var a = _client("Anna")
+	a.reconnect_window = 1.5
+	a.connect_remote("127.0.0.1:%d" % _port, _factory())
+	assert_true(_pump(host, [me, a], 6.0, func(): return a.status == "waiting"), "verbonden")
+	host.start_game()
+	assert_true(_pump(host, [me, a], 10.0, func(): return host.hands_played >= 1), "speelt")
+	# host verdwijnt zonder afscheid (crash / kabel eruit)
+	host.transport.leave_lobby()
+	var stopped := _pump(null, [a], 10.0, func(): return a.status == "closed")
+	assert_true(stopped, "client stopt als de host weg blijft")
+	assert_true(a.closed_reason.contains("verbroken"), "duidelijke melding: " + a.closed_reason)
+	assert_gt(a.reconnects, 0, "client probeerde opnieuw te verbinden")

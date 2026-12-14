@@ -1,6 +1,6 @@
 extends SceneTree
 ## Mini-testrunner. Draaien (headless, geen venster):
-##   godot --headless --path . --script tests/run_tests.gd
+##   godot --headless --path . --script tests/run_tests.gd [-- --filter deel_van_bestandsnaam]
 ## Zoekt tests/test_*.gd; elke methode test_* wordt uitgevoerd. Exitcode 1 bij falen.
 
 func _initialize() -> void:
@@ -9,8 +9,13 @@ func _initialize() -> void:
 	var assertions := 0
 	var failed_names: Array = []
 	var files: Array = []
+	var filter := ""
+	var args := OS.get_cmdline_user_args()
+	var fi := args.find("--filter")
+	if fi >= 0 and fi + 1 < args.size():
+		filter = args[fi + 1]
 	for f in DirAccess.get_files_at("res://tests"):
-		if f.begins_with("test_") and f.ends_with(".gd"):
+		if f.begins_with("test_") and f.ends_with(".gd") and (filter == "" or f.contains(filter)):
 			files.append(f)
 	files.sort()
 	var t0 := Time.get_ticks_msec()
