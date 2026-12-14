@@ -1083,6 +1083,11 @@ func yacht_quality() -> int:
 
 ## Testmodus (--gesture bet|allin|rake): iedereen behalve stoel 0 doet het gebaar, met echte fiches in de hand.
 func demo_gesture(kind: String) -> void:
+	if kind == "drink":
+		for i in range(1, seats.size()):
+			if is_instance_valid(seats[i]["actor"]) and seats[i]["avatar"].visible:
+				seats[i]["actor"].gesture_drink()
+		return
 	for i in range(1, seats.size()):
 		var d: Dictionary = seats[i]
 		var a = d["actor"]

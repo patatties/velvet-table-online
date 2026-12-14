@@ -42,6 +42,7 @@ var _lean_target := 0.0
 var _tempo := 1.0
 var _tempo_target := 1.0
 var suspended := false              # tijdens een gebaar: geen nieuwe friemel-clips
+var fidget_scale := 1.0             # temperament: tijd tussen friemel-clips (nerveus korter, zelfverzekerd langer)
 
 static func library() -> AnimationLibrary:
 	if not _lib_tried:
@@ -220,7 +221,7 @@ func advance(dt: float) -> void:
 	if _fid != "" and _t >= _fid_end:
 		_use(_fid, -1)
 		_fid = ""
-		_next_fid = _t + rng.randf_range(6.0, 16.0)
+		_next_fid = _t + rng.randf_range(6.0, 16.0) * fidget_scale
 	if _t >= _next_base:
 		var nb := _pick(_bases, _base)
 		if nb != _base:
@@ -232,7 +233,7 @@ func advance(dt: float) -> void:
 	if _t >= _next_fid and _fid == "":
 		if not suspended:
 			play_fidget()
-		_next_fid = _t + rng.randf_range(4.0, 9.0)
+		_next_fid = _t + rng.randf_range(4.0, 9.0) * fidget_scale
 	tree.advance(dt)
 
 ## Huidige houding: proxy-naam -> lokale Basis, plus "_hips" (Vector3, in dijbeenlengtes).

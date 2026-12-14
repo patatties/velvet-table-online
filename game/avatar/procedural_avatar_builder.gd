@@ -150,6 +150,7 @@ func build(app) -> Node3D:
 	rig.root = root
 	rig.dims = _d.duplicate()
 	root.set_meta("rig", rig)
+	root.set_meta("person", str(app.name))
 	_make_materials(rig)
 	_hs = HeadSurf.new()
 	_hs.fn = _make_head_fn()
