@@ -69,14 +69,15 @@ func _ready() -> void:
 				view.debug_pose = view._cam_transform(Vector3(f[0], f[1], f[2]), Vector3(f[3], f[4], f[5]))
 				view.rig.transform = view.debug_pose
 		elif Session.view_mode.begins_with("seat:"):
-			# close-up van een stoel: --view seat:N[:hoek_graden[:afstand[:hoogte]]] (hoek 0 = vanaf de tafel, 90 = rechts)
+			# close-up van een stoel: --view seat:N[:hoek_graden[:afstand[:hoogte[:focus_y[:focus_z]]]]] (hoek 0 = vanaf de tafel,
+			# 90 = rechts; focus in stoelruimte, bv. 0.8:-0.3 voor de handen op de rand)
 			var p := Session.view_mode.split(":")
 			var si := clampi(int(p[1]), 0, view.seats.size() - 1)
 			var ang := deg_to_rad(float(p[2]) if p.size() > 2 else 25.0)
 			var dist := float(p[3]) if p.size() > 3 else 1.5
 			var hgt := float(p[4]) if p.size() > 4 else 1.25
 			var r: Node3D = view.seats[si]["root"]
-			var focus := Vector3(0, 0.88, -0.12)
+			var focus := Vector3(0, float(p[5]) if p.size() > 5 else 0.88, float(p[6]) if p.size() > 6 else -0.12)
 			var cam_l := focus + Vector3(sin(ang) * dist, hgt - focus.y, -cos(ang) * dist)
 			view.debug_pose = view._cam_transform(r.transform * cam_l, r.transform * focus)
 			view.rig.transform = view.debug_pose

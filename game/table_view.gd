@@ -37,9 +37,10 @@ const CARD_SPOT := [0.026, 0.135]
 const STACK_SPOT := [0.17, 0.095]
 const BET_SPOT := [-0.03, 0.28]
 const BUTTON_SPOT := [-0.2, 0.21]
-## Stoelcamera: op ooghoogte van de speler aan tafel (zitting 0,48 m), iets achter de rand
-const SEAT_CAM_POS := Vector3(0.0, 1.31, 1.12)
-const SEAT_CAM_TARGET := Vector3(0.0, 0.93, -0.45)
+## Stoelcamera: net boven de ogen van de speler aan tafel (zitting 0,48 m), niet erachter: zo vallen de
+## buren grotendeels buiten beeld (hooguit een schouder of hand aan de rand) en vult de overbuur ~45% van de hoogte.
+const SEAT_CAM_POS := Vector3(0.0, 1.33, 0.98)
+const SEAT_CAM_TARGET := Vector3(0.0, 0.78, -0.5)
 const SEAT_CAM_FOV := 46.0
 const OVERVIEW_POS := Vector3(0.0, 2.75, 1.8)
 const OVERVIEW_TARGET := Vector3(0.0, 0.6, -0.08)
@@ -225,11 +226,15 @@ func _seat_spot(pos: Vector3, yaw: float, spot: Array) -> Vector3:
 
 ## Plaats en draaiing van stoel `theta`: iedereen even ver van de rand, gedraaid tussen het midden van de tafel en
 ## de loodlijn op de rand (zo zit niemand scheef voor de rand, en kijkt iedereen toch naar de pot).
+## SEAT_TO_NORMAL: 0 = recht naar het midden, 1 = loodrecht op de rand. Op de smalle kanten scheelt dat ~33 graden;
+## iets meer naar het midden gedraaid kijken de eindspelers naar de pot en de overkant, en zitten ze in de stoelcamera
+## niet met de rug schuin naar de kijker toe.
+const SEAT_TO_NORMAL := 0.6
 func _seat_place(theta: float) -> Array:
 	var out := _seat_pos(1.0, theta, 0.0).normalized()
 	var edge := _seat_pos(1.0, theta, 0.0)
 	var normal := Vector3(edge.x / (A * A), 0, edge.z / (B * B)).normalized()
-	var yaw := lerp_angle(atan2(out.x, out.z), atan2(normal.x, normal.z), 0.8)
+	var yaw := lerp_angle(atan2(out.x, out.z), atan2(normal.x, normal.z), SEAT_TO_NORMAL)
 	var pos := _seat_pos(1.30, theta, 0.0)
 	var fwd := Vector3(sin(yaw), 0, cos(yaw))
 	for k in 6:
