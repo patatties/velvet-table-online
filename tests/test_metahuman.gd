@@ -52,3 +52,30 @@ func test_rig_with_assets_if_present() -> void:
 	assert_true(head.y < 1.5, "hoofd zittend niet staand")
 	root.remove_child(a)
 	a.free()
+
+func test_hybrid_missing_assets_fall_back() -> void:
+	var b = MhBuilder.new()
+	assert_eq(b.build_for_table(null, "bestaat_niet", ""), null, "geen MetaHuman-assets -> null")
+	assert_eq(b.build_for_table(null, "bestaat_niet", "bm01"), null, "hybride zonder assets -> null")
+
+func test_hybrid_if_present() -> void:
+	var id := MhCatalog.first_available()
+	if id == "" or String(MhCatalog.entry(id).get("body", "")) == "":
+		assert_true(true, "geen MetaHuman-assets met Rocketbox-lichaam: overgeslagen")
+		return
+	var av: Node3D = MhBuilder.new().build_for_table(null, id, "")
+	assert_true(av != null, "hybride %s bouwt" % id)
+	var sk: Skeleton3D = av.find_child("Skeleton3D", true, false)
+	assert_true(sk != null and sk.find_bone("Bip01 Head") >= 0, "Rocketbox-skelet")
+	var a := Actor.new()
+	var root := (Engine.get_main_loop() as SceneTree).root
+	root.add_child(a)
+	a.setup(av, true, 7)
+	for i in 10:
+		a._update(0.05)
+		a.rig.sync(0.05)
+	var head: Vector3 = a.rig.bone_root_pos("Bip01 Head")
+	assert_gt(head.y, 0.9, "hoofd zittend boven de zitting")
+	assert_true(head.y < 1.5, "hoofd zittend niet staand")
+	root.remove_child(a)
+	a.free()

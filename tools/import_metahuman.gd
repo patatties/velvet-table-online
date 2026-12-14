@@ -604,6 +604,38 @@ static func _conform(verts: PackedVector3Array, norms: PackedVector3Array, w: Ar
 
 ## Namen van de gezichtsoppervlakken: sections.json (uit UE) of de vaste volgorde van SKM_Face.
 func _face_surface_names(im: ArrayMesh) -> Array:
+	# 1. eigen namen uit de FBX (materiaalnaam); Godot zet oppervlakken zonder bekend materiaal ("Fbx Default Material")
+	#    soms in een andere volgorde dan UE. Die krijgen de nog niet gebruikte namen uit sections.json, in volgorde.
+	var own: Array = []
+	var known := 0
+	for s in im.get_surface_count():
+		var c := _canon_surface(im.surface_get_name(s))
+		own.append(c if FACE_SURF_ORDER.has(c) else "")
+		if FACE_SURF_ORDER.has(c):
+			known += 1
+	if known > 0 and known < im.get_surface_count():
+		var rest: Array = []
+		for nm in _sections_face():
+			if not own.has(nm):
+				rest.append(nm)
+		for s in own.size():
+			if own[s] == "" and not rest.is_empty():
+				own[s] = rest.pop_front()
+		if not own.has(""):
+			return own
+	return _sections_names(im)
+
+func _sections_face() -> Array:
+	var p := _src.path_join("sections.json")
+	var out: Array = []
+	if FileAccess.file_exists(p):
+		var js = JSON.parse_string(FileAccess.get_file_as_string(p))
+		if typeof(js) == TYPE_DICTIONARY and js.has("face"):
+			for nm in js["face"]:
+				out.append(_canon_surface(String(nm)))
+	return out
+
+func _sections_names(im: ArrayMesh) -> Array:
 	var p := _src.path_join("sections.json")
 	var out: Array = []
 	if FileAccess.file_exists(p):

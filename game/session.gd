@@ -60,6 +60,9 @@ static var shot_turn := ""        # --shot-turn human|other: screenshot alleen a
 # --metahuman ID kiest welke (standaard de eerste beschikbare, zie metahuman_catalog.gd)
 static var metahuman_seat := -1
 static var metahuman_id := ""
+# --metahuman-body RBID: MetaHuman-hoofd op dat Rocketbox-lichaam (pak); "mh" = het eigen MetaHuman-lichaam met outfit.
+# Standaard: het lichaam uit metahuman_catalog.gd ("body").
+static var metahuman_body := ""
 
 static func parse_args(args: PackedStringArray) -> void:
 	var i := 0
@@ -115,6 +118,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--shot-turn": shot_turn = _str_arg(args, i); i += 1
 			"--metahuman-seat": metahuman_seat = _int_arg(args, i); i += 1
 			"--metahuman": metahuman_id = _str_arg(args, i); i += 1
+			"--metahuman-body": metahuman_body = _str_arg(args, i); i += 1
 			"--res":
 				var parts := (args[i + 1] if i + 1 < args.size() else "").split("x")
 				if parts.size() == 2:

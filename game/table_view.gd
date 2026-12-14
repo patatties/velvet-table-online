@@ -383,7 +383,7 @@ func _build_avatar(i: int, look) -> Node3D:
 	if i == Session.metahuman_seat:
 		var id: String = Session.metahuman_id if Session.metahuman_id != "" else MetaHumanCatalog.first_available()
 		if id != "" and MetaHumanCatalog.available(id):
-			var mh: Node3D = MetaHumanBuilder.new().build_id(look, id)
+			var mh: Node3D = MetaHumanBuilder.new().build_for_table(look, id, Session.metahuman_body)
 			if mh != null:
 				return mh
 		push_warning("MetaHuman voor stoel %d niet beschikbaar (assets ontbreken), Rocketbox gebruikt" % i)

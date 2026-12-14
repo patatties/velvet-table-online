@@ -57,6 +57,7 @@ func build_id(app, id: String) -> Node3D:
 		for cc in c.get_children():
 			if cc is MeshInstance3D:
 				_apply(cc, mats)
+				_shrink_helmet(cc)
 	var rig = MhRig.create_mh(root, skel, head)
 	root.set_meta("rig", rig)
 	root.set_meta("person", str(app.name) if app != null else e.get("name", id))
@@ -84,6 +85,15 @@ static func _apply(mi: MeshInstance3D, mats: Dictionary) -> void:
 		if mats.has(key):
 			mi.set_surface_override_material(s, mats[key])
 
+## Haarhelm iets naar binnen (om het midden van de helm), zodat de haarkaarten erover liggen en hem bedekken.
+const HELMET_SHRINK := 0.93
+
+static func _shrink_helmet(mi: MeshInstance3D) -> void:
+	if mi.mesh == null or not String(mi.name).to_lower().contains("helmet"):
+		return
+	var c := mi.mesh.get_aabb().get_center()
+	mi.transform = mi.transform * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * HELMET_SHRINK), c - c * HELMET_SHRINK)
+
 static func _surface_key(node: String, surf: String) -> String:
 	var s := surf.to_lower()
 	var n := node.to_lower()
@@ -94,6 +104,8 @@ static func _surface_key(node: String, surf: String) -> String:
 			return k
 	if s == "head":
 		return "head"
+	if n.contains("helmet") or s.contains("helmet"):
+		return "helmet"
 	if n.contains("hair") or s.contains("hair"):
 		return "hair"
 	if n.contains("brow") or s.contains("brow") or n.contains("beard") or n.contains("mustache"):
@@ -203,6 +215,11 @@ static func _materials(id: String, lite: bool) -> Dictionary:
 		d["hair"].normal_enabled = true
 		d["hair"].normal_texture = _tex(dir, "hair_normal")
 	d["brows"] = _alpha_card(_tex(dir, "brows"), Color(1, 1, 1), 0.4)
+	# haarhelm (UE: verre LOD van het kapsel): dichte, matte laag onder de haarkaarten, zodat de hoofdhuid niet doorschijnt
+	var helmet := StandardMaterial3D.new()
+	helmet.albedo_color = Catalog.entry(id).get("hair_color", Color(0.05, 0.037, 0.028))
+	helmet.roughness = 0.9
+	d["helmet"] = helmet
 	var outfit := StandardMaterial3D.new()
 	var ot := _tex(dir, "outfit_color")
 	if ot != null:
@@ -235,3 +252,289 @@ static func _iris_fallback() -> Texture2D:
 
 static func clear_cache() -> void:
 	_mats.clear()
+
+# ------------------------------------------------------------------ hybride: MetaHuman-hoofd op een Rocketbox-lichaam
+
+const RbCatalog = preload("rocketbox_catalog.gd")
+const RbBuilder = preload("rocketbox_avatar_builder.gd")
+
+## MetaHuman-bot -> Rocketbox-bot. Botten die hier niet staan gaan naar hun dichtstbijzijnde voorouder die er wel staat.
+const GRAFT_BONES := {
+	"head": "Bip01 Head", "neck_02": "Bip01 Neck", "neck_01": "Bip01 Neck",
+	"spine_05": "Bip01 Spine2", "spine_04": "Bip01 Spine2", "spine_03": "Bip01 Spine1",
+	"spine_02": "Bip01 Spine", "spine_01": "Bip01 Spine", "pelvis": "Bip01 Pelvis", "root": "Bip01 Pelvis",
+	"clavicle_l": "Bip01 L Clavicle", "clavicle_r": "Bip01 R Clavicle",
+	"upperarm_l": "Bip01 L UpperArm", "upperarm_r": "Bip01 R UpperArm",
+	"FACIAL_L_Eye": "Bip01 LEye", "FACIAL_R_Eye": "Bip01 REye",
+}
+## Hoofdgrootte t.o.v. het Rocketbox-hoofd (afstand hoofdbot -> ogen), begrensd.
+const GRAFT_SCALE_MIN := 0.94
+const GRAFT_SCALE_MAX := 1.06
+
+static var _grafts := {}          # "mh|rb" -> {"parts": [[naam, ArrayMesh]], "attach": [[naam, Mesh, Transform3D]], "eyes": {...}}
+static var _culled := {}          # rb-id -> ArrayMesh (lichaam zonder hoofd)
+
+## Personage voor de tafel: `body` = Rocketbox-id voor de hybride, "mh" = eigen MetaHuman-lichaam, "" = uit de catalogus.
+func build_for_table(app, id: String, body := "") -> Node3D:
+	var b := body if body != "" else str(Catalog.entry(id).get("body", ""))
+	if b != "" and b != "mh":
+		var h := build_hybrid(app, id, b)
+		if h != null:
+			return h
+		push_warning("MetaHuman-hybride %s op %s mislukt, eigen lichaam gebruikt" % [id, b])
+	return build_id(app, id)
+
+## MetaHuman-hoofd (gezicht met ARKit-blendshapes, ogen, haar, wenkbrauwen) op Rocketbox-lichaam `rb_id` (bv. een pak).
+## Het Rocketbox-hoofd verdwijnt; de hals van de MetaHuman loopt onder de kraag door. Skelet, mocap en rig zijn die van
+## Rocketbox (RocketboxRig), dus alles werkt als bij een gewoon Rocketbox-personage. null als iets ontbreekt.
+func build_hybrid(app, id: String, rb_id: String) -> Node3D:
+	if not Catalog.available(id):
+		return null
+	var idx := RbCatalog.index_of(rb_id)
+	if not RbCatalog.available(idx):
+		return null
+	var rb_ps: PackedScene = RbBuilder._scene(idx)
+	if not _scenes.has(id):
+		_scenes[id] = load(Catalog.scene_path(id))
+	var mh_ps: PackedScene = _scenes[id]
+	if rb_ps == null or mh_ps == null:
+		return null
+	var root := Node3D.new()
+	root.name = "Avatar_" + (str(app.name) if app != null else id)
+	var model := Node3D.new()
+	model.name = "Model"
+	model.rotation.y = PI
+	root.add_child(model)
+	var inst: Node3D = rb_ps.instantiate()
+	model.add_child(inst)
+	var skel: Skeleton3D = inst.get_node("Skeleton3D")
+	var body: MeshInstance3D = skel.get_node("Body")
+	var rb_head: MeshInstance3D = skel.get_node("Head")
+	var key := id + "|" + rb_id
+	if not _grafts.has(key):
+		_grafts[key] = _make_graft(mh_ps, skel)
+	var g: Dictionary = _grafts[key]
+	if g.is_empty():
+		return null
+	# oogbotten naar de ogen van de MetaHuman (vóór de skin en de rig: die lezen de rust)
+	for en in g["eyes"]:
+		var bi := skel.find_bone(en)
+		if bi >= 0:
+			skel.set_bone_rest(bi, g["eyes"][en])
+	skel.reset_bone_poses()
+	if not _culled.has(rb_id):
+		_culled[rb_id] = _cull_head(body.mesh as ArrayMesh, body.skin, skel)
+	body.mesh = _culled[rb_id]
+	skel.remove_child(rb_head)
+	rb_head.free()
+	var q := quality if quality >= 0 else Graphics.current
+	var lite := q <= 0
+	var rbm: Dictionary = RbBuilder._materials(idx, lite)
+	var body_mat: ShaderMaterial = rbm["body"].duplicate()
+	body.set_surface_override_material(0, body_mat)
+	body.lod_bias = 0.6 if lite else 1.0
+	var mats := _materials(id, lite)
+	var skin := skel.create_skin_from_rest_transforms()
+	var face: MeshInstance3D = null
+	for part in g["parts"]:
+		var mi := MeshInstance3D.new()
+		mi.name = part[0]
+		mi.mesh = part[1]
+		mi.skin = skin
+		skel.add_child(mi)
+		mi.skeleton = NodePath("..")
+		_apply(mi, mats)
+		mi.lod_bias = 0.6 if lite else 1.0
+		if part[0] == "Head":
+			face = mi
+	var hb := skel.find_bone("Bip01 Head")
+	for a in g["attach"]:
+		var ba := BoneAttachment3D.new()
+		ba.name = a[0] + "Attach"
+		ba.bone_name = "Bip01 Head"
+		skel.add_child(ba)
+		var mi := MeshInstance3D.new()
+		mi.name = a[0]
+		mi.mesh = a[1]
+		mi.transform = a[2]
+		ba.add_child(mi)
+		_apply(mi, mats)
+		_shrink_helmet(mi)
+	var rig = RbRig.create(root, skel, face)
+	rig.cloth_mats.append(body_mat)
+	root.set_meta("rig", rig)
+	root.set_meta("person", str(app.name) if app != null else Catalog.entry(id).get("name", id))
+	root.set_meta("model_id", id)
+	root.set_meta("frame", RbCatalog.entry(idx).get("frame", "m"))
+	root.set_meta("metahuman", true)
+	var sync = RbRig.Sync.new()
+	sync.rig = rig
+	root.add_child(sync)
+	rig.set_stance(true)
+	rig.set_lids(0.82)
+	rig.set_brows(0.0, 0.0)
+	rig.set_mouth(0.15, 0.0, 0.0)
+	rig.sync()
+	return root
+
+static func _rests(sk: Skeleton3D) -> Array:
+	var g: Array = []
+	g.resize(sk.get_bone_count())
+	for b in sk.get_bone_count():
+		var p := sk.get_bone_parent(b)
+		g[b] = (g[p] as Transform3D) * sk.get_bone_rest(b) if p >= 0 else sk.get_bone_rest(b)
+	return g
+
+## Rekent de MetaHuman-meshes om naar de ruimte en de botten van het Rocketbox-skelet `rsk` (rustpose).
+static func _make_graft(mh_ps: PackedScene, rsk: Skeleton3D) -> Dictionary:
+	var mh: Node3D = mh_ps.instantiate()
+	var msk: Skeleton3D = mh.get_node("Skeleton3D")
+	var mg := _rests(msk)
+	var rg := _rests(rsk)
+	var mh_head := msk.find_bone("head")
+	var rb_head := rsk.find_bone("Bip01 Head")
+	var mel := msk.find_bone("FACIAL_L_Eye")
+	var mer := msk.find_bone("FACIAL_R_Eye")
+	var rel := rsk.find_bone("Bip01 LEye")
+	var rer := rsk.find_bone("Bip01 REye")
+	if mh_head < 0 or rb_head < 0 or mel < 0 or mer < 0 or rel < 0 or rer < 0:
+		mh.free()
+		return {}
+	var hm: Vector3 = (mg[mh_head] as Transform3D).origin
+	var em: Vector3 = ((mg[mel] as Transform3D).origin + (mg[mer] as Transform3D).origin) * 0.5
+	var hr: Vector3 = (rg[rb_head] as Transform3D).origin
+	var er: Vector3 = ((rg[rel] as Transform3D).origin + (rg[rer] as Transform3D).origin) * 0.5
+	var fm := Vector3(em.x - hm.x, 0, em.z - hm.z).normalized()
+	var fr := Vector3(er.x - hr.x, 0, er.z - hr.z).normalized()
+	var yaw := atan2(fm.x, fm.z) - atan2(fr.x, fr.z)
+	var s := clampf((er - hr).length() / maxf((em - hm).length(), 0.001), GRAFT_SCALE_MIN, GRAFT_SCALE_MAX)
+	var basis := Basis(Vector3.UP, -yaw).scaled(Vector3(s, s, s))
+	var xf := Transform3D(basis, hr - basis * hm)
+	# botten: MetaHuman-index -> Rocketbox-index
+	var remap := PackedInt32Array()
+	remap.resize(msk.get_bone_count())
+	for b in msk.get_bone_count():
+		var c := b
+		var t := -1
+		while c >= 0 and t < 0:
+			var nm := msk.get_bone_name(c)
+			if GRAFT_BONES.has(nm):
+				t = rsk.find_bone(GRAFT_BONES[nm])
+			c = msk.get_bone_parent(c)
+		remap[b] = t if t >= 0 else rb_head
+	var out := {"parts": [], "attach": [], "eyes": {}}
+	for pair in [[rel, mel], [rer, mer]]:
+		var rp := rsk.get_bone_parent(pair[0])
+		var glob := Transform3D((rg[pair[0]] as Transform3D).basis, xf * (mg[pair[1]] as Transform3D).origin)
+		out["eyes"][rsk.get_bone_name(pair[0])] = (rg[rp] as Transform3D).affine_inverse() * glob
+	var rot := basis.orthonormalized()
+	for c in msk.get_children():
+		if c is MeshInstance3D and c.name != "Body" and not String(c.name).to_lower().contains("outfit"):
+			out["parts"].append([String(c.name), _graft_mesh((c as MeshInstance3D).mesh as ArrayMesh, xf, rot, remap)])
+		elif c is BoneAttachment3D:
+			var hg: Transform3D = mg[msk.find_bone((c as BoneAttachment3D).bone_name)]
+			for cc in c.get_children():
+				if cc is MeshInstance3D:
+					var t: Transform3D = (rg[rb_head] as Transform3D).affine_inverse() * xf * hg * (cc as MeshInstance3D).transform
+					out["attach"].append([String(cc.name), (cc as MeshInstance3D).mesh, t])
+	mh.free()
+	return out
+
+static func _graft_mesh(src: ArrayMesh, xf: Transform3D, rot: Basis, remap: PackedInt32Array) -> ArrayMesh:
+	var m := ArrayMesh.new()
+	m.blend_shape_mode = src.blend_shape_mode
+	for i in src.get_blend_shape_count():
+		m.add_blend_shape(src.get_blend_shape_name(i))
+	for s in src.get_surface_count():
+		var a := src.surface_get_arrays(s)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		for k in v.size():
+			v[k] = xf * v[k]
+		a[Mesh.ARRAY_VERTEX] = v
+		if a[Mesh.ARRAY_NORMAL] != null:
+			var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+			for k in n.size():
+				n[k] = rot * n[k]
+			a[Mesh.ARRAY_NORMAL] = n
+		if a[Mesh.ARRAY_TANGENT] != null:
+			var t: PackedFloat32Array = a[Mesh.ARRAY_TANGENT]
+			for k in range(0, t.size(), 4):
+				var tv := rot * Vector3(t[k], t[k + 1], t[k + 2])
+				t[k] = tv.x; t[k + 1] = tv.y; t[k + 2] = tv.z
+			a[Mesh.ARRAY_TANGENT] = t
+		if a[Mesh.ARRAY_BONES] != null:
+			var bo: PackedInt32Array = a[Mesh.ARRAY_BONES]
+			for k in bo.size():
+				bo[k] = remap[bo[k]] if bo[k] < remap.size() else bo[k]
+			a[Mesh.ARRAY_BONES] = bo
+		var shapes: Array = []
+		for bs in src.surface_get_blend_shape_arrays(s):
+			var sa: Array = bs
+			var sv: PackedVector3Array = sa[Mesh.ARRAY_VERTEX]
+			var relative := src.blend_shape_mode == Mesh.BLEND_SHAPE_MODE_RELATIVE
+			for k in sv.size():
+				sv[k] = (xf.basis * sv[k]) if relative else (xf * sv[k])
+			sa[Mesh.ARRAY_VERTEX] = sv
+			if sa[Mesh.ARRAY_NORMAL] != null:
+				var sn: PackedVector3Array = sa[Mesh.ARRAY_NORMAL]
+				for k in sn.size():
+					sn[k] = rot * sn[k]
+				sa[Mesh.ARRAY_NORMAL] = sn
+			if sa[Mesh.ARRAY_TANGENT] != null:
+				var st: PackedFloat32Array = sa[Mesh.ARRAY_TANGENT]
+				for k in range(0, st.size(), 4):
+					var tv := rot * Vector3(st[k], st[k + 1], st[k + 2])
+					st[k] = tv.x; st[k + 1] = tv.y; st[k + 2] = tv.z
+				sa[Mesh.ARRAY_TANGENT] = st
+			shapes.append(sa)
+		var flags := src.surface_get_format(s) & (Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+		m.add_surface_from_arrays(src.surface_get_primitive_type(s), a, shapes, {}, flags)
+		m.surface_set_name(s, src.surface_get_name(s))
+	return m
+
+## Lichaam zonder hoofd: driehoeken met een vertex die vooral door het hoofd (of een bot daaronder) bewogen wordt, weg.
+## De hals blijft (die verdwijnt onder de hals van de MetaHuman en de kraag).
+static func _cull_head(src: ArrayMesh, skin: Skin, sk: Skeleton3D) -> ArrayMesh:
+	var head := sk.find_bone("Bip01 Head")
+	var in_head := {}
+	for b in sk.get_bone_count():
+		var c := b
+		while c >= 0:
+			if c == head:
+				in_head[b] = true
+				break
+			c = sk.get_bone_parent(c)
+	var bind_bone := PackedInt32Array()
+	if skin != null:
+		bind_bone.resize(skin.get_bind_count())
+		for i in skin.get_bind_count():
+			var bb := skin.get_bind_bone(i)
+			if bb < 0:
+				bb = sk.find_bone(skin.get_bind_name(i))
+			bind_bone[i] = bb
+	var m := ArrayMesh.new()
+	for s in src.get_surface_count():
+		var a := src.surface_get_arrays(s)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var bo: PackedInt32Array = a[Mesh.ARRAY_BONES]
+		var we: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+		var nb := bo.size() / maxi(v.size(), 1)
+		var drop := PackedByteArray()
+		drop.resize(v.size())
+		for k in v.size():
+			var hw := 0.0
+			for j in nb:
+				var bi := bo[k * nb + j]
+				var bone := bind_bone[bi] if bi < bind_bone.size() else bi
+				if in_head.has(bone):
+					hw += we[k * nb + j]
+			drop[k] = 1 if hw > 0.5 else 0
+		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		var keep := PackedInt32Array()
+		for t in range(0, idx.size(), 3):
+			if drop[idx[t]] == 0 and drop[idx[t + 1]] == 0 and drop[idx[t + 2]] == 0:
+				keep.append(idx[t]); keep.append(idx[t + 1]); keep.append(idx[t + 2])
+		a[Mesh.ARRAY_INDEX] = keep
+		m.add_surface_from_arrays(src.surface_get_primitive_type(s), a, [], {}, src.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+		m.surface_set_name(s, src.surface_get_name(s))
+	return m

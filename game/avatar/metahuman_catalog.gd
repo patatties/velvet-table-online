@@ -13,10 +13,11 @@ const DISCLAIMER := "MetaHuman assets are Licensed Technology under the Unreal E
 
 const DIR := "res://assets_private/metahuman/"
 
-## id, frame (m/f: welke mocap-set), naam. "archetype" = het standaardgezicht/-lichaam van MetaHuman Creator zonder
+## id, frame (m/f: welke mocap-set), naam, body (optioneel: Rocketbox-lichaam in pak waarop het MetaHuman-hoofd komt,
+## zie MetaHumanAvatarBuilder.build_hybrid; zonder "body" het eigen MetaHuman-lichaam). "archetype" = het standaardgezicht/-lichaam van MetaHuman Creator zonder
 ## eigen texturen (alleen om de pijplijn te testen); "mh01" = de echte proef-MetaHuman.
 const MODELS := [
-	{"id": "mh01", "frame": "m", "name": "Victor"},
+	{"id": "mh01", "frame": "m", "name": "Victor", "body": "bm01"},
 	{"id": "archetype", "frame": "f", "name": "Archetype"},
 ]
 

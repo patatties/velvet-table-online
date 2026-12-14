@@ -192,7 +192,7 @@ msgstr ""
 msgid "Blinds %d/%d, starting stack %d"
 msgstr ""
 
-#: game/settings.gd:157
+#: game/settings.gd:160
 msgid "Blue hour"
 msgstr ""
 
@@ -376,7 +376,7 @@ msgstr ""
 msgid "Disappointed"
 msgstr ""
 
-#: game/settings.gd:157
+#: game/settings.gd:160
 msgid "Early evening"
 msgstr ""
 
@@ -416,7 +416,7 @@ msgstr ""
 msgid "Fast animations"
 msgstr ""
 
-#: game/settings.gd:155
+#: game/settings.gd:158
 msgid "Faster (about 10 min)"
 msgstr ""
 
@@ -484,7 +484,7 @@ msgstr ""
 msgid "Frame rate limit"
 msgstr ""
 
-#: game/settings.gd:155
+#: game/settings.gd:158
 msgid "Frozen"
 msgstr ""
 
@@ -512,7 +512,7 @@ msgstr ""
 msgid "Glasses"
 msgstr ""
 
-#: game/settings.gd:157
+#: game/settings.gd:160
 msgid "Golden hour"
 msgstr ""
 
@@ -544,7 +544,7 @@ msgstr ""
 msgid "Hearts"
 msgstr ""
 
-#: game/settings.gd:153
+#: game/settings.gd:156
 msgid "High"
 msgstr ""
 
@@ -600,7 +600,7 @@ msgstr ""
 msgid "Leave"
 msgstr ""
 
-#: game/settings.gd:153
+#: game/settings.gd:156
 msgid "Low"
 msgstr ""
 
@@ -620,7 +620,7 @@ msgstr ""
 msgid "Max"
 msgstr ""
 
-#: game/settings.gd:153
+#: game/settings.gd:156
 msgid "Medium"
 msgstr ""
 
@@ -888,7 +888,7 @@ msgstr ""
 msgid "Sixes"
 msgstr ""
 
-#: game/settings.gd:155
+#: game/settings.gd:158
 msgid "Slow (about 45 min)"
 msgstr ""
 
@@ -920,7 +920,7 @@ msgstr ""
 msgid "Straight, %s high"
 msgstr ""
 
-#: game/settings.gd:157
+#: game/settings.gd:160
 msgid "Sunset"
 msgstr ""
 
@@ -1064,7 +1064,7 @@ msgstr ""
 msgid "Twos"
 msgstr ""
 
-#: game/settings.gd:153
+#: game/settings.gd:156
 msgid "Ultra"
 msgstr ""
 
