@@ -2,7 +2,7 @@
   "id": "velvet-table",
   "title": "Velvet Table",
   "type": "game",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "entry": "Velvet Table.exe",
   "update": { "provider": "github-releases", "repo": "patatties/velvet-table-online" },
   "save_dir": "%DOCUMENTS%\\My Games\\Velvet Table",
