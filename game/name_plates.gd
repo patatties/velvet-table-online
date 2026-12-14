@@ -132,7 +132,7 @@ func _process(delta: float) -> void:
 		var pos := sp - Vector2(sz.x * 0.5, sz.y)
 		pos.x = clampf(pos.x, EDGE, vp_size.x - sz.x - EDGE)
 		# niet onder de pot-/knoppenbalk bovenin (links en rechts), elders mag het plaatje hoger
-		var top := EDGE + 112.0 if (pos.x < 540.0 or pos.x + sz.x > vp_size.x - 450.0) else EDGE + 6.0
+		var top := _top_for(pos.x, sz.x, vp_size)
 		pos.y = clampf(pos.y, top, vp_size.y - sz.y - 210.0)
 		pos = _beside_head(p, cam, pos, sz, vp_size)
 		holder.position = pos.round()
@@ -165,6 +165,7 @@ func _process(delta: float) -> void:
 			sb.shadow_size = 6
 
 	_separate(vis, vp_size)
+	_avoid_faces(vis, _face_rects(cam), vp_size)
 
 ## Plaatjes mogen elkaar niet overlappen (close-ups, stoelen aan de rand van het beeld): eerst zijwaarts uit elkaar
 ## duwen binnen het beeld, en wat dan nog overlapt een rij lager zetten. Plaatjes van stoelen buiten beeld blijven
@@ -229,5 +230,81 @@ func _beside_head(p: Dictionary, cam: Camera3D, pos: Vector2, sz: Vector2, vp_si
 	var right := hs.x + r * 1.1
 	var left := hs.x - r * 1.1 - sz.x
 	pos.x = right if right + sz.x <= vp_size.x - EDGE - 450.0 or left < EDGE else left
-	pos.y = clampf(hs.y - sz.y * 0.5, EDGE + 6.0, vp_size.y - sz.y - 210.0)
+	pos.y = clampf(hs.y - sz.y * 0.5, _top_for(pos.x, sz.x, vp_size), vp_size.y - sz.y - 210.0)
 	return pos
+
+## Gezichten in beeld (schermrechthoeken van haar tot kin), van alle zichtbare personages.
+func _face_rects(cam: Camera3D) -> Array:
+	var out: Array = []
+	for j in view.seats.size():
+		var root: Node3D = view.seats[j]["root"]
+		var actor = view.seats[j].get("actor")
+		if not root.visible or actor == null or not is_instance_valid(actor) or not actor.visible or actor.rig == null:
+			continue
+		var hh: Node3D = actor.rig.head_holder
+		if hh == null or not hh.is_inside_tree():
+			continue
+		var head: Vector3 = hh.global_position
+		if cam.is_position_behind(head):
+			continue
+		var hs := cam.unproject_position(head)
+		var r := hs.distance_to(cam.unproject_position(head + cam.global_basis.y * 0.12))
+		out.append(Rect2(hs.x - r * 1.05, hs.y - r * 1.55, r * 2.1, r * 2.95))
+	return out
+
+## Laatste stap: een plaatje mag nooit een gezicht raken, ook niet in extreme close-ups of na het uit elkaar duwen.
+## Raakt het er een, dan naar de dichtstbijzijnde vrije plek (rechts, links, boven of onder dat gezicht); is er
+## nergens plek (gezicht vult het beeld), dan verdwijnt het plaatje zolang dat zo is.
+func _avoid_faces(vis: Array, faces: Array, vp_size: Vector2) -> void:
+	if faces.is_empty():
+		return
+	var placed: Array = []
+	for v in vis:
+		var c: Control = v[0]
+		var sz: Vector2 = v[1]
+		var rect := Rect2(c.position, sz)
+		var hit := -1
+		for f in faces.size():
+			if (faces[f] as Rect2).intersects(rect):
+				hit = f
+				break
+		if hit < 0:
+			placed.append(rect)
+			continue
+		var fr: Rect2 = faces[hit]
+		var cands := [
+			Vector2(fr.end.x + 8.0, c.position.y), Vector2(fr.position.x - sz.x - 8.0, c.position.y),
+			Vector2(c.position.x, fr.position.y - sz.y - 8.0), Vector2(c.position.x, fr.end.y + 8.0),
+			Vector2(fr.end.x + 8.0, fr.end.y - sz.y), Vector2(fr.position.x - sz.x - 8.0, fr.end.y - sz.y),
+		]
+		var best := Vector2.INF
+		var best_d := INF
+		for cp in cands:
+			var p: Vector2 = cp
+			var top := _top_for(p.x, sz.x, vp_size)
+			p.x = clampf(p.x, EDGE, vp_size.x - sz.x - EDGE)
+			p.y = clampf(p.y, top, vp_size.y - sz.y - 210.0)
+			var r2 := Rect2(p, sz)
+			var ok := true
+			for f2 in faces:
+				if (f2 as Rect2).intersects(r2):
+					ok = false
+					break
+			if ok:
+				for q in placed:
+					if (q as Rect2).grow(3.0).intersects(r2):
+						ok = false
+						break
+			var d := p.distance_squared_to(c.position)
+			if ok and d < best_d:
+				best_d = d
+				best = p
+		if best == Vector2.INF:
+			c.visible = false
+		else:
+			c.position = best.round()
+			placed.append(Rect2(c.position, sz))
+
+## Hoogste plek voor een plaatje: niet onder de pot-/knoppenbalk bovenin (links en rechts), elders mag het hoger.
+static func _top_for(x: float, w: float, vp_size: Vector2) -> float:
+	return EDGE + 112.0 if (x < 540.0 or x + w > vp_size.x - 450.0) else EDGE + 6.0
