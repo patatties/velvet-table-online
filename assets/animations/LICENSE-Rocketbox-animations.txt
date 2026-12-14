@@ -1,0 +1,61 @@
+Velvet Table - animaties van zittende personages (assets/animations/seated.res)
+
+Bron: Microsoft Rocketbox Avatar Library - animaties (echte motion capture, Bip01-skelet)
+      https://github.com/microsoft/Microsoft-Rocketbox
+      map Assets/Animations/all_animations_max_motextr_static/, commit 0943055db6ec570bcef9f2c8b41c9e5467c808f9
+Licentie: MIT (LICENSE.md in de root van die repo, hieronder volledig overgenomen).
+
+Bewerking (tools/import_mocap.gd): geretarget naar de genormaliseerde proxy-rustpose van RocketboxRig,
+naadloos gemaakt (begin/eind overvloeien), teruggebracht naar 15-20 beelden/s, alleen romp/hoofd/armen/benen
+(20 gewrichten, geen gezicht of vingers), gecomprimeerd (Animation.compress) in een AnimationLibrary.
+
+Gebruikte bronbestanden (naam in het spel <- bestand):
+  m_breathe <- m_sit_table_breathe_01.max.fbx
+  m_neutral1 <- m_sit_table_idle_neutral_01.max.fbx
+  m_neutral2 <- m_sit_table_idle_neutral_02.max.fbx
+  m_relaxed <- m_sit_table_idle_relaxed_01.max.fbx
+  m_waiting <- m_sit_table_idle_waiting_01.max.fbx
+  m_nervous <- m_sit_table_idle_nervous_01.max.fbx
+  m_look <- m_sit_table_idle_look_around.max.fbx
+  m_rollhead <- m_sit_table_idle_roll_head.max.fbx
+  m_touchface <- m_sit_table_idle_touch_face.max.fbx
+  m_scratch <- m_sit_table_idle_scratch_head.max.fbx
+  m_thoughtful <- m_sit_table_gestic_thoughtful.max.fbx
+  m_shrug <- m_sit_table_gestic_shrug_01.max.fbx
+  m_chair_relaxed <- m_sit_chair_idle_relaxed_01.max.fbx
+  f_breathe <- f_sit_table_breathe_01.max.fbx
+  f_neutral1 <- f_sit_table_idle_neutral_01.max.fbx
+  f_neutral2 <- f_sit_table_idle_neutral_02.max.fbx
+  f_relaxed <- f_sit_table_idle_relaxed_01.max.fbx
+  f_waiting <- f_sit_table_idle_waiting_01.max.fbx
+  f_look <- f_sit_table_idle_look_around.max.fbx
+  f_rollhead <- f_sit_table_idle_roll_head.max.fbx
+  f_touchface <- f_sit_table_idle_touch_face.max.fbx
+  f_touchhair <- f_sit_table_idle_touch_hair.max.fbx
+  f_thoughtful <- f_sit_table_gestic_thoughtful.max.fbx
+  f_shrug <- f_sit_table_gestic_shrug_01.max.fbx
+  f_stretch <- f_sit_table_idle_stretch arms.max.fbx
+  f_chair_relaxed <- f_sit_chair_idle_relaxed_01.max.fbx
+
+----------------------------------------------------------------------------------------------------
+MIT License
+
+Copyright (c) 2020 Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
