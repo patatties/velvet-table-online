@@ -1,14 +1,51 @@
 extends RefCounted
-## Nederlandse handnamen ("Full house, heren vol vrouwen") en de beste vijf kaarten uit 5-7 kaarten.
+## Handnamen ("Full House, Kings full of Queens") en de beste vijf kaarten uit 5-7 kaarten. Teksten via tr() (Engels is de brontaal).
 ## Werkt los van de tafel: ook een LAN-client kan het bij de showdown zelf uitrekenen.
 
 const Evaluator = preload("hand_evaluator.gd")
 
-const RANK_ONE := {2: "twee", 3: "drie", 4: "vier", 5: "vijf", 6: "zes", 7: "zeven", 8: "acht", 9: "negen", 10: "tien",
-	11: "boer", 12: "vrouw", 13: "heer", 14: "aas"}
-const RANK_MANY := {2: "tweeën", 3: "drieën", 4: "vieren", 5: "vijven", 6: "zessen", 7: "zevens", 8: "achten", 9: "negens", 10: "tienen",
-	11: "boeren", 12: "vrouwen", 13: "heren", 14: "azen"}
-const SUIT_NAMES := ["klaveren", "ruiten", "harten", "schoppen"]   # c d h s (zie core/card.gd)
+static func rank_one(r: int) -> String:
+	match r:
+		2: return TranslationServer.translate("Two")
+		3: return TranslationServer.translate("Three")
+		4: return TranslationServer.translate("Four")
+		5: return TranslationServer.translate("Five")
+		6: return TranslationServer.translate("Six")
+		7: return TranslationServer.translate("Seven")
+		8: return TranslationServer.translate("Eight")
+		9: return TranslationServer.translate("Nine")
+		10: return TranslationServer.translate("Ten")
+		11: return TranslationServer.translate("Jack")
+		12: return TranslationServer.translate("Queen")
+		13: return TranslationServer.translate("King")
+		14: return TranslationServer.translate("Ace")
+	return "?"
+
+static func rank_many(r: int) -> String:
+	match r:
+		2: return TranslationServer.translate("Twos")
+		3: return TranslationServer.translate("Threes")
+		4: return TranslationServer.translate("Fours")
+		5: return TranslationServer.translate("Fives")
+		6: return TranslationServer.translate("Sixes")
+		7: return TranslationServer.translate("Sevens")
+		8: return TranslationServer.translate("Eights")
+		9: return TranslationServer.translate("Nines")
+		10: return TranslationServer.translate("Tens")
+		11: return TranslationServer.translate("Jacks")
+		12: return TranslationServer.translate("Queens")
+		13: return TranslationServer.translate("Kings")
+		14: return TranslationServer.translate("Aces")
+	return "?"
+
+static func suit_name(s: int) -> String:
+	match s:
+		0: return TranslationServer.translate("Clubs")
+		1: return TranslationServer.translate("Diamonds")
+		2: return TranslationServer.translate("Hearts")
+		3: return TranslationServer.translate("Spades")
+	return "?"
+
 
 ## Beste vijf kaarten (volgorde: de beslissende kaarten eerst). Leeg bij minder dan 5 kaarten.
 static func best_five(cards: Array) -> Array:
@@ -64,26 +101,28 @@ static func describe_score(score: int, five: Array = []) -> String:
 	var r1 := _ranks_value(score, 1)
 	match Evaluator.category(score):
 		Evaluator.Category.HIGH_CARD:
-			return "Hoge kaart, %s" % RANK_ONE.get(r0, "?")
+			return TranslationServer.translate("High Card, %s") % rank_one(r0)
 		Evaluator.Category.PAIR:
-			return "Paar %s" % RANK_MANY.get(r0, "?")
+			return TranslationServer.translate("Pair of %s") % rank_many(r0)
 		Evaluator.Category.TWO_PAIR:
-			return "Twee paar, %s en %s" % [RANK_MANY.get(r0, "?"), RANK_MANY.get(r1, "?")]
+			return TranslationServer.translate("Two Pair, %s and %s") % [rank_many(r0), rank_many(r1)]
 		Evaluator.Category.TRIPS:
-			return "Drie %s" % RANK_MANY.get(r0, "?")
+			return TranslationServer.translate("Three of a Kind, %s") % rank_many(r0)
 		Evaluator.Category.STRAIGHT:
-			return "Straat tot de %s" % RANK_ONE.get(r0, "?")
+			return TranslationServer.translate("Straight, %s high") % rank_one(r0)
 		Evaluator.Category.FLUSH:
 			var suit := _suit_word(five)
-			return ("Flush in %s, %s hoog" % [suit, RANK_ONE.get(r0, "?")]) if suit != "" else ("Flush, %s hoog" % RANK_ONE.get(r0, "?"))
+			if suit != "":
+				return TranslationServer.translate("Flush in %s, %s high") % [suit, rank_one(r0)]
+			return TranslationServer.translate("Flush, %s high") % rank_one(r0)
 		Evaluator.Category.FULL_HOUSE:
-			return "Full house, %s vol %s" % [RANK_MANY.get(r0, "?"), RANK_MANY.get(r1, "?")]
+			return TranslationServer.translate("Full House, %s full of %s") % [rank_many(r0), rank_many(r1)]
 		Evaluator.Category.QUADS:
-			return "Vier %s" % RANK_MANY.get(r0, "?")
+			return TranslationServer.translate("Four of a Kind, %s") % rank_many(r0)
 		Evaluator.Category.STRAIGHT_FLUSH:
 			if r0 == 14:
-				return "Royal flush"
-			return "Straight flush tot de %s" % RANK_ONE.get(r0, "?")
+				return TranslationServer.translate("Royal Flush")
+			return TranslationServer.translate("Straight Flush, %s high") % rank_one(r0)
 	return Evaluator.category_name(score)
 
 static func _suit_word(five: Array) -> String:
@@ -93,4 +132,4 @@ static func _suit_word(five: Array) -> String:
 	for c in five:
 		if c / 13 != s:
 			return ""
-	return SUIT_NAMES[s]
+	return suit_name(s)

@@ -128,4 +128,4 @@ func test_suits_do_not_matter_for_ranking() -> void:
 	assert_eq(_s("As Kd 9c 7h 4s"), _s("Ah Kc 9d 7s 4h"))
 
 func test_category_name() -> void:
-	assert_eq(E.category_name(_s("As Ad Ac 9h 9s")), "Full house")
+	assert_eq(E.category_name(_s("As Ad Ac 9h 9s")), "Full House")

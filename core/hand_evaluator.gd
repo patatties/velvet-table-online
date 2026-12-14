@@ -4,7 +4,7 @@ extends RefCounted
 
 enum Category { HIGH_CARD, PAIR, TWO_PAIR, TRIPS, STRAIGHT, FLUSH, FULL_HOUSE, QUADS, STRAIGHT_FLUSH }
 
-const NAMES := ["Hoge kaart", "Paar", "Twee paar", "Drie gelijke", "Straat", "Flush", "Full house", "Vier gelijke", "Straight flush"]
+const NAMES := ["High Card", "Pair", "Two Pair", "Three of a Kind", "Straight", "Flush", "Full House", "Four of a Kind", "Straight Flush"]
 
 static func category(score: int) -> int:
 	return score >> 20
