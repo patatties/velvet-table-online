@@ -41,8 +41,9 @@ func _advance_button() -> void:
 			button = i
 			return
 
-## chooser: Callable(hand, stoel) -> {"action": String, "amount": int}. Geeft de afgeronde hand terug (null als er < 2 spelers zijn).
-func play_hand(chooser: Callable, rig: Dictionary = {}):
+## Start de volgende hand (knop verschuift, blinds worden gezet) zonder hem af te spelen.
+## Voor presentatielagen die zelf per actie door de hand stappen. Geeft null als er < 2 spelers zijn.
+func begin_hand(rig: Dictionary = {}):
 	if players_with_chips() < 2:
 		return null
 	_advance_button()
@@ -50,17 +51,24 @@ func play_hand(chooser: Callable, rig: Dictionary = {}):
 	if not hand.start(rig):
 		return null
 	hand_number += 1
+	last_hand = hand
+	return hand
+
+## chooser: Callable(hand, stoel) -> {"action": String, "amount": int}. Geeft de afgeronde hand terug (null als er < 2 spelers zijn).
+func play_hand(chooser: Callable, rig: Dictionary = {}):
+	var hand = begin_hand(rig)
+	if hand == null:
+		return null
 	var guard := 0
 	while not hand.is_over():
 		guard += 1
 		if guard > 1000:
 			push_error("hand loopt vast")
 			break
-		var i := hand.current
+		var i: int = hand.current
 		var choice: Dictionary = chooser.call(hand, i)
 		if not hand.act(i, choice.get("action", "fold"), choice.get("amount", 0)):
 			# ongeldige keuze: veilige terugval
 			if not hand.act(i, "check"):
 				hand.act(i, "fold")
-	last_hand = hand
 	return hand
