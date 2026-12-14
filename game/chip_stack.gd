@@ -21,6 +21,7 @@ static var _mats := {}
 
 var amount := 0
 var show_label := true
+var label_muted := false        # tijdelijk geen label (inzet onderweg naar de pot); weer aan bij de volgende set_amount
 var pile := false               # pot: stapels los door elkaar in plaats van in een nette rij
 var _height := 0.0
 var _label: Label3D
@@ -82,6 +83,7 @@ static func breakdown(value: int) -> Array:
 	return out
 
 func set_amount(value: int) -> void:
+	label_muted = false
 	if value == amount and _holder.get_child_count() > 0:
 		_update_label()
 		return
@@ -202,9 +204,15 @@ func _jit(a: int, b: int) -> float:
 	return fposmod(sin(a * 12.9898 + b * 78.233) * 43758.5453, 1.0) - 0.5
 
 func _update_label() -> void:
-	_label.visible = show_label and amount > 0
+	_label.visible = show_label and amount > 0 and not label_muted
 	_label.text = format_amount(amount)
 	_label.position.y = _height + 0.045
+
+## Label meteen verbergen (bv. zodra de inzet naar de pot schuift).
+func mute_label() -> void:
+	label_muted = true
+	if _label != null:
+		_update_label()
 
 static func format_amount(v: int) -> String:
 	var s := str(v)

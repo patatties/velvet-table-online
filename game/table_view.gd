@@ -677,7 +677,10 @@ func _clear_hand() -> void:
 			d["actor"].set_cards(null)
 		d["folded"] = false
 		d["won"] = false
+		_drop_bet_motion(d)
+		d["bet_want"] = 0
 		d["bet"].set_amount(0)
+		d["bet"].position = d["bet_pos"]
 	for c in board_cards:
 		c.queue_free()
 	board_cards = []
@@ -791,8 +794,11 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 			_muck(d["cards"])
 		_defer(seat, "fold_push", cards_away, gesture)
 	var bet: int = ctrl.disp_bet[seat]
+	d["bet_want"] = bet
 	if bet != d["bet"].amount:
 		var chips_move := func():
+			if d.get("bet_want", 0) != bet:
+				return      # inmiddels naar de pot geveegd (of nieuwe hand): niet alsnog een stapel met label neerzetten
 			d["bet"].set_amount(bet)
 			d["bet"].position = d["stack_pos"]
 			if gesture and is_instance_valid(d["actor"]) and d["actor"].has_method("grip_point"):
@@ -895,13 +901,30 @@ func _on_gesture_event(seat: int, kind: String) -> void:
 		t3.tween_property(c2, "rotation:x", 0.0, 0.3).set_trans(Tween.TRANS_SINE)
 		t3.tween_property(c2, "position:y", TOP_Y + 0.002, 0.3)
 
+## Lopende fiche-beweging van een inzet stoppen: een uitgestelde "fiches pakken" en fiches die nog in de hand zitten.
+func _drop_bet_motion(d: Dictionary) -> void:
+	d.erase("defer_chips_grab")
+	if d.has("hold") and d["hold"]["node"] == d["bet"]:
+		d.erase("hold")
+
 func _on_swept() -> void:
 	var any := false
 	for i in seats.size():
 		seats[i]["action"] = "" if not seats[i]["action"].begins_with(tr("all-in")) else seats[i]["action"]
 		var bs = seats[i]["bet"]
+		# een inzet die nog in de hand zit (gebaar) of nog moet landen: nu met het juiste bedrag mee naar de pot;
+		# anders zet het uitgestelde gebaar de stapel (met 3D-label) na het vegen alsnog bij de speler neer
+		var want: int = seats[i].get("bet_want", 0)
+		var pending: bool = seats[i].has("defer_chips_grab") or (seats[i].has("hold") and seats[i]["hold"]["node"] == bs)
+		_drop_bet_motion(seats[i])
+		seats[i]["bet_want"] = 0
+		if pending and want > 0:
+			if bs.amount == 0:
+				bs.position = seats[i]["bet_pos"]
+			bs.set_amount(want)
 		if bs.amount > 0:
 			any = true
+			bs.mute_label()      # het bedrag gaat naar de pot (HUD): label weg zodra de fiches gaan schuiven
 			var t := _tween()
 			t.tween_property(bs, "position", POT_POS, 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 			t.tween_callback(func():
