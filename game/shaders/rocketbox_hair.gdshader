@@ -4,13 +4,15 @@ render_mode cull_disabled, depth_draw_opaque, diffuse_burley, specular_schlick_g
 // werpt schaduw) met alpha-to-coverage voor zachte randen als MSAA aan staat.
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform float alpha_cut = 0.42;
-uniform float rough = 0.72;
-uniform float spec = 0.12;      // laag: anders spiegelen de haarkaarten de lucht als witte banen
+uniform float rough = 0.8;
+uniform float spec = 0.07;      // laag: anders spiegelen de haarkaarten de lucht als witte banen
 uniform float albedo_gain = 1.0;
 
 void fragment() {
 	vec4 c = texture(albedo_tex, UV);
-	ALBEDO = c.rgb * albedo_gain;
+	// kaarten die we bijna van opzij zien iets donkerder: verbergt de platte "plank" van een haarkaart
+	float facing = abs(dot(normalize(NORMAL), VIEW));
+	ALBEDO = c.rgb * albedo_gain * mix(0.62, 1.0, smoothstep(0.05, 0.55, facing));
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
 	ALPHA_ANTIALIASING_EDGE = 0.25;

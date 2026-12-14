@@ -23,7 +23,7 @@ void fragment() {
 	float ang = atan(lp.z, lp.x) / 6.28318 + 0.5;
 	float seg = fract(ang * float(segments));
 	vec3 col = base_color;
-	float rough = 0.32;
+	float rough = 0.5;     // klei is mat: te glad en het bovenvlak spiegelt de lucht (leek een gat)
 	if (abs(ln.y) > 0.8) {
 		// bovenvlak
 		float spot = step(0.22, seg) * step(seg, 0.78) * smoothstep(0.80, 0.83, r);
@@ -33,7 +33,7 @@ void fragment() {
 		col = mix(col, stripe_color, max(spot, ring * 0.9));
 		col = mix(col, inlay_color, disc);
 		col = mix(col, base_color * 0.85, disc_ring * disc);
-		rough = mix(0.32, 0.5, disc);
+		rough = mix(0.58, 0.66, disc);
 		if (has_emblem) {
 			// embleem klein in de middenschijf, in de kleur van de fiche gedrukt (onderkant gespiegeld)
 			vec2 euv = vec2(lp.x, lp.z * sign(ln.y)) / (chip_radius * 1.02) + 0.5;
@@ -47,7 +47,7 @@ void fragment() {
 	}
 	ALBEDO = col;
 	ROUGHNESS = rough;
-	SPECULAR = 0.55;
-	CLEARCOAT = 0.3;
-	CLEARCOAT_ROUGHNESS = 0.25;
+	SPECULAR = 0.25;
+	CLEARCOAT = 0.08;
+	CLEARCOAT_ROUGHNESS = 0.45;
 }

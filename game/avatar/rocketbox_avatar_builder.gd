@@ -12,6 +12,7 @@ const Graphics = preload("res://game/graphics.gd")
 const SKIN_SHADER := "res://game/shaders/rocketbox_skin.gdshader"
 const SKIN_LITE_SHADER := "res://game/shaders/rocketbox_skin_lite.gdshader"
 const HAIR_SHADER := "res://game/shaders/rocketbox_hair.gdshader"
+const HAIR_FRINGE_SHADER := "res://game/shaders/rocketbox_hair_fringe.gdshader"
 
 static var _scenes := {}          # id -> PackedScene
 static var _mats := {}            # id|lite -> {"body", "head", "hair"}
@@ -102,6 +103,11 @@ static func _materials(idx: int, lite: bool) -> Dictionary:
 	var hair := ShaderMaterial.new()
 	hair.shader = load(HAIR_SHADER)
 	hair.set_shader_parameter("albedo_tex", _tex(dir, "hair"))
+	var fringe := ShaderMaterial.new()
+	fringe.shader = load(HAIR_FRINGE_SHADER)
+	fringe.set_shader_parameter("albedo_tex", _tex(dir, "hair"))
+	fringe.render_priority = 1
+	hair.next_pass = fringe
 	# bril die bij het model hoort (eigen oppervlak + textuur): montuur ondoorzichtig, glazen half doorzichtig
 	var glasses := StandardMaterial3D.new()
 	if ResourceLoader.exists(dir + "glasses.webp"):

@@ -2,7 +2,9 @@ extends RefCounted
 ## Procedurele meshes: draaivlak (lathe), afgeronde doos, ovale buis.
 
 ## Draait een profiel (x = straal, y = hoogte) om de Y-as. Dubbele opeenvolgende punten geven een scherpe rand.
-static func lathe(profile: PackedVector2Array, segments := 48, uv_scale := 1.0) -> ArrayMesh:
+## Godot rekent met de klok mee als voorkant; met flip (standaard) wijst die voorkant naar buiten. Zonder flip
+## stond elk draaiprofiel binnenstebuiten: van boven keek je ín een fiche (leek een gat) en de belichting was omgekeerd.
+static func lathe(profile: PackedVector2Array, segments := 48, uv_scale := 1.0, flip := true) -> ArrayMesh:
 	var n := profile.size()
 	var seg_n: Array = []   # normaal (r, y) per profielsegment
 	for k in n - 1:
@@ -39,13 +41,13 @@ static func lathe(profile: PackedVector2Array, segments := 48, uv_scale := 1.0) 
 		for k in n - 1:
 			var p := i * n + k
 			var q := (i + 1) * n + k
-			# winding zodat de buitenkant (normaal = (dy,-dx)) naar buiten kijkt
-			st.add_index(p)
-			st.add_index(q)
-			st.add_index(p + 1)
-			st.add_index(p + 1)
-			st.add_index(q)
-			st.add_index(q + 1)
+			# volgorde zodat de buitenkant (normaal = (dy,-dx)) de voorkant is
+			if flip:
+				for idx in [p, p + 1, q, p + 1, q + 1, q]:
+					st.add_index(idx)
+			else:
+				for idx in [p, q, p + 1, p + 1, q, q + 1]:
+					st.add_index(idx)
 	st.generate_tangents()
 	return st.commit()
 

@@ -59,14 +59,26 @@ func _ready() -> void:
 		elif Session.view_mode == "stern":
 			view.debug_pose = view._cam_transform(Vector3(-5.5, 2.2, 6.5), Vector3(0, 0.9, -1.0))
 			view.rig.transform = view.debug_pose
+		elif Session.view_mode.begins_with("pose:"):
+			# vrije camera voor close-ups: --view pose:px,py,pz,tx,ty,tz (scheepscoordinaten)
+			var f := Session.view_mode.substr(5).split_floats(",")
+			if f.size() == 6:
+				view.debug_pose = view._cam_transform(Vector3(f[0], f[1], f[2]), Vector3(f[3], f[4], f[5]))
+				view.rig.transform = view.debug_pose
 		elif Session.view_mode.begins_with("close"):
 			# close-up van twee buren: --view close:N (stoel N en N+1, gezien vanaf de overkant)
 			var si := clampi(int(Session.view_mode.get_slice(":", 1)) if Session.view_mode.contains(":") else 1, 0, view.seats.size() - 1)
 			var sj: int = (si + 1) % view.seats.size()
+			# de eigen stoel (0) is in de spelerscamera verborgen: neem dan de andere buurman
+			if sj == 0 and si > 1:
+				sj = si - 1
+			elif si == 0:
+				si = 1
+				sj = 2 % view.seats.size()
 			var pa: Vector3 = view.seats[si]["root"].position
 			var pb: Vector3 = view.seats[sj]["root"].position
-			var mid := (pa + pb) * 0.5 + Vector3(0, 1.12, 0)
-			var cam_pos := mid.lerp(Vector3(0, 1.3, 0), 0.62)
+			var mid := (pa + pb) * 0.5 + Vector3(0, 1.02, 0)
+			var cam_pos := mid.lerp(Vector3(0, 1.62, 0), 0.6)
 			view.debug_pose = view._cam_transform(cam_pos, mid)
 			view.rig.transform = view.debug_pose
 	if Session.max_time > 0.0:
