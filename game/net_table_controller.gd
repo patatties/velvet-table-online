@@ -7,6 +7,8 @@ extends Node
 const Protocol = preload("res://net/protocol.gd")
 const TableMirror = preload("res://net/table_mirror.gd")
 const Card = preload("res://core/card.gd")
+const LogText = preload("res://game/log_text.gd")
+const HandNames = preload("res://core/hand_names.gd")
 const GameLog = preload("game_log.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 
@@ -70,7 +72,7 @@ func setup() -> void:
 	client.closed.connect(_on_closed)
 	client.status_changed.connect(func(st):
 		if st == "reconnecting":
-			log_line.emit("Verbinding met de host weg; opnieuw verbinden..."))
+			log_line.emit(tr("Connection to the host lost; reconnecting...")))
 
 func _empty_state() -> Dictionary:
 	var seats: Array = []
@@ -87,7 +89,7 @@ func seat_name(i: int) -> String:
 		return ""
 	var n: String = table.seats[i].name
 	if i < table.conn.size() and not table.conn[i] and table.kinds[i] == "human":
-		n += " (weg)"
+		n += tr(" (offline)")
 	return n
 
 ## Personage van een stoel (weergave-index): wat de host stuurde, anders een preset op naam of op stoelnummer.
@@ -201,7 +203,7 @@ func _apply_state(msg: Dictionary, emit_signals: bool) -> void:
 			if not table.board.is_empty():
 				board_dealt.emit(table.phase, table.board.duplicate())
 		bets_swept.emit()
-		log_line.emit("Je zit aan tafel (stoel %d)." % (table.my_seat + 1))
+		log_line.emit(tr("You are seated at the table (seat %d).") % (table.my_seat + 1))
 
 func _on_hand(msg: Dictionary) -> void:
 	table.apply(msg)
@@ -212,7 +214,7 @@ func _on_hand(msg: Dictionary) -> void:
 		disp_stack[i] = table.seats[i].stack
 		disp_bet[i] = 0
 	disp_pot = 0
-	log_line.emit("--- Hand %d, knop: %s ---" % [hands_played, seat_name(table.button)])
+	log_line.emit(tr("--- Hand %d, button: %s ---") % [hands_played, seat_name(table.button)])
 	hand_started.emit(hand)
 
 func _on_act(msg: Dictionary) -> void:
@@ -240,7 +242,7 @@ func _on_board(msg: Dictionary) -> void:
 	table.apply(msg)
 	board_dealt.emit(msg["ph"], msg["c"])
 	var n := 3 if msg["ph"] == 2 else (4 if msg["ph"] == 3 else 5)
-	log_line.emit("%s: %s" % [["", "", "Flop", "Turn", "River"][clampi(msg["ph"], 0, 4)], Card.list_to_str(table.board.slice(0, n))])
+	log_line.emit("%s: %s" % [["", "", tr("Flop"), tr("Turn"), tr("River")][clampi(msg["ph"], 0, 4)], Card.list_to_str(table.board.slice(0, n))])
 	await _delay(Protocol.PACE_FLOP if msg["c"].size() == 3 else Protocol.PACE_STREET)
 
 func _on_turn(msg: Dictionary) -> void:
@@ -255,6 +257,8 @@ func _on_turn(msg: Dictionary) -> void:
 	_awaiting = mine and human_controlled
 	turn_started.emit(i, mine and human_controlled, msg["ms"] / 1000.0 if msg["ms"] > 0 else 0.0)
 
+var _shown_desc := {}    # zitplaats (weergave-index) -> handnaam, lokaal vertaald
+
 func _on_show(msg: Dictionary) -> void:
 	_sweep()
 	await _delay(Protocol.PACE_SWEEP)
@@ -263,7 +267,10 @@ func _on_show(msg: Dictionary) -> void:
 	for h in msg["hands"]:
 		var i: int = table.d(h["s"])
 		hands[i] = h["c"].duplicate()
-		log_line.emit("%s toont %s (%s)" % [seat_name(i), Card.list_to_str(h["c"]), h["d"]])
+		# De handnaam wordt hier in de eigen taal opgebouwd; "d" van de host is alleen een terugval.
+		var dtxt: String = HandNames.describe(h["c"] + table.board) if table.board.size() >= 3 else str(h["d"])
+		_shown_desc[i] = dtxt
+		log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(h["c"]), dtxt))
 	showdown.emit(hands)
 	await _delay(Protocol.PACE_SHOWDOWN)
 
@@ -275,11 +282,14 @@ func _on_result(msg: Dictionary) -> void:
 	desc_r.fill("")
 	for real in mini(table.n, msg["desc"].size()):
 		desc_r[table.d(real)] = msg["desc"][real]
+	for i in _shown_desc:
+		desc_r[i] = _shown_desc[i]
+	_shown_desc.clear()
 	table.apply(msg)
 	for i in payouts.size():
 		if payouts[i] > 0:
-			var how := " met %s" % desc_r[i] if msg["showdown"] and desc_r[i] != "" else ""
-			log_line.emit("%s wint %d%s" % [seat_name(i), payouts[i], how])
+			var how: String = desc_r[i] if msg["showdown"] else ""
+			log_line.emit(LogText.wins(seat_name(i), i == human_seat, payouts[i], how))
 	for i in table.seats.size():
 		disp_stack[i] = table.seats[i].stack
 		disp_bet[i] = 0
@@ -327,17 +337,8 @@ func _on_closed(reason: String) -> void:
 	session_finished.emit(summary)
 
 func _describe(e: Dictionary) -> String:
-	var n := seat_name(e["seat"])
-	match e["t"]:
-		"post_sb": return "%s zet small blind %d" % [n, e["amount"]]
-		"post_bb": return "%s zet big blind %d" % [n, e["amount"]]
-		"fold": return "%s past (fold)" % n
-		"check": return "%s checkt" % n
-		"call": return "%s callt %d" % [n, e["amount"]]
-		"bet": return "%s bet %d" % [n, e.get("to", e["amount"])]
-		"raise": return "%s raise naar %d" % [n, e.get("to", e["amount"])]
-		"allin": return "%s gaat all-in (%d)" % [n, e["amount"]]
-	return ""
+	var s: int = e["seat"]
+	return LogText.action(e["t"], seat_name(s), s == human_seat, e.get("amount", 0), e.get("to", e.get("amount", 0)))
 
 # ------------------------------------------------------------------ de speler
 
@@ -346,7 +347,7 @@ func submit_human(choice: Dictionary) -> void:
 	if not _awaiting or hand == null or table.current != 0:
 		return
 	if not _legal(choice):
-		invalid_action.emit("Die actie kan nu niet")
+		invalid_action.emit(tr("That action is not available right now"))
 		return
 	_awaiting = false
 	client.send_action(choice)

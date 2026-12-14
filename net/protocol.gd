@@ -244,7 +244,7 @@ static func _value(v, spec: String, ok: Array):
 ## Spelersnaam opschonen: geen stuurtekens, max lengte, nooit leeg.
 static func clean_name(s: String) -> String:
 	var out := clean_text(s, MAX_NAME)
-	return out if out != "" else "Speler"
+	return out if out != "" else "Player"
 
 static func clean_text(s: String, max_len: int) -> String:
 	var out := ""

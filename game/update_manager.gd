@@ -95,7 +95,7 @@ func _show_notice(version: String) -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	panel.add_child(v)
-	var l := UiTheme.label("Update geïnstalleerd (v%s). Herstart het spel om de nieuwe versie te gebruiken." % version, 20, UiTheme.GOLD)
+	var l := UiTheme.label(tr("Update installed (v%s). Restart the game to use the new version.") % version, 20, UiTheme.GOLD)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(l)
 	var h := HBoxContainer.new()
@@ -103,11 +103,11 @@ func _show_notice(version: String) -> void:
 	h.add_theme_constant_override("separation", 14)
 	v.add_child(h)
 	var restart := Button.new()
-	restart.text = "Nu herstarten"
+	restart.text = tr("Restart now")
 	restart.pressed.connect(_restart)
 	h.add_child(restart)
 	var later := Button.new()
-	later.text = "Later"
+	later.text = tr("Later")
 	later.pressed.connect(func(): layer.queue_free())
 	h.add_child(later)
 

@@ -11,18 +11,18 @@ const BASE_DIR := "res://assets/avatars/rocketbox/"
 ## id: korte map-/bestandsnaam; src: mapnaam in de Rocketbox-repo (Assets/Avatars/<cat>/<src>);
 ## frame: "m"/"f"; desc: korte omschrijving voor de creator; glasses: draagt al een bril (in het model zelf).
 const MODELS := [
-	{"id": "bf01", "src": "Business_Female_01", "cat": "Professions", "frame": "f", "desc": "Marineblauw mantelpak, wit overhemd", "glasses": false},
-	{"id": "bf02", "src": "Business_Female_02", "cat": "Professions", "frame": "f", "desc": "Bordeaux tweed colbert, bril", "glasses": true},
-	{"id": "bf04", "src": "Business_Female_04", "cat": "Professions", "frame": "f", "desc": "Antraciet krijtstreep", "glasses": false},
-	{"id": "fa09", "src": "Female_Adult_09", "cat": "Adults", "frame": "f", "desc": "Beige vest, witte blouse, ketting", "glasses": false},
-	{"id": "fp02", "src": "Female_Party_02", "cat": "Adults", "frame": "f", "desc": "Bedrukte avondjurk, oorringen", "glasses": false},
-	{"id": "fa05", "src": "Female_Adult_05", "cat": "Adults", "frame": "f", "desc": "Roze blazer, lichtblauwe blouse", "glasses": false},
-	{"id": "bm01", "src": "Business_Male_01", "cat": "Professions", "frame": "m", "desc": "Zwart pak, rode das", "glasses": false},
-	{"id": "bm02", "src": "Business_Male_02", "cat": "Professions", "frame": "m", "desc": "Marineblauw pak, stropdas", "glasses": false},
-	{"id": "bm03", "src": "Business_Male_03", "cat": "Professions", "frame": "m", "desc": "Zwart pak, gestreepte das", "glasses": false},
-	{"id": "bm04", "src": "Business_Male_04", "cat": "Professions", "frame": "m", "desc": "Gilet over grijs overhemd", "glasses": false},
-	{"id": "bm05", "src": "Business_Male_05", "cat": "Professions", "frame": "m", "desc": "Geruit pak, paars overhemd", "glasses": false},
-	{"id": "ma03", "src": "Male_Adult_03", "cat": "Adults", "frame": "m", "desc": "Tweed colbert, bordeaux overhemd", "glasses": false},
+	{"id": "bf01", "src": "Business_Female_01", "cat": "Professions", "frame": "f", "desc": "Navy skirt suit, white blouse", "glasses": false},
+	{"id": "bf02", "src": "Business_Female_02", "cat": "Professions", "frame": "f", "desc": "Burgundy tweed blazer, glasses", "glasses": true},
+	{"id": "bf04", "src": "Business_Female_04", "cat": "Professions", "frame": "f", "desc": "Charcoal pinstripe", "glasses": false},
+	{"id": "fa09", "src": "Female_Adult_09", "cat": "Adults", "frame": "f", "desc": "Beige cardigan, white blouse, necklace", "glasses": false},
+	{"id": "fp02", "src": "Female_Party_02", "cat": "Adults", "frame": "f", "desc": "Printed evening dress, earrings", "glasses": false},
+	{"id": "fa05", "src": "Female_Adult_05", "cat": "Adults", "frame": "f", "desc": "Pink blazer, light blue blouse", "glasses": false},
+	{"id": "bm01", "src": "Business_Male_01", "cat": "Professions", "frame": "m", "desc": "Black suit, red tie", "glasses": false},
+	{"id": "bm02", "src": "Business_Male_02", "cat": "Professions", "frame": "m", "desc": "Navy suit, tie", "glasses": false},
+	{"id": "bm03", "src": "Business_Male_03", "cat": "Professions", "frame": "m", "desc": "Black suit, striped tie", "glasses": false},
+	{"id": "bm04", "src": "Business_Male_04", "cat": "Professions", "frame": "m", "desc": "Waistcoat over a grey shirt", "glasses": false},
+	{"id": "bm05", "src": "Business_Male_05", "cat": "Professions", "frame": "m", "desc": "Checked suit, purple shirt", "glasses": false},
+	{"id": "ma03", "src": "Male_Adult_03", "cat": "Adults", "frame": "m", "desc": "Tweed jacket, burgundy shirt", "glasses": false},
 ]
 
 static func count() -> int:

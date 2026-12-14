@@ -1,0 +1,1158 @@
+# Velvet Table - vertaalsjabloon (brontaal: Engels). Gegenereerd door tools/i18n_extract.gd; niet met de hand bewerken.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+#: scenes/lan_menu.gd:266
+msgid "   (in progress)"
+msgstr ""
+
+#: scenes/lan_menu.gd:268
+msgid "   -- different version (protocol %d, you %d)"
+msgstr ""
+
+#: scenes/lan_menu.gd:367
+msgid "  (bot)"
+msgstr ""
+
+#: scenes/lan_menu.gd:369
+msgid "  (disconnected)"
+msgstr ""
+
+#: scenes/avatar_screen.gd:266
+msgid "  (saved)"
+msgstr ""
+
+#: scenes/avatar_screen.gd:266
+msgid "  (unsaved)"
+msgstr ""
+
+#: scenes/lan_menu.gd:371
+msgid "  - you"
+msgstr ""
+
+#: game/net_table_controller.gd:92
+msgid " (offline)"
+msgstr ""
+
+#: game/hud.gd:547
+msgid " and "
+msgstr ""
+
+#: scenes/lan_menu.gd:220
+msgid "%d  (blinds %d/%d)"
+msgstr ""
+
+#: scenes/main.gd:293
+msgid "%d fps"
+msgstr ""
+
+#: scenes/lan_menu.gd:273
+msgid "%d table(s) found. Select one and click Join."
+msgstr ""
+
+#: scenes/lan_menu.gd:266
+msgid "%s   %d/%d players   blinds %d/%d%s"
+msgstr ""
+
+#: game/hud.gd:492
+msgid "%s all-in"
+msgstr ""
+
+#: net/net_host.gd:247
+msgid "%s did not come back and leaves the table after this hand."
+msgstr ""
+
+#: game/hud.gd:551
+msgid "%s get %s each"
+msgstr ""
+
+#: net/net_host.gd:382
+msgid "%s is back at the table."
+msgstr ""
+
+#: net/net_host.gd:382
+msgid "%s joins the table."
+msgstr ""
+
+#: net/net_host.gd:589
+msgid "%s left the table."
+msgstr ""
+
+#: net/net_host.gd:273
+msgid "%s left the waiting room."
+msgstr ""
+
+#: net/net_host.gd:279
+msgid "%s lost connection (%d s to return)."
+msgstr ""
+
+#: game/hud.gd:456
+msgid "%s to act"
+msgstr ""
+
+#: game/hud.gd:537
+msgid "%s wins"
+msgstr ""
+
+#: scenes/lan_menu.gd:211, scenes/main.gd:380
+msgid "%s's Table"
+msgstr ""
+
+#: scenes/lan_menu.gd:374
+msgid "+ %d bot(s) added at the start"
+msgstr ""
+
+#: game/net_table_controller.gd:217, game/table_controller.gd:188
+msgid "--- Hand %d, button: %s ---"
+msgstr ""
+
+#: scenes/avatar_screen.gd:400
+msgid "Accessories"
+msgstr ""
+
+#: core/hand_names.gd:21
+msgid "Ace"
+msgstr ""
+
+#: core/hand_names.gd:38
+msgid "Aces"
+msgstr ""
+
+#: scenes/main.gd:290
+msgid "Adaptive"
+msgstr ""
+
+#: game/hud.gd:194, game/hud.gd:472
+msgid "All-in"
+msgstr ""
+
+#: scenes/main.gd:300
+msgid "Ambience (sea, wind)"
+msgstr ""
+
+#: game/avatar/avatar_social.gd:7
+msgid "Applause"
+msgstr ""
+
+#: scenes/lan_menu.gd:388
+msgid "At least 2 players (or bots) are needed."
+msgstr ""
+
+#: game/hud.gd:211, game/hud.gd:493
+msgid "BET"
+msgstr ""
+
+#: scenes/avatar_screen.gd:209, scenes/lan_menu.gd:149, scenes/lan_menu.gd:207
+msgid "Back"
+msgstr ""
+
+#: game/hud.gd:129
+msgid "Back to the main menu (Esc)"
+msgstr ""
+
+#: game/avatar/rocketbox_catalog.gd:17
+msgid "Beige cardigan, white blouse, necklace"
+msgstr ""
+
+#: game/hud.gd:491
+msgid "Bet"
+msgstr ""
+
+#: game/hud.gd:218
+msgid "Bet half the pot"
+msgstr ""
+
+#: game/hud.gd:193
+msgid "Bet or raise to the amount shown (R)"
+msgstr ""
+
+#: game/hud.gd:218
+msgid "Bet the maximum"
+msgstr ""
+
+#: game/hud.gd:218
+msgid "Bet the pot"
+msgstr ""
+
+#: game/avatar/rocketbox_catalog.gd:20
+msgid "Black suit, red tie"
+msgstr ""
+
+#: game/avatar/rocketbox_catalog.gd:22
+msgid "Black suit, striped tie"
+msgstr ""
+
+#: scenes/main.gd:254
+msgid "Blinds %d/%d"
+msgstr ""
+
+#: scenes/lan_menu.gd:362
+msgid "Blinds %d/%d, starting stack %d"
+msgstr ""
+
+#: game/settings.gd:151
+msgid "Blue hour"
+msgstr ""
+
+#: game/table_controller.gd:245
+msgid "Board"
+msgstr ""
+
+#: scenes/main.gd:285
+msgid "Borderless Window"
+msgstr ""
+
+#: scenes/main.gd:238
+msgid "Bot speed"
+msgstr ""
+
+#: scenes/lan_menu.gd:190, scenes/lan_menu.gd:303
+msgid "Bots (empty seats)"
+msgstr ""
+
+#: game/avatar/rocketbox_catalog.gd:15
+msgid "Burgundy tweed blazer, glasses"
+msgstr ""
+
+#: game/hud.gd:467
+msgid "Call %s"
+msgstr ""
+
+#: game/hud.gd:123
+msgid "Camera"
+msgstr ""
+
+#: scenes/main.gd:307
+msgid "Camera breathing (subtle)"
+msgstr ""
+
+#: scenes/main.gd:310
+msgid "Camera reacts to all-in"
+msgstr ""
+
+#: net/enet_transport.gd:53
+msgid "Cannot host on port %d (error %d): is the port already in use?"
+msgstr ""
+
+#: net/enet_transport.gd:219
+msgid "Cannot listen for LAN tables on port %d (error %d)"
+msgstr ""
+
+#: scenes/avatar_screen.gd:370
+msgid "Character"
+msgstr ""
+
+#: scenes/avatar_screen.gd:189, scenes/main.gd:188
+msgid "Character Creator"
+msgstr ""
+
+#: scenes/avatar_screen.gd:183
+msgid "Characters"
+msgstr ""
+
+#: game/avatar/rocketbox_catalog.gd:16
+msgid "Charcoal pinstripe"
+msgstr ""
+
+#: game/hud.gd:597
+msgid "Chat (press Enter to send)"
+msgstr ""
+
+#: game/hud.gd:192, game/hud.gd:467
+msgid "Check"
+msgstr ""
+
+#: game/hud.gd:192
+msgid "Check, or call the current bet (C)"
+msgstr ""
+
+#: game/avatar/rocketbox_catalog.gd:24
+msgid "Checked suit, purple shirt"
+msgstr ""
+
+#: game/avatar/avatar_social.gd:7
+msgid "Chip trick"
+msgstr ""
+
+#: scenes/main.gd:187
+msgid "Choose Character"
+msgstr ""
+
+#: scenes/avatar_screen.gd:284
+msgid "Choose a character. You can customize it afterwards."
+msgstr ""
+
+#: game/hud.gd:204
+msgid "Choose your bet (the mouse wheel works too)"
+msgstr ""
+
+#: scenes/main.gd:306
+msgid "Cinematic camera shots"
+msgstr ""
+
+#: game/hud.gd:577
+msgid "Click or press any key to skip"
+msgstr ""
+
+#: core/hand_names.gd:43
+msgid "Clubs"
+msgstr ""
+
+#: game/avatar/avatar_social.gd:5
+msgid "Confident"
+msgstr ""
+
+#: scenes/lan_menu.gd:142
+msgid "Connect"
+msgstr ""
+
+#: scenes/lan_menu.gd:135
+msgid "Connect to IP"
+msgstr ""
+
+#: scenes/lan_menu.gd:377
+msgid "Connecting..."
+msgstr ""
+
+#: net/net_session.gd:94
+msgid "Connection failed"
+msgstr ""
+
+#: net/enet_transport.gd:111
+msgid "Connection failed (error %d)"
+msgstr ""
+
+#: net/net_client.gd:73
+msgid "Connection failed (error %d)."
+msgstr ""
+
+#: scenes/lan_menu.gd:379
+msgid "Connection lost, reconnecting..."
+msgstr ""
+
+#: game/net_table_controller.gd:75
+msgid "Connection to the host lost; reconnecting..."
+msgstr ""
+
+#: net/enet_transport.gd:135
+msgid "Could not connect to the host"
+msgstr ""
+
+#: net/net_host.gd:94
+msgid "Could not open the table"
+msgstr ""
+
+#: scenes/avatar_screen.gd:306
+msgid "Customize This Character"
+msgstr ""
+
+#: scenes/main.gd:313
+msgid "Defer updates"
+msgstr ""
+
+#: core/hand_names.gd:44
+msgid "Diamonds"
+msgstr ""
+
+#: net/net_host.gd:329
+msgid "Different version: the host uses protocol %d, you use %d. Please update Velvet Table."
+msgstr ""
+
+#: game/avatar/avatar_social.gd:5
+msgid "Disappointed"
+msgstr ""
+
+#: game/hud.gd:299
+msgid "E: close menu"
+msgstr ""
+
+#: game/settings.gd:151
+msgid "Early evening"
+msgstr ""
+
+#: scenes/main.gd:297
+msgid "Effects"
+msgstr ""
+
+#: core/hand_names.gd:15
+msgid "Eight"
+msgstr ""
+
+#: core/hand_names.gd:32
+msgid "Eights"
+msgstr ""
+
+#: game/hud.gd:287, scenes/avatar_screen.gd:242
+msgid "Emotes"
+msgstr ""
+
+#: scenes/lan_menu.gd:158
+msgid "Enter an IP address, optionally with a port (e.g. 192.168.1.20:%d)."
+msgstr ""
+
+#: game/hud.gd:538
+msgid "Everyone folded"
+msgstr ""
+
+#: scenes/main.gd:21
+msgid "Fast"
+msgstr ""
+
+#: scenes/main.gd:309
+msgid "Fast animations"
+msgstr ""
+
+#: game/settings.gd:149
+msgid "Faster (about 10 min)"
+msgstr ""
+
+#: scenes/lan_menu.gd:134
+msgid "Find Tables"
+msgstr ""
+
+#: core/hand_names.gd:12
+msgid "Five"
+msgstr ""
+
+#: core/hand_names.gd:29
+msgid "Fives"
+msgstr ""
+
+#: game/hud.gd:452, game/net_table_controller.gd:245, game/table_controller.gd:242
+msgid "Flop"
+msgstr ""
+
+#: core/hand_names.gd:116
+msgid "Flush in %s, %s high"
+msgstr ""
+
+#: core/hand_names.gd:117
+msgid "Flush, %s high"
+msgstr ""
+
+#: game/avatar/avatar_social.gd:5
+msgid "Focused"
+msgstr ""
+
+#: game/hud.gd:191
+msgid "Fold"
+msgstr ""
+
+#: game/hud.gd:191
+msgid "Fold and discard your cards (F)"
+msgstr ""
+
+#: core/hand_names.gd:11
+msgid "Four"
+msgstr ""
+
+#: core/hand_names.gd:121
+msgid "Four of a Kind, %s"
+msgstr ""
+
+#: core/hand_names.gd:28
+msgid "Fours"
+msgstr ""
+
+#: scenes/main.gd:294
+msgid "Frame rate limit"
+msgstr ""
+
+#: game/settings.gd:149
+msgid "Frozen"
+msgstr ""
+
+#: core/hand_names.gd:119
+msgid "Full House, %s full of %s"
+msgstr ""
+
+#: scenes/main.gd:285
+msgid "Fullscreen"
+msgstr ""
+
+#: scenes/main.gd:308
+msgid "Game"
+msgstr ""
+
+#: game/hud.gd:126
+msgid "Gestures"
+msgstr ""
+
+#: game/avatar/avatar_appearance.gd:24
+msgid "Glasses"
+msgstr ""
+
+#: game/settings.gd:151
+msgid "Golden hour"
+msgstr ""
+
+#: scenes/main.gd:302
+msgid "Graphics quality"
+msgstr ""
+
+#: game/avatar/avatar_appearance.gd:24
+msgid "Hat"
+msgstr ""
+
+#: game/avatar/avatar_social.gd:7
+msgid "Head shake"
+msgstr ""
+
+#: core/hand_names.gd:45
+msgid "Hearts"
+msgstr ""
+
+#: game/settings.gd:147
+msgid "High"
+msgstr ""
+
+#: core/hand_names.gd:104
+msgid "High Card, %s"
+msgstr ""
+
+#: scenes/lan_menu.gd:133, scenes/lan_menu.gd:174
+msgid "Host a Table"
+msgstr ""
+
+#: net/net_session.gd:84
+msgid "Invalid address. Use an IP or IP:port, e.g. 192.168.1.20:%d"
+msgstr ""
+
+#: net/enet_transport.gd:106
+msgid "Invalid address: %s"
+msgstr ""
+
+#: game/avatar/avatar_social.gd:5
+msgid "Irritated"
+msgstr ""
+
+#: net/net_host.gd:429
+msgid "It is not your turn."
+msgstr ""
+
+#: core/hand_names.gd:18
+msgid "Jack"
+msgstr ""
+
+#: core/hand_names.gd:35
+msgid "Jacks"
+msgstr ""
+
+#: scenes/lan_menu.gd:251
+msgid "Join"
+msgstr ""
+
+#: core/hand_names.gd:20
+msgid "King"
+msgstr ""
+
+#: core/hand_names.gd:37
+msgid "Kings"
+msgstr ""
+
+#: game/update_manager.gd:110
+msgid "Later"
+msgstr ""
+
+#: scenes/lan_menu.gd:320
+msgid "Leave"
+msgstr ""
+
+#: game/settings.gd:147
+msgid "Low"
+msgstr ""
+
+#: game/hud.gd:259
+msgid "Main Menu"
+msgstr ""
+
+#: scenes/main.gd:295
+msgid "Master volume"
+msgstr ""
+
+#: game/hud.gd:218
+msgid "Max"
+msgstr ""
+
+#: game/settings.gd:147
+msgid "Medium"
+msgstr ""
+
+#: game/hud.gd:129
+msgid "Menu"
+msgstr ""
+
+#: game/hud.gd:276, scenes/avatar_screen.gd:230
+msgid "Mood"
+msgstr ""
+
+#: game/hud.gd:126
+msgid "Moods and emotes (E)"
+msgstr ""
+
+#: scenes/main.gd:296
+msgid "Music"
+msgstr ""
+
+#: scenes/avatar_screen.gd:361
+msgid "Name"
+msgstr ""
+
+#: game/avatar/rocketbox_catalog.gd:14
+msgid "Navy skirt suit, white blouse"
+msgstr ""
+
+#: game/avatar/rocketbox_catalog.gd:21
+msgid "Navy suit, tie"
+msgstr ""
+
+#: game/avatar/avatar_appearance.gd:24
+msgid "Necklace"
+msgstr ""
+
+#: game/hud.gd:254, scenes/main.gd:212
+msgid "New Session"
+msgstr ""
+
+#: core/hand_names.gd:16
+msgid "Nine"
+msgstr ""
+
+#: core/hand_names.gd:33
+msgid "Nines"
+msgstr ""
+
+#: scenes/lan_menu.gd:327
+msgid "No connection."
+msgstr ""
+
+#: game/avatar/avatar_social.gd:7
+msgid "Nod"
+msgstr ""
+
+#: scenes/main.gd:21
+msgid "Normal"
+msgstr ""
+
+#: scenes/main.gd:218
+msgid "Number of bots"
+msgstr ""
+
+#: scenes/lan_menu.gd:181
+msgid "Number of seats"
+msgstr ""
+
+#: scenes/main.gd:290
+msgid "Off"
+msgstr ""
+
+#: scenes/main.gd:290
+msgid "On"
+msgstr ""
+
+#: scenes/lan_menu.gd:208
+msgid "Open Table"
+msgstr ""
+
+#: scenes/lan_menu.gd:202
+msgid "Other players find the table via 'Find Tables' or connect to your IP address."
+msgstr ""
+
+#: scenes/lan_menu.gd:358
+msgid "Others connect with: %s:%d  (or via 'Find Tables')"
+msgstr ""
+
+#: scenes/main.gd:311
+msgid "Own cards in the HUD"
+msgstr ""
+
+#: game/hud.gd:98
+msgid "POT"
+msgstr ""
+
+#: core/hand_names.gd:106
+msgid "Pair of %s"
+msgstr ""
+
+#: scenes/avatar_screen.gd:371
+msgid "Pick a base character. Face, hair and clothing come with the model."
+msgstr ""
+
+#: game/avatar/rocketbox_catalog.gd:19
+msgid "Pink blazer, light blue blouse"
+msgstr ""
+
+#: scenes/lan_menu.gd:2, scenes/lan_menu.gd:122, scenes/main.gd:186
+msgid "Play on LAN"
+msgstr ""
+
+#: scenes/main.gd:185
+msgid "Play vs Bots"
+msgstr ""
+
+#: scenes/main.gd:175
+msgid "Play-money poker. No real money."
+msgstr ""
+
+#: scenes/lan_menu.gd:128, scenes/main.gd:377
+msgid "Player"
+msgstr ""
+
+#: game/hud.gd:218
+msgid "Pot"
+msgstr ""
+
+#: game/hud.gd:444, game/hud.gd:452
+msgid "Preflop"
+msgstr ""
+
+#: game/game.gd:44
+msgid "Press E for moods and emotes."
+msgstr ""
+
+#: game/avatar/rocketbox_catalog.gd:18
+msgid "Printed evening dress, earrings"
+msgstr ""
+
+#: scenes/avatar_screen.gd:468
+msgid "Procedural character (legacy style)"
+msgstr ""
+
+#: game/hud.gd:194
+msgid "Put all your chips in (A)"
+msgstr ""
+
+#: game/hud.gd:473
+msgid "Put all your chips in: %s (A)"
+msgstr ""
+
+#: core/hand_names.gd:19
+msgid "Queen"
+msgstr ""
+
+#: core/hand_names.gd:36
+msgid "Queens"
+msgstr ""
+
+#: scenes/main.gd:190
+msgid "Quit"
+msgstr ""
+
+#: game/hud.gd:493
+msgid "RAISE TO"
+msgstr ""
+
+#: game/hud.gd:193, game/hud.gd:491
+msgid "Raise"
+msgstr ""
+
+#: scenes/avatar_screen.gd:419
+msgid "Randomize"
+msgstr ""
+
+#: scenes/lan_menu.gd:378
+msgid "Ready to start."
+msgstr ""
+
+#: game/avatar/avatar_social.gd:5, scenes/main.gd:21
+msgid "Relaxed"
+msgstr ""
+
+#: scenes/main.gd:289
+msgid "Resolution (windowed)"
+msgstr ""
+
+#: game/update_manager.gd:106
+msgid "Restart now"
+msgstr ""
+
+#: game/hud.gd:452, game/net_table_controller.gd:245, game/table_controller.gd:244
+msgid "River"
+msgstr ""
+
+#: core/hand_names.gd:124
+msgid "Royal Flush"
+msgstr ""
+
+#: scenes/avatar_screen.gd:214
+msgid "Save"
+msgstr ""
+
+#: scenes/main.gd:319
+msgid "Save and Back"
+msgstr ""
+
+#: scenes/main.gd:301
+msgid "Scene and Camera"
+msgstr ""
+
+#: scenes/lan_menu.gd:259
+msgid "Searching for tables on the network..."
+msgstr ""
+
+#: scenes/lan_menu.gd:271
+msgid "Searching for tables on the network... (nothing found yet)"
+msgstr ""
+
+#: scenes/lan_menu.gd:372
+msgid "Seat %d:  %s%s"
+msgstr ""
+
+#: scenes/lan_menu.gd:278
+msgid "Select a table first."
+msgstr ""
+
+#: game/hud.gd:567
+msgid "Session over"
+msgstr ""
+
+#: scenes/main.gd:189, scenes/main.gd:272
+msgid "Settings"
+msgstr ""
+
+#: core/hand_names.gd:14
+msgid "Seven"
+msgstr ""
+
+#: core/hand_names.gd:31
+msgid "Sevens"
+msgstr ""
+
+#: scenes/main.gd:305
+msgid "Ship sway"
+msgstr ""
+
+#: core/hand_names.gd:13
+msgid "Six"
+msgstr ""
+
+#: core/hand_names.gd:30
+msgid "Sixes"
+msgstr ""
+
+#: game/settings.gd:149
+msgid "Slow (about 45 min)"
+msgstr ""
+
+#: core/hand_names.gd:46
+msgid "Spades"
+msgstr ""
+
+#: game/hud.gd:554
+msgid "Split pot"
+msgstr ""
+
+#: scenes/lan_menu.gd:321, scenes/main.gd:262
+msgid "Start"
+msgstr ""
+
+#: scenes/main.gd:304
+msgid "Start time"
+msgstr ""
+
+#: scenes/lan_menu.gd:188, scenes/lan_menu.gd:300, scenes/main.gd:231
+msgid "Starting stack"
+msgstr ""
+
+#: core/hand_names.gd:125
+msgid "Straight Flush, %s high"
+msgstr ""
+
+#: core/hand_names.gd:112
+msgid "Straight, %s high"
+msgstr ""
+
+#: game/settings.gd:151
+msgid "Sunset"
+msgstr ""
+
+#: game/hud.gd:123
+msgid "Switch between seat view and overview (Tab)"
+msgstr ""
+
+#: scenes/lan_menu.gd:176
+msgid "Table name"
+msgstr ""
+
+#: scenes/lan_menu.gd:239
+msgid "Tables on the Network"
+msgstr ""
+
+#: core/hand_names.gd:17
+msgid "Ten"
+msgstr ""
+
+#: core/hand_names.gd:34
+msgid "Tens"
+msgstr ""
+
+#: game/net_table_controller.gd:350, game/table_controller.gd:333
+msgid "That action is not available right now"
+msgstr ""
+
+#: net/net_host.gd:433
+msgid "That action is not available right now."
+msgstr ""
+
+#: net/net_client.gd:92
+msgid "The connection to the host was lost. The table has stopped."
+msgstr ""
+
+#: scenes/lan_menu.gd:380
+msgid "The game is starting."
+msgstr ""
+
+#: net/net_host.gd:113
+msgid "The host closed the table."
+msgstr ""
+
+#: net/enet_transport.gd:194
+msgid "The host did not respond (timed out)"
+msgstr ""
+
+#: net/net_client.gd:180
+msgid "The host is gone. The table has stopped."
+msgstr ""
+
+#: net/net_client.gd:207
+msgid "The host uses a different protocol version."
+msgstr ""
+
+#: game/hud.gd:566
+msgid "The table has stopped."
+msgstr ""
+
+#: net/net_host.gd:353
+msgid "The table is full."
+msgstr ""
+
+#: net/net_host.gd:326
+msgid "This is not a Velvet Table table."
+msgstr ""
+
+#: net/net_host.gd:332
+msgid "This table has ended."
+msgstr ""
+
+#: scenes/lan_menu.gd:282
+msgid "This table runs a different version of Velvet Table (protocol %d, you %d). Update to join."
+msgstr ""
+
+#: core/hand_names.gd:10
+msgid "Three"
+msgstr ""
+
+#: core/hand_names.gd:110
+msgid "Three of a Kind, %s"
+msgstr ""
+
+#: core/hand_names.gd:27
+msgid "Threes"
+msgstr ""
+
+#: game/avatar/avatar_social.gd:7
+msgid "Thumbs up"
+msgstr ""
+
+#: net/net_host.gd:468
+msgid "Time is up for %s: automatic check."
+msgstr ""
+
+#: net/net_host.gd:468
+msgid "Time is up for %s: automatic fold."
+msgstr ""
+
+#: game/table_controller.gd:322
+msgid "Time is up: automatic check"
+msgstr ""
+
+#: game/table_controller.gd:322
+msgid "Time is up: automatic fold"
+msgstr ""
+
+#: scenes/main.gd:303
+msgid "Time of day"
+msgstr ""
+
+#: game/hud.gd:185
+msgid "Time to act"
+msgstr ""
+
+#: game/hud.gd:452, game/net_table_controller.gd:245, game/table_controller.gd:243
+msgid "Turn"
+msgstr ""
+
+#: scenes/main.gd:314
+msgid "Turning off ship sway and camera breathing helps against motion sickness."
+msgstr ""
+
+#: game/avatar/rocketbox_catalog.gd:25
+msgid "Tweed jacket, burgundy shirt"
+msgstr ""
+
+#: core/hand_names.gd:9
+msgid "Two"
+msgstr ""
+
+#: core/hand_names.gd:108
+msgid "Two Pair, %s and %s"
+msgstr ""
+
+#: core/hand_names.gd:26
+msgid "Twos"
+msgstr ""
+
+#: game/settings.gd:147
+msgid "Ultra"
+msgstr ""
+
+#: scenes/main.gd:293
+msgid "Unlimited"
+msgstr ""
+
+#: game/update_manager.gd:98
+msgid "Update installed (v%s). Restart the game to use the new version."
+msgstr ""
+
+#: scenes/main.gd:312
+msgid "Updates"
+msgstr ""
+
+#: scenes/main.gd:290
+msgid "Vertical sync"
+msgstr ""
+
+#: scenes/main.gd:284
+msgid "Video and Audio"
+msgstr ""
+
+#: game/avatar/rocketbox_catalog.gd:23
+msgid "Waistcoat over a grey shirt"
+msgstr ""
+
+#: scenes/lan_menu.gd:290, scenes/lan_menu.gd:353
+msgid "Waiting Room"
+msgstr ""
+
+#: scenes/lan_menu.gd:382
+msgid "Waiting for a second player, or add a bot."
+msgstr ""
+
+#: scenes/lan_menu.gd:378
+msgid "Waiting for the host to start the game..."
+msgstr ""
+
+#: game/avatar/avatar_appearance.gd:24
+msgid "Watch"
+msgstr ""
+
+#: scenes/main.gd:285
+msgid "Window mode"
+msgstr ""
+
+#: scenes/main.gd:285
+msgid "Windowed"
+msgstr ""
+
+#: game/hud.gd:172
+msgid "YOUR STACK"
+msgstr ""
+
+#: game/table_controller.gd:80
+msgid "You"
+msgstr ""
+
+#: game/net_table_controller.gd:206
+msgid "You are seated at the table (seat %d)."
+msgstr ""
+
+#: game/hud.gd:565
+msgid "You have been eliminated"
+msgstr ""
+
+#: net/net_client.gd:154, scenes/lan_menu.gd:393
+msgid "You left the table."
+msgstr ""
+
+#: game/hud.gd:537
+msgid "You win"
+msgstr ""
+
+#: game/hud.gd:564
+msgid "You won all the chips!"
+msgstr ""
+
+#: scenes/lan_menu.gd:124
+msgid "Your name"
+msgstr ""
+
+#: game/hud.gd:456
+msgid "Your turn"
+msgstr ""
+
+#: game/table_view.gd:596, game/table_view.gd:670
+msgid "all-in"
+msgstr ""
+
+#: game/table_view.gd:596
+msgid "all-in %s"
+msgstr ""
+
+#: game/table_view.gd:593
+msgid "bet %s"
+msgstr ""
+
+#: game/table_view.gd:589
+msgid "big blind"
+msgstr ""
+
+#: game/table_view.gd:592
+msgid "call %s"
+msgstr ""
+
+#: game/table_view.gd:591
+msgid "check"
+msgstr ""
+
+#: scenes/avatar_screen.gd:432
+msgid "female"
+msgstr ""
+
+#: game/table_view.gd:590
+msgid "fold"
+msgstr ""
+
+#: scenes/avatar_screen.gd:432
+msgid "male"
+msgstr ""
+
+#: game/table_view.gd:488
+msgid "out"
+msgstr ""
+
+#: game/table_view.gd:594
+msgid "raise %s"
+msgstr ""
+
+#: game/table_view.gd:588
+msgid "small blind"
+msgstr ""
+
+#: net/protocol.gd:66
+msgid "strs:6"
+msgstr ""
+
+#: game/table_view.gd:828
+msgid "wins %s"
+msgstr ""
+
+#: game/hud.gd:545
+msgid "you"
+msgstr ""
+
+#: game/hud.gd:218
+msgid "½ pot"
+msgstr ""
+

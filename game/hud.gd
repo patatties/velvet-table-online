@@ -95,7 +95,7 @@ func _build_top() -> void:
 	var potv := VBoxContainer.new()
 	potv.add_theme_constant_override("separation", -6)
 	h.add_child(potv)
-	var cap := UiTheme.label("POT", 11, UiTheme.GOLD_DIM)
+	var cap := UiTheme.label(tr("POT"), 11, UiTheme.GOLD_DIM)
 	cap.add_theme_font_override("font", Mats.ui(500))
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	potv.add_child(cap)
@@ -120,13 +120,13 @@ func _build_top() -> void:
 	box.position = Vector2(-16, 14)
 	box.add_theme_constant_override("separation", 8)
 	root.add_child(box)
-	var cam := _small_button("Camera", "Wissel tussen stoel en overzicht (Tab)")
+	var cam := _small_button(tr("Camera"), tr("Switch between seat view and overview (Tab)"))
 	cam.pressed.connect(func(): camera_requested.emit())
 	box.add_child(cam)
-	var emo := _small_button("Gebaren", "Stemmingen en emotes (E)")
+	var emo := _small_button(tr("Gestures"), tr("Moods and emotes (E)"))
 	emo.pressed.connect(func(): emote_panel.visible = not emote_panel.visible)
 	box.add_child(emo)
-	var menu := _small_button("Menu", "Terug naar het hoofdmenu (Esc)")
+	var menu := _small_button(tr("Menu"), tr("Back to the main menu (Esc)"))
 	menu.pressed.connect(func(): menu_requested.emit())
 	box.add_child(menu)
 
@@ -169,7 +169,7 @@ func _build_actions() -> void:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 10)
 	v.add_child(top)
-	var sc := UiTheme.label("JOUW STACK", 11, UiTheme.GOLD_DIM)
+	var sc := UiTheme.label(tr("YOUR STACK"), 11, UiTheme.GOLD_DIM)
 	sc.add_theme_font_override("font", Mats.ui(500))
 	sc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(sc)
@@ -182,16 +182,16 @@ func _build_actions() -> void:
 	timer_bar.show_percentage = false
 	timer_bar.max_value = 1.0
 	timer_bar.value = 0.0
-	timer_bar.tooltip_text = "Bedenktijd"
+	timer_bar.tooltip_text = tr("Time to act")
 	top.add_child(timer_bar)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
-	btn_fold = _action_button("Fold", "Passen en je kaarten weggooien (F)", row, _on_fold)
-	btn_call = _action_button("Check", "Checken of de inzet bijleggen (C)", row, _on_call)
-	btn_raise = _action_button("Raise", "Inzetten of verhogen tot het bedrag hiernaast (R)", row, _on_raise)
-	btn_allin = _action_button("All-in", "Al je fiches inzetten (A)", row, _on_allin)
+	btn_fold = _action_button(tr("Fold"), tr("Fold and discard your cards (F)"), row, _on_fold)
+	btn_call = _action_button(tr("Check"), tr("Check, or call the current bet (C)"), row, _on_call)
+	btn_raise = _action_button(tr("Raise"), tr("Bet or raise to the amount shown (R)"), row, _on_raise)
+	btn_allin = _action_button(tr("All-in"), tr("Put all your chips in (A)"), row, _on_allin)
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 8)
 	v.add_child(row2)
@@ -201,21 +201,21 @@ func _build_actions() -> void:
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.step = 1
 	slider.focus_mode = Control.FOCUS_NONE
-	slider.tooltip_text = "Inzet kiezen (muiswiel werkt ook)"
+	slider.tooltip_text = tr("Choose your bet (the mouse wheel works too)")
 	slider.value_changed.connect(func(_v): _update_amount_label())
 	row2.add_child(slider)
 	var amt := VBoxContainer.new()
 	amt.add_theme_constant_override("separation", -6)
 	amt.custom_minimum_size.x = 96
 	row2.add_child(amt)
-	amount_caption = UiTheme.label("INZET", 10, UiTheme.GOLD_DIM)
+	amount_caption = UiTheme.label(tr("BET"), 10, UiTheme.GOLD_DIM)
 	amount_caption.add_theme_font_override("font", Mats.ui(500))
 	amount_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	amt.add_child(amount_caption)
 	amount_label = UiTheme.heading("-", 26, UiTheme.GOLD_BRIGHT, 700)
 	amount_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	amt.add_child(amount_label)
-	for p in [["½ pot", 0.5, "Inzet op de helft van de pot"], ["Pot", 1.0, "Inzet gelijk aan de pot"], ["Max", -1.0, "Hoogst mogelijke inzet"]]:
+	for p in [[tr("½ pot"), 0.5, tr("Bet half the pot")], [tr("Pot"), 1.0, tr("Bet the pot")], [tr("Max"), -1.0, tr("Bet the maximum")]]:
 		var b := Button.new()
 		b.text = p[0]
 		b.tooltip_text = p[2]
@@ -251,12 +251,12 @@ func _build_end_panel() -> void:
 	end_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(end_label)
 	var b1 := Button.new()
-	b1.text = "Nieuwe sessie"
+	b1.text = tr("New Session")
 	b1.visible = ctrl.get("is_network") != true      # netwerk: alleen de host start een nieuwe tafel
 	b1.pressed.connect(func(): restart_requested.emit())
 	v.add_child(b1)
 	var b2 := Button.new()
-	b2.text = "Hoofdmenu"
+	b2.text = tr("Main Menu")
 	b2.pressed.connect(func(): menu_requested.emit())
 	v.add_child(b2)
 
@@ -273,10 +273,10 @@ func _build_emote_menu() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	emote_panel.add_child(v)
-	v.add_child(UiTheme.heading("Stemming", 18, UiTheme.GOLD))
+	v.add_child(UiTheme.heading(tr("Mood"), 18, UiTheme.GOLD))
 	for m in AvatarSocial.MOOD_COUNT:
 		var b := Button.new()
-		b.text = "%d   %s" % [m + 1, AvatarSocial.MOOD_NAMES[m]]
+		b.text = "%d   %s" % [m + 1, AvatarSocial.mood_names()[m]]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(210, 32)
@@ -284,11 +284,11 @@ func _build_emote_menu() -> void:
 		var mm: int = m
 		b.pressed.connect(func(): mood_requested.emit(mm))
 		v.add_child(b)
-	v.add_child(UiTheme.heading("Emotes", 18, UiTheme.GOLD))
+	v.add_child(UiTheme.heading(tr("Emotes"), 18, UiTheme.GOLD))
 	var keys := ["6", "7", "8", "9", "0"]
 	for e in AvatarSocial.EMOTE_COUNT:
 		var b2 := Button.new()
-		b2.text = "%s   %s" % [keys[e], AvatarSocial.EMOTE_NAMES[e]]
+		b2.text = "%s   %s" % [keys[e], AvatarSocial.emote_names()[e]]
 		b2.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b2.focus_mode = Control.FOCUS_NONE
 		b2.custom_minimum_size = Vector2(210, 32)
@@ -296,7 +296,7 @@ func _build_emote_menu() -> void:
 		var ee: int = e
 		b2.pressed.connect(func(): emote_requested.emit(ee))
 		v.add_child(b2)
-	var hint := UiTheme.label("E: menu sluiten", 12, UiTheme.GOLD_DIM)
+	var hint := UiTheme.label(tr("E: close menu"), 12, UiTheme.GOLD_DIM)
 	v.add_child(hint)
 
 ## Winst-melding bovenin het midden: naam en bedrag (serif), handnaam eronder.
@@ -441,7 +441,7 @@ func _update_pot() -> void:
 	stack_label.text = ChipStack.format_amount(ctrl.disp_stack[0])
 
 func _on_hand_started(hand) -> void:
-	street_label.text = "Preflop"
+	street_label.text = tr("Preflop")
 	turn_label.text = ""
 	_shown = {}
 	_update_pot()
@@ -449,11 +449,11 @@ func _on_hand_started(hand) -> void:
 	_set_preview(hs.hole if hs != null and hs.in_hand else [])
 
 func _on_board(phase: int, _cards: Array) -> void:
-	street_label.text = ["", "Preflop", "Flop", "Turn", "River"][clampi(phase, 0, 4)]
+	street_label.text = ["", tr("Preflop"), tr("Flop"), tr("Turn"), tr("River")][clampi(phase, 0, 4)]
 	_update_pot()
 
 func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
-	turn_label.text = "Aan de beurt: %s" % ctrl.seat_name(seat) if not is_human else "Jouw beurt"
+	turn_label.text = tr("%s to act") % ctrl.seat_name(seat) if not is_human else tr("Your turn")
 	if not is_human:
 		_human_turn = false
 		_set_buttons_enabled(false)
@@ -464,13 +464,13 @@ func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
 	_lg = ctrl.hand.legal_actions(seat)
 	_set_buttons_enabled(true)
 	btn_fold.disabled = false
-	btn_call.text = "Check" if _lg["can_check"] else "Call %s" % ChipStack.format_amount(_lg["call_amount"])
+	btn_call.text = tr("Check") if _lg["can_check"] else tr("Call %s") % ChipStack.format_amount(_lg["call_amount"])
 	btn_call.disabled = not (_lg["can_check"] or _lg["can_call"])
 	var can_raise: bool = _lg["can_raise"] and _lg["max_raise_to"] > ctrl.hand.current_bet
 	btn_raise.disabled = not can_raise
 	btn_allin.disabled = not (_lg["can_raise"] or _lg["can_call"])
-	btn_allin.text = "All-in"
-	btn_allin.tooltip_text = "Al je fiches inzetten: %s (A)" % ChipStack.format_amount(_lg["max_raise_to"])
+	btn_allin.text = tr("All-in")
+	btn_allin.tooltip_text = tr("Put all your chips in: %s (A)") % ChipStack.format_amount(_lg["max_raise_to"])
 	slider.editable = can_raise
 	for b in presets:
 		b.disabled = not can_raise
@@ -488,9 +488,9 @@ func _update_amount_label() -> void:
 	if _human_turn and not _lg.is_empty():
 		var v := int(slider.value)
 		amount_label.text = ChipStack.format_amount(v)
-		var word: String = "Bet" if _lg["kind"] == "bet" else "Raise"
-		btn_raise.text = "%s %s" % [word, ChipStack.format_amount(v)] if v < _lg["max_raise_to"] else "%s all-in" % word
-		amount_caption.text = "INZET" if _lg["kind"] == "bet" else "VERHOGEN NAAR"
+		var word: String = tr("Bet") if _lg["kind"] == "bet" else tr("Raise")
+		btn_raise.text = "%s %s" % [word, ChipStack.format_amount(v)] if v < _lg["max_raise_to"] else tr("%s all-in") % word
+		amount_caption.text = tr("BET") if _lg["kind"] == "bet" else tr("RAISE TO")
 
 func _preset(frac: float) -> void:
 	if _lg.is_empty():
@@ -534,24 +534,24 @@ func _on_hand_finished(result: Dictionary) -> void:
 	var hand_name: String = texts.get(winners[0], "")
 	if winners.size() == 1:
 		var w: int = winners[0]
-		var who: String = "Jij wint" if (w == ctrl.human_seat and ctrl.human_controlled) else "%s wint" % ctrl.seat_name(w)
-		var sub := hand_name if showdown and hand_name != "" else ("Iedereen paste" if not showdown else "")
+		var who: String = tr("You win") if w == ctrl.human_seat else tr("%s wins") % ctrl.seat_name(w)
+		var sub := hand_name if showdown and hand_name != "" else (tr("Everyone folded") if not showdown else "")
 		if showdown or w == ctrl.human_seat or payouts[w] >= ctrl.big_blind * 10:
 			show_banner("%s %s" % [who, ChipStack.format_amount(payouts[w])], sub)
 	else:
 		var names: Array = []
 		var amounts: Array = []
 		for w in winners:
-			names.append("jij" if (w == ctrl.human_seat and ctrl.human_controlled) else ctrl.seat_name(w))
+			names.append(tr("you") if w == ctrl.human_seat else ctrl.seat_name(w))
 			amounts.append(ChipStack.format_amount(payouts[w]))
-		var who2: String = ", ".join(names.slice(0, names.size() - 1)) + " en " + names[names.size() - 1]
+		var who2: String = ", ".join(names.slice(0, names.size() - 1)) + tr(" and ") + names[names.size() - 1]
 		var same := true
 		for a in amounts:
 			same = same and a == amounts[0]
-		var sub2 := "%s krijgen elk %s" % [who2, amounts[0]] if same else "%s: %s" % [who2, " / ".join(amounts)]
+		var sub2 := tr("%s get %s each") % [who2, amounts[0]] if same else "%s: %s" % [who2, " / ".join(amounts)]
 		if hand_name != "":
 			sub2 += "  ·  " + hand_name
-		show_banner("Gedeelde pot", sub2[0].to_upper() + sub2.substr(1), 3.6)
+		show_banner(tr("Split pot"), sub2[0].to_upper() + sub2.substr(1), 3.6)
 
 func _on_log(text: String) -> void:
 	log_box.append_text(text + "\n")
@@ -561,10 +561,10 @@ func _on_session_finished(summary: Dictionary) -> void:
 	if ctrl.max_hands > 0 and not ctrl.human_controlled:
 		return
 	match summary.get("reason", ""):
-		"winnaar": end_label.text = "Je hebt alle fiches gewonnen!"
-		"uitgeschakeld": end_label.text = "Je bent uitgeschakeld"
-		"gesloten": end_label.text = summary.get("message", "De tafel is gestopt.")
-		_: end_label.text = "Sessie afgelopen"
+		"winnaar": end_label.text = tr("You won all the chips!")
+		"uitgeschakeld": end_label.text = tr("You have been eliminated")
+		"gesloten": end_label.text = summary.get("message", tr("The table has stopped."))
+		_: end_label.text = tr("Session over")
 	end_panel.visible = true
 
 # ------------------------------------------------------------------ filmische shots
@@ -574,7 +574,7 @@ var _skip_hint: Label
 ## Verbergt de bediening tijdens een filmisch shot en toont een kleine "overslaan"-hint.
 func set_cinematic(on: bool) -> void:
 	if _skip_hint == null:
-		_skip_hint = UiTheme.label("Klik of druk op een toets om over te slaan", 15, Color(1, 1, 1, 0.55))
+		_skip_hint = UiTheme.label(tr("Click or press any key to skip"), 15, Color(1, 1, 1, 0.55))
 		_skip_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 		_skip_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		_skip_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -594,7 +594,7 @@ var chat_input: LineEdit
 
 func _build_chat() -> void:
 	chat_input = LineEdit.new()
-	chat_input.placeholder_text = "Chat (Enter om te versturen)"
+	chat_input.placeholder_text = tr("Chat (press Enter to send)")
 	chat_input.max_length = 160
 	chat_input.custom_minimum_size = Vector2(300, 30)
 	chat_input.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)

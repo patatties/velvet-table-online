@@ -27,7 +27,7 @@ static func git_hash() -> String:
 		var dir := ProjectSettings.globalize_path("res://")
 		if OS.execute("git", ["-C", dir, "rev-parse", "--short", "HEAD"], out) == 0 and out.size() > 0:
 			return str(out[0]).strip_edges()
-	return "onbekend"
+	return "unknown"
 
 static func format_version(ver: String, release: bool, hash: String) -> String:
 	return "v%s" % ver if release else "v%s-dev+%s" % [ver, hash]

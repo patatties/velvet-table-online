@@ -124,6 +124,6 @@ static func format_amount(v: int) -> String:
 	var out := ""
 	for i in s.length():
 		if i > 0 and (s.length() - i) % 3 == 0:
-			out += "."
+			out += ","
 		out += s[i]
 	return out

@@ -81,7 +81,7 @@ static func join_table(tree: SceneTree, address: String, player_name: String, au
 	var addr := Protocol.parse_address(address)
 	if addr.is_empty():
 		s.shutdown()
-		return "Ongeldig adres. Gebruik ip of ip:poort, bv. 192.168.1.20:%d" % Protocol.DEFAULT_PORT
+		return TranslationServer.translate("Invalid address. Use an IP or IP:port, e.g. 192.168.1.20:%d") % Protocol.DEFAULT_PORT
 	var c := NetClient.new()
 	c.player_name = player_name
 	c.autoplay = autoplay
@@ -91,7 +91,7 @@ static func join_table(tree: SceneTree, address: String, player_name: String, au
 	if err != OK:
 		var why: String = c.closed_reason
 		s.shutdown()
-		return why if why != "" else "Verbinden mislukt"
+		return why if why != "" else TranslationServer.translate("Connection failed")
 	return ""
 
 func _wire_client(c) -> void:
@@ -109,7 +109,7 @@ func is_host() -> bool:
 	return host != null
 
 ## Netjes stoppen: als host krijgt iedereen "tafel gesloten", als client vertrekken we met "bye".
-func shutdown(reason := "De host heeft de tafel gesloten.") -> void:
+func shutdown(reason := "") -> void:
 	if current == self:
 		current = null
 	if host != null:

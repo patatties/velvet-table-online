@@ -7,6 +7,7 @@ extends Node
 const PokerTable = preload("res://core/poker_table.gd")
 const Bot = preload("res://core/bot.gd")
 const CryptoRng = preload("res://core/crypto_rng.gd")
+const LogText = preload("res://game/log_text.gd")
 const Evaluator = preload("res://core/hand_evaluator.gd")
 const Card = preload("res://core/card.gd")
 const GameLog = preload("game_log.gd")
@@ -76,7 +77,7 @@ func setup() -> void:
 		rng = CryptoRng.new()
 		_ui_rng.randomize()
 	table = PokerTable.new(rng, small_blind, big_blind)
-	table.add_seat("Jij", start_stack)
+	table.add_seat(tr("You"), start_stack)
 	var me = AvatarStore.load_current()
 	var names := BOT_NAMES.duplicate()
 	if names.has(me.name) and names.size() - 1 >= num_bots:
@@ -184,7 +185,7 @@ func _play_one_hand() -> void:
 		disp_stack[i] = hand.start_stacks[i]
 		disp_bet[i] = 0
 	disp_pot = 0
-	log_line.emit("--- Hand %d, knop: %s ---" % [hands_played, seat_name(hand.button)])
+	log_line.emit(tr("--- Hand %d, button: %s ---") % [hands_played, seat_name(hand.button)])
 	GameLog.info("hand %d: knop=%s stacks=%s" % [hands_played, seat_name(hand.button), str(hand.start_stacks)])
 	hand_started.emit(hand)
 	await _delay(0.9)
@@ -238,10 +239,10 @@ func _board_text(phase: int) -> String:
 
 func _street_name(phase: int) -> String:
 	match phase:
-		2: return "Flop"
-		3: return "Turn"
-		4: return "River"
-	return "Bord"
+		2: return tr("Flop")
+		3: return tr("Turn")
+		4: return tr("River")
+	return tr("Board")
 
 func _apply_entry(e: Dictionary) -> void:
 	if e.has("amount") and e["t"] != "result":
@@ -260,17 +261,8 @@ func _sweep() -> void:
 		bets_swept.emit()
 
 func _describe(e: Dictionary) -> String:
-	var n := seat_name(e["seat"])
-	match e["t"]:
-		"post_sb": return "%s zet small blind %d" % [n, e["amount"]]
-		"post_bb": return "%s zet big blind %d" % [n, e["amount"]]
-		"fold": return "%s past (fold)" % n
-		"check": return "%s checkt" % n
-		"call": return "%s callt %d" % [n, e["amount"]]
-		"bet": return "%s bet %d" % [n, e["to"]]
-		"raise": return "%s raise naar %d" % [n, e["to"]]
-		"allin": return "%s gaat all-in (%d)" % [n, e["amount"]]
-	return ""
+	var s: int = e["seat"]
+	return LogText.action(e["t"], seat_name(s), s == human_seat, e.get("amount", 0), e.get("to", e.get("amount", 0)))
 
 func pot_display_total() -> int:
 	var t := disp_pot
@@ -289,15 +281,15 @@ func _finish_hand() -> void:
 				hands[i] = table.seats[i].hole.duplicate()
 		showdown.emit(hands)
 		for i in hands:
-			log_line.emit("%s toont %s (%s)" % [seat_name(i), Card.list_to_str(hands[i]), res["descriptions"].get(i, "")])
+			log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(hands[i]), res["descriptions"].get(i, "")))
 		await _delay(1.6)
 	var payouts: Array = res["payouts"]
 	for i in payouts.size():
 		if payouts[i] > 0:
 			var how := ""
 			if res.get("showdown", false):
-				how = " met %s" % res["descriptions"].get(i, "")
-			log_line.emit("%s wint %d%s" % [seat_name(i), payouts[i], how])
+				how = res["descriptions"].get(i, "")
+			log_line.emit(LogText.wins(seat_name(i), i == human_seat, payouts[i], how))
 	for i in payouts.size():
 		disp_stack[i] += payouts[i]
 	disp_pot = 0
@@ -327,7 +319,7 @@ func _human_turn(i: int) -> Dictionary:
 	timer.timeout.connect(func():
 		if _awaiting_human and token == _turn_token:
 			var can_check: bool = hand.legal_actions(i)["can_check"]
-			log_line.emit("Tijd om: automatisch %s" % ("check" if can_check else "fold"))
+			log_line.emit(tr("Time is up: automatic check") if can_check else tr("Time is up: automatic fold"))
 			human_decided.emit({"action": "check" if can_check else "fold"}))
 	var choice: Dictionary = await human_decided
 	_awaiting_human = false
@@ -338,7 +330,7 @@ func submit_human(choice: Dictionary) -> void:
 	if not _awaiting_human or hand == null or hand.current != human_seat:
 		return
 	if not _legal(human_seat, choice):
-		invalid_action.emit("Die actie kan nu niet")
+		invalid_action.emit(tr("That action is not available right now"))
 		return
 	human_decided.emit(choice)
 

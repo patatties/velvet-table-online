@@ -71,7 +71,7 @@ func test_validatie_host_berichten_genest() -> void:
 
 func test_namen_en_adressen() -> void:
 	assert_eq(Protocol.clean_name("  Piet\n\t "), "Piet")
-	assert_eq(Protocol.clean_name(""), "Speler")
+	assert_eq(Protocol.clean_name(""), "Player")
 	assert_eq(Protocol.clean_name("x".repeat(50)).length(), Protocol.MAX_NAME)
 	assert_eq(Protocol.clean_text("a" + String.chr(0x202E) + "b", 10), "ab", "geen richtingstekens")
 	assert_eq(Protocol.parse_address("192.168.1.5:47610"), ["192.168.1.5", 47610])

@@ -1,8 +1,10 @@
 extends RefCounted
 ## Stemmingen en emotes van personages: vaste lijsten (gedeeld door HUD, actor, protocol en tests).
 
-const MOOD_NAMES := ["Ontspannen", "Geconcentreerd", "Zelfverzekerd", "Geïrriteerd", "Teleurgesteld"]
-const EMOTE_NAMES := ["Knikken", "Duim omhoog", "Applaus", "Hoofd schudden", "Chip-truc"]
+static func mood_names() -> Array:
+	return [TranslationServer.translate("Relaxed"), TranslationServer.translate("Focused"), TranslationServer.translate("Confident"), TranslationServer.translate("Irritated"), TranslationServer.translate("Disappointed")]
+static func emote_names() -> Array:
+	return [TranslationServer.translate("Nod"), TranslationServer.translate("Thumbs up"), TranslationServer.translate("Applause"), TranslationServer.translate("Head shake"), TranslationServer.translate("Chip trick")]
 const MOOD_COUNT := 5
 const EMOTE_COUNT := 5
 const RELAXED := 0

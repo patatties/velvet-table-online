@@ -180,13 +180,13 @@ func _build_left() -> void:
 	tabs.add_theme_constant_override("separation", 8)
 	v.add_child(tabs)
 	var b1 := Button.new()
-	b1.text = "Personages"
+	b1.text = tr("Characters")
 	b1.toggle_mode = true
 	b1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b1.pressed.connect(func(): _set_mode(MODE_PRESETS))
 	tabs.add_child(b1)
 	var b2 := Button.new()
-	b2.text = "Character creator"
+	b2.text = tr("Character Creator")
 	b2.toggle_mode = true
 	b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b2.pressed.connect(func(): _set_mode(MODE_CREATOR))
@@ -206,12 +206,12 @@ func _build_left() -> void:
 	bar.add_theme_constant_override("separation", 8)
 	v.add_child(bar)
 	var bk := Button.new()
-	bk.text = "Terug"
+	bk.text = tr("Back")
 	bk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bk.pressed.connect(func(): back.emit())
 	bar.add_child(bk)
 	var bs := Button.new()
-	bs.text = "Opslaan"
+	bs.text = tr("Save")
 	bs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bs.pressed.connect(_save)
 	bar.add_child(bs)
@@ -227,10 +227,10 @@ func _build_left() -> void:
 	var mh := VBoxContainer.new()
 	mh.add_theme_constant_override("separation", 5)
 	mood_box.add_child(mh)
-	mh.add_child(UiTheme.label("Stemming", 14, UiTheme.GOLD_DIM))
+	mh.add_child(UiTheme.label(tr("Mood"), 14, UiTheme.GOLD_DIM))
 	for m in Social.MOOD_COUNT:
 		var mb := Button.new()
-		mb.text = Social.MOOD_NAMES[m]
+		mb.text = Social.mood_names()[m]
 		mb.focus_mode = Control.FOCUS_NONE
 		mb.add_theme_font_size_override("font_size", 15)
 		var mi: int = m
@@ -239,10 +239,10 @@ func _build_left() -> void:
 			if _actor != null:
 				_actor.set_mood(mi))
 		mh.add_child(mb)
-	mh.add_child(UiTheme.label("Emotes", 14, UiTheme.GOLD_DIM))
+	mh.add_child(UiTheme.label(tr("Emotes"), 14, UiTheme.GOLD_DIM))
 	for e in Social.EMOTE_COUNT:
 		var eb := Button.new()
-		eb.text = Social.EMOTE_NAMES[e]
+		eb.text = Social.emote_names()[e]
 		eb.focus_mode = Control.FOCUS_NONE
 		eb.add_theme_font_size_override("font_size", 15)
 		var ei: int = e
@@ -263,7 +263,7 @@ func _status_update() -> void:
 	if _status == null:
 		return
 	var dirty: bool = current.key() != saved_key
-	_status.text = "%s%s" % [current.name, "  (niet opgeslagen)" if dirty else "  (opgeslagen)"]
+	_status.text = "%s%s" % [current.name, tr("  (unsaved)") if dirty else tr("  (saved)")]
 
 func _save() -> void:
 	AvatarStore.save(current)
@@ -281,7 +281,7 @@ func _build_presets() -> Control:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
 	v.add_theme_constant_override("separation", 10)
-	v.add_child(UiTheme.label("Kies een personage. Je kunt het daarna nog aanpassen.", 15, UiTheme.GOLD_DIM))
+	v.add_child(UiTheme.label(tr("Choose a character. You can customize it afterwards."), 15, UiTheme.GOLD_DIM))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 10)
@@ -303,7 +303,7 @@ func _build_presets() -> Control:
 		grid.add_child(b)
 		_preset_buttons.append(b)
 	var ed := Button.new()
-	ed.text = "Dit personage aanpassen"
+	ed.text = tr("Customize This Character")
 	ed.pressed.connect(func(): _set_mode(MODE_CREATOR))
 	v.add_child(ed)
 	return sc
@@ -358,7 +358,7 @@ func _build_creator() -> Control:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
 	# naam
-	v.add_child(_cap("Naam"))
+	v.add_child(_cap(tr("Name")))
 	_name_edit = LineEdit.new()
 	_name_edit.max_length = AvatarAppearance.MAX_NAME
 	_name_edit.text_changed.connect(func(t):
@@ -367,8 +367,8 @@ func _build_creator() -> Control:
 	v.add_child(_name_edit)
 	_controls["name"] = _name_edit
 	# basispersonage: de realistische mensen (Rocketbox); kleding en gezicht horen bij het model
-	v.add_child(_cap("Personage"))
-	var hint := UiTheme.label("Kies een basispersonage. Gezicht, haar en kleding horen bij het model.", 14, UiTheme.GOLD_DIM)
+	v.add_child(_cap(tr("Character")))
+	var hint := UiTheme.label(tr("Pick a base character. Face, hair and clothing come with the model."), 14, UiTheme.GOLD_DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(hint)
 	var nav := HBoxContainer.new()
@@ -397,11 +397,11 @@ func _build_creator() -> Control:
 	v.add_child(desc)
 	_controls["model_desc"] = desc
 	# accessoires die bij de realistische mensen goed ogen
-	v.add_child(_cap("Accessoires"))
+	v.add_child(_cap(tr("Accessories")))
 	for aid in AvatarAppearance.REAL_ACCESSORIES:
 		var i: int = AvatarAppearance.ACCESSORIES.find(aid)
 		var c := CheckButton.new()
-		c.text = AvatarAppearance.ACCESSORY_NAMES[i]
+		c.text = AvatarAppearance.accessory_names()[i]
 		c.focus_mode = Control.FOCUS_NONE
 		c.toggled.connect(func(on):
 			var list: Array = current.accessories.duplicate()
@@ -416,7 +416,7 @@ func _build_creator() -> Control:
 		v.add_child(c)
 		_controls["acc_" + aid] = c
 	var rnd := Button.new()
-	rnd.text = "Willekeurig"
+	rnd.text = tr("Randomize")
 	rnd.pressed.connect(func():
 		var rng := RandomNumberGenerator.new()
 		rng.randomize()
@@ -429,7 +429,7 @@ func _build_creator() -> Control:
 func _model_label(i: int) -> String:
 	var p = AvatarAppearance.preset_for_model(i)
 	var e: Dictionary = Catalog.entry(i)
-	return "%s (%s)" % [p.name if p != null else e["id"], "vrouw" if e["frame"] == "f" else "man"]
+	return "%s (%s)" % [p.name if p != null else e["id"], tr("female") if e["frame"] == "f" else tr("male")]
 
 func _step_model(dirn: int) -> void:
 	var m: int = current.model if current.model >= 0 else 0
@@ -464,7 +464,8 @@ func _sync_controls() -> void:
 	o.select(o.get_item_index(m) if m >= 0 else -1)
 	var e: Dictionary = Catalog.entry(m)
 	var desc: Label = _controls["model_desc"]
-	desc.text = e.get("desc", "Procedureel personage (oude stijl)")
+	var dtext: String = e.get("desc", "")
+	desc.text = TranslationServer.translate(dtext) if dtext != "" else tr("Procedural character (legacy style)")
 	for aid in AvatarAppearance.REAL_ACCESSORIES:
 		var c: CheckButton = _controls["acc_" + aid]
 		c.set_pressed_no_signal(current.accessories.has(aid))

@@ -29,7 +29,7 @@ func test_hello_met_personage_wordt_gevalideerd() -> void:
 	var def = AvatarAppearance.new()
 	assert_eq(v2["app"]["sk"], def.skin, "sk buiten bereik -> standaard")
 	assert_eq(v2["app"]["of"], AvatarAppearance.OUTFITS.find(def.outfit), "verkeerd type -> standaard")
-	assert_eq(v2["app"]["n"], "Speler", "te lange naam genegeerd")
+	assert_eq(v2["app"]["n"], "Player", "te lange naam genegeerd")
 	# model: -1 (procedureel) en geldige catalogusnummers zijn goed, de rest valt terug op de standaard
 	for md in [-1, 0, 11]:
 		var wm := look.duplicate()

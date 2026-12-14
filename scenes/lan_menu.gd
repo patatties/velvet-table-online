@@ -1,5 +1,5 @@
 extends Control
-## "Speel op LAN": naam, Tafel hosten / Tafels zoeken / Verbinden met IP, en de wachtkamer.
+## tr("Play on LAN"): naam, Tafel hosten / Tafels zoeken / Verbinden met IP, en de wachtkamer.
 ## Zelfde stijl als het hoofdmenu. Gaat naar de tafelscene zodra de host het spel start.
 
 const Fade = preload("res://game/fade.gd")
@@ -119,34 +119,34 @@ func _player_name() -> String:
 
 func _build_home() -> void:
 	_home = _column()
-	_title(_home, "Speel op LAN")
+	_title(_home, tr("Play on LAN"))
 	var v := _panel(_home)
-	var r := _row(v, "Jouw naam")
+	var r := _row(v, tr("Your name"))
 	_name_edit = LineEdit.new()
 	_name_edit.max_length = Protocol.MAX_NAME
 	_name_edit.text = Session.player_name if Session.player_name != "" else Settings.player_name
-	_name_edit.placeholder_text = "Speler"
+	_name_edit.placeholder_text = tr("Player")
 	_name_edit.custom_minimum_size.x = 300
 	_name_edit.text_changed.connect(func(_t): Settings.player_name = Protocol.clean_text(_name_edit.text, Protocol.MAX_NAME))
 	_name_edit.focus_exited.connect(func(): Settings.save_settings())
 	r.add_child(_name_edit)
-	_btn(v, "Tafel hosten", func(): _show(_host_box)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_btn(v, "Tafels zoeken", _open_browse).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var r2 := _row(v, "Verbinden met IP")
+	_btn(v, tr("Host a Table"), func(): _show(_host_box)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_btn(v, tr("Find Tables"), _open_browse).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var r2 := _row(v, tr("Connect to IP"))
 	_ip_edit = LineEdit.new()
 	_ip_edit.placeholder_text = "192.168.1.20:%d" % Protocol.DEFAULT_PORT
 	_ip_edit.text = Settings.last_address
 	_ip_edit.custom_minimum_size.x = 300
 	_ip_edit.text_submitted.connect(func(_t): _join_ip())
 	r2.add_child(_ip_edit)
-	_btn(r2, "Verbinden", _join_ip, 170)
+	_btn(r2, tr("Connect"), _join_ip, 170)
 	_status = UiTheme.label("", 18, UiTheme.CREAM)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.custom_minimum_size.x = 640
 	_home.add_child(_status)
 	var bx := _buttons(_home)
-	_btn(bx, "Terug", func(): back.emit(), 220)
+	_btn(bx, tr("Back"), func(): back.emit(), 220)
 
 func show_home(message := "") -> void:
 	_status.text = message
@@ -155,7 +155,7 @@ func show_home(message := "") -> void:
 func _join_ip() -> void:
 	var addr := _ip_edit.text.strip_edges()
 	if Protocol.parse_address(addr).is_empty():
-		_status.text = "Vul een ip-adres in, eventueel met poort (bv. 192.168.1.20:%d)." % Protocol.DEFAULT_PORT
+		_status.text = tr("Enter an IP address, optionally with a port (e.g. 192.168.1.20:%d).") % Protocol.DEFAULT_PORT
 		return
 	Settings.last_address = addr
 	_join(addr)
@@ -171,23 +171,23 @@ func _join(addr: String) -> void:
 
 func _build_host() -> void:
 	_host_box = _column()
-	_title(_host_box, "Tafel hosten")
+	_title(_host_box, tr("Host a Table"))
 	var v := _panel(_host_box)
-	var r1 := _row(v, "Naam van de tafel")
+	var r1 := _row(v, tr("Table name"))
 	_table_name = LineEdit.new()
 	_table_name.max_length = 40
 	_table_name.custom_minimum_size.x = 300
 	r1.add_child(_table_name)
-	var r2 := _row(v, "Aantal stoelen")
+	var r2 := _row(v, tr("Number of seats"))
 	_max_opt = OptionButton.new()
 	for k in range(2, Protocol.MAX_SEATS + 1):
 		_max_opt.add_item(str(k))
 	_max_opt.select(Protocol.MAX_SEATS - 2)
 	_max_opt.custom_minimum_size.x = 300
 	r2.add_child(_max_opt)
-	var r3 := _row(v, "Startstack")
+	var r3 := _row(v, tr("Starting stack"))
 	_stack_opt = _stack_option(r3)
-	var r4 := _row(v, "Bots (lege stoelen)")
+	var r4 := _row(v, tr("Bots (empty seats)"))
 	_bots_slider = HSlider.new()
 	_bots_slider.min_value = 0
 	_bots_slider.max_value = 5
@@ -199,16 +199,16 @@ func _build_host() -> void:
 	_bots_label = UiTheme.label("0", 22, UiTheme.GOLD)
 	r4.add_child(_bots_label)
 	_bots_slider.value_changed.connect(func(x): _bots_label.text = str(int(x)))
-	_host_info = UiTheme.label("Andere spelers vinden de tafel via 'Tafels zoeken' of verbinden met jouw ip-adres.", 15, UiTheme.GOLD_DIM)
+	_host_info = UiTheme.label(tr("Other players find the table via 'Find Tables' or connect to your IP address."), 15, UiTheme.GOLD_DIM)
 	_host_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_host_info.custom_minimum_size.x = 560
 	v.add_child(_host_info)
 	var bx := _buttons(_host_box)
-	_btn(bx, "Terug", func(): _show(_home), 220)
-	_btn(bx, "Tafel openen", _host_open, 220)
+	_btn(bx, tr("Back"), func(): _show(_home), 220)
+	_btn(bx, tr("Open Table"), _host_open, 220)
 	_host_box.visibility_changed.connect(func():
 		if _host_box.visible and _table_name.text == "":
-			_table_name.text = "Tafel van %s" % Protocol.clean_name(_name_edit.text))
+			_table_name.text = tr("%s's Table") % Protocol.clean_name(_name_edit.text))
 
 func _stack_option(parent: Control) -> OptionButton:
 	var o := OptionButton.new()
@@ -217,7 +217,7 @@ func _stack_option(parent: Control) -> OptionButton:
 		Session.start_stack = s
 		var b := Session.blinds()
 		Session.start_stack = keep
-		o.add_item("%d  (blinds %d/%d)" % [s, b.x, b.y])
+		o.add_item(tr("%d  (blinds %d/%d)") % [s, b.x, b.y])
 	o.select(1)
 	o.custom_minimum_size.x = 300
 	parent.add_child(o)
@@ -236,7 +236,7 @@ func _host_open() -> void:
 
 func _build_browse() -> void:
 	_browse_box = _column()
-	_title(_browse_box, "Tafels op het netwerk")
+	_title(_browse_box, tr("Tables on the Network"))
 	var v := _panel(_browse_box)
 	_list = ItemList.new()
 	_list.custom_minimum_size = Vector2(640, 260)
@@ -247,8 +247,8 @@ func _build_browse() -> void:
 	_browse_status.custom_minimum_size.x = 640
 	v.add_child(_browse_status)
 	var bx := _buttons(_browse_box)
-	_btn(bx, "Terug", func(): _show(_home), 220)
-	_btn(bx, "Meedoen", _join_selected, 220)
+	_btn(bx, tr("Back"), func(): _show(_home), 220)
+	_btn(bx, tr("Join"), _join_selected, 220)
 
 func _open_browse() -> void:
 	_show(_browse_box)
@@ -256,30 +256,30 @@ func _open_browse() -> void:
 	_finder.bind_address = Session.net_bind
 	_finder.lobbies_updated.connect(_on_lobbies)
 	_finder.list_lobbies()
-	_browse_status.text = "Zoeken naar tafels op het netwerk..." if _finder.last_error == "" else _finder.last_error
+	_browse_status.text = tr("Searching for tables on the network...") if _finder.last_error == "" else _finder.last_error
 	_on_lobbies([])
 
 func _on_lobbies(list: Array) -> void:
 	_lobbies = list
 	_list.clear()
 	for l in list:
-		var line := "%s   %d/%d spelers   blinds %d/%d%s" % [l["name"], l["players"], l["max"], l["sb"], l["bb"], "   (bezig)" if l["started"] else ""]
+		var line := tr("%s   %d/%d players   blinds %d/%d%s") % [l["name"], l["players"], l["max"], l["sb"], l["bb"], tr("   (in progress)") if l["started"] else ""]
 		if not l["compatible"]:
-			line += "   -- andere versie (protocol %d, jij %d)" % [l["proto"], Protocol.PROTO]
+			line += tr("   -- different version (protocol %d, you %d)") % [l["proto"], Protocol.PROTO]
 		_list.add_item(line)
 	if list.is_empty() and _finder != null and _finder.last_error == "":
-		_browse_status.text = "Zoeken naar tafels op het netwerk... (nog niets gevonden)"
+		_browse_status.text = tr("Searching for tables on the network... (nothing found yet)")
 	elif not list.is_empty():
-		_browse_status.text = "%d tafel(s) gevonden. Kies er een en klik op Meedoen." % list.size()
+		_browse_status.text = tr("%d table(s) found. Select one and click Join.") % list.size()
 
 func _join_selected() -> void:
 	var sel := _list.get_selected_items()
 	if sel.is_empty() or sel[0] >= _lobbies.size():
-		_browse_status.text = "Kies eerst een tafel."
+		_browse_status.text = tr("Select a table first.")
 		return
 	var l: Dictionary = _lobbies[sel[0]]
 	if not l["compatible"]:
-		_browse_status.text = "Deze tafel gebruikt een andere versie van Velvet Table (protocol %d, jij %d). Werk bij om mee te doen." % [l["proto"], Protocol.PROTO]
+		_browse_status.text = tr("This table runs a different version of Velvet Table (protocol %d, you %d). Update to join.") % [l["proto"], Protocol.PROTO]
 		return
 	_join(l["id"])
 
@@ -287,7 +287,7 @@ func _join_selected() -> void:
 
 func _build_lobby() -> void:
 	_lobby_box = _column()
-	_lobby_title = _title(_lobby_box, "Wachtkamer")
+	_lobby_title = _title(_lobby_box, tr("Waiting Room"))
 	var v := _panel(_lobby_box)
 	_lobby_addr = UiTheme.label("", 16, UiTheme.GOLD_DIM)
 	v.add_child(_lobby_addr)
@@ -297,10 +297,10 @@ func _build_lobby() -> void:
 	_host_controls = VBoxContainer.new()
 	_host_controls.add_theme_constant_override("separation", 12)
 	v.add_child(_host_controls)
-	var r1 := _row(_host_controls, "Startstack")
+	var r1 := _row(_host_controls, tr("Starting stack"))
 	_lobby_stack = _stack_option(r1)
 	_lobby_stack.item_selected.connect(func(_i): _push_settings())
-	var r2 := _row(_host_controls, "Bots (lege stoelen)")
+	var r2 := _row(_host_controls, tr("Bots (empty seats)"))
 	_lobby_bots = HSlider.new()
 	_lobby_bots.min_value = 0
 	_lobby_bots.max_value = 5
@@ -317,14 +317,14 @@ func _build_lobby() -> void:
 	_lobby_status.custom_minimum_size.x = 560
 	v.add_child(_lobby_status)
 	var bx := _buttons(_lobby_box)
-	_btn(bx, "Verlaten", _leave_lobby, 220)
-	_start_btn = _btn(bx, "Start", _start_game, 220)
+	_btn(bx, tr("Leave"), _leave_lobby, 220)
+	_start_btn = _btn(bx, tr("Start"), _start_game, 220)
 
 func open_lobby() -> void:
 	_show(_lobby_box)
 	var net = NetSession.current
 	if net == null:
-		show_home("Geen verbinding.")
+		show_home(tr("No connection."))
 		return
 	if not net.changed.is_connected(_refresh_lobby):
 		net.changed.connect(_refresh_lobby)
@@ -350,47 +350,47 @@ func _refresh_lobby() -> void:
 		show_home(why)
 		return
 	var lob: Dictionary = c.lobby
-	_lobby_title.text = lob.get("name", "Wachtkamer")
+	_lobby_title.text = lob.get("name", tr("Waiting Room"))
 	var host: bool = net.is_host()
 	_host_controls.visible = host
 	_start_btn.visible = host
 	if host:
-		_lobby_addr.text = "Anderen verbinden met: %s:%d  (of via 'Tafels zoeken')" % [Enet.local_address() if net.bind_address == "*" else net.bind_address, net.port]
+		_lobby_addr.text = tr("Others connect with: %s:%d  (or via 'Find Tables')") % [Enet.local_address() if net.bind_address == "*" else net.bind_address, net.port]
 		_start_btn.disabled = not net.host.can_start()
 		_lobby_bots.max_value = maxi(0, net.host.max_players - net.host.human_count())
 	else:
-		_lobby_addr.text = "Blinds %d/%d, startstack %d" % [lob.get("sb", 0), lob.get("bb", 0), lob.get("stack", 0)] if not lob.is_empty() else ""
+		_lobby_addr.text = tr("Blinds %d/%d, starting stack %d") % [lob.get("sb", 0), lob.get("bb", 0), lob.get("stack", 0)] if not lob.is_empty() else ""
 	var lines: PackedStringArray = []
 	for p in lob.get("players", []):
 		var tag := ""
 		if p["kind"] == "bot":
-			tag = "  (bot)"
+			tag = tr("  (bot)")
 		elif not p["conn"]:
-			tag = "  (verbinding weg)"
+			tag = tr("  (disconnected)")
 		if p["seat"] == c.seat:
-			tag += "  - jij"
-		lines.append("Stoel %d:  %s%s" % [p["seat"] + 1, p["name"], tag])
+			tag += tr("  - you")
+		lines.append(tr("Seat %d:  %s%s") % [p["seat"] + 1, p["name"], tag])
 	if host and net.host.num_bots > 0:
-		lines.append("+ %d bot(s) bij de start" % mini(net.host.num_bots, net.host.max_players - net.host.human_count()))
+		lines.append(tr("+ %d bot(s) added at the start") % mini(net.host.num_bots, net.host.max_players - net.host.human_count()))
 	_players.text = "\n".join(lines)
 	match c.status:
-		"connecting": _lobby_status.text = "Verbinden..."
-		"waiting": _lobby_status.text = "Klaar om te starten." if host else "Wachten tot de host het spel start..."
-		"reconnecting": _lobby_status.text = "Verbinding weg, opnieuw verbinden..."
-		"playing": _lobby_status.text = "Het spel begint."
+		"connecting": _lobby_status.text = tr("Connecting...")
+		"waiting": _lobby_status.text = tr("Ready to start.") if host else tr("Waiting for the host to start the game...")
+		"reconnecting": _lobby_status.text = tr("Connection lost, reconnecting...")
+		"playing": _lobby_status.text = tr("The game is starting.")
 	if host and not net.host.can_start():
-		_lobby_status.text = "Wacht op een tweede speler of voeg een bot toe."
+		_lobby_status.text = tr("Waiting for a second player, or add a bot.")
 
 func _start_game() -> void:
 	var net = NetSession.current
 	if net != null and net.is_host():
 		if not net.host.start_game():
-			_lobby_status.text = "Er zijn minstens 2 spelers (of bots) nodig."
+			_lobby_status.text = tr("At least 2 players (or bots) are needed.")
 
 func _leave_lobby() -> void:
 	if NetSession.current != null:
 		NetSession.current.shutdown()
-	show_home("Je hebt de tafel verlaten.")
+	show_home(tr("You left the table."))
 
 func _process(_dt: float) -> void:
 	if _finder != null:

@@ -91,7 +91,7 @@ func open(p_transport) -> String:
 		lobby_id = transport.host_lobby(_lobby_info())
 		if lobby_id == "":
 			var why: String = transport.get("last_error") if transport.get("last_error") != null else ""
-			return why if why != "" else "Kan de tafel niet openen"
+			return why if why != "" else tr("Could not open the table")
 	state = State.LOBBY
 	_log("tafel '%s' geopend (%s), max %d spelers" % [table_name, lobby_id, max_players])
 	return ""
@@ -108,7 +108,9 @@ func local_send(data: PackedByteArray) -> void:
 
 ## Tafel sluiten: iedereen krijgt een duidelijke melding. De verbindingen blijven nog `linger` seconden
 ## open (tick blijft pollen), zodat het "closed"-bericht echt aankomt.
-func close(reason := "De host heeft de tafel gesloten.", linger := 0.4) -> void:
+func close(reason := "", linger := 0.4) -> void:
+	if reason == "":
+		reason = tr("The host closed the table.")
 	if state == State.CLOSED:
 		return
 	_to_all({"t": "closed", "reason": reason.left(200)})
@@ -242,7 +244,7 @@ func _housekeeping() -> void:
 			var m: Dictionary = meta[i]
 			if m["kind"] == "human" and not m["conn"] and not m["leaving"] and clock - m["dc_at"] > reconnect_time:
 				m["leaving"] = true
-				_info("%s is niet teruggekomen en verlaat de tafel na deze hand." % m["name"])
+				_info(tr("%s did not come back and leaves the table after this hand.") % m["name"])
 				if hand == null or hand.is_over():
 					_remove_leavers()
 
@@ -268,13 +270,13 @@ func _on_peer_disconnected(p: int) -> void:
 	if m["peer"] != p:
 		return
 	if state == State.LOBBY:
-		_info("%s heeft de wachtkamer verlaten." % m["name"])
+		_info(tr("%s left the waiting room.") % m["name"])
 		meta[seat] = _empty_meta()
 	else:
 		m["conn"] = false
 		m["dc_at"] = clock
 		m["peer"] = 0
-		_info("%s heeft de verbinding verloren (%d s om terug te komen)." % [m["name"], int(reconnect_time)])
+		_info(tr("%s lost connection (%d s to return).") % [m["name"], int(reconnect_time)])
 	_broadcast_lobby()
 
 func _on_message(p: int, raw: Dictionary) -> void:
@@ -321,13 +323,13 @@ func _on_hello(p: int, msg: Dictionary) -> void:
 	if _peer_seat.has(p):
 		return
 	if msg["game"] != Protocol.GAME_ID:
-		_reject(p, "game", "Dit is geen Velvet Table-tafel.")
+		_reject(p, "game", tr("This is not a Velvet Table table."))
 		return
 	if msg["proto"] != Protocol.PROTO:
-		_reject(p, "proto", "Andere versie: de host gebruikt protocol %d, jij %d. Werk Velvet Table bij." % [Protocol.PROTO, msg["proto"]])
+		_reject(p, "proto", tr("Different version: the host uses protocol %d, you use %d. Please update Velvet Table.") % [Protocol.PROTO, msg["proto"]])
 		return
 	if state == State.FINISHED or state == State.CLOSED:
-		_reject(p, "closed", "Deze tafel is afgelopen.")
+		_reject(p, "closed", tr("This table has ended."))
 		return
 	var token: String = msg.get("token", "")
 	var seat := -1
@@ -348,7 +350,7 @@ func _on_hello(p: int, msg: Dictionary) -> void:
 				seat = i
 				break
 		if seat < 0:
-			_reject(p, "full", "De tafel is vol.")
+			_reject(p, "full", tr("The table is full."))
 			return
 		var m := _empty_meta()
 		m["kind"] = "human"
@@ -377,7 +379,7 @@ func _on_hello(p: int, msg: Dictionary) -> void:
 		_send(p, _state_for(seat))
 		if hand != null and not hand.is_over() and hand.current == seat:
 			_turn_key = ""      # beurt opnieuw aanbieden aan de teruggekeerde speler
-	_info(("%s is terug aan tafel." if back else "%s schuift aan.") % mm["name"])
+	_info((tr("%s is back at the table.") if back else tr("%s joins the table.")) % mm["name"])
 	_broadcast_lobby()
 
 func _on_bye(p: int) -> void:
@@ -424,11 +426,11 @@ func _on_action(p: int, msg: Dictionary) -> void:
 		return          # dubbel of oud
 	m["last_seq"] = msg["seq"]
 	if state != State.PLAYING or hand == null or hand.is_over() or hand.current != seat or _turn_key != _key(seat):
-		_send(p, {"t": "nack", "seq": msg["seq"], "reason": "Je bent niet aan de beurt."})
+		_send(p, {"t": "nack", "seq": msg["seq"], "reason": tr("It is not your turn.")})
 		return
 	var choice := {"action": msg["a"], "amount": msg.get("n", 0)}
 	if not Protocol.ACTIONS.has(msg["a"]) or not _legal(seat, choice):
-		_send(p, {"t": "nack", "seq": msg["seq"], "reason": "Die actie kan nu niet."})
+		_send(p, {"t": "nack", "seq": msg["seq"], "reason": tr("That action is not available right now.")})
 		return
 	_apply(seat, choice)
 
@@ -463,7 +465,7 @@ func _auto(i: int, timeout: bool) -> void:
 	var can_check: bool = hand.legal_actions(i)["can_check"]
 	var fold: bool = meta[i]["leaving"] or not can_check
 	if timeout:
-		_info("Tijd om voor %s: automatisch %s." % [meta[i]["name"], "fold" if fold else "check"])
+		_info((tr("Time is up for %s: automatic fold.") if fold else tr("Time is up for %s: automatic check.")) % meta[i]["name"])
 	_apply(i, {"action": "fold" if fold else "check"})
 
 func _legal(i: int, choice: Dictionary) -> bool:
@@ -584,7 +586,7 @@ func _remove_leavers() -> void:
 				expected_total -= table.seats[i].stack      # de fiches gaan met de speler mee
 				table.seats[i].stack = 0
 				table.seats[i].name = ""
-			_info("%s heeft de tafel verlaten." % m["name"])
+			_info(tr("%s left the table.") % m["name"])
 			meta[i] = _empty_meta()
 			changed = true
 	if changed:

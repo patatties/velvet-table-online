@@ -17,7 +17,8 @@ const MenuBackdrop = preload("res://game/menu_backdrop.gd")
 const Fade = preload("res://game/fade.gd")
 
 const STACKS := [500, 1000, 2000, 5000, 10000]
-const TEMPO_NAMES := ["Snel", "Normaal", "Rustig"]
+static func tempo_names() -> Array:
+	return [TranslationServer.translate("Fast"), TranslationServer.translate("Normal"), TranslationServer.translate("Relaxed")]
 const LOGO := "res://assets/brand/logo_menu.png"
 const LOGO_H := 258.0
 
@@ -69,7 +70,14 @@ func _ready() -> void:
 	_avatar = AvatarScreen.new()
 	add_child(_avatar)
 	_avatar.back.connect(func(): _show(_menu_box))
-	_show(_settings_box if Session.view_mode == "settings" else _menu_box)
+	match Session.view_mode:     # alleen voor screenshots (--view settings|setup|lan|lanhost)
+		"settings": _show(_settings_box)
+		"setup": _show(_setup_box)
+		"lan": _show(_lan)
+		"lanhost":
+			_show(_lan)
+			_lan._show(_lan._host_box)
+		_: _show(_menu_box)
 	if Session.screen == "creator" or Session.screen == "presets":
 		_open_avatar(AvatarScreen.MODE_CREATOR if Session.screen == "creator" else AvatarScreen.MODE_PRESETS)
 		if Session.preset_index >= 0:
@@ -164,7 +172,7 @@ func _show(box: Control) -> void:
 func _build_menu() -> void:
 	_menu_box = _column()
 	_logo(_menu_box)
-	var sub := UiTheme.label("Poker met speelgeld, geen echt geld", 20, UiTheme.CREAM)
+	var sub := UiTheme.label(tr("Play-money poker. No real money."), 20, UiTheme.CREAM)
 	sub.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
 	sub.add_theme_constant_override("shadow_offset_y", 2)
 	sub.add_theme_constant_override("shadow_outline_size", 6)
@@ -174,12 +182,12 @@ func _build_menu() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 4
 	_menu_box.add_child(gap)
-	_btn(_menu_box, "Speel tegen bots", func(): _show(_setup_box))
-	_btn(_menu_box, "Speel op LAN", func(): _show(_lan))
-	_btn(_menu_box, "Kies personage", func(): _open_avatar(AvatarScreen.MODE_PRESETS))
-	_btn(_menu_box, "Character creator", func(): _open_avatar(AvatarScreen.MODE_CREATOR))
-	_btn(_menu_box, "Instellingen", func(): _show(_settings_box))
-	_btn(_menu_box, "Afsluiten", func(): get_tree().quit())
+	_btn(_menu_box, tr("Play vs Bots"), func(): _show(_setup_box))
+	_btn(_menu_box, tr("Play on LAN"), func(): _show(_lan))
+	_btn(_menu_box, tr("Choose Character"), func(): _open_avatar(AvatarScreen.MODE_PRESETS))
+	_btn(_menu_box, tr("Character Creator"), func(): _open_avatar(AvatarScreen.MODE_CREATOR))
+	_btn(_menu_box, tr("Settings"), func(): _show(_settings_box))
+	_btn(_menu_box, tr("Quit"), func(): get_tree().quit())
 	_menu_box.add_theme_constant_override("separation", 10)
 	for c in _menu_box.get_children():
 		if c is Button:
@@ -201,13 +209,13 @@ func _row(parent: Control, caption: String, cap_w := 300) -> HBoxContainer:
 
 func _build_setup() -> void:
 	_setup_box = _column()
-	_title(_setup_box, "Nieuwe sessie", 56)
+	_title(_setup_box, tr("New Session"), 56)
 	var panel := PanelContainer.new()
 	_setup_box.add_child(panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 18)
 	panel.add_child(v)
-	var r1 := _row(v, "Aantal bots")
+	var r1 := _row(v, tr("Number of bots"))
 	_bots_slider = HSlider.new()
 	_bots_slider.min_value = 1
 	_bots_slider.max_value = 5
@@ -220,16 +228,16 @@ func _build_setup() -> void:
 	_bots_label.custom_minimum_size.x = 30
 	r1.add_child(_bots_label)
 	_bots_slider.value_changed.connect(func(v2): _bots_label.text = str(int(v2)))
-	var r2 := _row(v, "Startstack")
+	var r2 := _row(v, tr("Starting stack"))
 	_stack_option = OptionButton.new()
 	for s in STACKS:
 		_stack_option.add_item(str(s))
 	_stack_option.select(maxi(0, STACKS.find(Session.start_stack)) if STACKS.has(Session.start_stack) else 1)
 	_stack_option.custom_minimum_size.x = 260
 	r2.add_child(_stack_option)
-	var r3 := _row(v, "Tempo van de bots")
+	var r3 := _row(v, tr("Bot speed"))
 	var tempo := OptionButton.new()
-	for n in TEMPO_NAMES:
+	for n in tempo_names():
 		tempo.add_item(n)
 	tempo.select(Settings.tempo_index)
 	tempo.custom_minimum_size.x = 260
@@ -243,15 +251,15 @@ func _build_setup() -> void:
 		Session.start_stack = st
 		var b := Session.blinds()
 		Session.start_stack = old
-		info.text = "Blinds %d/%d" % [b.x, b.y]
+		info.text = tr("Blinds %d/%d") % [b.x, b.y]
 	_stack_option.item_selected.connect(func(_i): upd.call())
 	upd.call()
 	var bx := HBoxContainer.new()
 	bx.add_theme_constant_override("separation", 14)
 	bx.alignment = BoxContainer.ALIGNMENT_CENTER
 	_setup_box.add_child(bx)
-	_btn(bx, "Terug", func(): _show(_menu_box)).custom_minimum_size.x = 200
-	_btn(bx, "Start", _start_game).custom_minimum_size.x = 200
+	_btn(bx, tr("Back"), func(): _show(_menu_box)).custom_minimum_size.x = 200
+	_btn(bx, tr("Start"), _start_game).custom_minimum_size.x = 200
 
 func _start_game() -> void:
 	Session.num_bots = int(_bots_slider.value)
@@ -261,7 +269,7 @@ func _start_game() -> void:
 
 func _build_settings() -> void:
 	_settings_box = _column()
-	_title(_settings_box, "Instellingen", 46)
+	_title(_settings_box, tr("Settings"), 46)
 	var panel := PanelContainer.new()
 	_settings_box.add_child(panel)
 	var cols := HBoxContainer.new()
@@ -273,42 +281,42 @@ func _build_settings() -> void:
 	var v2 := VBoxContainer.new()
 	v2.add_theme_constant_override("separation", 5)
 	cols.add_child(v2)
-	v.add_child(UiTheme.label("Beeld en geluid", 18, UiTheme.GOLD_DIM))
-	_option(v, "Venstermodus", ["Venster", "Randloos venster", "Volledig scherm"], Settings.window_mode, func(i): Settings.window_mode = i)
+	v.add_child(UiTheme.label(tr("Video and Audio"), 18, UiTheme.GOLD_DIM))
+	_option(v, tr("Window mode"), [tr("Windowed"), tr("Borderless Window"), tr("Fullscreen")], Settings.window_mode, func(i): Settings.window_mode = i)
 	var res_names: Array = []
 	for r in Settings.RESOLUTIONS:
 		res_names.append("%d x %d" % [r.x, r.y])
-	_option(v, "Resolutie (venster)", res_names, Settings.resolution_index, func(i): Settings.resolution_index = i)
-	_option(v, "Verticale synchronisatie", ["Aan", "Uit", "Adaptief"], Settings.vsync_index, func(i): Settings.vsync_index = i)
+	_option(v, tr("Resolution (windowed)"), res_names, Settings.resolution_index, func(i): Settings.resolution_index = i)
+	_option(v, tr("Vertical sync"), [tr("On"), tr("Off"), tr("Adaptive")], Settings.vsync_index, func(i): Settings.vsync_index = i)
 	var fps_names: Array = []
 	for f in Settings.FPS_CAPS:
-		fps_names.append("Ongecapt" if f == 0 else "%d fps" % f)
-	_option(v, "FPS-limiet", fps_names, Settings.fps_cap_index, func(i): Settings.fps_cap_index = i)
-	_volume(v, "Volume (totaal)", Settings.volume, func(x): Settings.volume = x)
-	_volume(v, "Muziek", Settings.music_volume, func(x): Settings.music_volume = x)
-	_volume(v, "Effecten", Settings.sfx_volume, func(x):
+		fps_names.append(tr("Unlimited") if f == 0 else tr("%d fps") % f)
+	_option(v, tr("Frame rate limit"), fps_names, Settings.fps_cap_index, func(i): Settings.fps_cap_index = i)
+	_volume(v, tr("Master volume"), Settings.volume, func(x): Settings.volume = x)
+	_volume(v, tr("Music"), Settings.music_volume, func(x): Settings.music_volume = x)
+	_volume(v, tr("Effects"), Settings.sfx_volume, func(x):
 		Settings.sfx_volume = x
 		Audio.play("chip_stack", -4.0))
-	_volume(v, "Omgeving (zee, wind)", Settings.amb_volume, func(x): Settings.amb_volume = x)
-	v2.add_child(UiTheme.label("Locatie en camera", 18, UiTheme.GOLD_DIM))
-	_option(v2, "Grafische kwaliteit", Settings.QUALITY_NAMES, Settings.quality_index, func(i): Settings.quality_index = i)
-	_option(v2, "Tijdsverloop (zon)", Settings.TIME_MODE_NAMES, Settings.time_mode, func(i): Settings.time_mode = i)
-	_option(v2, "Begintijd", Settings.START_TIME_NAMES, Settings.start_time_index, func(i): Settings.start_time_index = i)
-	_check(v2, "Schip schommelt", Settings.ship_sway, func(on): Settings.ship_sway = on)
-	_check(v2, "Filmische camerashots", Settings.cinematic, func(on): Settings.cinematic = on)
-	_check(v2, "Camera ademt (subtiel)", Settings.breathing, func(on): Settings.breathing = on)
-	v2.add_child(UiTheme.label("Spel", 18, UiTheme.GOLD_DIM))
-	_check(v2, "Snelle animaties", Settings.fast_anim, func(on): Settings.fast_anim = on)
-	_check(v2, "Camera reageert op all-in", Settings.camera_shake, func(on): Settings.camera_shake = on)
-	_check(v2, "Eigen kaarten ook in de HUD", Settings.card_preview, func(on): Settings.card_preview = on)
-	v2.add_child(UiTheme.label("Updates", 18, UiTheme.GOLD_DIM))
-	_check(v2, "Updates uitstellen", Settings.defer_updates, func(on): Settings.defer_updates = on)
-	var hint := UiTheme.label("Schommelen en ademen uitzetten helpt tegen bewegingsziekte.", 14, UiTheme.GOLD_DIM)
+	_volume(v, tr("Ambience (sea, wind)"), Settings.amb_volume, func(x): Settings.amb_volume = x)
+	v2.add_child(UiTheme.label(tr("Scene and Camera"), 18, UiTheme.GOLD_DIM))
+	_option(v2, tr("Graphics quality"), Settings.quality_names(), Settings.quality_index, func(i): Settings.quality_index = i)
+	_option(v2, tr("Time of day"), Settings.time_mode_names(), Settings.time_mode, func(i): Settings.time_mode = i)
+	_option(v2, tr("Start time"), Settings.start_time_names(), Settings.start_time_index, func(i): Settings.start_time_index = i)
+	_check(v2, tr("Ship sway"), Settings.ship_sway, func(on): Settings.ship_sway = on)
+	_check(v2, tr("Cinematic camera shots"), Settings.cinematic, func(on): Settings.cinematic = on)
+	_check(v2, tr("Camera breathing (subtle)"), Settings.breathing, func(on): Settings.breathing = on)
+	v2.add_child(UiTheme.label(tr("Game"), 18, UiTheme.GOLD_DIM))
+	_check(v2, tr("Fast animations"), Settings.fast_anim, func(on): Settings.fast_anim = on)
+	_check(v2, tr("Camera reacts to all-in"), Settings.camera_shake, func(on): Settings.camera_shake = on)
+	_check(v2, tr("Own cards in the HUD"), Settings.card_preview, func(on): Settings.card_preview = on)
+	v2.add_child(UiTheme.label(tr("Updates"), 18, UiTheme.GOLD_DIM))
+	_check(v2, tr("Defer updates"), Settings.defer_updates, func(on): Settings.defer_updates = on)
+	var hint := UiTheme.label(tr("Turning off ship sway and camera breathing helps against motion sickness."), 14, UiTheme.GOLD_DIM)
 	v2.add_child(hint)
 	var bx := HBoxContainer.new()
 	bx.alignment = BoxContainer.ALIGNMENT_CENTER
 	_settings_box.add_child(bx)
-	_btn(bx, "Opslaan en terug", func():
+	_btn(bx, tr("Save and Back"), func():
 		Settings.save_settings()
 		_show(_menu_box)).custom_minimum_size.x = 260
 
@@ -366,10 +374,10 @@ func _menu_screenshot() -> void:
 func _start_cmdline_net() -> void:
 	var mode := Session.net_mode      # eenmalig: niet opnieuw starten als we later terug in het menu komen
 	Session.net_mode = ""
-	var name := Session.player_name if Session.player_name != "" else (Settings.player_name if Settings.player_name != "" else "Speler")
+	var name := Session.player_name if Session.player_name != "" else (Settings.player_name if Settings.player_name != "" else tr("Player"))
 	var err := ""
 	if mode == "host":
-		var cfg := {"name": Session.table_name if Session.table_name != "" else "Tafel van %s" % name,
+		var cfg := {"name": Session.table_name if Session.table_name != "" else tr("%s's Table") % name,
 			"max_players": 6, "stack": Session.start_stack, "bots": Session.num_bots if Session.autoplay > 0 else 0,
 			"player_name": name, "port": Session.net_port, "bind": Session.net_bind, "autoplay": Session.autoplay > 0,
 			"max_hands": Session.autoplay, "seed": Session.rng_seed, "speed": 25.0 if Session.fast else 1.0,

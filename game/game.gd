@@ -41,7 +41,7 @@ func _ready() -> void:
 	hud.menu_requested.connect(_to_menu)
 	hud.restart_requested.connect(func(): get_tree().reload_current_scene())
 	hud.camera_requested.connect(view.toggle_camera)
-	hud._on_log("Druk op E voor stemmingen en emotes.")
+	hud._on_log(tr("Press E for moods and emotes."))
 	hud.mood_requested.connect(ctrl.human_mood)
 	hud.emote_requested.connect(ctrl.human_emote)
 	view.cinema.state_changed.connect(hud.set_cinematic)

@@ -5,26 +5,30 @@ Texas Hold'em tegen bots, via LAN en later online via Steam, met VR-ondersteunin
 
 Status: prototype in ontwikkeling.
 
+## Taal
+
+Het spel is volledig Engels ("Velvet Table: play-money poker. No real money."). Teksten staan in de code als `tr("English text")` (gettext-stijl: de Engelse tekst is de sleutel) en de taal staat vast op Engels (`locale/test` in `project.godot`). `localization/velvet_table.pot` is het vertaalsjabloon (opnieuw maken met `godot_console --headless --path . --script tools/i18n_extract.gd`; `tests/test_i18n.gd` controleert dat het actueel is). Een nieuwe taal: `localization/<taal>.po` maken, onder Project > Instellingen > Lokalisatie toevoegen en `locale/test` aanpassen. Handnamen en actielog worden bij de ontvanger opgebouwd; het netwerkprotocol stuurt alleen codes en kaarten, op een paar vrije-tekstvelden na (reden van weigeren/sluiten, handomschrijving als terugval) die in de taal van de host staan.
+
 ## Starten
 
-- Spelen: `godot --path .` (hoofdmenu: "Speel tegen bots", "Speel op LAN", Instellingen, Afsluiten).
+- Spelen: `godot --path .` (hoofdmenu: "Play vs Bots", "Play on LAN", "Choose Character", "Character Creator", "Settings", "Quit").
 - Besturing aan tafel: knoppen of F (fold), C (check/call), R (bet/raise), A (all-in), Tab (camera), Esc (menu).
 - Tests: `godot_console --headless --path . --script tests/run_tests.gd`
 - Testmodus (na `--`): `--test --windowed --mute --no-input-capture --autoplay N [--bots K --stack S --seed N --fast --screenshot pad]`
   De testmodus is altijd stil; met `--sound` hoor je het geluid toch. Screenshots: `--screenshot pad --screenshot-quit` met `--view overview|close:N|pose:px,py,pz,tx,ty,tz|auto:result` (uitslag na de eerste showdown) en `--time 0..1 --freeze-time`.
-- Geluid en muziek: eigen synthese (`tools/make_audio.gd`, opnieuw maken met `godot_console --headless --path . --script tools/make_audio.gd`). Instellingen: volume totaal, muziek, effecten, omgeving (zee, wind, meeuwen, kraken); verder "Snelle animaties", "Camera reageert op all-in" en "Eigen kaarten ook in de HUD".
+- Geluid en muziek: eigen synthese (`tools/make_audio.gd`, opnieuw maken met `godot_console --headless --path . --script tools/make_audio.gd`). Instellingen: volume totaal, muziek, effecten, omgeving (zee, wind, meeuwen, kraken); verder "Fast animations", "Camera reacts to all-in" en "Own cards in the HUD".
 - Hoofdmenu: het jachtdek bij zonsondergang als 3D-achtergrond; zwarte overgang naar de tafel.
-- Personages: realistische mensen (Microsoft Rocketbox, MIT; zie Credits). Hoofdmenu "Kies personage" (12 presets) en "Character creator" (basispersonage, naam, bril; 3D-voorvertoning, slepen om te draaien); opgeslagen in `Documenten\My Games\Velvet Table\config\avatar.cfg`. Aan tafel: toets E opent het menu met stemmingen (1-5) en emotes (6-9, 0). In LAN zien anderen je personage, stemming en emotes.
+- Personages: realistische mensen (Microsoft Rocketbox, MIT; zie Credits). Hoofdmenu "Choose Character" (12 presets) en "Character Creator" (basispersonage, naam, bril; 3D-voorvertoning, slepen om te draaien); opgeslagen in `Documenten\My Games\Velvet Table\config\avatar.cfg`. Aan tafel: toets E opent het menu met stemmingen (1-5) en emotes (6-9, 0). In LAN zien anderen je personage, stemming en emotes.
 - Instellingen en logs: `Documenten\My Games\Velvet Table\{config,logs}\`.
 
 ## LAN spelen
 
 Geen eigen servers: één speler is de host en draait de tafel; de anderen verbinden met hem.
 
-1. Hoofdmenu > **Speel op LAN**. Vul je naam in (wordt onthouden).
-2. **Tafel hosten**: kies naam, aantal stoelen (2-6), startstack (blinds horen erbij) en eventueel bots voor lege stoelen.
+1. Hoofdmenu > **Play on LAN**. Vul je naam in (wordt onthouden).
+2. **Host a Table**: kies naam, aantal stoelen (2-6), startstack (blinds horen erbij) en eventueel bots voor lege stoelen.
    In de wachtkamer zie je wie er aan tafel zit en je ip-adres; klik **Start** zodra er minstens 2 spelers (of bots) zijn.
-3. Meedoen: **Tafels zoeken** toont tafels op het netwerk (UDP-beacon), of **Verbinden met IP** met `ip` of `ip:poort`.
+3. Meedoen: **Find Tables** toont tafels op het netwerk (UDP-beacon), of **Connect to IP** met `ip` of `ip:poort`.
    Een tafel met een andere versie (protocol) wordt getoond, maar je kunt er niet aan meedoen.
 
 - Poort: 47610 (UDP, ENet). Ontdekken: UDP-beacon op poort 47611. Windows Firewall kan bij de eerste keer hosten om toestemming vragen.
@@ -48,7 +52,7 @@ Geen eigen servers: één speler is de host en draait de tafel; de anderen verbi
 - **Versie:** één bron: `application/config/version` in `project.godot` (semver). Het hoofdmenu toont `v0.1.0` in een release-build en `v0.1.0-dev+<hash>` in een ontwikkelbuild. `twofly.json` moet dezelfde versie hebben (het buildscript controleert dat).
 - **Bouwen:** `powershell -File tools\build.ps1` draait de tests, schrijft `build_info.json`, exporteert Windows (`Velvet Table.exe`, pck ingebed) en Linux, en maakt in `..\work\build\<versie>\release\`: `VelvetTable-<versie>-windows-x64.zip`, `VelvetTable-<versie>-linux-x64.tar.gz`, `checksums.txt` (SHA-256) en `twofly.json`. Vereist Godot 4.8-stable met export templates (zie `work\notes\tools.md`). Opties: `-Dev` (dev-label), `-SkipTests` (alleen met `-Dev`), `-Godot <pad>`. Het script maakt geen tags of releases; dat doet de release-agent. macOS staat alleen als (ongetekende) preset klaar, Android/Quest is nog niet opgezet.
 - **Icoon:** `assets/icon/velvet_table.ico` (16/24/32/48/64/128/256 px) wordt procedureel gegenereerd door `tools/make_icon.gd` (`godot_console --headless --path . --script tools/make_icon.gd`).
-- **Auto-update:** bij het starten (achtergrond-thread, ± 3 s time-out) vraagt het spel `releases/latest` van `patatties/velvet-table-online` op. Is er een nieuwere versie, dan wordt het pakket voor dit platform gedownload naar `Documenten\My Games\Velvet Table\cache\update\`, de SHA-256 vergeleken met `checksums.txt` van dezelfde release (klopt het niet: niet installeren), de draaiende exe hernoemd naar `.old` en de nieuwe neergezet. Daarna verschijnt "Update geïnstalleerd" met een herstart-knop; `.old` wordt bij de volgende start opgeruimd. Geen internet, GitHub onbereikbaar of een niet-beschrijfbare exe-map: het spel start gewoon (zie het log). Uitzetten: instelling **Updates uitstellen** (Instellingen), opdrachtregel `--no-update`; testmodus (`--test`) en de editor updaten nooit.
+- **Auto-update:** bij het starten (achtergrond-thread, ± 3 s time-out) vraagt het spel `releases/latest` van `patatties/velvet-table-online` op. Is er een nieuwere versie, dan wordt het pakket voor dit platform gedownload naar `Documenten\My Games\Velvet Table\cache\update\`, de SHA-256 vergeleken met `checksums.txt` van dezelfde release (klopt het niet: niet installeren), de draaiende exe hernoemd naar `.old` en de nieuwe neergezet. Daarna verschijnt "Update installed" met een herstart-knop ("Restart now"); `.old` wordt bij de volgende start opgeruimd. Geen internet, GitHub onbereikbaar of een niet-beschrijfbare exe-map: het spel start gewoon (zie het log). Uitzetten: instelling **Defer updates** (Settings), opdrachtregel `--no-update`; testmodus (`--test`) en de editor updaten nooit.
 - **TwoFly:** `twofly.json` in de root beschrijft het spel voor de launcher: `type: game` (eigen spel, geen vanilla en geen repack), entry `Velvet Table.exe`, updates via GitHub Releases van `patatties/velvet-table-online`, saves in `Documenten\My Games\Velvet Table`, LAN ja, Steam nog niet (AppID 480 gereserveerd).
 - **Opdrachtregel van de exe:** opties voor het spel staan na `--`, omdat Godot zelf ook opties kent (bv. `--test`): `"Velvet Table.exe" -- --test --windowed --mute --no-input-capture --autoplay 3 --no-update`.
 

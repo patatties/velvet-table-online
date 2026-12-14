@@ -21,7 +21,7 @@ const GAME_TYPES := ["state", "hand", "act", "board", "turn", "show", "result", 
 
 var transport = null
 var host_link = null
-var player_name := "Speler"
+var player_name := "Player"
 var appearance: Dictionary = {}      # eigen personage in wire-vorm (AvatarAppearance.to_wire()); leeg = host kiest
 var token := ""
 var seat := -1
@@ -70,7 +70,7 @@ func _open_transport() -> Error:
 	var err: Error = transport.join_lobby(address)
 	if err != OK and status == "connecting":
 		var why: String = transport.get("last_error") if transport.get("last_error") != null else ""
-		_close(why if why != "" else "Verbinden mislukt (fout %d)." % err)
+		_close(why if why != "" else tr("Connection failed (error %d).") % err)
 	return err
 
 ## Lokaal verbinden met een NetHost in hetzelfde proces (de speler op de host-pc).
@@ -89,7 +89,7 @@ func tick(delta: float) -> void:
 		transport.poll(delta)
 	if status == "reconnecting":
 		if clock - _dc_at > reconnect_window:
-			_close("De verbinding met de host is verbroken. De tafel is gestopt.")
+			_close(tr("The connection to the host was lost. The table has stopped."))
 			return
 		_retry_t -= delta
 		if _retry_t <= 0.0 and (transport == null or not transport.is_connected_to_lobby()):
@@ -151,7 +151,7 @@ func leave() -> void:
 	_send({"t": "bye"})
 	if transport != null:
 		transport.leave_lobby()
-	_close("Je hebt de tafel verlaten.", false)
+	_close(tr("You left the table."), false)
 
 func _close(reason: String, emit := true) -> void:
 	if status == "closed":
@@ -177,7 +177,7 @@ func _on_peer_disconnected(id: int) -> void:
 		_retry_t = 1.0
 		_set_status("reconnecting")
 	else:
-		_close("De host is weg. De tafel is gestopt.")
+		_close(tr("The host is gone. The table has stopped."))
 
 func _on_connection_failed(reason: String) -> void:
 	if status == "connecting":
@@ -204,7 +204,7 @@ func _on_message(_from: int, raw: Dictionary) -> void:
 	match msg["t"]:
 		"welcome":
 			if msg["proto"] != Protocol.PROTO:
-				_close("Andere protocolversie bij de host.")
+				_close(tr("The host uses a different protocol version."))
 				return
 			seat = msg["seat"]
 			token = msg["token"]

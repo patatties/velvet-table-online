@@ -39,8 +39,8 @@ func test_validatie_onbekende_sleutels_en_waarden() -> void:
 
 func test_naam_opschonen_en_lengte() -> void:
 	assert_eq(AvatarAppearance.clean_name("  Marie\n\t"), "Marie")
-	assert_eq(AvatarAppearance.clean_name(""), "Speler")
-	assert_eq(AvatarAppearance.clean_name(42), "Speler")
+	assert_eq(AvatarAppearance.clean_name(""), "Player")
+	assert_eq(AvatarAppearance.clean_name(42), "Player")
 	assert_eq(AvatarAppearance.clean_name("x".repeat(60)).length(), AvatarAppearance.MAX_NAME)
 	assert_eq(AvatarAppearance.clean_name("a" + String.chr(0x202E) + "b"), "ab")
 

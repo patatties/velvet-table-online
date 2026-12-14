@@ -485,7 +485,7 @@ func _refresh_seat(i: int) -> void:
 		state = "folded"
 	elif i == _turn_seat:
 		state = "turn"
-	var stack_txt := ChipStack.format_amount(stack) if not (out_of_game and ctrl.hand != null) else "uit"
+	var stack_txt := ChipStack.format_amount(stack) if not (out_of_game and ctrl.hand != null) else tr("out")
 	if plates != null:
 		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or overview) and ctrl.seat_name(i) != "")
 	d["avatar"].visible = (i != 0 or overview) and not out_of_game
@@ -585,15 +585,15 @@ func _knock(seat: int) -> void:
 func _on_action(seat: int, entry: Dictionary) -> void:
 	var d: Dictionary = seats[seat]
 	match entry["t"]:
-		"post_sb": d["action"] = "small blind"
-		"post_bb": d["action"] = "big blind"
-		"fold": d["action"] = "fold"
-		"check": d["action"] = "check"
-		"call": d["action"] = "call %s" % ChipStack.format_amount(entry["amount"])
-		"bet": d["action"] = "bet %s" % ChipStack.format_amount(entry["to"])
-		"raise": d["action"] = "raise %s" % ChipStack.format_amount(entry["to"])
+		"post_sb": d["action"] = tr("small blind")
+		"post_bb": d["action"] = tr("big blind")
+		"fold": d["action"] = tr("fold")
+		"check": d["action"] = tr("check")
+		"call": d["action"] = tr("call %s") % ChipStack.format_amount(entry["amount"])
+		"bet": d["action"] = tr("bet %s") % ChipStack.format_amount(entry["to"])
+		"raise": d["action"] = tr("raise %s") % ChipStack.format_amount(entry["to"])
 		"allin":
-			d["action"] = "all-in %s" % ChipStack.format_amount(ctrl.disp_bet[seat]) if ctrl.disp_bet[seat] > 0 else "all-in"
+			d["action"] = tr("all-in %s") % ChipStack.format_amount(ctrl.disp_bet[seat]) if ctrl.disp_bet[seat] > 0 else tr("all-in")
 			cinema.request_allin(seat)
 			Audio.play("allin", -9.0, 0.0)
 			if Settings.camera_shake and not Session.no_sway and not cinema.active:
@@ -667,7 +667,7 @@ func _on_gesture_event(seat: int, kind: String) -> void:
 func _on_swept() -> void:
 	var any := false
 	for i in seats.size():
-		seats[i]["action"] = "" if not seats[i]["action"].begins_with("all-in") else seats[i]["action"]
+		seats[i]["action"] = "" if not seats[i]["action"].begins_with(tr("all-in")) else seats[i]["action"]
 		var bs = seats[i]["bet"]
 		if bs.amount > 0:
 			any = true
@@ -825,7 +825,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 		t.tween_callback(func(): Audio.play_at(ship, to, "chip_stack", -6.0))
 		t.tween_callback(share.queue_free)
 		seats[i]["won"] = true
-		seats[i]["action"] = "wint %s" % ChipStack.format_amount(payouts[i])
+		seats[i]["action"] = tr("wins %s") % ChipStack.format_amount(payouts[i])
 	for i in seats.size():
 		_refresh_seat(i)
 	if ctrl.human_controlled and payouts.size() > ctrl.human_seat and payouts[ctrl.human_seat] > 0:

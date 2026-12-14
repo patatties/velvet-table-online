@@ -50,7 +50,7 @@ func host_lobby(info: Dictionary) -> String:
 	var max_clients := clampi(int(info.get("max_players", Protocol.MAX_SEATS)) + 2, 2, 16)
 	var err := peer.create_server(port, max_clients)
 	if err != OK:
-		last_error = "Kan niet hosten op poort %d (fout %d): is de poort al in gebruik?" % [port, err]
+		last_error = tr("Cannot host on port %d (error %d): is the port already in use?") % [port, err]
 		peer = null
 		return ""
 	_is_host = true
@@ -103,12 +103,12 @@ func join_lobby(lobby_id: String) -> Error:
 		return ERR_ALREADY_IN_USE
 	var addr := Protocol.parse_address(lobby_id)
 	if addr.is_empty():
-		last_error = "Ongeldig adres: %s" % lobby_id
+		last_error = tr("Invalid address: %s") % lobby_id
 		return ERR_INVALID_PARAMETER
 	peer = ENetMultiplayerPeer.new()
 	var err := peer.create_client(addr[0], addr[1])
 	if err != OK:
-		last_error = "Verbinden mislukt (fout %d)" % err
+		last_error = tr("Connection failed (error %d)") % err
 		peer = null
 		return err
 	_connecting = true
@@ -132,7 +132,7 @@ func _on_client_peer_disconnected(id: int) -> void:
 	if was_joined:
 		peer_disconnected.emit(id)
 	else:
-		connection_failed.emit("Geen verbinding met de host")
+		connection_failed.emit(tr("Could not connect to the host"))
 
 # ------------------------------------------------------------------ gemeenschappelijk
 
@@ -191,7 +191,7 @@ func poll(delta: float = 0.0) -> void:
 			_connect_t += delta
 			if _connect_t > CONNECT_TIMEOUT or peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
 				_close_peer()
-				connection_failed.emit("Geen antwoord van de host (time-out)")
+				connection_failed.emit(tr("The host did not respond (timed out)"))
 	if _is_host and _beacon != null:
 		_beacon_t += delta
 		if _beacon_t >= BEACON_INTERVAL:
@@ -216,7 +216,7 @@ func start_discovery() -> bool:
 	var ip := "127.0.0.1" if bind_address == "127.0.0.1" else "*"
 	var err := _listener.bind(discovery_port, ip)
 	if err != OK:
-		last_error = "Kan niet luisteren naar LAN-tafels op poort %d (fout %d)" % [discovery_port, err]
+		last_error = tr("Cannot listen for LAN tables on port %d (error %d)") % [discovery_port, err]
 		_listener = null
 		return false
 	return true

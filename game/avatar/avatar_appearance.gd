@@ -8,33 +8,34 @@ extends RefCounted
 const MAX_NAME := 20
 
 const FRAMES := ["m", "f"]
-const FRAME_NAMES := ["Mannelijk model", "Vrouwelijk model"]
+const FRAME_NAMES := ["Male model", "Female model"]
 const BUILDS := ["slank", "atletisch", "stevig"]
-const BUILD_NAMES := ["Slank", "Atletisch", "Stevig"]
+const BUILD_NAMES := ["Slim", "Athletic", "Sturdy"]
 const FACE_SHAPES := ["ovaal", "hartvorm", "vierkant", "lang"]
-const FACE_SHAPE_NAMES := ["Ovaal", "Hartvormig", "Vierkant", "Lang"]
+const FACE_SHAPE_NAMES := ["Oval", "Heart-shaped", "Square", "Long"]
 const HAIR_STYLES := ["kaal", "kortgeknipt", "zijscheiding", "achterover", "krullen", "golvend", "paardenstaart", "knot", "bob", "pixie"]
-const HAIR_STYLE_NAMES := ["Kaal", "Kortgeknipt", "Zijscheiding", "Achterover gekamd", "Krullen", "Lang golvend", "Paardenstaart", "Knot", "Bob", "Pixie"]
+const HAIR_STYLE_NAMES := ["Bald", "Cropped", "Side part", "Slicked back", "Curls", "Long wavy", "Ponytail", "Bun", "Bob", "Pixie"]
 const FACIAL_HAIR := ["geen", "stoppels", "snor", "baard", "sik"]
-const FACIAL_HAIR_NAMES := ["Geen", "Stoppels", "Snor", "Volle baard", "Sik"]
+const FACIAL_HAIR_NAMES := ["None", "Stubble", "Moustache", "Full beard", "Goatee"]
 const OUTFITS := ["smoking", "linnen", "cocktail", "casual"]
-const OUTFIT_NAMES := ["Smoking", "Linnen zomerpak", "Cocktailjurk", "Casual chic"]
+const OUTFIT_NAMES := ["Tuxedo", "Linen summer suit", "Cocktail dress", "Casual chic"]
 const ACCESSORIES := ["bril", "horloge", "hoed", "ketting"]
-const ACCESSORY_NAMES := ["Bril", "Horloge", "Hoed", "Ketting"]
+static func accessory_names() -> Array:
+	return [TranslationServer.translate("Glasses"), TranslationServer.translate("Watch"), TranslationServer.translate("Hat"), TranslationServer.translate("Necklace")]
 
-const SKIN_NAMES := ["Porselein", "Licht", "Olijf", "Goudbruin", "Karamel", "Bruin", "Donkerbruin", "Ebbenhout"]
+const SKIN_NAMES := ["Porcelain", "Light", "Olive", "Golden tan", "Caramel", "Brown", "Dark brown", "Ebony"]
 const SKIN_COLORS := [
 	Color(0.93, 0.78, 0.69), Color(0.87, 0.69, 0.57), Color(0.78, 0.60, 0.46), Color(0.67, 0.47, 0.33),
 	Color(0.56, 0.38, 0.26), Color(0.44, 0.29, 0.20), Color(0.33, 0.21, 0.15), Color(0.24, 0.15, 0.11)]
-const HAIR_COLOR_NAMES := ["Zwart", "Donkerbruin", "Bruin", "Kastanje", "Koper", "Donkerblond", "Blond", "Platina", "Grijs", "Zilver"]
+const HAIR_COLOR_NAMES := ["Black", "Dark brown", "Brown", "Chestnut", "Copper", "Dark blonde", "Blonde", "Platinum", "Grey", "Silver"]
 const HAIR_COLORS := [
 	Color(0.035, 0.03, 0.03), Color(0.09, 0.06, 0.045), Color(0.19, 0.12, 0.075), Color(0.30, 0.13, 0.07), Color(0.50, 0.22, 0.10),
 	Color(0.42, 0.31, 0.17), Color(0.68, 0.52, 0.30), Color(0.82, 0.78, 0.68), Color(0.46, 0.46, 0.47), Color(0.74, 0.75, 0.78)]
-const OUTFIT_COLOR_NAMES := ["Middernacht", "Zwart", "Marine", "Bordeaux", "Flessengroen", "Ivoor", "Zand", "Taupe", "Antraciet", "Champagne"]
+const OUTFIT_COLOR_NAMES := ["Midnight", "Black", "Navy", "Burgundy", "Bottle green", "Ivory", "Sand", "Taupe", "Charcoal", "Champagne"]
 const OUTFIT_COLORS := [
 	Color(0.035, 0.045, 0.10), Color(0.03, 0.03, 0.035), Color(0.06, 0.09, 0.19), Color(0.25, 0.035, 0.075), Color(0.04, 0.16, 0.11),
 	Color(0.86, 0.82, 0.72), Color(0.62, 0.52, 0.38), Color(0.34, 0.29, 0.26), Color(0.13, 0.14, 0.16), Color(0.72, 0.60, 0.42)]
-const EYE_COLOR_NAMES := ["Bruin", "Hazel", "Groen", "Blauw", "Grijs"]
+const EYE_COLOR_NAMES := ["Brown", "Hazel", "Green", "Blue", "Grey"]
 const EYE_COLORS := [Color(0.20, 0.10, 0.05), Color(0.38, 0.25, 0.09), Color(0.16, 0.34, 0.20), Color(0.18, 0.32, 0.52), Color(0.40, 0.44, 0.48)]
 
 ## Wire-sleutels (netwerk): korte namen, alleen ints (behalve n).
@@ -45,7 +46,7 @@ const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
 ## Accessoires die bij de realistische personages zichtbaar zijn (de rest hoort bij de procedurele fallback).
 const REAL_ACCESSORIES := ["bril"]
 
-var name := "Speler"
+var name := "Player"
 var model := 0                    # index in RocketboxCatalog.MODELS; -1 = procedureel personage
 var frame := "m"
 var build := "atletisch"
@@ -67,7 +68,7 @@ func _init(d: Dictionary = {}) -> void:
 
 static func clean_name(s) -> String:
 	if typeof(s) != TYPE_STRING:
-		return "Speler"
+		return "Player"
 	var out := ""
 	for ch in String(s):
 		var c := ch.unicode_at(0)
@@ -75,7 +76,7 @@ static func clean_name(s) -> String:
 			continue
 		out += ch
 	out = out.strip_edges().left(MAX_NAME)
-	return out if out != "" else "Speler"
+	return out if out != "" else "Player"
 
 static func _pick(v, options: Array, fallback: String) -> String:
 	if typeof(v) == TYPE_STRING and options.has(v):
@@ -157,7 +158,7 @@ static func from_wire(w) -> RefCounted:
 	var a = load("res://game/avatar/avatar_appearance.gd").new()
 	if typeof(w) != TYPE_DICTIONARY:
 		return a
-	a.name = clean_name(w.get("n", "Speler"))
+	a.name = clean_name(w.get("n", "Player"))
 	a.model = _model_idx(w.get("md"), a.model)
 	a.frame = FRAMES[_idx(w.get("fr"), FRAMES.size(), FRAMES.find(a.frame))]
 	a.build = BUILDS[_idx(w.get("bd"), BUILDS.size(), BUILDS.find(a.build))]
@@ -209,14 +210,14 @@ static func random_look(rng: RandomNumberGenerator, keep_name := "", procedural 
 	if not procedural:
 		var ps := presets()
 		var b = ps[rng.randi() % ps.size()]
-		b.name = keep_name if keep_name != "" else "Speler"
+		b.name = keep_name if keep_name != "" else "Player"
 		if not Catalog.entry(b.model).get("glasses", false) and rng.randf() < 0.25:
 			if not b.accessories.has("bril"):
 				b.accessories = ["bril"] + b.accessories
 		return b
 	var a = load("res://game/avatar/avatar_appearance.gd").new()
 	a.model = -1
-	a.name = keep_name if keep_name != "" else "Speler"
+	a.name = keep_name if keep_name != "" else "Player"
 	a.frame = FRAMES[rng.randi() % 2]
 	a.build = BUILDS[rng.randi() % 3]
 	a.skin = rng.randi() % SKIN_COLORS.size()

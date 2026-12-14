@@ -216,7 +216,7 @@ func test_lan_reconnect_verloopt_en_stoel_komt_vrij() -> void:
 	host.close()
 	_pump(host, [me, c], 1.0, func(): return c.status == "closed")
 	assert_eq(c.status, "closed", "Cas krijgt 'tafel gesloten'")
-	assert_true(c.closed_reason.contains("gesloten"), "duidelijke melding: " + c.closed_reason)
+	assert_true(c.closed_reason.contains("closed"), "duidelijke melding: " + c.closed_reason)
 
 func test_lan_ander_proto_en_rommel_worden_geweigerd() -> void:
 	_port = PORT + 20
@@ -280,5 +280,5 @@ func test_lan_host_valt_weg_client_stopt_met_melding() -> void:
 	host.transport.leave_lobby()
 	var stopped := _pump(null, [a], 10.0, func(): return a.status == "closed")
 	assert_true(stopped, "client stopt als de host weg blijft")
-	assert_true(a.closed_reason.contains("verbroken"), "duidelijke melding: " + a.closed_reason)
+	assert_true(a.closed_reason.contains("lost"), "duidelijke melding: " + a.closed_reason)
 	assert_gt(a.reconnects, 0, "client probeerde opnieuw te verbinden")

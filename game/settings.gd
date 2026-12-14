@@ -31,7 +31,7 @@ static var cinematic := true           # automatische filmische shots
 static var time_mode := 0              # 0 langzaam, 1 sneller, 2 bevroren
 static var start_time_index := 0       # 0 gouden uur, 1 zonsondergang, 2 blauw uur, 3 avond
 static var breathing := true           # subtiele ademhaling van de stoelcamera
-static var player_name := ""           # spelersnaam voor LAN (leeg = vragen / "Speler")
+static var player_name := ""           # spelersnaam voor LAN (leeg = vragen / "Player")
 static var last_address := ""          # laatst gebruikte ip:poort bij "Verbinden met IP"
 static var defer_updates := false      # "updates uitstellen": niet op nieuwe versies controleren
 
@@ -143,9 +143,12 @@ static func apply_test_mode(mute: bool) -> void:
 	DisplayServer.window_set_size(Session.window_size if Session.window_size != Vector2i.ZERO else Vector2i(1280, 720))
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-const QUALITY_NAMES := ["Laag", "Middel", "Hoog", "Ultra"]
-const TIME_MODE_NAMES := ["Langzaam (ca. 45 min)", "Sneller (ca. 10 min)", "Bevroren"]
-const START_TIME_NAMES := ["Gouden uur", "Zonsondergang", "Blauw uur", "Vroege avond"]
+static func quality_names() -> Array:
+	return [TranslationServer.translate("Low"), TranslationServer.translate("Medium"), TranslationServer.translate("High"), TranslationServer.translate("Ultra")]
+static func time_mode_names() -> Array:
+	return [TranslationServer.translate("Slow (about 45 min)"), TranslationServer.translate("Faster (about 10 min)"), TranslationServer.translate("Frozen")]
+static func start_time_names() -> Array:
+	return [TranslationServer.translate("Golden hour"), TranslationServer.translate("Sunset"), TranslationServer.translate("Blue hour"), TranslationServer.translate("Early evening")]
 
 ## Voortgang van het dagverloop per seconde (0 = bevroren).
 static func time_rate() -> float:
