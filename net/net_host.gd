@@ -11,6 +11,7 @@ const Bot = preload("res://core/bot.gd")
 const CryptoRng = preload("res://core/crypto_rng.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
+const Pacing = preload("res://core/pacing.gd")
 
 signal log_line(text: String)
 signal lobby_changed
@@ -39,6 +40,7 @@ var turn_time := 30.0
 var reconnect_time := 60.0
 var hand_pause := 3.0
 var speed := 1.0
+var tempo: int = Pacing.Speed.NORMAL   # "Game speed" van de host: denktijd van bots en pauzes (de host bepaalt het tempo)
 var max_hands := 0
 var rng_seed := -1
 var version := ""
@@ -59,6 +61,8 @@ var lobby_id := ""
 var _wait := 0.0
 var _log_idx := 0
 var _turn_key := ""
+var _bot_choice := {}          # beslissing van de bot die nu "nadenkt" (Pacing.think_time), voor beurt _bot_key
+var _bot_key := ""
 var _turn_deadline := 0.0
 var _peer_seat := {}           # peer -> stoel
 var _pending := {}             # peer -> moment van verbinden (wacht op hello)
@@ -451,10 +455,14 @@ func _step() -> void:
 		_turn_deadline = clock + turn_time
 		_send_turn(i)
 		if m["kind"] == "bot":
-			_wait = _ui_rng.randf_range(0.7, 1.8)
+			# eerst beslissen, dan zo lang nadenken als bij die beslissing past (alleen hier, op de host)
+			_bot_choice = bots[i].decide(hand, i)
+			_bot_key = key
+			_wait = Pacing.think_time(_bot_choice, hand.legal_actions(i), hand.pot_total(), hand.seats[i].stack, big_blind, bots[i].style, _ui_rng, tempo)
 		return
 	if m["kind"] == "bot":
-		var choice: Dictionary = bots[i].decide(hand, i)
+		var choice: Dictionary = _bot_choice if _bot_key == key and not _bot_choice.is_empty() else bots[i].decide(hand, i)
+		_bot_choice = {}
 		_apply(i, choice)
 	elif not m["conn"] or m["kind"] != "human":
 		_auto(i, false)
@@ -549,10 +557,11 @@ func _flush_events() -> void:
 			if e.has("to"):
 				msg["to"] = e["to"]
 			_to_all(msg)
-			_wait += Protocol.PACE_ACTION
+			# de clients tonen het label, het gebaar en de stem: zoveel tijd krijgen ze voordat de volgende aan de beurt is
+			_wait += maxf(Protocol.PACE_ACTION, Pacing.action_pause(t, tempo) + Pacing.action_settle_estimate(t, tempo) * 0.6)
 		elif t == "street":
 			_to_all({"t": "board", "ph": e["phase"], "c": e["cards"].duplicate()})
-			_wait += Protocol.PACE_SWEEP + (Protocol.PACE_FLOP if e["cards"].size() == 3 else Protocol.PACE_STREET)
+			_wait += Protocol.PACE_SWEEP + maxf(Protocol.PACE_FLOP if e["cards"].size() == 3 else Protocol.PACE_STREET, Pacing.board_settle_estimate(e["cards"].size(), tempo))
 	if hand.is_over():
 		_finish_hand()
 

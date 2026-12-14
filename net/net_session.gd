@@ -10,6 +10,7 @@ const Enet = preload("enet_transport.gd")
 const GameLog = preload("res://game/game_log.gd")
 const BuildInfo = preload("res://game/build_info.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
+const Settings = preload("res://game/settings.gd")
 
 signal changed
 
@@ -57,6 +58,7 @@ static func host_table(tree: SceneTree, cfg: Dictionary) -> String:
 	h.rng_seed = int(cfg.get("seed", -1))
 	h.max_hands = int(cfg.get("max_hands", 0))
 	h.speed = float(cfg.get("speed", 1.0))
+	h.tempo = clampi(int(cfg.get("tempo", Settings.tempo_index)), 0, 2)   # "Game speed" van de host
 	h.hand_pause = float(cfg.get("hand_pause", 3.0))
 	h.log_line.connect(func(t): GameLog.info("[host] " + t))
 	h.lobby_changed.connect(func(): s.changed.emit())

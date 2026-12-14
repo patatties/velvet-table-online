@@ -11,6 +11,7 @@ const NetTableController = preload("res://game/net_table_controller.gd")
 const NetSession = preload("res://net/net_session.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Fade = preload("res://game/fade.gd")
+const Pacing = preload("res://core/pacing.gd")
 
 var ctrl
 var view
@@ -32,6 +33,7 @@ func _ready() -> void:
 	view.name = "TableView"
 	add_child(view)
 	view.setup(ctrl)
+	ctrl.presentation_busy = view.presentation_busy
 	hud = Hud.new()
 	hud.name = "Hud"
 	add_child(hud)
@@ -120,9 +122,8 @@ func _make_local_controller() -> void:
 	ctrl.rng_seed = Session.rng_seed
 	if Session.turn_time > 0.0:
 		ctrl.turn_time = Session.turn_time
-	var tempo := Settings.tempo_factor() if Session.autoplay == 0 else 1.0
-	ctrl.think_min = 0.7 * tempo
-	ctrl.think_max = 1.8 * tempo
+	# "Game speed": denktijd van bots en pauzes; autoplay (tests) speelt snel en wacht niet op stemmen en gebaren
+	ctrl.tempo = Settings.tempo_index if (Session.autoplay == 0 or Session.paced) else Pacing.Speed.FAST
 	if Session.autoplay > 0:
 		ctrl.human_controlled = false
 		ctrl.max_hands = Session.autoplay
@@ -131,12 +132,15 @@ func _make_local_controller() -> void:
 		ctrl.speed = 25.0
 	if Session.speed_override > 0.0:
 		ctrl.speed = Session.speed_override
+	ctrl.wait_for_presentation = (Session.autoplay == 0 or Session.paced) and ctrl.speed < 4.0
+	ctrl.log_tempo = Session.test_mode
 
 ## LAN-tafel: dezelfde HUD en TableView, maar de host bepaalt wat er gebeurt (zie net/).
 func _make_net_controller(net) -> void:
 	ctrl = NetTableController.new()
 	ctrl.name = "NetTableController"
 	ctrl.client = net.client
+	ctrl.tempo = Settings.tempo_index
 	if Session.autoplay > 0:
 		ctrl.human_controlled = false
 		ctrl.max_hands = Session.autoplay
@@ -144,6 +148,7 @@ func _make_net_controller(net) -> void:
 		ctrl.speed = 25.0
 	if Session.speed_override > 0.0:
 		ctrl.speed = Session.speed_override
+	ctrl.wait_for_presentation = Session.autoplay == 0 and ctrl.speed < 4.0
 
 func _to_menu() -> void:
 	if NetSession.current != null:

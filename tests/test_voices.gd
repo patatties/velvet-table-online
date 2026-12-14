@@ -1,6 +1,7 @@
 ﻿extends "case_base.gd"
 
 const Voice = preload("res://game/voice.gd")
+const Card = preload("res://core/card.gd")
 const Audio = preload("res://game/audio.gd")
 const Settings = preload("res://game/settings.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
@@ -84,6 +85,59 @@ func test_dealer() -> void:
 	var lines := Voice.dealer_action_lines(2, {"t": "raise", "to": 300})
 	assert_eq(lines.slice(0, 2), ["d_seat", "n3"], "stoel 2 heet 'seat three'")
 	assert_eq(Voice.dealer_action_lines(0, {"t": "check"}).size(), 1, "eigen stoel zonder nummer")
+	Voice.clear_cache()
+
+## De dealer noemde tot en met 0.3.1 de verkeerde kaart: card_line rekende met rang = c / 4, kleur = c % 4, terwijl
+## core/card.gd kaarten codeert als kleur * 13 + rang - 2. Hier per kaart (alle 52) de juiste clip.
+func test_dealer_noemt_de_juiste_kaart() -> void:
+	var seen := {}
+	var dealer_lines: Array = Voice.index().get("dealer_lines", [])
+	for c in 52:
+		var line := Voice.card_line(c)
+		assert_eq(line, "c_" + Card.to_str(c), "kaart %d (%s): clip volgt de kaartcodering" % [c, Card.to_str(c)])
+		assert_eq(Card.from_str(line.substr(2)), c, "clip %s hoort terug bij kaart %d" % [line, c])
+		assert_true(line in dealer_lines, "%s staat in voices.json" % line)
+		assert_true(not seen.has(line), "%s maar voor één kaart" % line)
+		seen[line] = true
+	assert_eq(seen.size(), 52, "52 verschillende kaartclips")
+	# vaste ijkpunten: rang en kleur los gecontroleerd (de oude fout gaf hier 2c/2d/2h/... door elkaar)
+	var fixed := {[2, 0]: "c_2c", [3, 0]: "c_3c", [14, 0]: "c_Ac", [2, 1]: "c_2d", [10, 1]: "c_Td", [12, 2]: "c_Qh",
+		[11, 2]: "c_Jh", [13, 3]: "c_Ks", [14, 3]: "c_As", [7, 3]: "c_7s"}
+	for k in fixed:
+		assert_eq(Voice.card_line(Card.make(k[0], k[1])), fixed[k], "rang %d kleur %d" % [k[0], k[1]])
+	assert_eq(Voice.card_line(-1), "", "gebrande/onbekende kaart: geen clip")
+	assert_eq(Voice.card_line(52), "", "buiten bereik: geen clip")
+
+## De bordmelding noemt precies de kaarten die op tafel komen, in dezelfde volgorde, met de juiste kop.
+func test_dealer_bordmelding() -> void:
+	var flop := Card.parse("Ah 7c 2s")
+	assert_eq(Voice.board_lines(2, flop), ["d_flop", "c_Ah", "c_7c", "c_2s"], "flop")
+	assert_eq(Voice.board_lines(3, Card.parse("Td")), ["d_turn", "c_Td"], "turn")
+	assert_eq(Voice.board_lines(4, Card.parse("Qh")), ["d_river", "c_Qh"], "river")
+	# met een echte hand: wat de dealer zegt = wat PokerHand op het bord legt
+	var PokerTable = preload("res://core/poker_table.gd")
+	var rng := RandomNumberGenerator.new()
+	for s in 20:
+		rng.seed = 1000 + s
+		var t = PokerTable.new(rng, 5, 10)
+		for i in 3:
+			t.add_seat("p%d" % i, 1000)
+		var h = t.begin_hand()
+		var guard := 0
+		while not h.is_over() and guard < 100:
+			guard += 1
+			if not h.act(h.current, "check"):
+				h.act(h.current, "call")
+		for e in h.action_log:
+			if e["t"] != "street":
+				continue
+			var lines := Voice.board_lines(e["phase"], e["cards"])
+			var n := 3 if e["phase"] == 2 else (4 if e["phase"] == 3 else 5)
+			var shown: Array = h.board.slice(n - e["cards"].size(), n)
+			for k in shown.size():
+				assert_eq(lines[k + 1], "c_" + Card.to_str(shown[k]), "seed %d fase %d kaart %d" % [s, e["phase"], k])
+	for c in 52:
+		assert_true(Voice.stream(Voice.DEALER, Voice.card_line(c)) != null, "clip %s laadt" % Voice.card_line(c))
 	Voice.clear_cache()
 
 func test_stem_kiezen_en_wire() -> void:

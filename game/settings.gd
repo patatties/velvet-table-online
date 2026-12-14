@@ -29,7 +29,7 @@ static var camera_shake := true       # kleine camerabeweging bij all-in
 static var card_preview := true       # eigen kaarten ook groot in de HUD
 static var hud_width := 0              # HUD-vlak: 0 = 16:9 rond het midden, 1 = 21:9, 2 = hele scherm
 static var log_collapsed := false      # actielog ingeklapt
-static var tempo_index := 1   # 0 snel, 1 normaal, 2 rustig
+static var tempo_index := 1   # "Game speed": 0 snel, 1 normaal, 2 rustig (= Pacing.Speed; denktijd van bots en pauzes)
 static var quality_index := 2          # 0 Laag, 1 Middel, 2 Hoog, 3 Ultra
 static var ship_sway := true           # schommelen van het schip (uit tegen bewegingsziekte)
 static var cinematic := true           # automatische filmische shots
@@ -108,9 +108,6 @@ static func save_settings() -> void:
 	var err := cfg.save(Paths.config_file())
 	if err != OK:
 		GameLog.warn("instellingen opslaan mislukt (%d)" % err)
-
-static func tempo_factor() -> float:
-	return [0.5, 1.0, 1.6][tempo_index]
 
 ## Past alles toe. In testmodus blijft het venster klein en windowed.
 static func apply(test_mode := false) -> void:

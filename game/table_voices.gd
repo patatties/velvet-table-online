@@ -26,7 +26,9 @@ var _t := 0.0
 var _dealer                               # dealerstem: AudioStreamPlayer3D bij de mond van de dealer (TableView.dealer)
 var _dealer_queue: Array = []
 var _greeted := false
-var _waiting: Array = []                  # [stoel, regels]: handelingen die wachten tot de vorige spreker klaar is
+var _waiting: Array = []                  # [stoel, regels]: wachten tot niemand meer praat (stoel -1 = dealer)
+var _dealer_busy := false                 # de dealer is aan het woord
+var _pending := 0                         # uitgestelde dealermeldingen (timer loopt nog)
 
 func setup(table_view) -> void:
 	view = table_view
@@ -91,28 +93,54 @@ func enabled() -> bool:
 func chatter() -> bool:
 	return Settings.voice_mode == 0
 
+## Eén stem tegelijk: wie nog niet aan de beurt is om te praten, wacht in deze rij (FIFO). De dealer gaat voor:
+## zijn eigen rij (_dealer_queue: bordkaarten, "your turn") speelt zodra niemand meer praat, vóór de wachtende spelers.
 ## Een handeling uitspreken: om de beurt, zodat "Raise to four hundred." niet over de volgende "Call." heen valt.
-## Wachten er al twee, dan gaat het snel (tempo, snelle animaties): oudste overslaan.
+## Wachten er te veel (tempo, snelle animaties), dan vallen de oudste weg.
+const MAX_WAITING := 3
+
 func say_in_turn(seat: int, lines: Array) -> void:
-	var busy := false
-	for t in _talking:
-		busy = busy or t
-	if not busy and _waiting.is_empty():
-		say(seat, lines)
-		return
+	say(seat, lines)
+
+## Wachtende regels: [stoel, regels]; stoel -1 = de dealer die een handeling meldt (Settings.dealer_mode 2).
+func _enqueue(seat: int, lines: Array) -> void:
 	_waiting.append([seat, lines])
-	while _waiting.size() > 2:
+	while _waiting.size() > MAX_WAITING:
 		_waiting.pop_front()
 
-func _pump_waiting() -> void:
+func player_talking() -> bool:
 	for t in _talking:
 		if t:
-			return
-	if not _waiting.is_empty():
-		var w: Array = _waiting.pop_front()
-		say(w[0], w[1])
+			return true
+	return false
 
-## Laat een stoel een reeks clips zeggen; wat hij nog aan het zeggen was, breekt af.
+func dealer_talking() -> bool:
+	return _dealer_busy
+
+func anyone_talking() -> bool:
+	return player_talking() or _dealer_busy
+
+## Is er nog een stem bezig of in aantocht (voor het tempo: het spel gaat pas verder als dit false is)?
+func busy() -> bool:
+	return anyone_talking() or not _waiting.is_empty() or not _dealer_queue.is_empty() or _pending > 0
+
+## Volgende spreker: eerst de dealer, dan wie het langst wacht.
+func _pump() -> void:
+	if anyone_talking():
+		return
+	if not _dealer_queue.is_empty():
+		_dealer_next()
+		if _dealer_busy:
+			return
+	while not _waiting.is_empty() and not anyone_talking():
+		var w: Array = _waiting.pop_front()
+		if int(w[0]) < 0:
+			_dealer_queue.append_array(w[1])
+			_dealer_next()
+		else:
+			_start(int(w[0]), w[1])
+
+## Laat een stoel een reeks clips zeggen. Praat er al iemand (of de dealer), dan wacht hij zijn beurt af.
 func say(seat: int, lines: Array, delay := 0.0) -> void:
 	if not enabled() or seat < 0 or seat >= _players.size() or voices[seat] == "":
 		return
@@ -125,7 +153,14 @@ func say(seat: int, lines: Array, delay := 0.0) -> void:
 	if delay > 0.0:
 		get_tree().create_timer(delay / maxf(view.spd(), 0.1)).timeout.connect(func(): say(seat, clean))
 		return
-	_queue[seat] = clean
+	if anyone_talking() or not _waiting.is_empty() or not _dealer_queue.is_empty():
+		_enqueue(seat, clean)
+		_pump()
+		return
+	_start(seat, clean)
+
+func _start(seat: int, lines: Array) -> void:
+	_queue[seat] = lines.duplicate()
 	_players[seat].stop()
 	_next(seat)
 
@@ -145,9 +180,9 @@ func _next(seat: int) -> void:
 		if p.is_inside_tree():
 			p.play()
 			_talking[seat] = true
-		return
+			return
 	_talking[seat] = false
-	_pump_waiting()
+	_pump()
 
 func is_talking(seat: int) -> bool:
 	return seat >= 0 and seat < _talking.size() and _talking[seat]
@@ -172,10 +207,10 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 		var lines := Voice.dealer_action_lines(seat, entry)
 		if enabled():
 			say_in_turn(seat, Voice.action_lines(entry, chatter()))
-			if not lines.is_empty():
-				dealer_say(lines, 0.9)
-		else:
-			dealer_say(lines)
+		if not lines.is_empty():
+			# na wat de speler zelf zegt, in de gewone rij (niet voor de speler uit)
+			_enqueue(-1, lines)
+			_pump()
 		return
 	if not enabled():
 		return
@@ -193,14 +228,26 @@ func dealer_say(lines: Array, delay := 0.0, interrupt := false) -> void:
 	if dealer_mode() == 0 or lines.is_empty():
 		return
 	if delay > 0.0:
-		get_tree().create_timer(delay / maxf(view.spd(), 0.1)).timeout.connect(func(): dealer_say(lines, 0.0, interrupt))
+		_pending += 1
+		get_tree().create_timer(delay / maxf(view.spd(), 0.1)).timeout.connect(func():
+			_pending -= 1
+			dealer_say(lines, 0.0, interrupt))
 		return
 	if interrupt:
+		# nieuwe bordkaarten: de dealer gaat voor. Oude meldingen en wat spelers nog wilden zeggen vervallen; in het
+		# normale tempo is iedereen dan al uitgesproken (het spel wacht erop), alleen bij hoge snelheid breekt dit af.
 		_dealer_queue.clear()
-		_dealer.stop()
+		_waiting.clear()
+		if _dealer_busy:
+			_dealer.stop()
+			_dealer_busy = false
+		for i in _players.size():
+			if _talking[i]:
+				_queue[i] = []
+				_players[i].stop()
+				_talking[i] = false
 	_dealer_queue.append_array(lines)
-	if not _dealer.playing:
-		_dealer_next()
+	_pump()
 
 func _dealer_next() -> void:
 	while not _dealer_queue.is_empty():
@@ -211,16 +258,17 @@ func _dealer_next() -> void:
 		if s != null and _dealer.is_inside_tree():
 			_dealer.stream = s
 			_dealer.play()
+			_dealer_busy = true
 			return
+	var was := _dealer_busy
+	_dealer_busy = false
+	if was:
+		_pump()
 
 func _on_board(phase: int, cards: Array) -> void:
 	if dealer_mode() == 0:
 		return
-	var head: String = {2: "d_flop", 3: "d_turn", 4: "d_river"}.get(phase, "")
-	var lines: Array = [head] if head != "" else []
-	for c in cards:
-		lines.append(Voice.card_line(int(c)))
-	dealer_say(lines.filter(func(l): return l != ""), 0.25, true)
+	dealer_say(Voice.board_lines(phase, cards), 0.25, true)
 
 func _on_turn(seat: int, is_human: bool, _seconds: float) -> void:
 	if is_human and seat == 0 and dealer_mode() >= 1:
@@ -228,6 +276,7 @@ func _on_turn(seat: int, is_human: bool, _seconds: float) -> void:
 
 func _on_hand_started(_hand) -> void:
 	_waiting.clear()
+	_dealer_queue.clear()
 	if _greeted or not enabled() or not chatter():
 		return
 	_greeted = true

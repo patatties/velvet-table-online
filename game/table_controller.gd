@@ -14,6 +14,7 @@ const GameLog = preload("game_log.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
+const Pacing = preload("res://core/pacing.gd")
 
 static var BOT_NAMES: Array = AvatarAppearance.preset_names()   # = namen van de personage-presets
 
@@ -42,8 +43,13 @@ var num_bots := 3
 var start_stack := 1000
 var small_blind := 5
 var big_blind := 10
-var think_min := 0.7
-var think_max := 1.8
+var tempo: int = Pacing.Speed.NORMAL   # "Game speed" (Settings.tempo_index): denktijd van bots en pauzes
+## Wacht na elke handeling en bordkaart tot stem en gebaar (grotendeels) klaar zijn (presentation_busy), zodat
+## niets door elkaar loopt. Uit bij autoplay/--fast/tests: dan de oude vaste, korte pauzes.
+var wait_for_presentation := false
+var presentation_busy := Callable()     # () -> bool, zie TableView.presentation_busy
+var log_tempo := false                  # testmodus: per handeling de tijd sinds de vorige in het log ("TEMPO")
+var _last_act_ms := 0
 var hand_pause := 3.0
 var turn_time := 30.0
 var speed := 1.0
@@ -190,6 +196,8 @@ func _play_one_hand() -> void:
 	hand_started.emit(hand)
 	await _delay(0.9)
 	await _flush_log()
+	# de dealer deelt nog: de eerste beurt begint pas als de kaarten liggen
+	await _settle(0.0, 4.0)
 	var guard := 0
 	while not hand.is_over():
 		guard += 1
@@ -202,12 +210,16 @@ func _play_one_hand() -> void:
 			choice = await _human_turn(i)
 		else:
 			turn_started.emit(i, false, 0.0)
-			await _delay(_ui_rng.randf_range(think_min, think_max))
 			while hold:
 				await get_tree().process_frame
+			# eerst beslissen (de toestand verandert niet terwijl de bot nadenkt), dan zo lang nadenken als bij die
+			# beslissing past: een check gaat snel, een grote inzet duurt langer
 			choice = bots[i].decide(hand, i)
 			if not _legal(i, choice):
 				choice = {"action": "check" if hand.legal_actions(i)["can_check"] else "fold"}
+			await _delay(think_time(i, choice))
+			while hold:
+				await get_tree().process_frame
 		turn_ended.emit(i)
 		if not hand.act(i, choice.get("action", "fold"), choice.get("amount", 0)):
 			GameLog.warn("ongeldige actie van %s: %s (%s)" % [seat_name(i), str(choice), hand.last_error])
@@ -223,15 +235,45 @@ func _flush_log() -> void:
 		match e["t"]:
 			"post_sb", "post_bb", "fold", "check", "call", "bet", "raise", "allin":
 				_apply_entry(e)
+				if log_tempo:
+					var now := Time.get_ticks_msec()
+					GameLog.info("TEMPO stoel %d %s na %.2f s" % [e["seat"], e["t"], (now - _last_act_ms) / 1000.0])
+					_last_act_ms = now
 				action_taken.emit(e["seat"], e)
 				log_line.emit(_describe(e))
-				await _delay(0.45)
+				if wait_for_presentation and not e["t"].begins_with("post_"):
+					await _settle(Pacing.action_pause(e["t"], tempo), Pacing.settle_cap(false, tempo))
+				elif wait_for_presentation:
+					await _delay(Pacing.action_pause(e["t"], tempo))     # blinds: kort, terwijl de dealer deelt
+				else:
+					await _delay(0.45)
 			"street":
 				_sweep()
-				await _delay(0.5)
+				if wait_for_presentation:
+					await _settle(0.5, 2.5)      # de dealer veegt de inzetten naar de pot
+				else:
+					await _delay(0.5)
 				board_dealt.emit(e["phase"], e["cards"])
 				log_line.emit("%s: %s" % [_street_name(e["phase"]), _board_text(e["phase"])])
-				await _delay(1.0 if e["cards"].size() == 3 else 0.8)
+				if wait_for_presentation:
+					await _settle(Pacing.board_pause(e["cards"].size(), tempo), Pacing.settle_cap(true, tempo))
+				else:
+					await _delay(1.0 if e["cards"].size() == 3 else 0.8)
+
+## Denktijd van een bot voor deze beslissing (Pacing.think_time), met het temperament van de bot.
+func think_time(i: int, choice: Dictionary) -> float:
+	var style: int = bots[i].style if bots.has(i) else -1
+	return Pacing.think_time(choice, hand.legal_actions(i), hand.pot_total(), hand.seats[i].stack, big_blind, style, _ui_rng, tempo)
+
+## Minstens `min_sec` wachten, en daarna (als dat aan staat) tot stem en gebaar klaar zijn, hooguit `cap` seconden.
+func _settle(min_sec: float, cap: float) -> void:
+	if min_sec > 0.0:
+		await _delay(min_sec)
+	if not wait_for_presentation or not presentation_busy.is_valid():
+		return
+	var t0 := Time.get_ticks_msec()
+	while presentation_busy.call() and (Time.get_ticks_msec() - t0) < cap * 1000.0:
+		await get_tree().process_frame
 
 func _board_text(phase: int) -> String:
 	var n := 3 if phase == 2 else (4 if phase == 3 else 5)
