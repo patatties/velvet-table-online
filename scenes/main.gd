@@ -15,6 +15,8 @@ const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 
 const STACKS := [500, 1000, 2000, 5000, 10000]
 const TEMPO_NAMES := ["Snel", "Normaal", "Rustig"]
+const LOGO := "res://assets/brand/logo_menu.png"
+const LOGO_H := 258.0
 
 static var _args_done := false
 
@@ -108,6 +110,25 @@ func _title(parent: Control, text: String, size := 84) -> void:
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(t)
 
+## Logo (embleem + woordmerk) met een langzame lichtglans; valt terug op tekst als de texture ontbreekt.
+func _logo(parent: Control) -> void:
+	if not ResourceLoader.exists(LOGO):
+		_title(parent, "Velvet Table")
+		return
+	var tr := TextureRect.new()
+	tr.name = "Logo"
+	tr.texture = load(LOGO)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.custom_minimum_size = Vector2(LOGO_H * 2000.0 / 2160.0, LOGO_H)
+	tr.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://game/shaders/logo_shine.gdshader")
+	tr.material = mat
+	parent.add_child(tr)
+
 func _btn(parent: Control, text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
@@ -123,12 +144,12 @@ func _show(box: Control) -> void:
 
 func _build_menu() -> void:
 	_menu_box = _column()
-	_title(_menu_box, "Velvet Table")
+	_logo(_menu_box)
 	var sub := UiTheme.label("Poker met speelgeld, geen echt geld", 20, UiTheme.GOLD_DIM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_menu_box.add_child(sub)
 	var gap := Control.new()
-	gap.custom_minimum_size.y = 30
+	gap.custom_minimum_size.y = 4
 	_menu_box.add_child(gap)
 	_btn(_menu_box, "Speel tegen bots", func(): _show(_setup_box))
 	_btn(_menu_box, "Speel op LAN", func(): _show(_lan))
@@ -136,9 +157,11 @@ func _build_menu() -> void:
 	_btn(_menu_box, "Character creator", func(): _open_avatar(AvatarScreen.MODE_CREATOR))
 	_btn(_menu_box, "Instellingen", func(): _show(_settings_box))
 	_btn(_menu_box, "Afsluiten", func(): get_tree().quit())
+	_menu_box.add_theme_constant_override("separation", 10)
 	for c in _menu_box.get_children():
 		if c is Button:
 			c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			c.custom_minimum_size.y = 46
 
 func _open_avatar(m: int) -> void:
 	_show(_avatar)
