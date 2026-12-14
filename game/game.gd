@@ -168,6 +168,8 @@ func _on_session_finished(summary: Dictionary) -> void:
 		get_tree().quit(0 if ok else 2)
 
 func _maybe_screenshot(_seat: int, _is_human: bool, _secs: float) -> void:
+	if (Session.shot_turn == "human" and not _is_human) or (Session.shot_turn == "other" and _is_human):
+		return
 	if _shot_done or ctrl.hand == null or ctrl.hand.board.size() < 3 or ctrl.disp_pot + 0 < 0:
 		return
 	if ctrl.pot_display_total() < ctrl.big_blind * 3:
