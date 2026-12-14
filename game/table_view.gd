@@ -576,6 +576,8 @@ func _clear_hand() -> void:
 			c.queue_free()
 		d["cards"] = []
 		d["action"] = ""
+		if d.get("actor") != null and is_instance_valid(d["actor"]):
+			d["actor"].set_cards(null)
 		d["folded"] = false
 		d["won"] = false
 		d["bet"].set_amount(0)
@@ -648,6 +650,13 @@ func _on_hand_started(hand) -> void:
 			delay += 0.11
 	for i in n:
 		_refresh_seat(i)
+	# na het delen: de personages weten waar hun kaarten liggen (een hand erop leggen, zie AvatarActor.set_cards)
+	get_tree().create_timer((delay + 0.45) / maxf(spd(), 0.1)).timeout.connect(func():
+		for i in n:
+			var d: Dictionary = seats[i]
+			if i == 0 or d["cards"].is_empty() or d["folded"] or not is_instance_valid(d["actor"]):
+				continue
+			d["actor"].set_cards(d["root"].to_local(ship.to_global((d["card_pos"][0] + d["card_pos"][1]) * 0.5))))
 	if director != null:
 		director.on_hand_started(hand)
 
@@ -677,6 +686,8 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 	if entry["t"] == "fold":
 		d["folded"] = true
 		var cards_away := func():
+			if is_instance_valid(d["actor"]):
+				d["actor"].set_cards(null)
 			if not d["cards"].is_empty():
 				Audio.play_at(ship, d["cards"][0].position, "card_slide", -10.0)
 			for c in d["cards"]:

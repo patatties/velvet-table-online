@@ -110,6 +110,18 @@ var _tempo_bias := 1.0           # persoonlijk tempo (niet iedereen even snel)
 var _back_bias := 0.0            # persoonlijke neiging om achterover te zitten
 var _reach_lean := 0.0           # extra voorover buigen om een gebaardoel te bereiken
 var _eff :={"R": Vector3.ZERO, "L": Vector3.ZERO}   # waar de polsen nu echt zijn (voor de start van een gebaar)
+# rusthoudingen van de handen (zie _update_rest)
+var cards_local = null            # midden van de eigen kaarten op het vilt (avatar-ruimte); null = geen kaarten
+var rest_kind := "rail"
+var _rest_w := 0.0                # 0 = armen van de mocap, 1 = rusthouding
+var _rest_next := 0.0
+var _rest_t := 1.0                # voortgang van een wissel (0..1)
+var _rest_from := {}              # kant -> [pols, Basis] bij het begin van een wissel
+var _rest_cur := {}               # kant -> [pols, Basis, vingerhouding]
+var _rest_width := 0.0            # persoonlijk: handen iets breder of smaller
+var _rest_turn := 0.0             # persoonlijk: handen meer of minder naar binnen gedraaid
+var _guard_side := "L"            # met welke hand iemand zijn kaarten afdekt
+var _auto_pose := {}              # kant -> vingerhouding die de rusthouding zelf zette (andere laten we staan)
 
 func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	avatar = p_avatar
@@ -119,6 +131,11 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	_phase = rng.randf() * 10.0
 	_tempo_bias = rng.randf_range(0.88, 1.12)
 	_back_bias = rng.randf_range(-0.1, 0.15)
+	_rest_width = rng.randf_range(-0.03, 0.03)
+	_rest_turn = rng.randf_range(-0.12, 0.15)
+	_guard_side = "L" if rng.randf() < 0.7 else "R"
+	rest_kind = REST_KINDS[rng.randi() % 3]
+	_rest_next = rng.randf_range(4.0, 14.0)
 	seated = p_seated
 	rig.set_stance(seated)
 	for s in ["Left", "Right"]:
@@ -577,6 +594,138 @@ func _update_chip(dt: float) -> void:
 	_chip.rotation = Vector3.ZERO
 	_chip.rotate_object_local(Vector3.UP, -zk / r)
 
+# ------------------------------------------------------------------ rusthoudingen van de handen
+
+## Handen aan tafel tussen de gebaren door (bovenop de mocap, die romp, hoofd en de rest blijft sturen):
+##   rail  - onderarmen op de leren rand, handpalmen op het vilt, vingertoppen raken het doek;
+##   fold  - links een losse vuist op het vilt, rechts de hand eroverheen;
+##   cards - een hand plat op de eigen kaarten (afdekken), de andere op de rand;
+##   mocap - de armen van de motion capture zelf (handen ineen, wrijven), op het oppervlak gelegd.
+## Om de paar tellen een andere, met een kleine boog van hand naar hand. Tijdens friemel-clips met de armen
+## (gezicht, haar, schouders), achterover leunen en gebaren geeft de rusthouding de armen terug.
+const REST_KINDS := ["rail", "fold", "cards", "mocap"]
+const REST_WEIGHTS := [3.0, 2.0, 3.0, 1.2]
+const ARM_FIDGETS := ["touchface", "scratch", "touchhair", "thoughtful", "shrug"]
+const HAND_LEN := 0.17            # pols tot vingertoppen (Rocketbox, volwassen)
+
+## Eigen kaarten liggen op het vilt (avatar-ruimte), of null als ze weg zijn (fold, einde hand).
+func set_cards(local_center) -> void:
+	cards_local = local_center
+	if local_center == null and rest_kind == "cards":
+		_switch_rest("rail")
+	elif local_center != null and rng.randf() < 0.45 and maxf(gw_r, gw_l) < 0.01 and _rest_next < 1.0e8:
+		_switch_rest("cards")
+
+func _switch_rest(kind: String) -> void:
+	if kind == rest_kind:
+		return
+	for s in _rest_cur:
+		_rest_from[s] = [_rest_cur[s][0], _rest_cur[s][1]]
+	rest_kind = kind
+	_rest_t = 0.0 if not _rest_cur.is_empty() else 1.0
+
+## Basis van de hand-proxy (lengteas -Y naar de vingers, handpalm naar `palm`) in avatar-ruimte.
+static func hand_basis(side: String, fingers: Vector3, palm: Vector3) -> Basis:
+	var sg := -1.0 if side == "L" else 1.0
+	var y := -fingers.normalized()
+	var x := -sg * palm
+	x = (x - y * x.dot(y)).normalized()
+	return Basis(x, y, x.cross(y))
+
+## Pols en handstand voor een hand die op het oppervlak ligt: vingers in richting `dir` (horizontaal), handpalm
+## omlaag; de hand helt zo dat de vingertoppen net het oppervlak raken (rand -> vilt). curl_drop: hoeveel lager de
+## vingertoppen door het krommen al komen.
+func _lay_hand(side: String, wrist_xz: Vector2, dir: Vector3, lift := 0.0, curl_drop := 0.025) -> Array:
+	var d := -wrist_xz.y
+	var surf := table_surface(wrist_xz.x, d)
+	if surf < 0.0:
+		surf = FELT_TOP
+	var wrist := Vector3(wrist_xz.x, surf + WRIST_CLEAR + lift, wrist_xz.y)
+	var tip := wrist + dir * HAND_LEN
+	var ts := table_surface(tip.x, -tip.z)
+	if ts < 0.0:
+		ts = FELT_TOP
+	var pitch := clampf(atan2(wrist.y - (ts + 0.014 + lift + curl_drop), HAND_LEN), -0.2, 0.4)
+	var f := (dir * cos(pitch) + Vector3.DOWN * sin(pitch)).normalized()
+	var palm := Vector3.DOWN - f * Vector3.DOWN.dot(f)
+	return [wrist, hand_basis(side, f, palm)]
+
+## Rustdoel van een hand: [pols, Basis, vingerhouding] in avatar-ruimte.
+func _rest_target(side: String) -> Array:
+	var sg := -1.0 if side == "L" else 1.0
+	var kind := rest_kind
+	if kind == "cards" and cards_local == null:
+		kind = "rail"
+	if kind == "cards" and side == _guard_side:
+		var c: Vector3 = cards_local
+		var a := 0.12 + _rest_turn * 0.5
+		var dir := Vector3(-sg * sin(a), 0, -cos(a))
+		var w2 := Vector2(c.x - dir.x * 0.085, c.z - dir.z * 0.085)
+		var r: Array = _lay_hand(side, w2, dir, 0.002)
+		r[0].y = maxf(r[0].y, felt_y - 0.004)
+		r.append("flat")
+		return r
+	if kind == "fold":
+		# handen gevouwen op het vilt: links plat en naar binnen gedraaid, rechts er losjes overheen
+		var rim0 := rim_at(0.0)
+		var aL := 1.0 + _rest_turn * 0.5
+		var dirL := Vector3(sin(aL), 0, -cos(aL))
+		var wl := Vector3(-0.15 - _rest_width * 0.5, 0, -(rim0 + 0.045))
+		var back_l := wl + dirL * 0.08
+		if side == "L":
+			var r2: Array = _lay_hand("L", Vector2(wl.x, wl.z), dirL, 0.0, 0.03)
+			r2.append("rest")
+			return r2
+		var aR := 0.85 + _rest_turn * 0.5
+		var dirR := Vector3(-sin(aR), 0, -cos(aR))
+		var wr := back_l - dirR * 0.07
+		var r3: Array = _lay_hand("R", Vector2(wr.x, wr.z), dirR, 0.032, 0.045)
+		r3.append("cup")
+		return r3
+	# rail: onderarm op de rand, hand iets naar binnen gedraaid op het vilt
+	var x := sg * (0.16 + _rest_width)
+	var a2 := 0.72 + _rest_turn + (0.12 if side == "L" else 0.0)   # niet spiegelbeeldig: links iets meer gedraaid
+	var dir2 := Vector3(-sg * sin(a2), 0, -cos(a2))
+	var r4: Array = _lay_hand(side, Vector2(x, -(rim_at(x) + 0.012)), dir2)
+	r4.append("rest")
+	return r4
+
+func _update_rest(dt: float) -> void:
+	var busy := maxf(gw_r, gw_l) > 0.01
+	if _t >= _rest_next and not busy:
+		_rest_next = _t + rng.randf_range(9.0, 22.0)
+		var total := 0.0
+		for k in REST_KINDS.size():
+			if REST_KINDS[k] != rest_kind and (REST_KINDS[k] != "cards" or cards_local != null):
+				total += REST_WEIGHTS[k]
+		var r := rng.randf() * total
+		for k in REST_KINDS.size():
+			if REST_KINDS[k] == rest_kind or (REST_KINDS[k] == "cards" and cards_local == null):
+				continue
+			r -= REST_WEIGHTS[k]
+			if r <= 0.0:
+				_switch_rest(REST_KINDS[k])
+				break
+	_rest_t = minf(_rest_t + dt / 0.95, 1.0)
+	var want := 1.0
+	if rest_kind == "mocap" or not seated:
+		want = 0.0
+	if mocap != null and ARM_FIDGETS.has(mocap.current()["fidget"]):
+		want = 0.0
+	want *= 1.0 - smoothstep(0.3, 0.46, _lean_back())
+	_rest_w = move_toward(_rest_w, want, dt * 1.1)
+	var e := smoothstep(0.0, 1.0, _rest_t)
+	for side in ["R", "L"]:
+		var tg := _rest_target(side)
+		if _rest_t < 1.0 and _rest_from.has(side):
+			var fr: Array = _rest_from[side]
+			var p: Vector3 = (fr[0] as Vector3).lerp(tg[0], e) + Vector3.UP * sin(_rest_t * PI) * 0.035
+			var q: Quaternion = (fr[1] as Basis).get_rotation_quaternion().slerp((tg[1] as Basis).get_rotation_quaternion(), e)
+			var pose: String = tg[2] if e > 0.55 else (_rest_cur[side][2] if _rest_cur.has(side) else tg[2])
+			_rest_cur[side] = [p, Basis(q), pose]
+		else:
+			_rest_cur[side] = tg
+
 # ------------------------------------------------------------------ frame
 
 func _process(delta: float) -> void:
@@ -652,14 +801,24 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 	var wrist := table_safe(hx.origin + off, true)
 	w = clampf(w, 0.0, 1.0)
 	var ws := smoothstep(0.0, 1.0, w)
+	# rusthouding (handen op de rand, gevouwen, op de kaarten) bovenop de mocap
+	var rb := smoothstep(0.0, 1.0, _rest_w) if _rest_cur.has(side) else 0.0
+	var hand_w: Basis = hx.basis.orthonormalized()
+	if rb > 0.0:
+		var rc: Array = _rest_cur[side]
+		wrist = wrist.lerp(rc[0], rb)
+		hand_w = Basis(hand_w.get_rotation_quaternion().slerp((rc[1] as Basis).get_rotation_quaternion(), rb))
 	var tgt := wrist.lerp(gesture_target, ws)
 	if ws > 0.0:
 		tgt = table_safe(tgt) if tgt.y < gesture_target.y else tgt
-	var pole_m: Vector3 = (lx.origin + off * 0.9) - (ux.origin + wrist) * 0.5
+	elif rb > 0.0:
+		tgt = table_safe(tgt)    # overgang mocap <-> rust: nooit door de rand heen
+	var pole_m: Vector3 = (lx.origin + off * 0.9) - (ux.origin + hx.origin + off) * 0.5
+	var pole_r := Vector3(sg * 0.75, -0.55, 0.35)      # rust: ellebogen iets naar buiten en omlaag
 	var pole_g := Vector3(sg * 0.6, -0.8, 0.4)
-	var pole := pole_m.normalized().lerp(pole_g.normalized(), ws)
+	var pole := pole_m.normalized().lerp(pole_r.normalized(), rb).lerp(pole_g.normalized(), ws)
 	var bl: Basis = rig.solve_chain(up, low, hand, tgt, pole, ux.basis, lx.basis)
-	var hm: Quaternion = (bl.inverse() * hx.basis).orthonormalized().get_rotation_quaternion()
+	var hm: Quaternion = (bl.inverse() * hand_w).orthonormalized().get_rotation_quaternion()
 	var hg: Quaternion = (Basis(Vector3.UP, sg * pron * PI * 0.5) * Basis(Vector3.RIGHT, flex)).get_rotation_quaternion()
 	hand.basis = Basis(hm.slerp(hg, ws))
 	_eff[side] = tgt
@@ -680,6 +839,7 @@ func _update(dt: float) -> void:
 		mocap.set_style(MOOD_TEMPO[mood] * _tempo_bias, clampf(MOOD_BACK[mood] + _back_bias, 0.0, 0.45) * (1.0 - maxf(gw_r, gw_l)))
 		mocap.advance(dt)
 		mocap.pose(_pose)
+		_temper_lean(_pose)
 		rig.mocap = _pose
 		rig.mocap_hips = _pose["_hips"]
 		rig.set_hips(rig.dims["hips_seated"], SEAT_HIPS_Z)
@@ -739,12 +899,16 @@ func _update(dt: float) -> void:
 	# reiken: ligt een gebaardoel buiten bereik, dan buigt de romp naar voren (niet met gestrekte armen graaien)
 	var need := -1.0
 	if mocap != null:
+		if seated:
+			_update_rest(dt)
 		var arm: float = rig.dims["upper_len"] + rig.dims["fore_len"]
-		for sd in [["Right", hand_r, gw_r], ["Left", hand_l, gw_l]]:
+		for sd in [["Right", hand_r, gw_r, "R"], ["Left", hand_l, gw_l, "L"]]:
+			var sh: Vector3 = local_xf(rig.bone(sd[0] + "UpperArm")).origin
 			if sd[2] > 0.01:
-				var sh: Vector3 = local_xf(rig.bone(sd[0] + "UpperArm")).origin
 				need = maxf(need, (sh.distance_to(sd[1]) - arm * 0.9) * sd[2])
-	if maxf(gw_r, gw_l) > 0.01:
+			if _rest_w > 0.01 and _rest_cur.has(sd[3]):
+				need = maxf(need, (sh.distance_to(_rest_cur[sd[3]][0]) - arm * 0.84) * _rest_w * (1.0 - sd[2]))
+	if maxf(gw_r, gw_l) > 0.01 or _rest_w > 0.01:
 		_reach_lean = clampf(_reach_lean + clampf(need, -0.05, 0.2) * 6.0 * dt, 0.0, 0.6)
 	else:
 		_reach_lean = lerpf(_reach_lean, 0.0, 1.0 - exp(-3.0 * dt))
@@ -801,6 +965,11 @@ func _update(dt: float) -> void:
 	if mocap != null:
 		_solve_arm_mocap("R", hand_r + off_r, pron_r, flex_r, gw_r)
 		_solve_arm_mocap("L", hand_l + off_l, pron_l, flex_l, gw_l)
+		for sd2 in [["R", gw_r], ["L", gw_l]]:
+			var cur_pose: String = rig.get_hand_pose(sd2[0])
+			if sd2[1] < 0.04 and (cur_pose == "relaxed" or cur_pose == _auto_pose.get(sd2[0], "")):
+				_auto_pose[sd2[0]] = _rest_cur[sd2[0]][2] if _rest_w > 0.5 and _rest_cur.has(sd2[0]) else "relaxed"
+				rig.set_hand_pose(sd2[0], _auto_pose[sd2[0]])
 	else:
 		_solve_arm("R", hand_r + off_r, pron_r, flex_r, arm_w_r)
 		_solve_arm("L", hand_l + off_l, pron_l, flex_l, arm_w_l)
@@ -811,3 +980,29 @@ func _lean_back() -> float:
 	if mocap == null:
 		return 0.0
 	return clampf(MOOD_BACK[mood] + _back_bias, 0.0, 0.45) * (1.0 - maxf(gw_r, gw_l))
+
+## Sommige mocap-clips zijn opgenomen leunend op een gewone tafel (ellebogen erop): het hoofd komt dan tot 0,45 m naar
+## voren of ver opzij. Aan de pokertafel (rand, buren dichtbij) oogt dat als over de tafel hangen. Daarom: hoe ver het
+## hoofd door romp en nek uit het lood komt (benaderde segmentlengtes); boven LEAN_FREE wordt de rest zacht
+## ingedrukt (LEAN_SLOPE) door de romp- en nekrotaties evenredig terug te schalen. Heupen en benen blijven ongemoeid.
+const LEAN_FREE := 0.11
+const LEAN_SLOPE := 0.3
+const LEAN_CHAIN := [["SpineLow", 0.12], ["SpineMid", 0.12], ["Spine", 0.2], ["Neck", 0.1], ["Head", 0.1]]
+
+func _temper_lean(pose: Dictionary) -> void:
+	var hips: Basis = pose.get("Hips", Basis.IDENTITY)
+	var q := Quaternion.IDENTITY
+	var p := Vector3.ZERO
+	for c in LEAN_CHAIN:
+		if pose.has(c[0]):
+			q = q * (pose[c[0]] as Basis).get_rotation_quaternion()
+		p += Basis(q) * Vector3(0, c[1], 0)
+	p = hips * p
+	var d := Vector2(p.x, p.z).length()
+	if d <= LEAN_FREE:
+		return
+	var want := LEAN_FREE + (d - LEAN_FREE) * LEAN_SLOPE
+	var s := want / d
+	for c in LEAN_CHAIN:
+		if pose.has(c[0]):
+			pose[c[0]] = Basis(Quaternion.IDENTITY.slerp((pose[c[0]] as Basis).get_rotation_quaternion(), s))

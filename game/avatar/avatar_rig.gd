@@ -64,6 +64,8 @@ func set_neck_head(neck: Basis, head: Basis) -> void:
 	bones["Head"].basis = head
 
 func set_hand_pose(side: String, pose: String) -> void:
+	if not hand_meshes[side].has(pose):
+		pose = "open" if pose == "flat" or pose == "rake" else "relaxed"   # houdingen van de Rocketbox-rig benaderen
 	if _hand_pose[side] == pose:
 		return
 	_hand_pose[side] = pose

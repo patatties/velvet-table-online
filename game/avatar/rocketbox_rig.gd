@@ -10,7 +10,7 @@ extends RefCounted
 ## De proxy-gewrichten liggen op exact dezelfde plek als de botten, dus IK-doelen (handen op de tafelrand, fiches)
 ## kloppen ook voor het echte skelet. Botten die de actor niet kent (vingers, gezicht) krijgen eigen houdingen.
 
-const HAND_POSES := ["relaxed", "open", "fist_thumb"]
+const HAND_POSES := ["relaxed", "open", "fist_thumb", "rest", "flat", "cup", "fist", "grip", "rake"]
 const SEAT_TOP := 0.48            # hoogte van de zitting van de stoelen aan tafel (zie table_dims.gd)
 const SEAT_PELVIS := 0.09         # bekkengewricht boven de zitting
 const FOOT_FORWARD := 0.36        # voeten zoveel voor de heupen (zittend)
@@ -42,14 +42,27 @@ const PROXIES := [
 ]
 const SPINE_W := [0.36, 0.34, 0.30]   # verdeling van de romprotatie over Spine, Spine1, Spine2
 
-## Vingerkromming per kootje (radialen, opgeteld langs de vinger): wijsvinger .. pink; duim apart.
-const CURL := {
-	"relaxed": [0.32, 0.42, 0.3],
-	"open": [0.06, 0.05, 0.04],
-	"fist_thumb": [1.5, 1.6, 1.05],
+## Handhoudingen. c: kromming per kootje (radialen; basis, midden, top) van wijs-, middel-, ring- en pink (een
+## ontspannen hand krult naar de pink toe meer); sp: spreiding van de vingers (wijsvinger naar de duim, pink ervan
+## af); t: duim naar de handpalm toe. Overgangen glijden (zie sync()).
+const POSES := {
+	"relaxed": {"c": [[0.24, 0.34, 0.2], [0.3, 0.42, 0.24], [0.36, 0.48, 0.28], [0.44, 0.54, 0.3]], "sp": 0.05, "t": 0.15},
+	"open": {"c": [[0.06, 0.05, 0.04], [0.06, 0.05, 0.04], [0.07, 0.06, 0.04], [0.08, 0.06, 0.05]], "sp": 0.14, "t": 0.0},
+	"fist_thumb": {"c": [[1.5, 1.6, 1.05], [1.5, 1.6, 1.05], [1.55, 1.6, 1.05], [1.6, 1.6, 1.05]], "sp": 0.0, "t": -0.1},
+	# handpalm op het vilt of de rand, vingertoppen raken het oppervlak
+	"rest": {"c": [[0.34, 0.5, 0.26], [0.4, 0.55, 0.28], [0.45, 0.6, 0.3], [0.5, 0.62, 0.32]], "sp": 0.06, "t": 0.3},
+	# plat (hand op de kaarten)
+	"flat": {"c": [[0.1, 0.12, 0.06], [0.1, 0.12, 0.06], [0.12, 0.14, 0.07], [0.14, 0.16, 0.08]], "sp": 0.07, "t": 0.22},
+	# hand over de andere hand (gevouwen)
+	"cup": {"c": [[0.55, 0.62, 0.32], [0.6, 0.68, 0.35], [0.66, 0.72, 0.38], [0.72, 0.76, 0.4]], "sp": 0.02, "t": 0.4},
+	# losse vuist (onderste hand van gevouwen handen)
+	"fist": {"c": [[1.15, 1.3, 0.8], [1.2, 1.35, 0.85], [1.25, 1.4, 0.85], [1.3, 1.4, 0.85]], "sp": 0.0, "t": 0.55},
+	# fiches vasthouden: vingers om de stapel, duim ertegenover
+	"grip": {"c": [[0.7, 0.8, 0.4], [0.75, 0.85, 0.42], [0.9, 0.95, 0.5], [1.0, 1.0, 0.55]], "sp": 0.0, "t": 0.5},
+	# harken: vingers licht gebogen en gespreid
+	"rake": {"c": [[0.3, 0.3, 0.12], [0.3, 0.3, 0.12], [0.34, 0.34, 0.14], [0.38, 0.36, 0.16]], "sp": 0.1, "t": 0.1},
 }
-const THUMB := {"relaxed": 0.15, "open": 0.0, "fist_thumb": -0.1}
-const FINGER_SPREAD := [1.0, 1.06, 1.14, 1.24]
+const SPREAD_DIR := [1.0, 0.15, -0.55, -1.25]   # per vinger: richting en sterkte van de spreiding
 
 var root: Node3D
 var skel: Skeleton3D
@@ -75,7 +88,7 @@ var _bone_parent := PackedInt32Array()
 var _bs := {}                    # blendshape-naam (bv. "EyeBlinkLeft") -> index
 var _bs_val := {}
 var _hand_pose := {"L": "relaxed", "R": "relaxed"}
-var _curl_now := {"L": [0.32, 0.42, 0.3, 0.15], "R": [0.32, 0.42, 0.3, 0.15]}
+var _curl_now := {"L": _pose_vec("relaxed").duplicate(), "R": _pose_vec("relaxed").duplicate()}   # 12 krommingen, spreiding, duim
 var _eye_pitch := 0.0
 var _lid_open := 0.82
 var _glow := -1.0
@@ -401,7 +414,7 @@ func set_neck_head(neck: Basis, head: Basis) -> void:
 	bones["Head"].basis = _mb("Head") * head
 
 func set_hand_pose(side: String, pose: String) -> void:
-	if CURL.has(pose):
+	if POSES.has(pose):
 		_hand_pose[side] = pose
 
 func get_hand_pose(side: String) -> String:
@@ -498,15 +511,28 @@ func has_face_shapes() -> bool:
 
 # ------------------------------------------------------------------ proxy -> skelet
 
+## Handhouding als platte lijst: 12 krommingen (vinger * 3 + kootje), spreiding, duim.
+static var _pv_cache := {}
+static func _pose_vec(pose: String) -> Array:
+	if _pv_cache.has(pose):
+		return _pv_cache[pose]
+	var p: Dictionary = POSES[pose]
+	var out: Array = []
+	for fc in p["c"]:
+		out.append_array(fc)
+	out.append(p["sp"])
+	out.append(p["t"])
+	_pv_cache[pose] = out
+	return out
+
 ## Zet de proxy-houding om naar botrotaties. Wordt elk frame aangeroepen (Sync-knoop onder het personage).
 func sync(dt := 1.0 / 60.0) -> void:
-	var k := 1.0 - exp(-14.0 * dt)
+	var k := 1.0 - exp(-12.0 * dt)
 	for s in ["L", "R"]:
-		var want: Array = CURL[_hand_pose[s]]
+		var want: Array = _pose_vec(_hand_pose[s])
 		var cur: Array = _curl_now[s]
-		for j in 3:
+		for j in want.size():
 			cur[j] = lerpf(cur[j], want[j], k)
-		cur[3] = lerpf(cur[3], THUMB[_hand_pose[s]], k)
 	var pg := {}
 	for p in _proxy_order:
 		var par = _proxy_parent[p]
@@ -527,12 +553,12 @@ func sync(dt := 1.0 / 60.0) -> void:
 			var sg := -1.0 if side == "R" else 1.0
 			var f: int = m["finger"]
 			if f == 0:
-				basis = basis * Basis(Vector3.UP, sg * -cur[3] * (m["seg"] + 1) * 0.5)
+				basis = basis * Basis(Vector3.UP, sg * -cur[13] * (m["seg"] + 1) * 0.5)
 			else:
 				var ang := 0.0
 				for j in int(m["seg"]) + 1:
-					ang += cur[j]
-				basis = basis * Basis(Vector3.BACK, sg * ang * FINGER_SPREAD[f - 1])
+					ang += cur[(f - 1) * 3 + j]
+				basis = basis * Basis(Vector3.RIGHT, cur[12] * SPREAD_DIR[f - 1]) * Basis(Vector3.BACK, sg * ang)
 		elif m.has("shrug"):
 			var base: Vector3 = m["base"]
 			var now: Vector3 = m["shrug"].position

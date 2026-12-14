@@ -48,6 +48,7 @@ static var pose := "standing"
 static var frame_mode := "full"
 static var avatar_name := ""
 static var emote_demo := ""
+static var rest_demo := ""        # testmodus: vaste rusthouding van de handen (rail, fold, cards, mocap)
 static var angle_deg := 0.0
 static var mood_demo := -1
 
@@ -95,6 +96,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--frame": frame_mode = _str_arg(args, i); i += 1
 			"--avatar": avatar_name = _str_arg(args, i); i += 1
 			"--emote": emote_demo = _str_arg(args, i); i += 1
+			"--rest": rest_demo = _str_arg(args, i); i += 1
 			"--angle": angle_deg = float(_str_arg(args, i)); i += 1
 			"--mood": mood_demo = _int_arg(args, i); i += 1
 			"--res":

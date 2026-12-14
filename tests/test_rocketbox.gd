@@ -293,3 +293,35 @@ func test_mocap_gebaar_neemt_arm_over_en_geeft_terug() -> void:
 	_step(a, 2)
 	assert_true(a._eff["R"].distance_to(a.local_xf(a.rig.bone("RightHand")).origin) < 0.02, "mocap-pols")
 	_cleanup(a)
+
+## Rusthoudingen: de handen liggen echt op de rand/het vilt (contact, niet erin, niet erboven zweven), met een
+## passende vingerhouding; een hand dekt de kaarten af als er kaarten liggen.
+func test_rusthouding_handen_liggen_op_tafel() -> void:
+	for model in [0, 6]:
+		for kind in ["rail", "fold", "cards"]:
+			var a = _actor(model, true)
+			a.set_rim(_rim())
+			a.cards_local = Vector3(0.0, 0.755, -(preload("res://game/table_dims.gd").SEAT_RIM + 0.135))
+			a.rest_kind = kind
+			a._rest_next = 1.0e9
+			a.mocap.set_process(false)
+			# geen friemel-clips met de armen tijdens de meting
+			a.mocap._next_fid = 1.0e9
+			a.mocap._next_base = 1.0e9
+			_step(a, 80)
+			for s in ["L", "R"]:
+				var w: Vector3 = a.rig.bone_root_pos("Bip01 %s Hand" % s)
+				var surf: float = a.table_surface(w.x, -w.z)
+				assert_true(surf > 0.0, "%s-hand boven de tafel (%s, %s)" % [s, kind, w])
+				var gap: float = w.y - surf
+				assert_true(gap > 0.0 and gap < 0.1, "%s-pols op het oppervlak (%s, model %d): %.3f m" % [s, kind, model, gap])
+				var tip: Vector3 = a.rig.bone_root_pos("Bip01 %s Finger22" % s)
+				var ts: float = a.table_surface(tip.x, -tip.z)
+				if ts > 0.0:
+					assert_true(tip.y - ts > -0.01 and tip.y - ts < 0.07, "%s-vingertop raakt bijna het oppervlak (%s, model %d): %.3f" % [s, kind, model, tip.y - ts])
+			if kind == "cards":
+				var g: String = a._guard_side
+				var gw: Vector3 = a.rig.bone_root_pos("Bip01 %s Hand" % g)
+				assert_true(Vector2(gw.x, gw.z).distance_to(Vector2(a.cards_local.x, a.cards_local.z)) < 0.14, "hand op de kaarten (%s)" % gw)
+				assert_eq(a.rig.get_hand_pose(g), "flat")
+			_cleanup(a)

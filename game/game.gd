@@ -46,6 +46,11 @@ func _ready() -> void:
 	hud.emote_requested.connect(ctrl.human_emote)
 	view.cinema.state_changed.connect(hud.set_cinematic)
 	ctrl.session_finished.connect(_on_session_finished)
+	if Session.rest_demo != "":
+		# testmodus: iedereen dezelfde rusthouding van de handen (--rest rail|fold|cards|mocap)
+		for d in view.seats:
+			d["actor"].rest_kind = Session.rest_demo
+			d["actor"]._rest_next = 1.0e9
 	if Session.no_hud:
 		hud.hide()
 		view.plates.hide()
