@@ -194,6 +194,20 @@ func _maybe_screenshot(_seat: int, _is_human: bool, _secs: float) -> void:
 		view.cinema.play_demo()
 		wait = 3.6
 	await get_tree().create_timer(wait).timeout
+	if Session.spot_demo >= -1:
+		# vergelijken (--spot N): eerst een beeld zonder spot (<naam>_uit.png), dan met de spot vast op stoel N
+		# (-1 = alleen uit), meteen op volle sterkte
+		view.yacht.set_active_seat(null)
+		view.yacht._seat_k = 0.0
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		if DisplayServer.get_name() != "headless":
+			get_viewport().get_texture().get_image().save_png(Session.screenshot_path.get_basename() + "_uit.png")
+		var sn: int = Session.spot_demo
+		view.yacht.set_active_seat(view.seats[sn]["root"] if sn >= 0 and sn < view.seats.size() else null)
+		view.yacht._seat_k = 1.0 if sn >= 0 else 0.0
+		await get_tree().process_frame
+		await get_tree().process_frame
 	for k in Session.shots:
 		if k > 0:
 			await get_tree().create_timer(Session.shot_interval).timeout
