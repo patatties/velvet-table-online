@@ -59,7 +59,10 @@ func _ready() -> void:
 	elif Session.screenshot_path != "" and Session.view_mode.begins_with("auto:"):
 		view.cinema.state_changed.connect(_on_cine_state)
 	elif Session.screenshot_path != "":
-		ctrl.turn_started.connect(_maybe_screenshot)
+		if Session.shot_at != "":
+			_connect_shot_at()
+		else:
+			ctrl.turn_started.connect(_maybe_screenshot)
 		view.set_camera(Session.view_mode == "overview", true)
 		if Session.view_mode == "low":
 			view.debug_pose = view._cam_transform(Vector3(2.6, 0.55, 2.4), Vector3(0, 0.55, 0))
@@ -162,6 +165,39 @@ func _on_session_finished(summary: Dictionary) -> void:
 			net.shutdown()
 			await get_tree().create_timer(0.8).timeout
 		get_tree().quit(0 if ok else 2)
+
+## --shot-at deal|board|sweep|push[:sec[:n]]: screenshot(s) `sec` seconden na de n-de keer (vanaf 1) dat de dealer
+## deelt, bordkaarten legt, inzetten veegt of de pot schuift (camera volgens --view). Voor de dealergebaren.
+var _shot_at_n := 0
+func _connect_shot_at() -> void:
+	var p := Session.shot_at.split(":")
+	var sig: Signal
+	match p[0]:
+		"deal": sig = ctrl.hand_started
+		"board": sig = ctrl.board_dealt
+		"sweep": sig = ctrl.bets_swept
+		_: sig = ctrl.hand_finished
+	var delay := float(p[1]) if p.size() > 1 else 0.5
+	var nth := int(p[2]) if p.size() > 2 else 1
+	sig.connect(func(_a = null, _b = null):
+		_shot_at_n += 1
+		if _shot_at_n != nth or _shot_done:
+			return
+		_shot_done = true
+		await get_tree().create_timer(delay / maxf(view.spd(), 0.1)).timeout
+		for k in Session.shots:
+			if k > 0:
+				await get_tree().create_timer(Session.shot_interval).timeout
+			await RenderingServer.frame_post_draw
+			if DisplayServer.get_name() != "headless":
+				var path := Session.screenshot_path
+				if Session.shots > 1:
+					path = path.get_basename() + "_%d.png" % k
+				DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+				get_viewport().get_texture().get_image().save_png(path)
+				GameLog.info("screenshot (%s) %s" % [Session.shot_at, path])
+		if Session.screenshot_quit:
+			get_tree().quit(0))
 
 func _maybe_screenshot(_seat: int, _is_human: bool, _secs: float) -> void:
 	if (Session.shot_turn == "human" and not _is_human) or (Session.shot_turn == "other" and _is_human):
