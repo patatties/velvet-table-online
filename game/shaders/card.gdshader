@@ -1,8 +1,11 @@
 shader_type spatial;
 render_mode diffuse_burley, cull_back;
 // Speelkaart uit de kaartatlas (13 x 5 cellen). Afgeronde hoeken via een SDF, fijne papiervezel in de normaal.
+// De achterkant (cel y = 4) komt uit een eigen texture in hoge resolutie (assets/brand/card_back.png) met goudfolie.
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D back_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform bool has_back = false;
 uniform vec2 grid = vec2(13.0, 5.0);
 uniform float corner = 0.075;      // hoekstraal in kaartbreedtes
 uniform float aspect = 1.4;        // hoogte / breedte
@@ -23,12 +26,22 @@ void fragment() {
 	if (sdf > 0.0) {
 		discard;
 	}
-	vec2 auv = (cell + UV) / grid;
-	vec3 c = texture(atlas, auv).rgb * tint;
+	float foil = 0.0;
+	vec3 c;
+	if (has_back && cell.y > 3.5) {
+		vec3 b = texture(back_tex, UV).rgb;
+		// goud lijnwerk = licht en warm; fluweel = donker. Goud wordt folie (metaal, glanzend).
+		foil = smoothstep(0.30, 0.55, b.r) * smoothstep(0.05, 0.18, b.r - b.b);
+		c = b * mix(tint * 1.1, 1.0, foil);
+	} else {
+		vec2 auv = (cell + UV) / grid;
+		c = texture(atlas, auv).rgb * tint;
+	}
 	float edge = smoothstep(0.0, -0.012, sdf);
 	c *= mix(0.78, 1.0, edge);
 	ALBEDO = c;
-	ROUGHNESS = 0.55;
+	ROUGHNESS = mix(0.55, 0.32, foil);
+	METALLIC = foil * 0.75;
 	SPECULAR = 0.4;
 	float n = hash21(floor(UV * vec2(300.0, 420.0)));
 	NORMAL_MAP = vec3(0.5 + (n - 0.5) * 0.06, 0.5 + (hash21(floor(UV * 330.0) + 7.0) - 0.5) * 0.06, 1.0);

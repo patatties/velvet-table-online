@@ -1,6 +1,6 @@
 extends RefCounted
 ## Kaartatlas, eigen ontwerp: crème papier, bordeaux en gouden accenten, serif-cijfers en vectorachtige symbolen.
-## Alle 52 voorkanten plus de achterkant worden één keer met anti-aliasing in een SubViewport getekend
+## Alle 52 voorkanten plus de achterkant (huisstijl, assets/brand/card_back.png) worden één keer met anti-aliasing in een SubViewport getekend
 ## (Control._draw) en daarna als mipmapped texture in één gedeeld materiaal gezet.
 ## Kaartcodering: cel = (rank-2, suit); achterkant = cel (0, 4). Suits: 0 klaveren, 1 ruiten, 2 harten, 3 schoppen.
 
@@ -18,6 +18,7 @@ const BLACK := Color(0.09, 0.08, 0.11)
 const GOLD := Color(0.78, 0.60, 0.24)
 const BURGUNDY := Color(0.40, 0.05, 0.10)
 const BURGUNDY_DARK := Color(0.27, 0.03, 0.07)
+const BACK_PATH := "res://assets/brand/card_back.png"
 
 static var _mat: ShaderMaterial = null
 static var _building := false
@@ -30,7 +31,17 @@ static func material() -> ShaderMaterial:
 	if _mat == null:
 		_mat = ShaderMaterial.new()
 		_mat.shader = load("res://game/shaders/card.gdshader")
+		var back := back_texture()
+		if back != null:
+			_mat.set_shader_parameter("back_tex", back)
+			_mat.set_shader_parameter("has_back", true)
 	return _mat
+
+## Achterkant in hoge resolutie (1536 x 2151, mipmaps), gemaakt door tools/brand/make_brand.gd.
+static func back_texture() -> Texture2D:
+	if ResourceLoader.exists(BACK_PATH):
+		return load(BACK_PATH)
+	return null
 
 static func cell_for(card: int) -> Vector2:
 	return Vector2(Card.rank(card) - 2, Card.suit(card))
@@ -202,50 +213,12 @@ static func _crown(c: Control, at: Vector2, rank: int, col: Color, flip := false
 static func _diamond(c: Control, p: Vector2, r: float, col: Color) -> void:
 	c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -r), p + Vector2(r * 0.7, 0), p + Vector2(0, r), p + Vector2(-r * 0.7, 0)]), col)
 
+## Atlascel van de achterkant: dezelfde huisstijl-texture (de shader gebruikt zelf de hoge-resolutieversie).
 static func _back(c: Control) -> void:
-	c.draw_rect(Rect2(0, 0, CW, CH), PAPER)
-	_rr(c, Rect2(10, 10, CW - 20, CH - 20), BURGUNDY, 16, BURGUNDY_DARK, 2)
-	var inner := Rect2(26, 26, CW - 52, CH - 52)
-	# ruitpatroon, geknipt op de binnenrand
-	var step := 22.0
-	var n := int((inner.size.x + inner.size.y) / step) + 1
-	for i in n:
-		var d := i * step
-		# lijn x + y = d (relatief aan inner), geknipt
-		var a := Vector2(clampf(d, 0, inner.size.x), maxf(0.0, d - inner.size.x))
-		var b := Vector2(maxf(0.0, d - inner.size.y), clampf(d, 0, inner.size.y))
-		if a != b:
-			c.draw_line(inner.position + a, inner.position + b, BURGUNDY_DARK.lerp(GOLD, 0.25), 1.2, true)
-		# lijn x - y = d - inner.size.y
-		var a2 := Vector2(clampf(inner.size.x - d, 0, inner.size.x), maxf(0.0, d - inner.size.x))
-		var b2 := Vector2(maxf(0.0, inner.size.x - d + inner.size.y), clampf(d, 0, inner.size.y))
-		if a2 != b2:
-			c.draw_line(inner.position + a2, inner.position + b2, BURGUNDY_DARK.lerp(GOLD, 0.25), 1.2, true)
-	_rr(c, inner, Color(0, 0, 0, 0), 8, GOLD, 3)
-	_rr(c, inner.grow(-8), Color(0, 0, 0, 0), 5, GOLD.lerp(BURGUNDY, 0.4), 1)
-	var ctr := Vector2(CW * 0.5, CH * 0.5)
-	c.draw_circle(ctr, 66.0, BURGUNDY_DARK)
-	c.draw_arc(ctr, 66.0, 0.0, TAU, 96, GOLD, 3.0, true)
-	c.draw_arc(ctr, 58.0, 0.0, TAU, 96, GOLD.lerp(BURGUNDY, 0.3), 1.2, true)
-	# rozet van twaalf bloemblaadjes
-	for i in 12:
-		var a := TAU * i / 12.0
-		var pts := PackedVector2Array()
-		for j in 25:
-			var t := TAU * j / 24.0
-			var local := Vector2(cos(t) * 8.0 + 24.0, sin(t) * 22.0 * 0.0 + sin(t) * 6.5)
-			pts.append(ctr + local.rotated(a))
-		c.draw_polyline(pts, GOLD, 1.8, true)
-	c.draw_circle(ctr, 9.0, GOLD)
-	c.draw_circle(ctr, 5.0, BURGUNDY_DARK)
-	for i in 4:
-		var a := PI * 0.25 + TAU * i / 4.0
-		_diamond(c, ctr + Vector2(cos(a), sin(a)) * 46.0, 5.0, GOLD)
-	# hoekjes
-	for sx in [0.0, 1.0]:
-		for sy in [0.0, 1.0]:
-			var p := inner.position + Vector2(sx * inner.size.x, sy * inner.size.y) + Vector2(1 - 2 * sx, 1 - 2 * sy) * 20.0
-			c.draw_circle(p, 5.0, GOLD)
+	c.draw_rect(Rect2(0, 0, CW, CH), BURGUNDY_DARK)
+	var tex := back_texture()
+	if tex != null:
+		c.draw_texture_rect(tex, Rect2(0, 0, CW, CH), false)
 
 # ---------------------------------------------------------------- symbolen
 
