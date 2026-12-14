@@ -180,9 +180,7 @@ func on_hand_finished(result: Dictionary) -> void:
 		if payouts[i] > 0:
 			if _bot(i):
 				a.set_temp_mood(Social.CONFIDENT, 8.0)
-			if gestures_on() and view.seats[i]["avatar"].visible and payouts[i] >= big * 4:
-				var d: Dictionary = view.seats[i]
-				a.gesture_collect(d["root"].to_local(view.ship.to_global(d["stack_pos"])))
+			# de pot harken: TableView start dat zelf als de fiches voor de winnaar liggen (zie wants_rake)
 		elif showdown and not _folded[i] and _bot(i) and _invested[i] > 0:
 			a.set_temp_mood(Social.DISAPPOINTED if rng.randf() < 0.7 else Social.IRRITATED, 7.0)
 			if gestures_on() and view.seats[i]["avatar"].visible and rng.randf() < 0.65:
@@ -213,3 +211,7 @@ func on_emote(seat: int, e: int) -> void:
 	if a != null:
 		a.play_emote(e)
 		glance_all(_seat_head(seat), 1.6, 0.6, seat)
+
+## Harkt de winnaar de pot zelf binnen (met beide handen), in plaats van dat de fiches naar de stapel vliegen?
+func wants_rake(i: int, amount: int) -> bool:
+	return actor(i) != null and gestures_on() and view.seats[i]["avatar"].visible and amount >= view.ctrl.big_blind * 4

@@ -414,12 +414,16 @@ func gesture_bet(stack_local: Vector3, bet_local: Vector3) -> void:
 		tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.018, 0.0), 0.1).set_ease(Tween.EASE_IN)
 		tw.tween_callback(func(): _ev("chip_fiddle"))
 		tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.04, 0.0), 0.12)
-	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); _ev("chips_grab"))
+	tw.tween_callback(func(): rig.set_hand_pose("R", "grip"); _ev("chips_grab"))
 	tw.tween_property(self, "hand_r", s, 0.1)
 	tw.parallel().tween_property(self, "pron_r", 0.92, 0.1)
-	tw.tween_property(self, "hand_r", b, 0.38).set_ease(Tween.EASE_IN_OUT)
-	tw.parallel().tween_property(self, "head_nod", 0.0, 0.38)
-	tw.tween_callback(func(): _ev("chips_release"))
+	# fiches in de hand (zie TableView: ze volgen de hand), over het vilt naar voren en neerzetten
+	tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.022, -0.04), 0.13).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "hand_r", b + Vector3(0.0, 0.018, 0.0), 0.3).set_ease(Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(self, "head_nod", 0.0, 0.3)
+	tw.tween_property(self, "hand_r", b, 0.08).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); _ev("chips_release"))
+	tw.tween_property(self, "hand_r", b + Vector3(0.0, 0.03, 0.05), 0.14).set_ease(Tween.EASE_OUT)
 	tw.tween_interval(0.08)
 	_finish_to_rest(tw, 0.4)
 
@@ -431,7 +435,7 @@ func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 	tw.tween_property(self, "hand_r", s + Vector3(0.07, 0.035, 0.0), 0.35)
 	tw.parallel().tween_property(self, "hand_l", s + Vector3(-0.07, 0.035, 0.0), 0.35)
 	tw.parallel().tween_property(self, "lean_add", 0.12, 0.35)
-	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); rig.set_hand_pose("L", "open"); _ev("chips_grab"))
+	tw.tween_callback(func(): rig.set_hand_pose("R", "cup"); rig.set_hand_pose("L", "cup"); _ev("chips_grab"))
 	tw.tween_interval(0.12)
 	tw.tween_property(self, "hand_r", b + Vector3(0.07, 0.0, 0.0), 0.55).set_ease(Tween.EASE_IN_OUT)
 	tw.parallel().tween_property(self, "hand_l", b + Vector3(-0.07, 0.0, 0.0), 0.55)
@@ -473,23 +477,41 @@ func gesture_fiddle(stack_local: Vector3) -> void:
 	tw.tween_interval(0.15)
 	_finish_to_rest(tw, 0.45)
 
-## Fiches binnenhalen (winnaar): met twee handen de pot naar zich toe harken, glimlach.
-func gesture_collect(stack_local: Vector3) -> void:
-	var s := Vector3(stack_local.x, felt_y, stack_local.z - 0.14)
+## Pot binnenhalen (winnaar): beide handen achter de pot (pile_local, avatar-ruimte), dan met gebogen vingers naar
+## de eigen stapel harken; de fiches gaan mee (TableView volgt de handen tussen "rake_grab" en "rake_end").
+func gesture_collect(pile_local: Vector3, stack_local := Vector3.INF) -> void:
+	var p := Vector3(pile_local.x, felt_y, pile_local.z)
+	var st: Vector3 = stack_local if stack_local != Vector3.INF else p + Vector3(0, 0, 0.18)
+	var e := Vector3(st.x, felt_y, st.z + 0.02)
 	var tw := _new_gesture("RL")
-	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); rig.set_hand_pose("L", "open"))
-	tw.tween_property(self, "hand_r", s + Vector3(0.1, 0.02, -0.04), 0.45)
-	tw.parallel().tween_property(self, "hand_l", s + Vector3(-0.1, 0.02, -0.04), 0.45)
-	tw.parallel().tween_property(self, "pron_r", 0.4, 0.45)
-	tw.parallel().tween_property(self, "pron_l", 0.4, 0.45)
-	tw.parallel().tween_property(self, "lean_add", 0.14, 0.45)
+	tw.tween_callback(func(): rig.set_hand_pose("R", "rake"); rig.set_hand_pose("L", "rake"))
+	tw.tween_property(self, "hand_r", p + Vector3(0.11, 0.04, -0.03), 0.45)
+	tw.parallel().tween_property(self, "hand_l", p + Vector3(-0.11, 0.04, -0.03), 0.45)
+	tw.parallel().tween_property(self, "pron_r", 0.55, 0.45)
+	tw.parallel().tween_property(self, "pron_l", 0.55, 0.45)
+	tw.parallel().tween_property(self, "lean_add", 0.16, 0.45)
 	tw.parallel().tween_property(self, "smile_add", 0.35, 0.45)
-	tw.tween_property(self, "hand_r", Vector3(s.x + 0.06, felt_y + 0.01, s.z + 0.2), 0.55).set_ease(Tween.EASE_IN_OUT)
-	tw.parallel().tween_property(self, "hand_l", Vector3(s.x - 0.06, felt_y + 0.01, s.z + 0.2), 0.55)
-	tw.parallel().tween_property(self, "lean_add", 0.02, 0.55)
-	tw.parallel().tween_property(self, "smile_add", 0.6, 0.55)
-	tw.tween_interval(0.4)
+	# handen om de pot heen leggen
+	tw.tween_property(self, "hand_r", p + Vector3(0.08, 0.008, -0.05), 0.2).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(self, "hand_l", p + Vector3(-0.08, 0.008, -0.05), 0.2)
+	tw.tween_callback(func(): rig.set_hand_pose("R", "cup"); rig.set_hand_pose("L", "cup"); _ev("rake_grab"))
+	tw.tween_property(self, "hand_r", e + Vector3(0.08, 0.008, -0.05), 0.7).set_ease(Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(self, "hand_l", e + Vector3(-0.08, 0.008, -0.05), 0.7)
+	tw.parallel().tween_property(self, "lean_add", 0.03, 0.7)
+	tw.parallel().tween_property(self, "smile_add", 0.6, 0.7)
+	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); rig.set_hand_pose("L", "open"); _ev("rake_end"))
+	tw.tween_property(self, "hand_r", e + Vector3(0.12, 0.03, 0.02), 0.2)
+	tw.parallel().tween_property(self, "hand_l", e + Vector3(-0.12, 0.03, 0.02), 0.2)
+	tw.tween_interval(0.3)
 	_finish_to_rest(tw, 0.5)
+
+## Waar fiches in de hand zitten (wereldruimte): onder de vingers, aan de handpalmkant.
+func grip_point(side: String) -> Vector3:
+	var hand: Node3D = rig.bone("RightHand" if side == "R" else "LeftHand")
+	if hand == null or not hand.is_inside_tree():
+		return global_position
+	var sg := -1.0 if side == "L" else 1.0
+	return hand.global_transform * Vector3(-sg * 0.03, -0.08, 0.0)
 
 ## Verloren: zucht (borst zakt, schouders omlaag, achterover), kort hoofdschudden, mondhoeken omlaag.
 func gesture_lose() -> void:

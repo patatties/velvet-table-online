@@ -91,6 +91,7 @@ func _tween_on(node: Node) -> Tween:
 
 func setup(controller) -> void:
 	ctrl = controller
+	process_priority = 50     # na de personages: fiches in de hand volgen de hand van dit frame
 	yacht = Yacht.new()
 	yacht.name = "Yacht"
 	add_child(yacht)
@@ -508,6 +509,7 @@ func _process(delta: float) -> void:
 	_t += delta
 	if director != null:
 		director.tick(delta)
+	_update_holds()
 	if not _looking:
 		_look_target = _look_target.lerp(Vector2.ZERO, 1.0 - exp(-1.3 * delta))
 	_look = _look.lerp(_look_target, 1.0 - exp(-14.0 * delta))
@@ -702,10 +704,15 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 		var chips_move := func():
 			d["bet"].set_amount(bet)
 			d["bet"].position = d["stack_pos"]
+			if gesture and is_instance_valid(d["actor"]) and d["actor"].has_method("grip_point"):
+				# de fiches zitten in de hand (of worden met twee handen geschoven) tot het gebaar ze loslaat
+				_hold(seat, d["bet"], "RL" if entry["t"] == "allin" else "R", "chips_release", func():
+					var t3 := _tween()
+					t3.tween_property(d["bet"], "position", d["bet_pos"], 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+					t3.tween_callback(func(): Audio.play_at(ship, d["bet_pos"], "chip_stack", -4.0)))
+				return
 			var t2 := _tween()
-			if gesture:
-				t2.tween_interval(0.12)
-			t2.tween_property(d["bet"], "position", d["bet_pos"], 0.38 if gesture else 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			t2.tween_property(d["bet"], "position", d["bet_pos"], 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 			t2.tween_callback(func(): Audio.play_at(ship, d["bet_pos"], "chip_stack", -4.0))
 		_defer(seat, "chips_grab", chips_move, gesture)
 	_refresh_seat(seat)
@@ -724,8 +731,58 @@ func _defer(seat: int, kind: String, fn: Callable, gesture: bool) -> void:
 			d.erase("defer_" + kind)
 			fn.call())
 
+
+## Fiches in de hand: `node` volgt vanaf nu de hand(en) van het personage (mode "R": in de rechterhand, "RL": met
+## twee handen vooruit geschoven, "rake": voor de handen uit naar de speler toe geharkt) tot het gebaar `end_event`
+## meldt; dan `on_release`. Valt het gebaar weg, dan na een reservetijd toch loslaten.
+func _hold(seat: int, node: Node3D, mode: String, end_event: String, on_release: Callable) -> void:
+	var d: Dictionary = seats[seat]
+	if d.has("hold"):
+		_release_hold(seat)
+	var h := {"node": node, "mode": mode, "end": end_event, "fn": on_release}
+	d["hold"] = h
+	get_tree().create_timer(2.6 / maxf(spd(), 0.1)).timeout.connect(func():
+		if d.get("hold") == h:
+			_release_hold(seat))
+
+func _release_hold(seat: int) -> void:
+	var d: Dictionary = seats[seat]
+	if not d.has("hold"):
+		return
+	var h: Dictionary = d["hold"]
+	d.erase("hold")
+	var fn: Callable = h["fn"]
+	if fn.is_valid():
+		fn.call()
+
+func _update_holds() -> void:
+	for d in seats:
+		if not d.has("hold"):
+			continue
+		var h: Dictionary = d["hold"]
+		var node: Node3D = h["node"]
+		var a = d["actor"]
+		if not is_instance_valid(node) or not is_instance_valid(a):
+			d.erase("hold")
+			continue
+		var root: Node3D = d["root"]
+		var fwd: Vector3 = root.transform.basis * Vector3(0, 0, -1)
+		var p: Vector3
+		match h["mode"]:
+			"R":
+				p = ship.to_local(a.grip_point("R"))
+				p.y = maxf(TOP_Y, p.y - 0.03)
+			"RL":
+				p = ship.to_local((a.grip_point("R") + a.grip_point("L")) * 0.5) + fwd * 0.06
+				p.y = TOP_Y
+			_:
+				p = ship.to_local((a.grip_point("R") + a.grip_point("L")) * 0.5) - fwd * 0.05
+				p.y = TOP_Y
+		node.position = p
 func _on_gesture_event(seat: int, kind: String) -> void:
 	var d: Dictionary = seats[seat]
+	if d.has("hold") and d["hold"]["end"] == kind:
+		_release_hold(seat)
 	var key := "defer_" + kind
 	if d.has(key):
 		var fn: Callable = d[key]
@@ -897,7 +954,8 @@ func _on_hand_finished(result: Dictionary) -> void:
 		share.position = POT_POS
 		ship.add_child(share)
 		var from := POT_POS
-		var to: Vector3 = seats[i]["stack_pos"]
+		var rake: bool = director != null and director.wants_rake(i, payouts[i])
+		var to: Vector3 = seats[i]["bet_pos"] if rake else seats[i]["stack_pos"]
 		var t := _tween_on(share)
 		t.tween_interval(wait)
 		t.tween_callback(func(): Audio.play_at(ship, POT_POS, "chip_collect", -5.0))
@@ -905,9 +963,14 @@ func _on_hand_finished(result: Dictionary) -> void:
 			var e := w * w * (3.0 - 2.0 * w)
 			var p := from.lerp(to, e)
 			p.y += sin(w * PI) * 0.06
-			share.position = p, 0.0, 1.0, 0.95)
-		t.tween_callback(func(): Audio.play_at(ship, to, "chip_stack", -6.0))
-		t.tween_callback(share.queue_free)
+			share.position = p, 0.0, 1.0, 0.95 if not rake else 0.6)
+		if rake:
+			# de dealer schuift de pot naar de winnaar, die hem met beide handen binnenharkt
+			var si: int = i
+			t.tween_callback(func(): _rake(si, share))
+		else:
+			t.tween_callback(func(): Audio.play_at(ship, to, "chip_stack", -6.0))
+			t.tween_callback(share.queue_free)
 		seats[i]["won"] = true
 		seats[i]["action"] = tr("wins %s") % ChipStack.format_amount(payouts[i])
 	for i in seats.size():
@@ -925,6 +988,23 @@ func _on_hand_finished(result: Dictionary) -> void:
 	if payouts[best] > 0:
 		cinema.request_win(best, payouts[best])
 
+
+## Winnaar harkt de pot (`share`, ligt voor hem) met beide handen naar zijn stapel.
+func _rake(seat: int, share: Node3D) -> void:
+	var d: Dictionary = seats[seat]
+	var a = d["actor"]
+	if not is_instance_valid(a) or not is_instance_valid(share):
+		if is_instance_valid(share):
+			share.queue_free()
+		return
+	var root: Node3D = d["root"]
+	a.gesture_collect(root.to_local(ship.to_global(share.position)), root.to_local(ship.to_global(d["stack_pos"])))
+	_defer(seat, "rake_grab", func():
+		_hold(seat, share, "rake", "rake_end", func():
+			Audio.play_at(ship, d["stack_pos"], "chip_stack", -6.0)
+			var t := _tween_on(share)
+			t.tween_property(share, "scale", Vector3(1, 0.2, 1), 0.15)
+			t.tween_callback(share.queue_free)), true)
 func _cam_flags(is_overview: bool) -> void:
 	seats[0]["root"].visible = is_overview
 	seats[0]["avatar"].visible = is_overview
@@ -932,3 +1012,35 @@ func _cam_flags(is_overview: bool) -> void:
 
 func yacht_quality() -> int:
 	return Graphics.current
+
+## Testmodus (--gesture bet|allin|rake): iedereen behalve stoel 0 doet het gebaar, met echte fiches in de hand.
+func demo_gesture(kind: String) -> void:
+	for i in range(1, seats.size()):
+		var d: Dictionary = seats[i]
+		var a = d["actor"]
+		if not is_instance_valid(a) or not d["avatar"].visible:
+			continue
+		var root: Node3D = d["root"]
+		var stack_l: Vector3 = root.to_local(ship.to_global(d["stack_pos"]))
+		var bet_l: Vector3 = root.to_local(ship.to_global(d["bet_pos"]))
+		var chips := ChipStack.new(true)
+		chips.pile = kind != "bet"
+		chips.set_amount(600 if kind != "bet" else 75)
+		ship.add_child(chips)
+		var si := i
+		if kind == "rake":
+			chips.position = d["bet_pos"]
+			_rake(si, chips)
+			continue
+		chips.visible = false
+		d["defer_chips_grab"] = func():
+			chips.visible = true
+			_hold(si, chips, "RL" if kind == "allin" else "R", "chips_release", func():
+				var t := _tween_on(chips)
+				t.tween_property(chips, "position", d["bet_pos"], 0.12)
+				t.tween_interval(1.5)
+				t.tween_callback(chips.queue_free))
+		if kind == "allin":
+			a.gesture_allin(stack_l, bet_l)
+		else:
+			a.gesture_bet(stack_l, bet_l)

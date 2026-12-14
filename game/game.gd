@@ -183,6 +183,9 @@ func _maybe_screenshot(_seat: int, _is_human: bool, _secs: float) -> void:
 			if Session.mood_demo >= 0:
 				view.director.on_mood(s, Session.mood_demo)
 		wait = 1.9
+	if Session.gesture_demo != "":
+		view.demo_gesture(Session.gesture_demo)
+		wait = 0.25
 	if Session.view_mode == "cine":
 		view.cinema.play_demo()
 		wait = 3.6
