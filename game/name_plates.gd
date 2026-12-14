@@ -6,7 +6,8 @@ extends CanvasLayer
 const UiTheme = preload("ui_theme.gd")
 const Mats = preload("materials.gd")
 
-const ANCHOR_Y := 1.6          # boven het hoofd (stoel-lokaal)
+const ANCHOR_Y := 1.5          # boven het hoofd (stoel-lokaal; zitting 0,48 m), als er geen personage is
+const HEAD_CLEAR := 0.2        # zoveel boven het midden tussen de ogen
 const EDGE := 10.0
 
 var view
@@ -113,12 +114,13 @@ func _process(delta: float) -> void:
 	var cam: Camera3D = view.camera
 	var vp_size: Vector2 = cam.get_viewport().get_visible_rect().size
 	var cine: bool = view.cinema != null and view.cinema.active
+	var vis: Array = []
 	for i in plates.size():
 		var p: Dictionary = plates[i]
 		var holder: Control = p["holder"]
 		var root: Node3D = view.seats[i]["root"]
 		var want: bool = p["shown"] and root.visible and not cine
-		var world: Vector3 = root.to_global(Vector3(0, ANCHOR_Y, 0))
+		var world: Vector3 = _anchor(i, root, delta)
 		if not want or cam.is_position_behind(world):
 			holder.visible = false
 			continue
@@ -129,8 +131,12 @@ func _process(delta: float) -> void:
 		panel.size = sz
 		var pos := sp - Vector2(sz.x * 0.5, sz.y)
 		pos.x = clampf(pos.x, EDGE, vp_size.x - sz.x - EDGE)
-		pos.y = clampf(pos.y, EDGE + 64.0, vp_size.y - sz.y - 210.0)
+		# niet onder de pot-/knoppenbalk bovenin (links en rechts), elders mag het plaatje hoger
+		var top := EDGE + 112.0 if (pos.x < 540.0 or pos.x + sz.x > vp_size.x - 450.0) else EDGE + 6.0
+		pos.y = clampf(pos.y, top, vp_size.y - sz.y - 210.0)
 		holder.position = pos.round()
+		var docked := sp.x < 0.0 or sp.x > vp_size.x    # stoel buiten beeld: plaatje aan de rand
+		vis.append([holder, sz + Vector2(0, 18.0 if p["pill"].visible else 0.0), docked])
 		var pill: Control = p["pill"]
 		if pill.visible:
 			var ps: Vector2 = pill.get_combined_minimum_size()
@@ -156,3 +162,52 @@ func _process(delta: float) -> void:
 			sb.set_border_width_all(1)
 			sb.shadow_color = Color(0, 0, 0, 0.45)
 			sb.shadow_size = 6
+
+	_separate(vis, vp_size)
+
+## Plaatjes mogen elkaar niet overlappen (close-ups, stoelen aan de rand van het beeld): eerst zijwaarts uit elkaar
+## duwen binnen het beeld, en wat dan nog overlapt een rij lager zetten. Plaatjes van stoelen buiten beeld blijven
+## aan de rand staan (die schuiven alleen omlaag).
+func _separate(vis: Array, vp_size: Vector2) -> void:
+	if vis.size() < 2:
+		return
+	vis.sort_custom(func(a, b): return (a[0] as Control).position.x < (b[0] as Control).position.x)
+	for it in 4:
+		for k in range(1, vis.size()):
+			var a: Control = vis[k - 1][0]
+			var b: Control = vis[k][0]
+			var ra := Rect2(a.position, vis[k - 1][1]).grow(4.0)
+			var rb := Rect2(b.position, vis[k][1])
+			if ra.intersects(rb) and not (vis[k - 1][2] and vis[k][2]):
+				var push := ra.end.x - rb.position.x
+				if vis[k - 1][2]:
+					b.position.x += push
+				elif vis[k][2]:
+					a.position.x -= push
+				else:
+					a.position.x -= ceilf(push * 0.5)
+					b.position.x += ceilf(push * 0.5)
+		for v in vis:
+			var c: Control = v[0]
+			c.position.x = clampf(c.position.x, EDGE, vp_size.x - v[1].x - EDGE)
+	for k in range(1, vis.size()):
+		for m in k:
+			var a2: Control = vis[m][0]
+			var b2: Control = vis[k][0]
+			if Rect2(a2.position, vis[m][1]).grow(3.0).intersects(Rect2(b2.position, vis[k][1])):
+				b2.position.y = a2.position.y + vis[m][1].y + 4.0
+
+## Ankerpunt boven het hoofd: het echte hoofd van het personage (zit iemand voorover of achterover, dan schuift het
+## plaatje mee), zacht gevolgd zodat het niet met elke hoofdbeweging meewiebelt. Zonder personage: boven de stoel.
+func _anchor(i: int, root: Node3D, delta: float) -> Vector3:
+	var want := root.to_global(Vector3(0, ANCHOR_Y, 0))
+	var actor = view.seats[i].get("actor")
+	if actor != null and is_instance_valid(actor) and actor.visible and actor.rig != null:
+		var hh: Node3D = actor.rig.head_holder
+		if hh != null and hh.is_inside_tree():
+			want = hh.global_position + Vector3(0, HEAD_CLEAR, 0)
+	var p: Dictionary = plates[i]
+	if not p.has("anchor") or (p["anchor"] as Vector3).distance_to(want) > 0.6:
+		p["anchor"] = want
+	p["anchor"] = (p["anchor"] as Vector3).lerp(want, 1.0 - exp(-4.0 * delta))
+	return p["anchor"]
