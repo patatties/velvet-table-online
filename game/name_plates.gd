@@ -134,6 +134,7 @@ func _process(delta: float) -> void:
 		# niet onder de pot-/knoppenbalk bovenin (links en rechts), elders mag het plaatje hoger
 		var top := EDGE + 112.0 if (pos.x < 540.0 or pos.x + sz.x > vp_size.x - 450.0) else EDGE + 6.0
 		pos.y = clampf(pos.y, top, vp_size.y - sz.y - 210.0)
+		pos = _beside_head(p, cam, pos, sz, vp_size)
 		holder.position = pos.round()
 		var docked := sp.x < 0.0 or sp.x > vp_size.x    # stoel buiten beeld: plaatje aan de rand
 		vis.append([holder, sz + Vector2(0, 18.0 if p["pill"].visible else 0.0), docked])
@@ -206,8 +207,27 @@ func _anchor(i: int, root: Node3D, delta: float) -> Vector3:
 		var hh: Node3D = actor.rig.head_holder
 		if hh != null and hh.is_inside_tree():
 			want = hh.global_position + Vector3(0, HEAD_CLEAR, 0)
+			plates[i]["head"] = hh.global_position
+			if i == 0:
+				# eigen personage (alleen in het overzicht, camera erachter): plaatje op de rug, niet midden op de tafel
+				want = hh.global_position - Vector3(0, 0.42, 0)
 	var p: Dictionary = plates[i]
 	if not p.has("anchor") or (p["anchor"] as Vector3).distance_to(want) > 0.6:
 		p["anchor"] = want
 	p["anchor"] = (p["anchor"] as Vector3).lerp(want, 1.0 - exp(-4.0 * delta))
 	return p["anchor"]
+
+## Moest het plaatje omlaag (camera dichtbij, hoofd tegen de bovenrand), dan niet over het gezicht: ernaast zetten.
+func _beside_head(p: Dictionary, cam: Camera3D, pos: Vector2, sz: Vector2, vp_size: Vector2) -> Vector2:
+	if not p.has("head") or cam.is_position_behind(p["head"]):
+		return pos
+	var head: Vector3 = p["head"]
+	var hs := cam.unproject_position(head)
+	var r := hs.distance_to(cam.unproject_position(head + cam.global_basis.y * 0.12))
+	if not Rect2(pos, sz).intersects(Rect2(hs - Vector2(r, r * 1.3), Vector2(r * 2.0, r * 2.4))):
+		return pos
+	var right := hs.x + r * 1.1
+	var left := hs.x - r * 1.1 - sz.x
+	pos.x = right if right + sz.x <= vp_size.x - EDGE - 450.0 or left < EDGE else left
+	pos.y = clampf(hs.y - sz.y * 0.5, EDGE + 6.0, vp_size.y - sz.y - 210.0)
+	return pos
