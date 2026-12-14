@@ -36,7 +36,7 @@ func test_elke_handeling_heeft_een_zin() -> void:
 		assert_true(not lines.is_empty(), "%s heeft tekst" % t)
 		for l in lines:
 			assert_true(l in Voice.index()["lines"], "%s: regel %s bestaat" % [t, l])
-	assert_eq(Voice.action_lines({"t": "raise", "to": 450}, false).slice(1), ["n4", "hundred", "n50"], "raise to 450")
+	assert_eq(Voice.action_lines({"t": "raise", "to": 450}, false, true).slice(1), ["n4", "hundred", "n50"], "dealer meldt raise to 450")
 	assert_eq(Voice.action_lines({"t": "post_sb", "amount": 5}, true), [], "blinds blijven stil")
 	for k in ["greet", "win", "win_big", "nice_hand", "unlucky", "split", "fold_chat"]:
 		assert_true(Voice.variant(k) != "", "tafelpraat %s" % k)
@@ -180,3 +180,20 @@ func test_aan_tafel_spreken_zonder_fouten() -> void:
 	assert_true(text.contains("INFO STEM "), "personages spreken")
 	assert_true(text.contains("INFO DEALER: d_flop"), "dealer meldt de flop")
 	assert_true(not text.contains("SCRIPT ERROR"), "geen scriptfouten: " + text.right(400))
+
+func test_spelers_noemen_geen_bedragen() -> void:
+	# spelers zeggen alleen "Raise", "Bet", "Call", ... nooit een getal of "raise to"; alleen de dealer meldt bedragen
+	var ok_base := ["check", "call", "fold", "fold_chat", "bet", "raise", "allin"]
+	for t in ["check", "call", "fold", "bet", "raise", "allin"]:
+		for entry in [{"t": t, "amount": 40, "to": 80}, {"t": t, "amount": 12500, "to": 250000}, {"t": t, "to": 0}]:
+			for i in 60:
+				for l in Voice.action_lines(entry, true):
+					var b := Voice.base_line(str(l))
+					assert_true(b in ok_base, "speler %s zegt %s (geen bedrag)" % [t, l])
+					assert_true(not (str(l).begins_with("n") and str(l).substr(1).is_valid_int()) and l != "hundred" and l != "thousand",
+						"speler %s: geen getal (%s)" % [t, l])
+	assert_eq(Voice.action_lines({"t": "raise", "to": 450}, false).size(), 1, "raise: een enkele clip")
+	assert_eq(Voice.action_lines({"t": "bet", "to": 450}, false).size(), 1, "bet: een enkele clip")
+	assert_true(Voice.action_lines({"t": "raise", "to": 450}, false)[0].begins_with("raise_") and not Voice.action_lines({"t": "raise", "to": 450}, false)[0].begins_with("raise_to"), "raise zonder 'to'")
+	assert_true(Voice.variant("raise") != "", "raise-clips bestaan")
+	assert_true(Voice.OWN_LINES.has("raise") and not Voice.OWN_LINES.has("raise_to"), "eigen opname: Raise zonder bedrag")

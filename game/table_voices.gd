@@ -1,5 +1,5 @@
 extends Node
-## Personages spreken aan tafel hun handelingen uit ("Check.", "Raise to four hundred.", "All in!") en zeggen af
+## Personages spreken aan tafel hun handelingen uit ("Check.", "Raise.", "All in!") en zeggen af
 ## en toe iets (begroeting, "Nice hand.", "Thank you."), zodat het spel ook op geluid te volgen is.
 ## Elke stoel heeft een eigen stem (Voice.assign) en een eigen ruimtelijke speler bij het hoofd; een bedrag wordt
 ## uit losse woordgroepen samengesteld (Voice.number_keys) die zonder pauze na elkaar spelen.
@@ -95,7 +95,7 @@ func chatter() -> bool:
 
 ## Eén stem tegelijk: wie nog niet aan de beurt is om te praten, wacht in deze rij (FIFO). De dealer gaat voor:
 ## zijn eigen rij (_dealer_queue: bordkaarten, "your turn") speelt zodra niemand meer praat, vóór de wachtende spelers.
-## Een handeling uitspreken: om de beurt, zodat "Raise to four hundred." niet over de volgende "Call." heen valt.
+## Een handeling uitspreken: om de beurt, zodat "Raise." niet over de volgende "Call." heen valt.
 ## Wachten er te veel (tempo, snelle animaties), dan vallen de oudste weg.
 const MAX_WAITING := 3
 

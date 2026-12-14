@@ -10,8 +10,8 @@ const Card = preload("res://core/card.gd")
 const OWN := "own"
 ## Zinnen die je zelf kunt inspreken (Character Creator). Ontbreekt er een (of een bedrag), dan valt die clip terug
 ## op de automatische TTS-stem van je personage.
-const OWN_LINES := ["check", "call", "fold", "bet", "raise_to", "allin", "greet", "win", "nice_hand"]
-const OWN_CAPTIONS := ["Check.", "Call.", "Fold.", "Bet ...", "Raise to ...", "All in!", "Good luck, everyone.", "Thank you.", "Nice hand."]
+const OWN_LINES := ["check", "call", "fold", "bet", "raise", "allin", "greet", "win", "nice_hand"]
+const OWN_CAPTIONS := ["Check.", "Call.", "Fold.", "Bet.", "Raise.", "All in!", "Good luck, everyone.", "Thank you.", "Nice hand."]
 
 ## Vaste stem voor de twaalf presets (naam zoals in AvatarAppearance.presets()). Anderen: op naam gehasht.
 const PRESET_VOICES := {
@@ -158,7 +158,7 @@ static func board_lines(phase: int, cards: Array) -> Array:
 
 ## Dealer meldt een handeling: "Seat three, raise to four hundred." (de eigen stoel: zonder stoelnummer).
 static func dealer_action_lines(seat: int, entry: Dictionary) -> Array:
-	var act := action_lines(entry, false)
+	var act := action_lines(entry, false, true)
 	if act.is_empty():
 		return act
 	var out: Array = [] if seat == 0 else ["d_seat", "n%d" % (seat + 1)]
@@ -166,7 +166,8 @@ static func dealer_action_lines(seat: int, entry: Dictionary) -> Array:
 
 ## Wat een stoel zegt bij een handeling uit het actielog ({"t": ..., "amount": ..., "to": ...}).
 ## chatter: soms een losse zin in plaats van "Fold.".
-static func action_lines(entry: Dictionary, chatter: bool) -> Array:
+## Spelers noemen nooit een bedrag ("Bet", "Raise", ...); alleen de dealer (amounts = true) meldt het bedrag.
+static func action_lines(entry: Dictionary, chatter: bool, amounts := false) -> Array:
 	match str(entry.get("t", "")):
 		"check": return [variant("check")]
 		"call": return [variant("call")]
@@ -175,10 +176,10 @@ static func action_lines(entry: Dictionary, chatter: bool) -> Array:
 				return [variant("fold_chat")]
 			return [variant("fold")]
 		"bet":
-			return [variant("bet")] + number_keys(int(entry.get("to", entry.get("amount", 0))))
+			return [variant("bet")] + (number_keys(int(entry.get("to", entry.get("amount", 0)))) if amounts else [])
 		"raise":
 			var to := int(entry.get("to", 0))
-			return ([variant("raise_to")] + number_keys(to)) if to > 0 else [variant("raise")]
+			return ([variant("raise_to")] + number_keys(to)) if (amounts and to > 0) else [variant("raise")]
 		"allin": return [variant("allin")]
 	return []
 
