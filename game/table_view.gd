@@ -927,7 +927,7 @@ func _on_board(_phase: int, cards: Array) -> void:
 func _on_turn_started(seat: int, is_human: bool, _secs: float) -> void:
 	if is_human and cinema.active:
 		cinema.abort(true)
-	_turn_seat = seat
+	_turn_seat = seat; yacht.set_active_seat(seats[seat]["root"])   # subtiele spot op de speler aan de beurt (yacht.gd)
 	_refresh_seat(seat)
 	if is_human and ctrl.human_controlled:
 		Audio.play("ui_turn", -13.0, 0.0)
@@ -941,7 +941,7 @@ func _on_turn_started(seat: int, is_human: bool, _secs: float) -> void:
 					d["actor"].gesture_fiddle(d["root"].to_local(ship.to_global(d["stack_pos"]))))
 
 func _on_turn_ended(seat: int) -> void:
-	_turn_seat = -1
+	_turn_seat = -1; yacht.set_active_seat(null)
 	if director != null:
 		director.on_turn_ended(seat)
 	_refresh_seat(seat)

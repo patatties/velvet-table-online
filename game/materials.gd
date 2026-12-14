@@ -108,10 +108,17 @@ static func teak() -> ShaderMaterial:
 		_cache["teak"] = m
 	return _cache["teak"]
 
-static func felt(col := Color(0.02, 0.19, 0.10)) -> ShaderMaterial:
+const FELT_TEX := "res://assets/environment/textures/caban/caban_"
+
+## Pokervilt: diep, licht gedempt casinogroen met de gefotografeerde wolvezel (Poly Haven "Caban", CC0) als structuur.
+static func felt(col := Color(0.030, 0.118, 0.082)) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _shader("felt")
 	m.set_shader_parameter("felt_color", col)
+	if ResourceLoader.exists(FELT_TEX + "nor_gl_2k.jpg"):
+		m.set_shader_parameter("fiber_tex", load(FELT_TEX + "diff_2k.jpg"))
+		m.set_shader_parameter("fiber_nrm", load(FELT_TEX + "nor_gl_2k.jpg"))
+		m.set_shader_parameter("has_fiber", true)
 	return m
 
 static func leather(col: Color, stitches := false, triplanar := false) -> ShaderMaterial:

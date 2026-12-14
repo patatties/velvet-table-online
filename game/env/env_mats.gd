@@ -93,6 +93,8 @@ static func velvet(tint: Color, scale := 3.0) -> StandardMaterial3D:
 	if _cache.has(k):
 		return _cache[k]
 	var m := pbr("velour_velvet", tint, scale, 0.0, true, k)
+	# de fotokleur van de velours (rood-bruin) niet vermenigvuldigen met de tint: anders wordt elk kussen bruin
+	m.albedo_texture = null
 	m.rim_enabled = true
 	m.rim = 0.6
 	m.rim_tint = 0.3
