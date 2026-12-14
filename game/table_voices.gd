@@ -23,7 +23,7 @@ var _players: Array = []                  # stoel -> AudioStreamPlayer3D
 var _queue: Array = []                    # stoel -> nog te spelen clip-namen
 var _talking: Array = []                  # stoel -> bool (voor de mondbeweging)
 var _t := 0.0
-var _dealer: AudioStreamPlayer            # dealerstem (niet ruimtelijk: de dealer staat "naast je")
+var _dealer                               # dealerstem: AudioStreamPlayer3D bij de mond van de dealer (TableView.dealer)
 var _dealer_queue: Array = []
 var _greeted := false
 var _waiting: Array = []                  # [stoel, regels]: handelingen die wachten tot de vorige spreker klaar is
@@ -49,10 +49,23 @@ func setup(table_view) -> void:
 		_players.append(p)
 		_queue.append([])
 		_talking.append(false)
-	_dealer = AudioStreamPlayer.new()
+	if view.get("dealer") != null:
+		# de dealer zit tegenover je aan tafel: zijn stem komt ruimtelijk uit zijn mond (iets luider dan de spelers)
+		var dp := AudioStreamPlayer3D.new()
+		dp.bus = Audio.BUS_VOICE
+		dp.unit_size = 5.0
+		dp.max_db = 4.0
+		dp.attenuation_filter_cutoff_hz = 14000.0
+		dp.attenuation_filter_db = -3.0
+		dp.position = view.dealer.HEAD
+		view.dealer.mouth_parent().add_child(dp)
+		_dealer = dp
+	else:
+		var p2 := AudioStreamPlayer.new()
+		p2.volume_db = -2.0
+		add_child(p2)
+		_dealer = p2
 	_dealer.bus = Audio.BUS_VOICE
-	_dealer.volume_db = -2.0
-	add_child(_dealer)
 	_dealer.finished.connect(_dealer_next)
 	_assign()
 	ctrl.board_dealt.connect(_on_board)
