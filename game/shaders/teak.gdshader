@@ -1,61 +1,76 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 #include "common.gdshaderinc"
-// Teakhouten dek: planken in de lengterichting (z), zwarte naden, verspringende kopse naden, nerf.
+// Teakhouten scheepsdek: smalle planken in de lengterichting (z), zwarte kitnaden, verspringende kopse naden.
+// De nerf komt uit een gefotografeerde teak-textuur (Poly Haven "teak_veneer", CC0); elke plank pakt een eigen
+// stuk van de textuur en krijgt een kleine kleurvariatie. Werkt in objectruimte, zodat het dek meeschommelt.
 
-uniform vec3 wood_a : source_color = vec3(0.62, 0.40, 0.20);
-uniform vec3 wood_b : source_color = vec3(0.45, 0.27, 0.12);
-uniform vec3 seam_color : source_color = vec3(0.025, 0.02, 0.015);
-uniform float plank_width = 0.075;
-uniform float plank_length = 1.35;
+uniform sampler2D teak_albedo : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D teak_normal : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D teak_rough : hint_roughness_r, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform vec3 tint : source_color = vec3(0.76, 0.63, 0.52);
+uniform vec3 seam_color : source_color = vec3(0.02, 0.018, 0.016);
+uniform float plank_width = 0.085;
+uniform float plank_length = 2.4;
 uniform float seam_width = 0.0045;
+uniform float tex_scale = 0.8;           // meter per textuurherhaling
 uniform float wetness = 0.0;
 
-varying vec3 wpos;
+varying vec3 lpos;
 
 void vertex() {
-	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	lpos = VERTEX;
 }
 
-float plank_height(vec2 p, out float plank_id, out float along) {
+float plank_mask(vec2 p, float aa, out float plank_id, out vec2 puv) {
 	float col = floor(p.x / plank_width);
 	float off = hash11(col * 7.31) * plank_length;
 	float q = p.y + off;
 	float row = floor(q / plank_length);
 	plank_id = hash21(vec2(col, row));
-	along = fract(q / plank_length);
+	float along = fract(q / plank_length);
 	float fx = fract(p.x / plank_width);
 	float edge_x = min(fx, 1.0 - fx) * plank_width;
 	float edge_z = min(along, 1.0 - along) * plank_length;
-	float groove = smoothstep(seam_width, seam_width * 0.2, edge_x);
-	float groove2 = smoothstep(seam_width * 0.8, seam_width * 0.1, edge_z);
-	return max(groove, groove2);
+	float sw = seam_width + aa;
+	float g1 = smoothstep(sw, seam_width * 0.35 - aa, edge_x);
+	float g2 = smoothstep(sw * 0.9, seam_width * 0.2 - aa, edge_z);
+	// te kleine naden vervagen naar een gemiddelde (geen moire in de verte)
+	float fade = clamp(1.0 - aa / (seam_width * 2.5), 0.25, 1.0);
+	g1 *= fade;
+	g2 *= fade;
+	puv = vec2(fx * plank_width + plank_id * 7.13, q + plank_id * 31.7) / tex_scale;
+	return max(g1, g2);
 }
 
 void fragment() {
-	vec2 p = wpos.xz;
+	vec2 p = lpos.xz;
 	float id;
-	float along;
-	float g = plank_height(p, id, along);
-	// nerf: lange strepen in de lengterichting van de plank
-	float grain = fbm(vec2(p.x * 95.0 + id * 31.0, p.y * 2.2 + id * 13.0));
-	float fine = vnoise(vec2(p.x * 380.0, p.y * 9.0));
-	vec3 base = mix(wood_a, wood_b, clamp(id * 0.8 + grain * 0.6 - 0.2, 0.0, 1.0));
-	base *= 0.86 + 0.28 * grain + 0.08 * fine;
-	base = mix(base, base * vec3(1.05, 0.92, 0.8), smoothstep(0.55, 0.9, hash21(vec2(floor(p.x / plank_width), 3.0))));
+	vec2 puv;
+	float aa = max(fwidth(p.x), fwidth(p.y)) * 0.75;
+	float g = plank_mask(p, aa, id, puv);
+	vec3 tex = texture(teak_albedo, puv).rgb;
+	vec3 base = tex * tint * 1.3;
+	// per plank iets lichter/donkerder/grijzer (verwering)
+	base *= 0.85 + 0.3 * id;
+	float grey = smoothstep(0.7, 1.0, hash11(id * 91.7)) * 0.25;
+	base = mix(base, vec3(dot(base, vec3(0.33))) * vec3(1.0, 0.95, 0.88), grey);
 	vec3 col = mix(base, seam_color, g);
-	ALBEDO = col * (1.0 - wetness * 0.25);
-	ROUGHNESS = mix(0.72, 0.28, wetness) + (1.0 - g) * 0.1 * (fine - 0.5);
-	SPECULAR = 0.4;
-	AO = 1.0 - g * 0.8;
-	AO_LIGHT_AFFECT = 0.7;
-	// kleine groeven in de normaal
-	float e = 0.0012;
-	float id2;
-	float al2;
-	float hx = plank_height(p + vec2(e, 0.0), id2, al2) - plank_height(p - vec2(e, 0.0), id2, al2);
-	float hz = plank_height(p + vec2(0.0, e), id2, al2) - plank_height(p - vec2(0.0, e), id2, al2);
-	float gr = (grain - 0.5) * 0.15;
-	NORMAL_MAP = normalize(vec3(-hx * 0.6 - gr * 0.2, -hz * 0.6, 1.0)) * 0.5 + 0.5;
+	ALBEDO = col * (1.0 - wetness * 0.3);
+	float r = texture(teak_rough, puv).r;
+	ROUGHNESS = mix(clamp(0.55 + 0.35 * r, 0.0, 1.0), 0.2, wetness);
+	ROUGHNESS = mix(ROUGHNESS, 0.5, g);
+	SPECULAR = 0.45;
+	AO = 1.0 - g * 0.7;
+	AO_LIGHT_AFFECT = 0.6;
+	vec3 nm = texture(teak_normal, puv).rgb;
+	// groeven: de naad iets laten wegzakken
+	float e = 0.0015;
+	float i2;
+	vec2 u2;
+	float hx = plank_mask(p + vec2(e, 0.0), aa, i2, u2) - plank_mask(p - vec2(e, 0.0), aa, i2, u2);
+	float hz = plank_mask(p + vec2(0.0, e), aa, i2, u2) - plank_mask(p - vec2(0.0, e), aa, i2, u2);
+	vec3 n = normalize(vec3((nm.xy * 2.0 - 1.0) * 0.6 + vec2(-hx, hz) * 0.5, 1.0));
+	NORMAL_MAP = n * 0.5 + 0.5;
 	NORMAL_MAP_DEPTH = 1.0;
 }
