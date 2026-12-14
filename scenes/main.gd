@@ -2,6 +2,7 @@ extends Control
 ## Hoofdmenu: Speel tegen bots, Instellingen, Afsluiten. Verwerkt ook de opdrachtregel-opties (testmodus).
 
 const BuildInfo = preload("res://game/build_info.gd")
+const UpdateManager = preload("res://game/update_manager.gd")
 const UiTheme = preload("res://game/ui_theme.gd")
 const Settings = preload("res://game/settings.gd")
 const Session = preload("res://game/session.gd")
@@ -31,7 +32,7 @@ func _ready() -> void:
 	Settings.load_settings()
 	if not _args_done:
 		_args_done = true
-		Session.parse_args(OS.get_cmdline_user_args())
+		Session.parse_args(Session.cmdline_options())
 		if Session.avatar_name != "":
 			var pr = AvatarAppearance.preset_by_name(Session.avatar_name)
 			if pr != null:
@@ -42,6 +43,7 @@ func _ready() -> void:
 		Settings.apply(true)
 	else:
 		Settings.apply()
+	UpdateManager.start_once(get_tree())
 	if Session.screen == "lineup":
 		get_tree().change_scene_to_file.call_deferred("res://scenes/avatar_lineup.tscn")
 		return
@@ -254,6 +256,8 @@ func _build_settings() -> void:
 	_check(v2, "Schip schommelt", Settings.ship_sway, func(on): Settings.ship_sway = on)
 	_check(v2, "Filmische camerashots", Settings.cinematic, func(on): Settings.cinematic = on)
 	_check(v2, "Camera ademt (subtiel)", Settings.breathing, func(on): Settings.breathing = on)
+	v2.add_child(UiTheme.label("Updates", 18, UiTheme.GOLD_DIM))
+	_check(v2, "Updates uitstellen", Settings.defer_updates, func(on): Settings.defer_updates = on)
 	var hint := UiTheme.label("Schommelen en ademen uitzetten helpt tegen bewegingsziekte.", 14, UiTheme.GOLD_DIM)
 	v2.add_child(hint)
 	var bx := HBoxContainer.new()

@@ -26,6 +26,7 @@ static var start_time_index := 0       # 0 gouden uur, 1 zonsondergang, 2 blauw 
 static var breathing := true           # subtiele ademhaling van de stoelcamera
 static var player_name := ""           # spelersnaam voor LAN (leeg = vragen / "Speler")
 static var last_address := ""          # laatst gebruikte ip:poort bij "Verbinden met IP"
+static var defer_updates := false      # "updates uitstellen": niet op nieuwe versies controleren
 
 static func load_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -45,6 +46,7 @@ static func load_settings() -> void:
 	breathing = bool(cfg.get_value("graphics", "breathing", breathing))
 	player_name = str(cfg.get_value("player", "name", player_name)).left(20)
 	last_address = str(cfg.get_value("player", "last_address", last_address)).left(80)
+	defer_updates = bool(cfg.get_value("updates", "defer", defer_updates))
 
 static func save_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -62,6 +64,7 @@ static func save_settings() -> void:
 	cfg.set_value("graphics", "breathing", breathing)
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("player", "last_address", last_address)
+	cfg.set_value("updates", "defer", defer_updates)
 	var err := cfg.save(Paths.config_file())
 	if err != OK:
 		GameLog.warn("instellingen opslaan mislukt (%d)" % err)

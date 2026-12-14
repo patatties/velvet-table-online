@@ -1,6 +1,6 @@
 extends RefCounted
 ## Gegevens die van het hoofdmenu (of de opdrachtregel) naar de tafelscene gaan.
-## Opdrachtregel (na `--`): --test --windowed --mute --no-input-capture --autoplay N
+## Opdrachtregel (na `--`): --test --windowed --mute --no-input-capture --no-update --autoplay N
 ##   --bots K --stack S --seed N --fast --screenshot pad --maxtime SEC
 ##   --quality 0..3 --time 0..1 --freeze-time --no-sway --no-cinematic --view seat|overview|cine --res BxH --fps-report
 ##   LAN: --host [--port P --bind IP --min-players K --table-name T] | --join ip:poort; --name spelersnaam
@@ -12,6 +12,7 @@ static var test_mode := false
 static var windowed := false
 static var mute := false
 static var no_input_capture := false
+static var no_update := false      # --no-update: nooit op updates controleren
 static var autoplay := 0
 static var fast := false
 static var rng_seed := -1
@@ -54,6 +55,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--windowed": windowed = true
 			"--mute": mute = true
 			"--no-input-capture": no_input_capture = true
+			"--no-update": no_update = true
 			"--fast": fast = true
 			"--autoplay": autoplay = _int_arg(args, i); i += 1
 			"--bots": num_bots = clampi(_int_arg(args, i), 1, 5); i += 1
@@ -101,3 +103,10 @@ static func _int_arg(args: PackedStringArray, i: int) -> int:
 static func blinds() -> Vector2i:
 	var bb := maxi(10, int(round(start_stack / 100.0 / 5.0)) * 5)
 	return Vector2i(maxi(5, bb / 2), bb)
+
+## Opties na `--`. In een export mogen ze ook zonder `--` (bv. `"Velvet Table.exe" --test --no-update`).
+static func cmdline_options() -> PackedStringArray:
+	var user := OS.get_cmdline_user_args()
+	if user.is_empty() and not OS.has_feature("editor"):
+		return OS.get_cmdline_args()
+	return user
