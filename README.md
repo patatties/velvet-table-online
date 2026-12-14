@@ -11,6 +11,7 @@ Status: prototype in ontwikkeling.
 - Besturing aan tafel: knoppen of F (fold), C (check/call), R (bet/raise), A (all-in), Tab (camera), Esc (menu).
 - Tests: `godot_console --headless --path . --script tests/run_tests.gd`
 - Testmodus (na `--`): `--test --windowed --mute --no-input-capture --autoplay N [--bots K --stack S --seed N --fast --screenshot pad]`
+- Personages: hoofdmenu "Kies personage" (8 presets) en "Character creator" (3D-voorvertoning, slepen om te draaien); opgeslagen in `Documenten\My Games\Velvet Table\config\avatar.cfg`. Aan tafel: toets E opent het menu met stemmingen (1-5) en emotes (6-9, 0). In LAN zien anderen je personage, stemming en emotes.
 - Instellingen en logs: `Documenten\My Games\Velvet Table\{config,logs}\`.
 
 ## LAN spelen
@@ -27,6 +28,7 @@ Geen eigen servers: één speler is de host en draait de tafel; de anderen verbi
 - Meedoen tijdens het spel kan: je krijgt een vrije stoel en speelt vanaf de volgende hand mee.
 - Verbinding weg: je stoel blijft 60 s staan (je wordt automatisch gecheckt of gefold); de client verbindt vanzelf opnieuw.
 - Host weg: de tafel stopt met een melding (host-migratie komt later).
+- Personage-opties (testmodus): `--avatar NAAM` (preset), `--screen lineup|creator|presets [--preset N --pose standing|seated --frame full|bust|portrait --mood N --emote nod|thumb|applaud|shake|chip]`.
 - Opdrachtregel (na `--`): `--host [--port P --bind IP --min-players K --table-name T]`, `--join ip:poort`, `--name N`.
   Met `--test --autoplay N` speelt je eigen stoel via bot-logica en start de host vanzelf zodra `--min-players` mensen aan tafel zitten:
 

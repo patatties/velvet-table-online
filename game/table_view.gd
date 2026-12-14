@@ -264,7 +264,7 @@ func _build_seats() -> void:
 		lbl.outline_size = 8
 		lbl.outline_modulate = Color(0.02, 0.01, 0.01, 0.85)
 		lbl.modulate = Color(0.95, 0.9, 0.78)
-		lbl.position = Vector3(0, 1.95, 0)
+		lbl.position = Vector3(0, 1.75, 0)
 		root.add_child(lbl)
 		d["label"] = lbl
 		# fiches

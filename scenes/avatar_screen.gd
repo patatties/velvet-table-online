@@ -274,7 +274,11 @@ func _save() -> void:
 # ------------------------------------------------------------------ presets
 
 func _build_presets() -> Control:
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
 	v.add_theme_constant_override("separation", 10)
 	v.add_child(UiTheme.label("Kies een personage. Je kunt het daarna nog aanpassen.", 15, UiTheme.GOLD_DIM))
 	var grid := GridContainer.new()
@@ -286,7 +290,7 @@ func _build_presets() -> Control:
 	for i in presets.size():
 		var b := Button.new()
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(205, 150)
+		b.custom_minimum_size = Vector2(190, 125)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.text = presets[i].name
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -301,7 +305,7 @@ func _build_presets() -> Control:
 	ed.text = "Dit personage aanpassen"
 	ed.pressed.connect(func(): _set_mode(MODE_CREATOR))
 	v.add_child(ed)
-	return v
+	return sc
 
 func _pick_preset(i: int) -> void:
 	var presets := AvatarAppearance.presets()

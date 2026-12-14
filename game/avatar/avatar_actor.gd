@@ -106,7 +106,7 @@ func set_reach(dist: float) -> void:
 func rest_target(side: String) -> Vector3:
 	var sg := -1.0 if side == "L" else 1.0
 	if seated:
-		return Vector3(sg * 0.215, table_y, -clampf(reach - 0.03, 0.3, 0.62))
+		return Vector3(sg * 0.215, table_y, -clampf(reach - 0.09, 0.3, 0.62))
 	# staand: armen langs het lichaam
 	var sy: float = rig.dims["hips_standing"] + rig.dims["shoulder_y"]
 	return Vector3(sg * (rig.dims["shoulder"] + 0.035), sy - 0.5, 0.025)
