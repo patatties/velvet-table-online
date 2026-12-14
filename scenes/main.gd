@@ -15,6 +15,7 @@ const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Audio = preload("res://game/audio.gd")
 const MenuBackdrop = preload("res://game/menu_backdrop.gd")
 const Fade = preload("res://game/fade.gd")
+const UpdatesPanel = preload("res://scenes/updates_panel.gd")
 
 const STACKS := [500, 1000, 2000, 5000, 10000]
 static func tempo_names() -> Array:
@@ -278,9 +279,12 @@ func _build_settings() -> void:
 	_title(_settings_box, tr("Settings"), 46)
 	var panel := PanelContainer.new()
 	_settings_box.add_child(panel)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 10)
+	panel.add_child(body)
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 44)
-	panel.add_child(cols)
+	body.add_child(cols)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 5)
 	cols.add_child(v)
@@ -319,16 +323,29 @@ func _build_settings() -> void:
 	_check(v2, tr("Camera reacts to all-in"), Settings.camera_shake, func(on): Settings.camera_shake = on)
 	_check(v2, tr("Own cards in the HUD"), Settings.card_preview, func(on): Settings.card_preview = on)
 	_option(v2, tr("HUD width"), [tr("16:9 (centred)"), tr("21:9"), tr("Full screen")], Settings.hud_width, func(i): Settings.hud_width = i)
-	v2.add_child(UiTheme.label(tr("Updates"), 18, UiTheme.GOLD_DIM))
-	_check(v2, tr("Defer updates"), Settings.defer_updates, func(on): Settings.defer_updates = on)
+	_check(v, tr("Check for updates on startup"), Settings.check_on_startup, func(on): Settings.check_on_startup = on)
 	var hint := UiTheme.label(tr("Turning off ship sway and camera breathing helps against motion sickness."), 14, UiTheme.GOLD_DIM)
 	v2.add_child(hint)
+	body.add_child(UpdatesPanel.new())
 	var bx := HBoxContainer.new()
 	bx.alignment = BoxContainer.ALIGNMENT_CENTER
 	_settings_box.add_child(bx)
 	_btn(bx, tr("Save and Back"), func():
 		Settings.save_settings()
 		_show(_menu_box)).custom_minimum_size.x = 260
+	_settings_box.resized.connect(_fit_settings)
+	resized.connect(_fit_settings)
+	_fit_settings.call_deferred()
+
+## Het instellingenscherm past bij elk formaat: is het hoger dan het scherm, dan wordt het (alleen dan) iets verkleind.
+func _fit_settings() -> void:
+	if _settings_box == null:
+		return
+	var h := _settings_box.get_combined_minimum_size().y
+	var s := minf(1.0, (size.y - 16.0) / maxf(h, 1.0))
+	_settings_box.pivot_offset = _settings_box.size / 2.0
+	_settings_box.scale = Vector2(s, s)
+
 
 const SET_CAP_W := 250
 const SET_CTRL_W := 230

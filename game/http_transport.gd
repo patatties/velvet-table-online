@@ -100,6 +100,9 @@ func _fetch(url: String, timeout_s: float, dest: String, max_bytes: int, as_text
 				return _fail(code, "kan %s niet schrijven" % dest)
 		var body := PackedByteArray()
 		var total := 0
+		if dest != "":
+			bytes_done = 0
+			bytes_total = maxi(client.get_response_body_length(), 0)
 		while client.get_status() == HTTPClient.STATUS_BODY:
 			if cancelled:
 				return _fail(code, "geannuleerd")
@@ -111,6 +114,8 @@ func _fetch(url: String, timeout_s: float, dest: String, max_bytes: int, as_text
 				OS.delay_msec(2)
 				continue
 			total += chunk.size()
+			if dest != "":
+				bytes_done = total
 			if total > max_bytes:
 				return _fail(code, "antwoord te groot")
 			deadline = Time.get_ticks_msec() + int(timeout_s * 1000.0) if dest != "" else deadline

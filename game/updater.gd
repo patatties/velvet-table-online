@@ -1,6 +1,6 @@
 extends RefCounted
 ## Auto-update (AGENTS.md sectie 6). Alle logica staat hier als losse, testbare functies;
-## UpdateManager draait run() in een achtergrond-thread.
+## UpdateManager draait check() en install() (of run()) in een achtergrond-thread.
 ##
 ## Werkwijze: GitHub Releases API -> semver vergelijken -> asset voor dit platform downloaden naar
 ## cache\update\ -> SHA-256 controleren tegen checksums.txt van dezelfde release -> exe in-place
@@ -266,28 +266,32 @@ static func _rm_tree(dir: String) -> void:
 
 # ------------------------------------------------------------------ hele flow
 
-## Controleert, downloadt, verifieert en installeert. Blokkeert (bedoeld voor een thread).
-## cfg: {api_url, current_version, platform, cache_dir, exe_path}
-## -> {state: "uptodate"|"installed"|"offline"|"error"|"unsupported", version, message, log: Array}
-static func run(transport, cfg: Dictionary) -> Dictionary:
+## Stap 1: alleen controleren (geen download). Blokkeert (bedoeld voor een thread).
+## cfg: {api_url, current_version, platform, [check_timeout]}
+## -> {state: "uptodate"|"available"|"offline"|"error"|"unsupported", code, version, message, log: Array, pick: Dictionary}
+## `code` is een korte vaste sleutel voor de UI (offline, bad_reply, no_package, unsupported); `pick` is voor install().
+static func check(transport, cfg: Dictionary) -> Dictionary:
 	var log: Array = []
-	var res := {"state": "error", "version": "", "message": "", "log": log}
+	var res := {"state": "error", "code": "", "version": "", "message": "", "log": log, "pick": {}}
 	var key: String = cfg.get("platform", "")
 	if key == "":
 		res["state"] = "unsupported"
+		res["code"] = "unsupported"
 		res["message"] = "platform zonder update-ondersteuning"
 		log.append(res["message"])
 		return res
 	var cur: String = cfg["current_version"]
 	log.append("controleren op updates (huidig v%s)" % cur)
-	var r: Dictionary = transport.get_text(cfg["api_url"], CHECK_TIMEOUT_S)
+	var r: Dictionary = transport.get_text(cfg["api_url"], float(cfg.get("check_timeout", CHECK_TIMEOUT_S)))
 	if not r["ok"]:
 		res["state"] = "offline"
+		res["code"] = "offline"
 		res["message"] = "update-controle niet gelukt: %s" % r["error"]
 		log.append(res["message"])
 		return res
 	var parsed = JSON.parse_string(r["body"])
 	if not (parsed is Dictionary):
+		res["code"] = "bad_reply"
 		res["message"] = "update-controle: onleesbaar antwoord"
 		log.append(res["message"])
 		return res
@@ -300,13 +304,25 @@ static func run(transport, cfg: Dictionary) -> Dictionary:
 		return res
 	var pick := pick_asset(parsed, key)
 	if pick.is_empty():
+		res["code"] = "no_package"
 		res["message"] = "release %s heeft geen bruikbaar pakket voor %s (of checksums.txt ontbreekt)" % [tag, key]
 		log.append(res["message"])
 		return res
+	res["state"] = "available"
 	res["version"] = pick["version"]
+	res["pick"] = pick
 	log.append("nieuwere versie %s gevonden: %s" % [pick["version"], pick["name"]])
+	return res
+
+## Stap 2: downloaden, SHA-256 controleren en installeren (nooit zonder geslaagde controle). Blokkeert.
+## cfg: {cache_dir, exe_path}; pick komt uit check(). De transport houdt `bytes_done` bij voor een voortgangsbalk.
+## -> {state: "installed"|"error", code, version, message, log}
+static func install(transport, cfg: Dictionary, pick: Dictionary) -> Dictionary:
+	var log: Array = []
+	var res := {"state": "error", "code": "", "version": pick.get("version", ""), "message": "", "log": log}
 	var exe_path: String = cfg["exe_path"]
 	if not can_write_dir(exe_path.get_base_dir()):
+		res["code"] = "not_writable"
 		res["message"] = "exe-map is niet beschrijfbaar (%s); update niet toegepast" % exe_path.get_base_dir()
 		log.append(res["message"])
 		return res
@@ -315,24 +331,28 @@ static func run(transport, cfg: Dictionary) -> Dictionary:
 	DirAccess.make_dir_recursive_absolute(cache)
 	var c: Dictionary = transport.get_text(pick["checksums_url"], CHECK_TIMEOUT_S * 3.0)
 	if not c["ok"]:
+		res["code"] = "checksums"
 		res["message"] = "checksums.txt ophalen mislukt: %s" % c["error"]
 		log.append(res["message"])
 		return res
 	var sums := parse_checksums(c["body"])
 	var want: String = sums.get(pick["name"], "")
 	if want == "":
+		res["code"] = "no_checksum"
 		res["message"] = "geen checksum voor %s in checksums.txt; niet installeren" % pick["name"]
 		log.append(res["message"])
 		return res
 	var archive := cache.path_join(pick["name"])
 	var d: Dictionary = transport.download(pick["url"], archive, DOWNLOAD_IDLE_TIMEOUT_S, MAX_ASSET_BYTES)
 	if not d["ok"]:
+		res["code"] = "download"
 		res["message"] = "download mislukt: %s" % d["error"]
 		log.append(res["message"])
 		_rm_tree(cache)
 		return res
 	var got := file_sha256(archive)
 	if got != want:
+		res["code"] = "checksum_mismatch"
 		res["message"] = "SHA-256 klopt niet (verwacht %s, kreeg %s); niet installeren" % [want, got]
 		log.append(res["message"])
 		_rm_tree(cache)
@@ -340,6 +360,7 @@ static func run(transport, cfg: Dictionary) -> Dictionary:
 	log.append("SHA-256 gecontroleerd: %s" % got)
 	var new_exe := extract_exe(archive, cache.path_join("new"), exe_path.get_file())
 	if new_exe == "":
+		res["code"] = "extract"
 		res["message"] = "uitvoerbaar bestand niet gevonden in %s" % pick["name"]
 		log.append(res["message"])
 		_rm_tree(cache)
@@ -347,10 +368,23 @@ static func run(transport, cfg: Dictionary) -> Dictionary:
 	var rep := replace_exe(new_exe, exe_path)
 	_rm_tree(cache)
 	if not rep["ok"]:
+		res["code"] = "replace"
 		res["message"] = rep["error"]
 		log.append(res["message"])
 		return res
 	res["state"] = "installed"
 	res["message"] = "update naar v%s geinstalleerd; herstart om te gebruiken" % pick["version"]
 	log.append(res["message"])
+	return res
+
+## check + install in een keer (automatische update bij het starten). Blokkeert (bedoeld voor een thread).
+## cfg: {api_url, current_version, platform, cache_dir, exe_path}
+## -> {state: "uptodate"|"installed"|"offline"|"error"|"unsupported", code, version, message, log: Array}
+static func run(transport, cfg: Dictionary) -> Dictionary:
+	var c := check(transport, cfg)
+	if c["state"] != "available":
+		c.erase("pick")
+		return c
+	var res := install(transport, cfg, c["pick"])
+	res["log"] = c["log"] + res["log"]
 	return res
