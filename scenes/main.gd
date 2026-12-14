@@ -13,6 +13,8 @@ const AvatarScreen = preload("res://scenes/avatar_screen.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Audio = preload("res://game/audio.gd")
+const MenuBackdrop = preload("res://game/menu_backdrop.gd")
+const Fade = preload("res://game/fade.gd")
 
 const STACKS := [500, 1000, 2000, 5000, 10000]
 const TEMPO_NAMES := ["Snel", "Normaal", "Rustig"]
@@ -56,6 +58,7 @@ func _ready() -> void:
 		get_tree().change_scene_to_file.call_deferred("res://scenes/table.tscn")
 		return
 	theme = UiTheme.make()
+	Fade.fade_in(get_tree(), 0.8)
 	_build_background()
 	_build_menu()
 	_build_setup()
@@ -79,10 +82,23 @@ func _ready() -> void:
 	if Session.screenshot_path != "" and Session.autoplay == 0:
 		_menu_screenshot.call_deferred()
 
+## Achtergrond: het jachtdek bij zonsondergang met een trage filmische camera (3D), met daaroverheen een
+## donker vignet zodat het menu leesbaar blijft. Zonder 3D (headless) het oude bordeauxverloop.
 func _build_background() -> void:
+	var use_3d := DisplayServer.get_name() != "headless" and Session.view_mode != "flat"
+	if use_3d:
+		$Background.visible = false
+		var bd := MenuBackdrop.new()
+		bd.name = "MenuBackdrop"
+		add_child(bd)
 	var grad := Gradient.new()
-	grad.set_color(0, Color(0.20, 0.05, 0.08))
-	grad.set_color(1, Color(0.02, 0.015, 0.02))
+	if use_3d:
+		grad.set_color(0, Color(0.03, 0.012, 0.018, 0.16))
+		grad.add_point(0.55, Color(0.03, 0.012, 0.018, 0.45))
+		grad.set_color(grad.get_point_count() - 1, Color(0.015, 0.006, 0.01, 0.92))
+	else:
+		grad.set_color(0, Color(0.20, 0.05, 0.08))
+		grad.set_color(1, Color(0.02, 0.015, 0.02))
 	var gt := GradientTexture2D.new()
 	gt.gradient = grad
 	gt.fill = GradientTexture2D.FILL_RADIAL
@@ -109,7 +125,7 @@ func _column() -> VBoxContainer:
 	return v
 
 func _title(parent: Control, text: String, size := 84) -> void:
-	var t := UiTheme.label(text, size, UiTheme.GOLD)
+	var t := UiTheme.heading(text, size, UiTheme.GOLD)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(t)
 
@@ -148,7 +164,11 @@ func _show(box: Control) -> void:
 func _build_menu() -> void:
 	_menu_box = _column()
 	_logo(_menu_box)
-	var sub := UiTheme.label("Poker met speelgeld, geen echt geld", 20, UiTheme.GOLD_DIM)
+	var sub := UiTheme.label("Poker met speelgeld, geen echt geld", 20, UiTheme.CREAM)
+	sub.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	sub.add_theme_constant_override("shadow_offset_y", 2)
+	sub.add_theme_constant_override("shadow_outline_size", 6)
+	sub.modulate.a = 0.82
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_menu_box.add_child(sub)
 	var gap := Control.new()
@@ -173,7 +193,7 @@ func _open_avatar(m: int) -> void:
 func _row(parent: Control, caption: String, cap_w := 300) -> HBoxContainer:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 16)
-	var l := UiTheme.label(caption, 22)
+	var l := UiTheme.label(caption, 20)
 	l.custom_minimum_size.x = cap_w
 	h.add_child(l)
 	parent.add_child(h)
@@ -236,21 +256,22 @@ func _build_setup() -> void:
 func _start_game() -> void:
 	Session.num_bots = int(_bots_slider.value)
 	Session.start_stack = STACKS[_stack_option.selected]
-	get_tree().change_scene_to_file("res://scenes/table.tscn")
+	var tree := get_tree()
+	Fade.out_then(tree, func(): tree.change_scene_to_file("res://scenes/table.tscn"))
 
 func _build_settings() -> void:
 	_settings_box = _column()
-	_title(_settings_box, "Instellingen", 56)
+	_title(_settings_box, "Instellingen", 46)
 	var panel := PanelContainer.new()
 	_settings_box.add_child(panel)
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 44)
 	panel.add_child(cols)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 5)
 	cols.add_child(v)
 	var v2 := VBoxContainer.new()
-	v2.add_theme_constant_override("separation", 12)
+	v2.add_theme_constant_override("separation", 5)
 	cols.add_child(v2)
 	v.add_child(UiTheme.label("Beeld en geluid", 18, UiTheme.GOLD_DIM))
 	_option(v, "Venstermodus", ["Venster", "Randloos venster", "Volledig scherm"], Settings.window_mode, func(i): Settings.window_mode = i)
@@ -269,10 +290,6 @@ func _build_settings() -> void:
 		Settings.sfx_volume = x
 		Audio.play("chip_stack", -4.0))
 	_volume(v, "Omgeving (zee, wind)", Settings.amb_volume, func(x): Settings.amb_volume = x)
-	v.add_child(UiTheme.label("Spel", 18, UiTheme.GOLD_DIM))
-	_check(v, "Snelle animaties", Settings.fast_anim, func(on): Settings.fast_anim = on)
-	_check(v, "Camera reageert op all-in", Settings.camera_shake, func(on): Settings.camera_shake = on)
-	_check(v, "Eigen kaarten ook in de HUD", Settings.card_preview, func(on): Settings.card_preview = on)
 	v2.add_child(UiTheme.label("Locatie en camera", 18, UiTheme.GOLD_DIM))
 	_option(v2, "Grafische kwaliteit", Settings.QUALITY_NAMES, Settings.quality_index, func(i): Settings.quality_index = i)
 	_option(v2, "Tijdsverloop (zon)", Settings.TIME_MODE_NAMES, Settings.time_mode, func(i): Settings.time_mode = i)
@@ -280,6 +297,10 @@ func _build_settings() -> void:
 	_check(v2, "Schip schommelt", Settings.ship_sway, func(on): Settings.ship_sway = on)
 	_check(v2, "Filmische camerashots", Settings.cinematic, func(on): Settings.cinematic = on)
 	_check(v2, "Camera ademt (subtiel)", Settings.breathing, func(on): Settings.breathing = on)
+	v2.add_child(UiTheme.label("Spel", 18, UiTheme.GOLD_DIM))
+	_check(v2, "Snelle animaties", Settings.fast_anim, func(on): Settings.fast_anim = on)
+	_check(v2, "Camera reageert op all-in", Settings.camera_shake, func(on): Settings.camera_shake = on)
+	_check(v2, "Eigen kaarten ook in de HUD", Settings.card_preview, func(on): Settings.card_preview = on)
 	v2.add_child(UiTheme.label("Updates", 18, UiTheme.GOLD_DIM))
 	_check(v2, "Updates uitstellen", Settings.defer_updates, func(on): Settings.defer_updates = on)
 	var hint := UiTheme.label("Schommelen en ademen uitzetten helpt tegen bewegingsziekte.", 14, UiTheme.GOLD_DIM)
@@ -320,6 +341,7 @@ func _check(parent: Control, caption: String, value: bool, on_change: Callable) 
 func _option(parent: Control, caption: String, items: Array, selected: int, on_change: Callable) -> void:
 	var r := _row(parent, caption, SET_CAP_W)
 	var o := OptionButton.new()
+	o.add_theme_font_size_override("font_size", 18)
 	for it in items:
 		o.add_item(it)
 	o.select(selected)

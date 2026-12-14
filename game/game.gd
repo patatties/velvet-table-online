@@ -10,6 +10,7 @@ const GameLog = preload("res://game/game_log.gd")
 const NetTableController = preload("res://game/net_table_controller.gd")
 const NetSession = preload("res://net/net_session.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
+const Fade = preload("res://game/fade.gd")
 
 var ctrl
 var view
@@ -36,6 +37,7 @@ func _ready() -> void:
 	add_child(hud)
 	hud.view = view
 	hud.setup(ctrl)
+	Fade.fade_in(get_tree(), 1.1)
 	hud.menu_requested.connect(_to_menu)
 	hud.restart_requested.connect(func(): get_tree().reload_current_scene())
 	hud.camera_requested.connect(view.toggle_camera)
@@ -109,7 +111,8 @@ func _make_net_controller(net) -> void:
 func _to_menu() -> void:
 	if NetSession.current != null:
 		NetSession.current.shutdown()
-	get_tree().change_scene_to_file("res://scenes/main.tscn")
+	var tree := get_tree()
+	Fade.out_then(tree, func(): tree.change_scene_to_file("res://scenes/main.tscn"), 0.4)
 
 func _on_max_time() -> void:
 	GameLog.error("maximale testtijd bereikt; afgebroken")

@@ -130,6 +130,52 @@ func setup(controller) -> void:
 	for i in seats.size():
 		_refresh_seat(i)
 
+## Decor voor het hoofdmenu: jacht, tafel, lege stoelen, een paar fiches en kaarten. Geen spel, geen personages.
+func build_backdrop(quality: int) -> void:
+	yacht = Yacht.new()
+	yacht.name = "Yacht"
+	add_child(yacht)
+	yacht.build()
+	ship = yacht.ship
+	yacht.sway_on = Settings.ship_sway and not Session.no_sway
+	yacht.tod_rate = 0.0
+	CardArt.ensure(self)
+	_build_table()
+	var cm := _chair_mats()
+	for k in SLOT_COUNT:
+		var theta := TAU * k / SLOT_COUNT
+		var out := _seat_pos(1.0, theta, 0.0).normalized()
+		var root := Node3D.new()
+		root.position = _seat_pos(1.30, theta, 0.0)
+		root.rotation.y = atan2(out.x, out.z) + randf_range(-0.12, 0.12)
+		ship.add_child(root)
+		_build_chair(root, cm[0], cm[1])
+		var right := Vector3(out.z, 0, -out.x)
+		var st := ChipStack.new(false)
+		st.position = _seat_pos(0.8, theta) + right * 0.42
+		ship.add_child(st)
+		st.set_amount([1840, 965, 2310, 1200, 655, 3075][k])
+	# een pot en een open flop
+	var pot := ChipStack.new(false)
+	pot.position = POT_POS
+	ship.add_child(pot)
+	pot.set_amount(1450)
+	var flop := [51, 38, 25, 11]
+	for k in flop.size():
+		var c := CardNode.new()
+		c.set_card(flop[k])
+		c.position = Vector3((k - 2) * 0.2, TOP_Y + 0.002, BOARD_Z)
+		c.rotation.y = randf_range(-0.04, 0.04)
+		ship.add_child(c)
+	dealer_button = Node3D.new()
+	_build_camera()
+	ambience = Ambience.new()
+	ambience.name = "Ambience"
+	yacht.world.add_child(ambience)
+	ambience.setup(yacht)
+	Graphics.apply(quality, yacht, get_viewport())
+	set_process(false)
+
 func is_bot_seat(i: int) -> bool:
 	if ctrl.get("is_network") == true:
 		return i < ctrl.table.kinds.size() and ctrl.table.kinds[i] == "bot"
@@ -231,6 +277,22 @@ func _build_table() -> void:
 func _seat_pos(f: float, theta: float, y := TOP_Y) -> Vector3:
 	return Vector3(A * f * sin(theta), y, B * f * cos(theta))
 
+## Stoel: gestoffeerde zitting en rug (leer met naden), messing voet.
+func _build_chair(root: Node3D, chair_mat: Material, post_mat: Material) -> void:
+	_add_mesh(MeshUtil.rounded_box(Vector3(0.6, 0.11, 0.58), 0.04, 5), chair_mat, Vector3(0, 0.445, 0.08), Vector3.ONE, root)
+	var back := _add_mesh(MeshUtil.rounded_box(Vector3(0.58, 0.66, 0.11), 0.05, 5), chair_mat, Vector3(0, 0.83, 0.36), Vector3.ONE, root)
+	back.rotation_degrees.x = 7.0
+	_add_mesh(_cyl(0.035, 0.4), post_mat, Vector3(0, 0.2, 0.08), Vector3.ONE, root)
+	_add_mesh(MeshUtil.lathe(PackedVector2Array([Vector2(0, 0), Vector2(0.28, 0), Vector2(0.28, 0.012), Vector2(0.28, 0.012), Vector2(0.06, 0.04), Vector2(0.06, 0.04), Vector2(0, 0.04)]), 32), Mats.brass(), Vector3(0, 0.0, 0.08), Vector3.ONE, root)
+	for sx in [-1.0, 1.0]:
+		_add_mesh(MeshUtil.rounded_box(Vector3(0.07, 0.05, 0.5), 0.02, 3), chair_mat, Vector3(sx * 0.32, 0.665, 0.1), Vector3.ONE, root)
+
+func _chair_mats() -> Array:
+	var chair_mat := Mats.leather(Color(0.17, 0.045, 0.06), true, false)
+	chair_mat.set_shader_parameter("stitch_v", Vector2(0.12, 0.88))
+	chair_mat.set_shader_parameter("stitch_density", 14.0)
+	return [chair_mat, _mat(Color(0.05, 0.04, 0.04), 0.35, 0.7)]
+
 func _build_seats() -> void:
 	builder = AvatarBuilder.new()
 	var n: int = ctrl.table.seats.size()
@@ -257,14 +319,7 @@ func _build_seats() -> void:
 		root.rotation.y = yaw
 		ship.add_child(root)
 		d["root"] = root
-		# stoel: gestoffeerde zitting en rug (leer met naden), messing voet
-		_add_mesh(MeshUtil.rounded_box(Vector3(0.6, 0.11, 0.58), 0.04, 5), chair_mat, Vector3(0, 0.445, 0.08), Vector3.ONE, root)
-		var back := _add_mesh(MeshUtil.rounded_box(Vector3(0.58, 0.66, 0.11), 0.05, 5), chair_mat, Vector3(0, 0.83, 0.36), Vector3.ONE, root)
-		back.rotation_degrees.x = 7.0
-		_add_mesh(_cyl(0.035, 0.4), post_mat, Vector3(0, 0.2, 0.08), Vector3.ONE, root)
-		_add_mesh(MeshUtil.lathe(PackedVector2Array([Vector2(0, 0), Vector2(0.28, 0), Vector2(0.28, 0.012), Vector2(0.28, 0.012), Vector2(0.06, 0.04), Vector2(0.06, 0.04), Vector2(0, 0.04)]), 32), Mats.brass(), Vector3(0, 0.0, 0.08), Vector3.ONE, root)
-		for sx in [-1.0, 1.0]:
-			_add_mesh(MeshUtil.rounded_box(Vector3(0.07, 0.05, 0.5), 0.02, 3), chair_mat, Vector3(sx * 0.32, 0.665, 0.1), Vector3.ONE, root)
+		_build_chair(root, chair_mat, post_mat)
 		# speler: personage (AvatarBuilder) met eigen leven (AvatarActor)
 		var actor := AvatarActor.new()
 		actor.name = "Actor"

@@ -2,6 +2,7 @@ extends Control
 ## "Speel op LAN": naam, Tafel hosten / Tafels zoeken / Verbinden met IP, en de wachtkamer.
 ## Zelfde stijl als het hoofdmenu. Gaat naar de tafelscene zodra de host het spel start.
 
+const Fade = preload("res://game/fade.gd")
 const UiTheme = preload("res://game/ui_theme.gd")
 const Settings = preload("res://game/settings.gd")
 const Session = preload("res://game/session.gd")
@@ -398,6 +399,7 @@ func _process(_dt: float) -> void:
 	if net != null and _lobby_box.visible and not _switching:
 		if net.client.started:
 			_switching = true
-			get_tree().change_scene_to_file("res://scenes/table.tscn")
+			var tree := get_tree()
+			Fade.out_then(tree, func(): tree.change_scene_to_file("res://scenes/table.tscn"))
 		elif net.client.status == "closed":
 			_refresh_lobby()
