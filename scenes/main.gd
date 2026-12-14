@@ -39,7 +39,9 @@ func _ready() -> void:
 	_build_menu()
 	_build_setup()
 	_build_settings()
-	_show(_menu_box)
+	_show(_settings_box if Session.view_mode == "settings" else _menu_box)
+	if Session.screenshot_path != "" and Session.autoplay == 0:
+		_menu_screenshot.call_deferred()
 
 func _build_background() -> void:
 	var grad := Gradient.new()
@@ -104,11 +106,11 @@ func _build_menu() -> void:
 		if c is Button:
 			c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 
-func _row(parent: Control, caption: String) -> HBoxContainer:
+func _row(parent: Control, caption: String, cap_w := 300) -> HBoxContainer:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 16)
 	var l := UiTheme.label(caption, 22)
-	l.custom_minimum_size.x = 300
+	l.custom_minimum_size.x = cap_w
 	h.add_child(l)
 	parent.add_child(h)
 	return h
@@ -177,9 +179,16 @@ func _build_settings() -> void:
 	_title(_settings_box, "Instellingen", 56)
 	var panel := PanelContainer.new()
 	_settings_box.add_child(panel)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 44)
+	panel.add_child(cols)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 14)
-	panel.add_child(v)
+	v.add_theme_constant_override("separation", 12)
+	cols.add_child(v)
+	var v2 := VBoxContainer.new()
+	v2.add_theme_constant_override("separation", 12)
+	cols.add_child(v2)
+	v.add_child(UiTheme.label("Beeld en geluid", 18, UiTheme.GOLD_DIM))
 	_option(v, "Venstermodus", ["Venster", "Randloos venster", "Volledig scherm"], Settings.window_mode, func(i): Settings.window_mode = i)
 	var res_names: Array = []
 	for r in Settings.RESOLUTIONS:
@@ -190,18 +199,27 @@ func _build_settings() -> void:
 	for f in Settings.FPS_CAPS:
 		fps_names.append("Ongecapt" if f == 0 else "%d fps" % f)
 	_option(v, "FPS-limiet", fps_names, Settings.fps_cap_index, func(i): Settings.fps_cap_index = i)
-	var rv := _row(v, "Volume")
+	var rv := _row(v, "Volume", SET_CAP_W)
 	var vol := HSlider.new()
 	vol.min_value = 0
 	vol.max_value = 100
 	vol.step = 1
 	vol.value = Settings.volume * 100.0
-	vol.custom_minimum_size = Vector2(260, 28)
+	vol.custom_minimum_size = Vector2(SET_CTRL_W, 28)
 	vol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	vol.value_changed.connect(func(x):
 		Settings.volume = x / 100.0
 		Settings.apply())
 	rv.add_child(vol)
+	v2.add_child(UiTheme.label("Locatie en camera", 18, UiTheme.GOLD_DIM))
+	_option(v2, "Grafische kwaliteit", Settings.QUALITY_NAMES, Settings.quality_index, func(i): Settings.quality_index = i)
+	_option(v2, "Tijdsverloop (zon)", Settings.TIME_MODE_NAMES, Settings.time_mode, func(i): Settings.time_mode = i)
+	_option(v2, "Begintijd", Settings.START_TIME_NAMES, Settings.start_time_index, func(i): Settings.start_time_index = i)
+	_check(v2, "Schip schommelt", Settings.ship_sway, func(on): Settings.ship_sway = on)
+	_check(v2, "Filmische camerashots", Settings.cinematic, func(on): Settings.cinematic = on)
+	_check(v2, "Camera ademt (subtiel)", Settings.breathing, func(on): Settings.breathing = on)
+	var hint := UiTheme.label("Schommelen en ademen uitzetten helpt tegen bewegingsziekte.", 14, UiTheme.GOLD_DIM)
+	v2.add_child(hint)
 	var bx := HBoxContainer.new()
 	bx.alignment = BoxContainer.ALIGNMENT_CENTER
 	_settings_box.add_child(bx)
@@ -209,14 +227,35 @@ func _build_settings() -> void:
 		Settings.save_settings()
 		_show(_menu_box)).custom_minimum_size.x = 260
 
+const SET_CAP_W := 250
+const SET_CTRL_W := 230
+
+func _check(parent: Control, caption: String, value: bool, on_change: Callable) -> void:
+	var r := _row(parent, caption, SET_CAP_W)
+	var c := CheckButton.new()
+	c.button_pressed = value
+	c.focus_mode = Control.FOCUS_NONE
+	c.toggled.connect(func(on): on_change.call(on))
+	r.add_child(c)
+
 func _option(parent: Control, caption: String, items: Array, selected: int, on_change: Callable) -> void:
-	var r := _row(parent, caption)
+	var r := _row(parent, caption, SET_CAP_W)
 	var o := OptionButton.new()
 	for it in items:
 		o.add_item(it)
 	o.select(selected)
-	o.custom_minimum_size.x = 260
+	o.custom_minimum_size.x = SET_CTRL_W
 	o.item_selected.connect(func(i):
 		on_change.call(i)
 		Settings.apply(Session.test_mode))
 	r.add_child(o)
+
+## Testmodus: scherm van het menu opslaan en afsluiten (alleen met --screenshot en zonder autoplay).
+func _menu_screenshot() -> void:
+	await get_tree().create_timer(1.0).timeout
+	await RenderingServer.frame_post_draw
+	if DisplayServer.get_name() != "headless":
+		var img := get_viewport().get_texture().get_image()
+		DirAccess.make_dir_recursive_absolute(Session.screenshot_path.get_base_dir())
+		img.save_png(Session.screenshot_path)
+	get_tree().quit(0)

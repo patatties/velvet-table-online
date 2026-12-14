@@ -1,9 +1,17 @@
 extends Node3D
-## 3D-presentatie van de tafel: ovale pokertafel, 6 stoelen, kaarten, fiches, avatars, camera's en licht.
+## 3D-presentatie van de tafel op het jachtdek: ovale pokertafel, 6 stoelen, kaarten, fiches, avatars, camera's en licht.
 ## Luistert naar de signalen van de TableController en animeert met Tweens.
 
 const CardNode = preload("card_node.gd")
+const CardArt = preload("card_art.gd")
 const ChipStack = preload("chip_stack.gd")
+const Yacht = preload("yacht.gd")
+const Mats = preload("materials.gd")
+const MeshUtil = preload("mesh_util.gd")
+const Graphics = preload("graphics.gd")
+const Settings = preload("settings.gd")
+const Session = preload("session.gd")
+const Cinematic = preload("cinematic.gd")
 
 const A := 2.55          # halve breedte van de tafel (x)
 const B := 1.40          # halve diepte (z)
@@ -13,22 +21,30 @@ const SLOTS_FOR := {1: [0], 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 5], 5: [0, 1, 
 const DECK_POS := Vector3(1.6, TOP_Y + 0.02, 0.0)
 const POT_POS := Vector3(0.0, TOP_Y, -0.38)
 const BOARD_Z := 0.1
-const SEAT_CAM_POS := Vector3(0.0, 2.0, 3.05)
-const SEAT_CAM_TARGET := Vector3(0.0, 0.75, -0.4)
+const SEAT_CAM_POS := Vector3(0.0, 1.86, 3.2)
+const SEAT_CAM_TARGET := Vector3(0.0, 0.86, -0.55)
 const OVERVIEW_POS := Vector3(0.0, 4.1, 3.4)
 const OVERVIEW_TARGET := Vector3(0.0, 0.75, 0.1)
-const AVATAR_COLORS := [Color(0.30, 0.34, 0.52), Color(0.52, 0.28, 0.26), Color(0.26, 0.45, 0.38), Color(0.55, 0.45, 0.24), Color(0.42, 0.28, 0.50), Color(0.30, 0.42, 0.52)]
+const AVATAR_COLORS := [Color(0.16, 0.19, 0.30), Color(0.34, 0.14, 0.14), Color(0.13, 0.27, 0.22), Color(0.30, 0.24, 0.12), Color(0.24, 0.14, 0.30), Color(0.14, 0.22, 0.30)]
+const SKIN_COLORS := [Color(0.78, 0.60, 0.50), Color(0.55, 0.38, 0.28), Color(0.86, 0.70, 0.60), Color(0.42, 0.28, 0.2), Color(0.72, 0.55, 0.42), Color(0.9, 0.75, 0.65)]
 
 var ctrl
 var camera: Camera3D
+var rig: Node3D
+var ship: Node3D
+var yacht
+var cinema
 var overview := false
 var seats: Array = []          # per stoel: Dictionary met nodes en posities
 var board_cards: Array = []
 var pot_stack
 var dealer_button: Node3D
 var _cam_tween: Tween
-var _felt_mat: StandardMaterial3D
 var _turn_seat := -1
+var _t := 0.0
+var _look := Vector2.ZERO
+var _look_target := Vector2.ZERO
+var _looking := false
 
 func spd() -> float:
 	return ctrl.speed if ctrl != null else 1.0
@@ -42,13 +58,26 @@ func _tween() -> Tween:
 
 func setup(controller) -> void:
 	ctrl = controller
-	_build_environment()
+	yacht = Yacht.new()
+	yacht.name = "Yacht"
+	add_child(yacht)
+	yacht.build()
+	ship = yacht.ship
+	yacht.sway_on = Settings.ship_sway and not Session.no_sway
+	yacht.tod_rate = 0.0 if Session.freeze_time else Settings.time_rate()
+	yacht.set_time(Session.time_override if Session.time_override >= 0.0 else Settings.start_time())
+	CardArt.ensure(self)
 	_build_table()
 	_build_seats()
 	_build_camera()
+	Graphics.apply(Session.quality if Session.quality >= 0 else Settings.quality_index, yacht, get_viewport())
+	cinema = Cinematic.new()
+	cinema.name = "Cinematic"
+	add_child(cinema)
+	cinema.setup(self)
 	pot_stack = ChipStack.new(true)
 	pot_stack.position = POT_POS
-	add_child(pot_stack)
+	ship.add_child(pot_stack)
 	ctrl.hand_started.connect(_on_hand_started)
 	ctrl.action_taken.connect(_on_action)
 	ctrl.bets_swept.connect(_on_swept)
@@ -61,90 +90,15 @@ func setup(controller) -> void:
 		_refresh_seat(i)
 
 func _mat(col: Color, rough := 0.6, metal := 0.0) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = col
-	m.roughness = rough
-	m.metallic = metal
-	return m
+	return Mats.std(col, rough, metal)
 
-func _build_environment() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.015, 0.012, 0.014)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.32, 0.26, 0.22)
-	env.ambient_light_energy = 0.55
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.05
-	env.glow_enabled = true
-	env.glow_intensity = 0.7
-	env.glow_bloom = 0.08
-	env.glow_hdr_threshold = 1.6
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.05, 0.035, 0.03)
-	env.fog_density = 0.012
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-	# warme spot boven de tafel
-	var spot := SpotLight3D.new()
-	spot.position = Vector3(0, 3.7, 0.3)
-	spot.rotation_degrees = Vector3(-90, 0, 0)
-	spot.light_color = Color(1.0, 0.82, 0.6)
-	spot.light_energy = 6.5
-	spot.spot_range = 7.0
-	spot.spot_angle = 62.0
-	spot.spot_attenuation = 0.7
-	spot.shadow_enabled = true
-	add_child(spot)
-	# zachte vullamp zodat de avatars niet zwart zijn
-	var fill := OmniLight3D.new()
-	fill.position = Vector3(0, 2.6, 2.8)
-	fill.light_color = Color(0.75, 0.62, 0.55)
-	fill.light_energy = 0.9
-	fill.omni_range = 7.0
-	add_child(fill)
-	# vloer
-	var floor_mi := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(24, 24)
-	floor_mi.mesh = pm
-	floor_mi.material_override = _mat(Color(0.12, 0.05, 0.06), 0.9)
-	add_child(floor_mi)
-
-func _oval_tube(a: float, b: float, r: float, y: float, segs := 120, sides := 14) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in segs + 1:
-		var t := TAU * i / segs
-		var c := Vector3(a * sin(t), y, b * cos(t))
-		var out := Vector3(b * sin(t), 0, a * cos(t)).normalized()
-		for j in sides + 1:
-			var phi := TAU * j / sides
-			var n := out * cos(phi) + Vector3.UP * sin(phi)
-			st.set_normal(n)
-			st.set_uv(Vector2(float(i) / segs * 10.0, float(j) / sides))
-			st.add_vertex(c + n * r)
-	for i in segs:
-		for j in sides:
-			var p := i * (sides + 1) + j
-			var q := (i + 1) * (sides + 1) + j
-			st.add_index(p)
-			st.add_index(p + 1)
-			st.add_index(q)
-			st.add_index(p + 1)
-			st.add_index(q + 1)
-			st.add_index(q)
-	return st.commit()
-
-func _add_mesh(mesh: Mesh, mat: Material, pos := Vector3.ZERO, scl := Vector3.ONE) -> MeshInstance3D:
+func _add_mesh(mesh: Mesh, mat: Material, pos := Vector3.ZERO, scl := Vector3.ONE, parent: Node = null) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = mat
 	mi.position = pos
 	mi.scale = scl
-	add_child(mi)
+	(parent if parent != null else ship).add_child(mi)
 	return mi
 
 func _cyl(radius: float, height: float) -> CylinderMesh:
@@ -157,55 +111,46 @@ func _cyl(radius: float, height: float) -> CylinderMesh:
 	return c
 
 func _build_table() -> void:
-	var wood := _mat(Color(0.13, 0.065, 0.04), 0.45)
-	var leather := _mat(Color(0.075, 0.035, 0.03), 0.55)
-	leather.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var brass := _mat(Color(0.86, 0.66, 0.3), 0.28, 1.0)
-	brass.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_felt_mat = _mat(Color(0.02, 0.17, 0.09), 1.0)
-	_felt_mat.rim_enabled = true
-	_felt_mat.rim = 0.35
-	_felt_mat.rim_tint = 0.6
-	var noise := FastNoiseLite.new()
-	noise.frequency = 0.9
-	var nt := NoiseTexture2D.new()
-	nt.noise = noise
-	nt.as_normal_map = true
-	nt.seamless = true
-	nt.width = 256
-	nt.height = 256
-	_felt_mat.normal_enabled = true
-	_felt_mat.normal_texture = nt
-	_felt_mat.normal_scale = 0.35
-	_felt_mat.uv1_triplanar = true
-	_felt_mat.uv1_scale = Vector3(2.5, 2.5, 2.5)
-	# houten zijkant en voet
+	var wood := Mats.wood(Color(0.06, 0.025, 0.015), Color(0.20, 0.09, 0.045), 0, 50.0, 2.5)
+	var wood_v := Mats.wood(Color(0.06, 0.025, 0.015), Color(0.20, 0.09, 0.045), 1, 45.0, 3.0)
+	wood_v.set_shader_parameter("clearcoat_amount", 0.5)
+	wood_v.set_shader_parameter("roughness_base", 0.5)
+	var leather := Mats.leather(Color(0.085, 0.04, 0.032), true)
+	var brass := Mats.brass()
+	var felt := Mats.felt()
+	# houten zijkant (gelakt) en sierlijke voet
 	_add_mesh(_cyl(1.0, 0.1), wood, Vector3(0, 0.82, 0), Vector3(A + 0.1, 1, B + 0.1))
-	_add_mesh(_cyl(0.45, 0.78), wood, Vector3(0, 0.45, 0))
-	_add_mesh(_cyl(1.0, 0.04), wood, Vector3(0, 0.02, 0), Vector3(1.2, 1, 0.8))
+	var ped := PackedVector2Array([
+		Vector2(0.0, 0.0), Vector2(0.62, 0.0), Vector2(0.62, 0.015), Vector2(0.58, 0.05), Vector2(0.58, 0.05), Vector2(0.30, 0.10),
+		Vector2(0.30, 0.10), Vector2(0.22, 0.22), Vector2(0.22, 0.22), Vector2(0.19, 0.5), Vector2(0.19, 0.5), Vector2(0.25, 0.7),
+		Vector2(0.25, 0.7), Vector2(0.45, 0.78), Vector2(0.45, 0.78), Vector2(0.45, 0.82), Vector2(0.0, 0.82)])
+	_add_mesh(MeshUtil.lathe(ped, 64), wood_v, Vector3(0, 0.0, 0))
+	_add_mesh(MeshUtil.lathe(PackedVector2Array([Vector2(0.2, 0.0), Vector2(0.2, 0.0), Vector2(0.235, 0.0), Vector2(0.235, 0.04), Vector2(0.2, 0.04)]), 48), brass, Vector3(0, 0.34, 0))
+	_add_mesh(_cyl(1.0, 0.02), brass, Vector3(0, 0.012, 0), Vector3(0.64, 1, 0.64))
 	# vilt
-	_add_mesh(_cyl(1.0, 0.04), _felt_mat, Vector3(0, 0.88, 0), Vector3(A - 0.09, 1, B - 0.09))
-	# leren rand + messing
-	_add_mesh(_oval_tube(A, B, 0.1, 0.9), leather)
-	_add_mesh(_oval_tube(A - 0.1, B - 0.1, 0.014, 0.904), brass)
-	_add_mesh(_oval_tube(A + 0.095, B + 0.095, 0.012, 0.87), brass)
+	_add_mesh(_cyl(1.0, 0.04), felt, Vector3(0, 0.88, 0), Vector3(A - 0.09, 1, B - 0.09))
+	# leren rand met stiknaden + messing biezen
+	_add_mesh(MeshUtil.oval_tube(A, B, 0.1, 0.9, 200, 20, 10.0, 0.85), leather)
+	_add_mesh(MeshUtil.oval_tube(A - 0.1, B - 0.1, 0.014, 0.904, 200, 10), brass)
+	_add_mesh(MeshUtil.oval_tube(A + 0.095, B + 0.095, 0.012, 0.87, 200, 10), brass)
 	# gouden wedlijn op het vilt
 	var line := _mat(Color(0.8, 0.62, 0.25), 0.4, 0.8)
 	line.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_add_mesh(_oval_tube(A * 0.62, B * 0.6, 0.0035, TOP_Y + 0.001, 120, 5), line)
+	_add_mesh(MeshUtil.oval_tube(A * 0.62, B * 0.6, 0.0035, TOP_Y + 0.001, 160, 5), line)
 	# logo op het vilt
 	var logo := Label3D.new()
 	logo.text = "VELVET TABLE"
+	logo.font = Mats.serif_bold()
 	logo.font_size = 96
-	logo.pixel_size = 0.0035
-	logo.modulate = Color(0.55, 0.42, 0.17)
+	logo.pixel_size = 0.0034
+	logo.modulate = Color(0.62, 0.48, 0.2)
 	logo.outline_size = 0
 	logo.rotation_degrees = Vector3(-90, 0, 0)
 	logo.position = Vector3(0, TOP_Y + 0.002, -0.78)
 	logo.shaded = true
-	add_child(logo)
+	ship.add_child(logo)
 	# dealerstapel
-	var deck := _add_mesh(BoxMesh.new(), _mat(Color(0.5, 0.07, 0.13), 0.5), DECK_POS - Vector3(0, 0.005, 0), Vector3(0.1, 0.03, 0.14))
+	var deck := _add_mesh(MeshUtil.rounded_box(Vector3(0.1, 0.03, 0.14), 0.004, 2), _mat(Color(0.45, 0.05, 0.1), 0.45), DECK_POS - Vector3(0, 0.005, 0))
 	deck.name = "Deck"
 
 func _seat_pos(f: float, theta: float, y := TOP_Y) -> Vector3:
@@ -214,7 +159,10 @@ func _seat_pos(f: float, theta: float, y := TOP_Y) -> Vector3:
 func _build_seats() -> void:
 	var n: int = ctrl.table.seats.size()
 	var slots: Array = SLOTS_FOR[clampi(n, 1, 6)]
-	var chair_mat := _mat(Color(0.20, 0.05, 0.08), 0.5)
+	var chair_mat := Mats.leather(Color(0.17, 0.045, 0.06), true, false)
+	chair_mat.set_shader_parameter("stitch_v", Vector2(0.12, 0.88))
+	chair_mat.set_shader_parameter("stitch_density", 14.0)
+	var post_mat := _mat(Color(0.05, 0.04, 0.04), 0.35, 0.7)
 	for i in n:
 		var theta: float = TAU * slots[i] / SLOT_COUNT
 		var out := _seat_pos(1.0, theta, 0.0).normalized()
@@ -228,71 +176,63 @@ func _build_seats() -> void:
 		d["stack_pos"] = _seat_pos(0.66, theta) + right * 0.42
 		d["bet_pos"] = _seat_pos(0.52, theta) - right * 0.12
 		d["button_pos"] = _seat_pos(0.58, theta) - right * 0.5
-		# stoel + avatar
 		var root := Node3D.new()
 		root.position = _seat_pos(1.36, theta, 0.0)
 		root.rotation.y = yaw
-		add_child(root)
+		ship.add_child(root)
 		d["root"] = root
-		var seat_box := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.55, 0.07, 0.55)
-		seat_box.mesh = bm
-		seat_box.material_override = chair_mat
-		seat_box.position = Vector3(0, 0.5, 0.08)
-		root.add_child(seat_box)
-		var back := MeshInstance3D.new()
-		var bm2 := BoxMesh.new()
-		bm2.size = Vector3(0.55, 0.62, 0.07)
-		back.mesh = bm2
-		back.material_override = chair_mat
-		back.position = Vector3(0, 0.82, 0.36)
-		root.add_child(back)
-		var post := MeshInstance3D.new()
-		post.mesh = _cyl(0.05, 0.5)
-		post.material_override = _mat(Color(0.05, 0.04, 0.04), 0.4, 0.6)
-		post.position = Vector3(0, 0.25, 0.08)
-		root.add_child(post)
+		# stoel: gestoffeerde zitting en rug (leer met naden), messing voet
+		_add_mesh(MeshUtil.rounded_box(Vector3(0.6, 0.11, 0.58), 0.04, 5), chair_mat, Vector3(0, 0.5, 0.08), Vector3.ONE, root)
+		var back := _add_mesh(MeshUtil.rounded_box(Vector3(0.58, 0.66, 0.11), 0.05, 5), chair_mat, Vector3(0, 0.88, 0.36), Vector3.ONE, root)
+		back.rotation_degrees.x = 7.0
+		_add_mesh(_cyl(0.035, 0.45), post_mat, Vector3(0, 0.25, 0.08), Vector3.ONE, root)
+		_add_mesh(MeshUtil.lathe(PackedVector2Array([Vector2(0, 0), Vector2(0.28, 0), Vector2(0.28, 0.012), Vector2(0.28, 0.012), Vector2(0.06, 0.04), Vector2(0.06, 0.04), Vector2(0, 0.04)]), 32), Mats.brass(), Vector3(0, 0.0, 0.08), Vector3.ONE, root)
+		for sx in [-1.0, 1.0]:
+			_add_mesh(MeshUtil.rounded_box(Vector3(0.07, 0.05, 0.5), 0.02, 3), chair_mat, Vector3(sx * 0.32, 0.72, 0.1), Vector3.ONE, root)
+		# speler: jasje met schouders, hoofd en armen op de rand van de tafel
 		var avatar := Node3D.new()
 		root.add_child(avatar)
-		var body_mat := _mat(AVATAR_COLORS[slots[i] % AVATAR_COLORS.size()], 0.7)
-		var body := MeshInstance3D.new()
-		var cap := CapsuleMesh.new()
-		cap.radius = 0.2
-		cap.height = 0.95
-		body.mesh = cap
-		body.material_override = body_mat
-		body.position = Vector3(0, 0.95, 0.0)
-		avatar.add_child(body)
-		var head := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.125
-		sm.height = 0.25
-		head.mesh = sm
-		head.material_override = _mat(Color(0.78, 0.62, 0.52), 0.6)
-		head.position = Vector3(0, 1.5, -0.01)
-		avatar.add_child(head)
+		var cloth := Mats.std(AVATAR_COLORS[slots[i] % AVATAR_COLORS.size()], 0.75)
+		cloth.rim_enabled = true
+		cloth.rim = 0.2
+		cloth.rim_tint = 0.5
+		var skin := _mat(SKIN_COLORS[slots[i] % SKIN_COLORS.size()], 0.55)
+		var tp := PackedVector2Array([Vector2(0.0, 0.55), Vector2(0.20, 0.56), Vector2(0.23, 0.80), Vector2(0.215, 1.05), Vector2(0.235, 1.26),
+			Vector2(0.20, 1.38), Vector2(0.09, 1.43), Vector2(0.06, 1.47), Vector2(0.0, 1.47)])
+		_add_mesh(MeshUtil.lathe(tp, 32), cloth, Vector3(0, 0, 0.02), Vector3(1.0, 1.0, 0.72), avatar)
+		var head := _add_mesh(_sphere(0.115, 1.12), skin, Vector3(0, 1.6, -0.01), Vector3.ONE, avatar)
+		head.rotation_degrees.x = 6
+		var hair := _add_mesh(_sphere(0.122, 1.0), Mats.std(Color(0.08, 0.05, 0.04).lerp(Color(0.3, 0.2, 0.1), (i % 3) * 0.3), 0.6), Vector3(0, 1.64, 0.015), Vector3(1.0, 0.85, 1.0), avatar)
+		hair.rotation_degrees.x = -8
+		for sx in [-1.0, 1.0]:
+			var sh := Vector3(sx * 0.25, 1.28, 0.0)
+			var hand := Vector3(sx * 0.19, 0.99, -0.56)
+			var arm := _add_mesh(_capsule(0.055, 0.7), cloth, (sh + hand) * 0.5, Vector3.ONE, avatar)
+			arm.transform.basis = Basis.looking_at(hand - sh, Vector3.UP) * Basis(Vector3.RIGHT, -PI * 0.5)
+			_add_mesh(_sphere(0.05, 1.0), skin, hand, Vector3.ONE, avatar)
 		d["avatar"] = avatar
-		d["body_mat"] = body_mat
+		d["body_mat"] = cloth
 		# naam + stack
 		var lbl := Label3D.new()
 		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		lbl.no_depth_test = true
+		lbl.font = Mats.serif_bold()
 		lbl.pixel_size = 0.0034
 		lbl.font_size = 40
-		lbl.outline_size = 12
+		lbl.outline_size = 8
+		lbl.outline_modulate = Color(0.02, 0.01, 0.01, 0.85)
 		lbl.modulate = Color(0.95, 0.9, 0.78)
-		lbl.position = Vector3(0, 1.85, 0)
+		lbl.position = Vector3(0, 1.95, 0)
 		root.add_child(lbl)
 		d["label"] = lbl
 		# fiches
 		var st := ChipStack.new(false)
 		st.position = d["stack_pos"]
-		add_child(st)
+		ship.add_child(st)
 		d["stack"] = st
 		var bt := ChipStack.new(true)
 		bt.position = d["bet_pos"]
-		add_child(bt)
+		ship.add_child(bt)
 		d["bet"] = bt
 		d["cards"] = []
 		d["action"] = ""
@@ -301,11 +241,12 @@ func _build_seats() -> void:
 	# dealer button
 	dealer_button = Node3D.new()
 	var puck := MeshInstance3D.new()
-	puck.mesh = _cyl(0.04, 0.012)
-	puck.material_override = _mat(Color(0.95, 0.93, 0.85), 0.35)
+	puck.mesh = MeshUtil.lathe(PackedVector2Array([Vector2(0.0, -0.006), Vector2(0.04, -0.006), Vector2(0.04, 0.002), Vector2(0.036, 0.006), Vector2(0, 0.006)]), 32)
+	puck.material_override = _mat(Color(0.95, 0.93, 0.85), 0.3)
 	dealer_button.add_child(puck)
 	var dl := Label3D.new()
 	dl.text = "D"
+	dl.font = Mats.serif_bold()
 	dl.font_size = 64
 	dl.pixel_size = 0.0009
 	dl.modulate = Color(0.1, 0.05, 0.05)
@@ -315,27 +256,59 @@ func _build_seats() -> void:
 	dealer_button.add_child(dl)
 	dealer_button.position = seats[0]["button_pos"] + Vector3(0, 0.006, 0)
 	dealer_button.visible = false
-	add_child(dealer_button)
+	ship.add_child(dealer_button)
+
+func _sphere(r: float, yscale: float) -> SphereMesh:
+	var s := SphereMesh.new()
+	s.radius = r
+	s.height = r * 2.0 * yscale
+	s.radial_segments = 32
+	s.rings = 16
+	return s
+
+func _capsule(r: float, h: float) -> CapsuleMesh:
+	var c := CapsuleMesh.new()
+	c.radius = r
+	c.height = h
+	c.radial_segments = 16
+	c.rings = 6
+	return c
+
+# ------------------------------------------------------------------ camera's
 
 func _build_camera() -> void:
+	rig = Node3D.new()
+	rig.name = "CameraRig"
+	ship.add_child(rig)
 	camera = Camera3D.new()
 	camera.fov = 58.0
 	camera.near = 0.05
-	camera.far = 60.0
-	add_child(camera)
-	camera.global_transform = _cam_transform(SEAT_CAM_POS, SEAT_CAM_TARGET)
+	camera.far = 9000.0
+	rig.add_child(camera)
+	rig.transform = _cam_transform(SEAT_CAM_POS, SEAT_CAM_TARGET)
 	camera.current = true
 
 func _cam_transform(pos: Vector3, target: Vector3) -> Transform3D:
 	return Transform3D(Basis.looking_at(target - pos, Vector3.UP), pos)
 
+var debug_pose = null   # Transform3D voor testmodus (--view low)
+
+func base_transform() -> Transform3D:
+	if debug_pose != null:
+		return debug_pose
+	return _cam_transform(OVERVIEW_POS, OVERVIEW_TARGET) if overview else _cam_transform(SEAT_CAM_POS, SEAT_CAM_TARGET)
+
 func toggle_camera() -> void:
+	if cinema != null and cinema.active:
+		cinema.abort(true)
 	overview = not overview
-	var target := _cam_transform(OVERVIEW_POS, OVERVIEW_TARGET) if overview else _cam_transform(SEAT_CAM_POS, SEAT_CAM_TARGET)
+	_look_target = Vector2.ZERO
+	var target := base_transform()
 	if _cam_tween:
 		_cam_tween.kill()
+	var cur := rig.transform
 	_cam_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
-	_cam_tween.tween_property(camera, "global_transform", target, 0.7)
+	_cam_tween.tween_method(func(w: float): rig.transform = cur.interpolate_with(target, w), 0.0, 1.0, 0.7)
 	if overview:
 		_cam_flags(true)
 	else:
@@ -346,10 +319,36 @@ func set_camera(is_overview: bool, instant := false) -> void:
 		return
 	if instant:
 		overview = is_overview
-		camera.global_transform = _cam_transform(OVERVIEW_POS, OVERVIEW_TARGET) if overview else _cam_transform(SEAT_CAM_POS, SEAT_CAM_TARGET)
+		rig.transform = base_transform()
 		_cam_flags(overview)
 	else:
 		toggle_camera()
+
+func show_human_avatar(on: bool) -> void:
+	_cam_flags(on)
+
+func _process(delta: float) -> void:
+	_t += delta
+	if not _looking:
+		_look_target = _look_target.lerp(Vector2.ZERO, 1.0 - exp(-1.3 * delta))
+	_look = _look.lerp(_look_target, 1.0 - exp(-14.0 * delta))
+	var calm := 0.0 if (cinema != null and cinema.active) else 1.0
+	var breathe := 1.0 if (Settings.breathing and not Session.no_sway) else 0.0
+	var amp := calm * breathe * (0.35 if overview else 1.0)
+	var off := Vector3(sin(_t * 0.83) * 0.004, sin(_t * 1.21 + 0.8) * 0.005 + sin(_t * 0.37) * 0.003, sin(_t * 0.61 + 2.0) * 0.004) * amp
+	var rot := Vector3(sin(_t * 0.67 + 1.0) * 0.0013 * amp + _look.y * calm, sin(_t * 0.49) * 0.0017 * amp + _look.x * calm, sin(_t * 0.41) * 0.0009 * amp)
+	camera.transform = Transform3D(Basis.from_euler(rot), off)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if overview or (cinema != null and cinema.active):
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		_looking = event.pressed
+		if not Session.no_input_capture and not Session.test_mode and DisplayServer.get_name() != "headless":
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if event.pressed else Input.MOUSE_MODE_VISIBLE
+	elif event is InputEventMouseMotion and _looking:
+		_look_target.x = clampf(_look_target.x - event.relative.x * 0.0022, -0.62, 0.62)
+		_look_target.y = clampf(_look_target.y - event.relative.y * 0.0022, -0.32, 0.38)
 
 # ------------------------------------------------------------------ labels
 
@@ -389,7 +388,7 @@ func _make_card(c: int) -> Node3D:
 	n.set_card(c)
 	n.position = DECK_POS + Vector3(0, 0.03, 0)
 	n.rotation = Vector3(0, randf_range(-0.5, 0.5), PI)
-	add_child(n)
+	ship.add_child(n)
 	return n
 
 func _on_hand_started(hand) -> void:
@@ -431,7 +430,9 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 		"call": d["action"] = "call %d" % entry["amount"]
 		"bet": d["action"] = "bet %d" % entry["to"]
 		"raise": d["action"] = "raise %d" % entry["to"]
-		"allin": d["action"] = "ALL-IN"
+		"allin":
+			d["action"] = "ALL-IN"
+			cinema.request_allin(seat)
 	if entry["t"] == "fold":
 		d["folded"] = true
 		for c in d["cards"]:
@@ -476,7 +477,9 @@ func _on_board(_phase: int, cards: Array) -> void:
 		t.tween_property(card, "rotation:z", 0.0, 0.3)
 		delay += 0.2
 
-func _on_turn_started(seat: int, _is_human: bool, _secs: float) -> void:
+func _on_turn_started(seat: int, is_human: bool, _secs: float) -> void:
+	if is_human and cinema.active:
+		cinema.abort(true)
 	_turn_seat = seat
 	_refresh_seat(seat)
 	var mat: StandardMaterial3D = seats[seat]["body_mat"]
@@ -491,6 +494,8 @@ func _on_turn_ended(seat: int) -> void:
 	_refresh_seat(seat)
 
 func _on_showdown(hands: Dictionary) -> void:
+	if ctrl.pot_display_total() >= ctrl.big_blind * 6:
+		cinema.request_showdown()
 	for i in hands:
 		for c in seats[i]["cards"]:
 			var t := _tween()
@@ -508,7 +513,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 		var chips := ChipStack.new(true)
 		chips.set_amount(payouts[i])
 		chips.position = POT_POS
-		add_child(chips)
+		ship.add_child(chips)
 		var t := _tween()
 		t.tween_property(chips, "position", seats[i]["stack_pos"], 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 		t.tween_callback(chips.queue_free)
@@ -517,8 +522,17 @@ func _on_hand_finished(result: Dictionary) -> void:
 		_refresh_seat(i)
 		if payouts[i] > 0:
 			seats[i]["label"].modulate = Color(1.0, 0.85, 0.3)
+	var best := 0
+	for i in payouts.size():
+		if payouts[i] > payouts[best]:
+			best = i
+	if payouts[best] > 0:
+		cinema.request_win(best, payouts[best])
 
 func _cam_flags(is_overview: bool) -> void:
 	seats[0]["root"].visible = is_overview
 	seats[0]["avatar"].visible = is_overview
 	seats[0]["label"].visible = is_overview
+
+func yacht_quality() -> int:
+	return Graphics.current

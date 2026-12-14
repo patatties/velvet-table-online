@@ -31,6 +31,11 @@ func _ready() -> void:
 		ctrl.hand_pause = 1.2
 	if Session.fast:
 		ctrl.speed = 25.0
+	if Session.speed_override > 0.0:
+		ctrl.speed = Session.speed_override
+	if Session.fps_report:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		Engine.max_fps = 0
 	ctrl.setup()
 	add_child(ctrl)
 	view = TableView.new()
@@ -44,10 +49,19 @@ func _ready() -> void:
 	hud.menu_requested.connect(_to_menu)
 	hud.restart_requested.connect(func(): get_tree().reload_current_scene())
 	hud.camera_requested.connect(view.toggle_camera)
+	view.cinema.state_changed.connect(hud.set_cinematic)
 	ctrl.session_finished.connect(_on_session_finished)
-	if Session.screenshot_path != "":
+	if Session.screenshot_path != "" and Session.view_mode.begins_with("auto:"):
+		view.cinema.state_changed.connect(_on_cine_state)
+	elif Session.screenshot_path != "":
 		ctrl.turn_started.connect(_maybe_screenshot)
-		view.set_camera(false, true)
+		view.set_camera(Session.view_mode == "overview", true)
+		if Session.view_mode == "low":
+			view.debug_pose = view._cam_transform(Vector3(2.6, 0.55, 2.4), Vector3(0, 0.55, 0))
+			view.rig.transform = view.debug_pose
+		elif Session.view_mode == "stern":
+			view.debug_pose = view._cam_transform(Vector3(-5.5, 2.2, 6.5), Vector3(0, 0.9, -1.0))
+			view.rig.transform = view.debug_pose
 	if Session.max_time > 0.0:
 		get_tree().create_timer(Session.max_time).timeout.connect(_on_max_time)
 	GameLog.info("tafel gestart: bots=%d stack=%d blinds=%d/%d autoplay=%d" % [Session.num_bots, Session.start_stack, bl.x, bl.y, Session.autoplay])
@@ -72,11 +86,56 @@ func _maybe_screenshot(_seat: int, _is_human: bool, _secs: float) -> void:
 		return
 	_shot_done = true
 	ctrl.hold = true
-	await get_tree().create_timer(2.8).timeout
+	var wait := 2.8
+	if Session.view_mode == "cine":
+		view.cinema.play_demo()
+		wait = 3.6
+	await get_tree().create_timer(wait).timeout
 	await RenderingServer.frame_post_draw
 	if DisplayServer.get_name() != "headless":
 		var img := get_viewport().get_texture().get_image()
 		DirAccess.make_dir_recursive_absolute(Session.screenshot_path.get_base_dir())
 		var err := img.save_png(Session.screenshot_path)
-		GameLog.info("screenshot %s (%d) %dx%d" % [Session.screenshot_path, err, img.get_width(), img.get_height()])
+		GameLog.info("screenshot %s (%d) %dx%d (venster %s, 3D-schaal %.2f)" % [Session.screenshot_path, err, img.get_width(), img.get_height(), str(get_window().size), get_viewport().scaling_3d_scale])
 	ctrl.hold = false
+	if Session.screenshot_quit:
+		get_tree().quit(0)
+
+# ------------------------------------------------------------------ FPS-meting (--fps-report)
+
+var _fps_t := 0.0
+var _fps_frames := 0
+var _fps_max_dt := 0.0
+var _fps_min_fps := 9999.0
+
+func _process(dt: float) -> void:
+	if not Session.fps_report:
+		return
+	_fps_t += dt
+	if _fps_t < 6.0:
+		return          # opwarmen (shaders, kaartatlas, wolken)
+	_fps_frames += 1
+	_fps_max_dt = maxf(_fps_max_dt, dt)
+	if _fps_t >= 16.0:
+		var n := _fps_frames
+		var secs := _fps_t - 6.0
+		GameLog.info("FPS_REPORT kwaliteit=%d resolutie=%s 3D-schaal=%.2f gemiddeld=%.1f traagste_frame=%.1fms (%.0f fps) frames=%d" % [
+			view.yacht_quality(), str(get_window().size), get_viewport().scaling_3d_scale, n / secs, _fps_max_dt * 1000.0, 1.0 / maxf(_fps_max_dt, 0.0001), n])
+		get_tree().quit(0)
+
+## --view auto:allin|showdown|win : screenshot midden in het eerste echte filmische shot van dat soort.
+func _on_cine_state(active: bool) -> void:
+	if not active or _shot_done:
+		return
+	var want := Session.view_mode.substr(5)
+	if view.cinema._kind != want:
+		return
+	_shot_done = true
+	ctrl.hold = true
+	await get_tree().create_timer(0.9 if want == "showdown" else 2.3).timeout
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	DirAccess.make_dir_recursive_absolute(Session.screenshot_path.get_base_dir())
+	img.save_png(Session.screenshot_path)
+	GameLog.info("screenshot (shot %s) %s %dx%d" % [want, Session.screenshot_path, img.get_width(), img.get_height()])
+	get_tree().quit(0)

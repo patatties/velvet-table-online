@@ -56,26 +56,36 @@ func setup(controller) -> void:
 	_set_buttons_enabled(false)
 
 func _build_top() -> void:
+	# compact potpaneel linksboven: één lage balk zodat het geen naamlabels in beeld overlapt
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	panel.position = Vector2(16, 14)
+	panel.position = Vector2(14, 12)
+	panel.add_theme_stylebox_override("panel", UiTheme.box(Color(0.075, 0.055, 0.06, 0.82), UiTheme.GOLD_DIM, 1, 8, 12))
 	root.add_child(panel)
-	var v := VBoxContainer.new()
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	panel.add_child(v)
-	var cap := UiTheme.label("POT", 14, UiTheme.GOLD_DIM)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	panel.add_child(h)
+	var potv := VBoxContainer.new()
+	potv.add_theme_constant_override("separation", -4)
+	h.add_child(potv)
+	var cap := UiTheme.label("POT", 12, UiTheme.GOLD_DIM)
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(cap)
-	pot_label = UiTheme.label("0", 34, UiTheme.GOLD)
+	potv.add_child(cap)
+	pot_label = UiTheme.label("0", 28, UiTheme.GOLD)
 	pot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pot_label.custom_minimum_size.x = 170
-	v.add_child(pot_label)
-	street_label = UiTheme.label("", 16)
-	street_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(street_label)
-	turn_label = UiTheme.label("", 16, UiTheme.CREAM)
-	turn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(turn_label)
+	pot_label.custom_minimum_size.x = 86
+	potv.add_child(pot_label)
+	var sep := VSeparator.new()
+	h.add_child(sep)
+	var infov := VBoxContainer.new()
+	infov.add_theme_constant_override("separation", -2)
+	h.add_child(infov)
+	street_label = UiTheme.label("", 15)
+	infov.add_child(street_label)
+	turn_label = UiTheme.label("", 15, UiTheme.CREAM)
+	turn_label.custom_minimum_size.x = 190
+	infov.add_child(turn_label)
 	# knoppen rechtsboven
 	var box := HBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -318,3 +328,24 @@ func _on_session_finished(summary: Dictionary) -> void:
 		"uitgeschakeld": end_label.text = "Je bent uitgeschakeld"
 		_: end_label.text = "Sessie afgelopen"
 	end_panel.visible = true
+
+# ------------------------------------------------------------------ filmische shots
+
+var _skip_hint: Label
+
+## Verbergt de bediening tijdens een filmisch shot en toont een kleine "overslaan"-hint.
+func set_cinematic(on: bool) -> void:
+	if _skip_hint == null:
+		_skip_hint = UiTheme.label("Klik of druk op een toets om over te slaan", 15, Color(1, 1, 1, 0.55))
+		_skip_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_skip_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_skip_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_skip_hint.position = Vector2(0, -22)
+		_skip_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_skip_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+		_skip_hint.add_theme_constant_override("shadow_offset_x", 1)
+		_skip_hint.add_theme_constant_override("shadow_offset_y", 1)
+		add_child(_skip_hint)
+		_skip_hint.visible = false
+	root.visible = not on
+	_skip_hint.visible = on

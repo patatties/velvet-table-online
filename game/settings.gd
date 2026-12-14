@@ -3,6 +3,7 @@ extends RefCounted
 
 const Paths = preload("paths.gd")
 const GameLog = preload("game_log.gd")
+const Session = preload("session.gd")
 
 const WINDOW_WINDOWED := 0
 const WINDOW_BORDERLESS := 1
@@ -17,6 +18,12 @@ static var vsync_index := 0
 static var fps_cap_index := 2
 static var volume := 0.8
 static var tempo_index := 1   # 0 snel, 1 normaal, 2 rustig
+static var quality_index := 2          # 0 Laag, 1 Middel, 2 Hoog, 3 Ultra
+static var ship_sway := true           # schommelen van het schip (uit tegen bewegingsziekte)
+static var cinematic := true           # automatische filmische shots
+static var time_mode := 0              # 0 langzaam, 1 sneller, 2 bevroren
+static var start_time_index := 0       # 0 gouden uur, 1 zonsondergang, 2 blauw uur, 3 avond
+static var breathing := true           # subtiele ademhaling van de stoelcamera
 
 static func load_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -28,6 +35,12 @@ static func load_settings() -> void:
 	fps_cap_index = clampi(int(cfg.get_value("display", "fps_cap", fps_cap_index)), 0, FPS_CAPS.size() - 1)
 	volume = clampf(float(cfg.get_value("audio", "volume", volume)), 0.0, 1.0)
 	tempo_index = clampi(int(cfg.get_value("game", "tempo", tempo_index)), 0, 2)
+	quality_index = clampi(int(cfg.get_value("graphics", "quality", quality_index)), 0, 3)
+	ship_sway = bool(cfg.get_value("graphics", "ship_sway", ship_sway))
+	cinematic = bool(cfg.get_value("graphics", "cinematic", cinematic))
+	time_mode = clampi(int(cfg.get_value("graphics", "time_mode", time_mode)), 0, 2)
+	start_time_index = clampi(int(cfg.get_value("graphics", "start_time", start_time_index)), 0, 3)
+	breathing = bool(cfg.get_value("graphics", "breathing", breathing))
 
 static func save_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -37,6 +50,12 @@ static func save_settings() -> void:
 	cfg.set_value("display", "fps_cap", fps_cap_index)
 	cfg.set_value("audio", "volume", volume)
 	cfg.set_value("game", "tempo", tempo_index)
+	cfg.set_value("graphics", "quality", quality_index)
+	cfg.set_value("graphics", "ship_sway", ship_sway)
+	cfg.set_value("graphics", "cinematic", cinematic)
+	cfg.set_value("graphics", "time_mode", time_mode)
+	cfg.set_value("graphics", "start_time", start_time_index)
+	cfg.set_value("graphics", "breathing", breathing)
 	var err := cfg.save(Paths.config_file())
 	if err != OK:
 		GameLog.warn("instellingen opslaan mislukt (%d)" % err)
@@ -86,5 +105,17 @@ static func apply_test_mode(mute: bool) -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
-	DisplayServer.window_set_size(Vector2i(1280, 720))
+	DisplayServer.window_set_size(Session.window_size if Session.window_size != Vector2i.ZERO else Vector2i(1280, 720))
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+const QUALITY_NAMES := ["Laag", "Middel", "Hoog", "Ultra"]
+const TIME_MODE_NAMES := ["Langzaam (ca. 45 min)", "Sneller (ca. 10 min)", "Bevroren"]
+const START_TIME_NAMES := ["Gouden uur", "Zonsondergang", "Blauw uur", "Vroege avond"]
+
+## Voortgang van het dagverloop per seconde (0 = bevroren).
+static func time_rate() -> float:
+	return [1.0 / 2700.0, 1.0 / 600.0, 0.0][time_mode]
+
+## Begintijd op de dagverloop-as (0 = gouden uur ... 1 = vroege avond).
+static func start_time() -> float:
+	return [0.0, 0.41, 0.62, 0.9][start_time_index]

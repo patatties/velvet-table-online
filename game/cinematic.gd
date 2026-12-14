@@ -1,0 +1,179 @@
+extends Node
+## Korte automatische camerashots (dolly/orbit met scherptediepte) bij all-in, showdown en een grote pot.
+## Altijd overslaanbaar (klik of toets), uit te zetten in de instellingen, en weg zodra de mens aan de beurt is.
+
+const Settings = preload("settings.gd")
+const Session = preload("session.gd")
+const Graphics = preload("graphics.gd")
+const GameLog = preload("game_log.gd")
+
+signal state_changed(active: bool)
+
+const COOLDOWN_MS := 4500
+
+var view
+var active := false
+var _tween: Tween
+var _attr: CameraAttributesPractical
+var _focus := Vector3.ZERO
+var _last_end_ms := -100000
+var _kind := ""
+
+func setup(v) -> void:
+	view = v
+	_attr = CameraAttributesPractical.new()
+	_attr.dof_blur_amount = 0.05
+
+func enabled() -> bool:
+	return Settings.cinematic and not Session.cinematic_off
+
+func _cooldown_ok() -> bool:
+	return Time.get_ticks_msec() - _last_end_ms > COOLDOWN_MS
+
+# ------------------------------------------------------------------ aanvragen
+
+func request_allin(seat: int) -> void:
+	if not enabled() or not _cooldown_ok() or active or view.ctrl.hand == null:
+		return
+	if seat == view.ctrl.human_seat and view.ctrl.human_controlled:
+		return    # het eigen all-in: geen shot, de speler wil direct verder
+	var d: Dictionary = view.seats[seat]
+	var root: Node3D = d["root"]
+	var head: Vector3 = root.position + Vector3(0, 1.4, 0)
+	var inward := (Vector3(0, 0, 0) - Vector3(root.position.x, 0, root.position.z)).normalized()
+	var side := Vector3(inward.z, 0, -inward.x)
+	var p0 := head + inward * 3.3 + Vector3(0, 0.9, 0) + side * 1.1
+	var p1 := head + inward * 1.9 + Vector3(0, 0.3, 0) - side * 0.25
+	var tgt0 := head + Vector3(0, -0.1, 0) + inward * 0.4
+	var tgt1 := head + Vector3(0, -0.12, 0)
+	GameLog.info("allin shot: stoel %d head=%s p0=%s p1=%s tgt0=%s" % [seat, str(head), str(p0), str(p1), str(tgt0)])
+	_play("allin", func(w: float) -> Transform3D:
+		return _look_at(p0.lerp(p1, w), tgt0.lerp(tgt1, w)),
+		func(w: float) -> Vector3: return tgt0.lerp(tgt1, w), 3.6, seat)
+
+func request_showdown() -> void:
+	if not enabled() or not _cooldown_ok():
+		return
+	var c := Vector3(0, 0.95, 0.1)
+	_play("showdown", func(w: float) -> Transform3D:
+		var a := lerpf(deg_to_rad(-32), deg_to_rad(34), w)
+		var r := lerpf(4.4, 3.5, w)
+		var h := lerpf(2.1, 1.55, w)
+		return _look_at(Vector3(sin(a) * r, h, cos(a) * r + 0.1), c + Vector3(0, 0, -0.1)),
+		func(_w: float) -> Vector3: return c, 4.4, -1)
+
+func request_win(seat: int, amount: int) -> void:
+	if not enabled():
+		return
+	var ctrl = view.ctrl
+	var big: bool = amount >= ctrl.big_blind * 30 or amount >= int(ctrl.expected_total * 0.25)
+	if not big:
+		return
+	var d: Dictionary = view.seats[seat]
+	var sp: Vector3 = d["stack_pos"]
+	var inward := Vector3(-sp.x, 0, -sp.z).normalized()
+	var base_a := atan2(sp.x, sp.z)
+	var tgt := sp + Vector3(0, 0.05, 0)
+	_play("win", func(w: float) -> Transform3D:
+		var a := base_a + lerpf(deg_to_rad(-55), deg_to_rad(30), w)
+		var r := lerpf(1.35, 0.95, w)
+		return _look_at(Vector3(sp.x + sin(a) * r, sp.y + lerpf(0.55, 0.4, w), sp.z + cos(a) * r), tgt),
+		func(_w: float) -> Vector3: return tgt, 3.6, seat)
+
+## Voor schermafbeeldingen en tests: speel een shot ongeacht de instellingen.
+func play_demo() -> void:
+	var c := Vector3(0, 0.95, 0.1)
+	_play("demo", func(w: float) -> Transform3D:
+		var a := lerpf(deg_to_rad(-38), deg_to_rad(38), w)
+		var r := lerpf(4.0, 3.2, w)
+		var h := lerpf(2.0, 1.45, w)
+		return _look_at(Vector3(sin(a) * r, h, cos(a) * r + 0.1), c),
+		func(_w: float) -> Vector3: return c, 6.0, -1)
+
+# ------------------------------------------------------------------ afspelen
+
+func _look_at(pos: Vector3, target: Vector3) -> Transform3D:
+	return Transform3D(Basis.looking_at(target - pos, Vector3.UP), pos)
+
+func _play(kind: String, pose: Callable, focus: Callable, dur: float, seat: int) -> void:
+	if _tween != null:
+		_tween.kill()
+	_kind = kind
+	GameLog.info("cinematic shot: %s (stoel %d)" % [kind, seat])
+	var rig: Node3D = view.rig
+	if seat == view.ctrl.human_seat and view.ctrl.human_controlled:
+		view.show_human_avatar(true)
+	var first: Transform3D = pose.call(0.0)
+	var cur: Transform3D = rig.transform
+	_set_active(true)
+	var speed: float = view.spd()
+	_tween = create_tween()
+	_tween.tween_method(func(b: float): rig.transform = cur.interpolate_with(first, b), 0.0, 1.0, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween.tween_method(func(w: float):
+		rig.transform = pose.call(w)
+		_focus = focus.call(w), 0.0, 1.0, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween.tween_callback(func(): _return_to_base(0.9))
+	_apply_dof()
+
+func abort(fast := true) -> void:
+	if not active:
+		return
+	if _tween != null:
+		_tween.kill()
+	_return_to_base(0.35 if fast else 0.9)
+
+func skip() -> void:
+	abort(true)
+
+func _return_to_base(secs: float) -> void:
+	var rig: Node3D = view.rig
+	var cur: Transform3D = rig.transform
+	var base: Transform3D = view.base_transform()
+	if _tween != null:
+		_tween.kill()
+	_tween = create_tween()
+	_tween.tween_method(func(b: float): rig.transform = cur.interpolate_with(view.base_transform(), b), 0.0, 1.0, secs).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween.tween_callback(_finish)
+
+func _finish() -> void:
+	view.rig.transform = view.base_transform()
+	view.show_human_avatar(view.overview)
+	view.camera.attributes = null
+	_last_end_ms = Time.get_ticks_msec()
+	_set_active(false)
+
+func _set_active(on: bool) -> void:
+	if active == on:
+		return
+	active = on
+	set_process(on)
+	state_changed.emit(on)
+
+func _apply_dof() -> void:
+	if Graphics.dof_allowed and DisplayServer.get_name() != "headless":
+		view.camera.attributes = _attr
+		_attr.dof_blur_far_enabled = true
+		_attr.dof_blur_near_enabled = true
+	else:
+		view.camera.attributes = null
+
+func _process(_dt: float) -> void:
+	if not active or view.camera.attributes == null:
+		return
+	var dist: float = view.camera.global_position.distance_to(view.ship.to_global(_focus))
+	_attr.dof_blur_far_distance = dist * 1.12
+	_attr.dof_blur_far_transition = maxf(dist * 1.6, 2.0)
+	_attr.dof_blur_near_distance = maxf(dist * 0.55, 0.1)
+	_attr.dof_blur_near_transition = maxf(dist * 0.4, 0.2)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not active:
+		return
+	var press := false
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		press = true
+	elif event is InputEventKey and event.pressed and not event.echo:
+		press = true
+	if press:
+		skip()
+		get_viewport().set_input_as_handled()
