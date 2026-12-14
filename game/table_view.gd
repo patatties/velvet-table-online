@@ -538,7 +538,7 @@ func _build_seats() -> void:
 
 ## Bijzettafeltjes (yacht_dressing.add_seat_side, rechts van elke stoel) tussen de stoelen en iets naar achteren, zodat
 ## ze ook bij dicht op elkaar zittende spelers niet tegen de buurstoel staan. Het tafeltje van de speler naast de
-## dealer (rechts van hem ligt de dealer) gaat schuin achter zijn eigen stoel: geen drankje naast de dealer.
+## dealer (rechts van hem ligt de dealer, stoel i-1) gaat schuin achter zijn eigen stoel: geen drankje naast de dealer.
 func _place_side_tables() -> void:
 	var n := seats.size()
 	if n < 3:
@@ -549,7 +549,7 @@ func _place_side_tables() -> void:
 		if side == null:
 			continue
 		var th: float = seats[i]["theta"]
-		var j := (i + 1) % n
+		var j := (i - 1 + n) % n          # rechterbuur: stoel i-1 (de stoelindex loopt naar links)
 		var th_j: float = seats[j]["theta"] + (TAU if j == 0 else 0.0)
 		if th < DEALER_THETA and th_j > DEALER_THETA:
 			side.position = Vector3(0.42, 0.0, 0.44)
@@ -1406,8 +1406,9 @@ func fov_for_aspect() -> float:
 
 ## Hoeken (theta, zie _seat_pos) van `n` stoelen, gemeten als boog langs de omtrek op stoelafstand van de rand (niet
 ## op gelijke hoeken: dan vallen er op een ovale tafel gaten midden op de lange zijden). Stoel 0 (de speler) zit midden
-## op de lange zijde aan de kant van de camera, de dealer recht tegenover hem (DEALER_THETA). De andere spelers gaan
-## met de klok mee over de twee helften tussen stoel 0 en de dealer: elke helft in gelijke bogen, waarbij de dealer
+## op de lange zijde aan de kant van de camera, de dealer recht tegenover hem (DEALER_THETA). Stoel i+1 zit gezien van
+## bovenaf met de klok mee naast stoel i (in de stoelcamera links van stoel i, zoals aan een echte tafel: delen,
+## dealerknop en beurten gaan naar links). De andere spelers gaan over de twee helften tussen stoel 0 en de dealer: elke helft in gelijke bogen, waarbij de dealer
 ## als één plek telt. Bij een even aantal spelers zit er aan één kant één speler meer (daar iets dichter op elkaar).
 func seat_thetas(n: int) -> Array:
 	var cum := _seat_arc()
@@ -1429,6 +1430,10 @@ func seat_thetas(n: int) -> Array:
 			k2 += 1
 		var f := 0.0 if k2 >= steps else (s - cum[k2]) / maxf(cum[k2 + 1] - cum[k2], 1e-6)
 		out.append(TAU * (k2 + f) / steps)
+	# Stoelindex omhoog = met de klok mee gezien van bovenaf (camera boven, -Z naar boven in beeld). theta loopt in
+	# _seat_pos tegen de klok in, dus spiegelen. Alleen de 3D-plaatsing; spellogica en LAN-protocol blijven stoelindices.
+	for k in out.size():
+		out[k] = 0.0 if out[k] < 1e-6 else TAU - out[k]
 	return out
 
 ## Opgetelde booglengte langs de stoelellips (afstand SEAT_RIM buiten de middellijn van de rand) voor theta 0..TAU.

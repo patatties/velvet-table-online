@@ -90,3 +90,32 @@ func test_tafel_en_stoelen_per_aantal_spelers() -> void:
 		assert_true(dmax <= dmin * 1.6, "%d spelers: stoelen + dealer gelijk verdeeld (%.2f - %.2f m)" % [n, dmin, dmax])
 		assert_true(dealer_gap >= 0.6, "%d spelers: ruimte naast de dealer (%.2f m)" % [n, dealer_gap])
 		v.free()
+
+## Stoelindex i+1 zit van bovenaf gezien (camera boven, +X rechts, +Z naar beneden in beeld, dus -Y de kijkrichting)
+## met de klok mee naast stoel i, ook met de dealer als plek in de rij. Delen, dealerknop en beurten volgen de
+## stoelindex en gaan zo met de klok mee (links van de dealer eerst).
+func test_stoelen_lopen_met_de_klok_mee() -> void:
+	var TableView = load("res://game/table_view.gd")
+	for n in range(2, 7):
+		var sz: Vector2 = Dims.table_size(n)
+		var v = TableView.new()
+		v.A = sz.x
+		v.B = sz.y
+		var th: Array = v.seat_thetas(n)
+		var pts: Array = []
+		for t in th:
+			var place: Array = v._seat_place(t)
+			var p: Vector3 = place[0]
+			pts.append(Vector2(p.x, p.z))     # beeld van bovenaf: x rechts, z omlaag
+		assert_true(pts[0].y > 0.0 and absf(pts[0].x) < 0.01, "%d spelers: stoel 0 onderaan in beeld (camerakant)" % n)
+		# beeldhoek (y omlaag: groter = met de klok mee) vanaf stoel 0, genormaliseerd naar 0..TAU: strikt oplopend per stoel
+		var prev := -1.0
+		for i in n:
+			var ang := fposmod(pts[i].angle() - pts[0].angle(), TAU)
+			assert_true(ang > prev, "%d spelers: stoel %d komt na stoel %d met de klok mee (%.2f rad)" % [n, i, i - 1, ang])
+			prev = ang
+		# de dealer zit recht tegenover stoel 0 (halve ronde); de hoogste stoel zit dus niet voorbij de dealer langs de klok
+		var dplace: Array = v._seat_place(v.DEALER_THETA)
+		var dang := fposmod(Vector2(dplace[0].x, dplace[0].z).angle() - pts[0].angle(), TAU)
+		assert_true(absf(dang - PI) < 0.05, "%d spelers: dealer tegenover stoel 0 (%.2f rad)" % [n, dang])
+		v.free()
