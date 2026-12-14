@@ -76,6 +76,14 @@ var _eye_yaw := 0.0
 var _eye_pitch := 0.0
 var _sacc_next := 1.0
 var _sacc := Vector2.ZERO
+var _brow_flick := 0.0          # kort brauwen optrekken bij een blikwissel
+var _lip := 0.0                 # lipbeweging (0..1) van het huidige soort
+var _lip_kind := 0              # 0 lippen persen, 1 onderlip op (MouthShrugLower), 2 mondhoek scheef
+var _lip_next := 2.0
+var _lip_until := 0.0
+var _blink_dur := 0.17
+var _blink_amp := 1.0
+var jaw_add := 0.0              # mond open (zucht, uitademen)
 var _g_tween: Tween
 var _glow := 0.0
 var _glow_target := 0.0
@@ -303,6 +311,8 @@ func _new_gesture(arms := "R") -> Tween:
 				hand_l = _eff["L"]
 			_w_tween.parallel().tween_property(self, "gw_l", 1.0, 0.28)
 	_g_tween = create_tween()
+	# stemming bepaalt het tempo: nerveus sneller, verveeld/teleurgesteld trager (half zo sterk als bij de idles)
+	_g_tween.set_speed_scale(lerpf(1.0, MOOD_TEMPO[clampi(mood, 0, MOOD_TEMPO.size() - 1)], 0.5) * sqrt(_tempo_bias))
 	_g_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	return _g_tween
 
@@ -325,27 +335,34 @@ func _finish_to_rest(tw: Tween, dur := 0.4) -> void:
 	tw.parallel().tween_property(self, "head_nod", 0.0, dur)
 	tw.parallel().tween_property(self, "head_shake", 0.0, dur)
 	tw.parallel().tween_property(self, "smile_add", 0.0, dur)
+	tw.parallel().tween_property(self, "jaw_add", 0.0, dur)
 	tw.parallel().tween_property(self, "flex_r", 0.0, dur)
 	tw.parallel().tween_property(self, "flex_l", 0.0, dur)
 	if mocap != null:
 		tw.tween_callback(func(): mocap.suspended = false)
 
-## Kaarten bekijken: hoek optillen. card_local = positie van de kaarten in avatar-ruimte.
+## Kaarten bekijken: rechterhand tilt de hoeken op, linkerhand schermt ze af. card_local = kaarten in avatar-ruimte.
 func gesture_peek(card_local: Vector3) -> void:
 	var c := Vector3(card_local.x, felt_y, card_local.z)
-	var tw := _new_gesture()
+	var tw := _new_gesture("RL")
 	tw.tween_property(self, "hand_r", c + Vector3(0.05, 0.02, 0.07), 0.45)
-	tw.parallel().tween_property(self, "lean_add", 0.1, 0.5)
+	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.08, 0.05, 0.05), 0.5)
+	tw.parallel().tween_property(self, "pron_l", 0.15, 0.5)
+	tw.parallel().tween_property(self, "flex_l", -0.25, 0.5)
+	tw.parallel().tween_property(self, "lean_add", 0.12, 0.5)
 	tw.parallel().tween_property(self, "pron_r", 0.55, 0.45)
-	tw.tween_callback(func(): _ev("peek_lift"))
+	tw.tween_callback(func(): rig.set_hand_pose("L", "open"); _ev("peek_lift"))
 	tw.tween_property(self, "hand_r", c + Vector3(0.04, 0.085, 0.1), 0.35)
+	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.045, 0.075, 0.035), 0.35)
 	tw.parallel().tween_property(self, "pron_r", 0.2, 0.35)
+	tw.parallel().tween_property(self, "head_nod", 0.12, 0.35)
 	tw.tween_interval(0.9)
 	tw.tween_callback(func(): _ev("peek_drop"))
 	tw.tween_property(self, "hand_r", c + Vector3(0.05, 0.02, 0.07), 0.3)
+	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.07, 0.03, 0.06), 0.3)
 	_finish_to_rest(tw, 0.45)
 
-## Fold: kaarten naar voren wegschuiven.
+## Fold: kaarten naar de dealer schuiven en daarna achterover leunen.
 func gesture_fold(card_local: Vector3) -> void:
 	var c := Vector3(card_local.x, felt_y, card_local.z)
 	var tw := _new_gesture()
@@ -354,23 +371,34 @@ func gesture_fold(card_local: Vector3) -> void:
 	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); _ev("fold_push"))
 	tw.tween_property(self, "hand_r", c + Vector3(0.0, 0.0, -0.22), 0.4).set_ease(Tween.EASE_OUT)
 	tw.tween_interval(0.1)
-	_finish_to_rest(tw, 0.45)
+	tw.tween_property(self, "lean_add", -0.1, 0.6)
+	tw.parallel().tween_property(self, "hand_r", c + Vector3(0.02, 0.03, 0.14), 0.6)
+	tw.parallel().tween_property(self, "smile_add", -0.1, 0.6)
+	_finish_to_rest(tw, 0.5)
 
-## Inzetten: hand naar de stapel, fiches naar voren schuiven.
+## Inzetten: hand naar de stapel, fiches aftellen (duim laat ze klikken), naar voren schuiven.
 func gesture_bet(stack_local: Vector3, bet_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.07)
 	var b := Vector3(bet_local.x, felt_y, bet_local.z + 0.05)
 	var tw := _new_gesture()
-	tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.03, 0.0), 0.3)
+	tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.05, 0.0), 0.3)
 	tw.parallel().tween_property(self, "lean_add", 0.07, 0.3)
+	tw.parallel().tween_property(self, "pron_r", 0.75, 0.3)
+	tw.parallel().tween_property(self, "head_nod", 0.1, 0.3)
+	for k in rng.randi_range(1, 2):
+		tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.018, 0.0), 0.1).set_ease(Tween.EASE_IN)
+		tw.tween_callback(func(): _ev("chip_fiddle"))
+		tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.04, 0.0), 0.12)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); _ev("chips_grab"))
-	tw.tween_property(self, "hand_r", s, 0.12)
+	tw.tween_property(self, "hand_r", s, 0.1)
+	tw.parallel().tween_property(self, "pron_r", 0.92, 0.1)
 	tw.tween_property(self, "hand_r", b, 0.38).set_ease(Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(self, "head_nod", 0.0, 0.38)
 	tw.tween_callback(func(): _ev("chips_release"))
 	tw.tween_interval(0.08)
 	_finish_to_rest(tw, 0.4)
 
-## All-in: de hele stapel met twee handen naar voren duwen.
+## All-in: de hele stapel met twee handen naar voren duwen en dan achterover leunen.
 func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.08)
 	var b := Vector3(bet_local.x, felt_y, bet_local.z + 0.05)
@@ -384,8 +412,14 @@ func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 	tw.parallel().tween_property(self, "hand_l", b + Vector3(-0.07, 0.0, 0.0), 0.55)
 	tw.parallel().tween_property(self, "lean_add", 0.2, 0.55)
 	tw.tween_callback(func(): _ev("chips_release"))
-	tw.tween_interval(0.5)
-	_finish_to_rest(tw, 0.55)
+	tw.tween_interval(0.25)
+	# terug in de stoel: handen glijden terug, romp leunt achterover, kin omhoog
+	tw.tween_property(self, "lean_add", -0.16, 0.8).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(self, "hand_r", s + Vector3(0.1, 0.03, 0.16), 0.8)
+	tw.parallel().tween_property(self, "hand_l", s + Vector3(-0.1, 0.03, 0.16), 0.8)
+	tw.parallel().tween_property(self, "head_nod", -0.08, 0.8)
+	tw.tween_interval(0.6)
+	_finish_to_rest(tw, 0.6)
 
 ## Check: twee keer met de knokkels op tafel kloppen.
 func gesture_check() -> void:
@@ -414,15 +448,40 @@ func gesture_fiddle(stack_local: Vector3) -> void:
 	tw.tween_interval(0.15)
 	_finish_to_rest(tw, 0.45)
 
-## Fiches binnenhalen (winnaar).
+## Fiches binnenhalen (winnaar): met twee handen de pot naar zich toe harken, glimlach.
 func gesture_collect(stack_local: Vector3) -> void:
-	var s := Vector3(stack_local.x, felt_y, stack_local.z - 0.12)
-	var tw := _new_gesture()
-	tw.tween_property(self, "hand_r", s, 0.4)
-	tw.tween_callback(func(): rig.set_hand_pose("R", "open"))
-	tw.tween_property(self, "hand_r", Vector3(s.x, felt_y, s.z + 0.2), 0.45)
-	tw.parallel().tween_property(self, "smile_add", 0.3, 0.45)
-	_finish_to_rest(tw, 0.4)
+	var s := Vector3(stack_local.x, felt_y, stack_local.z - 0.14)
+	var tw := _new_gesture("RL")
+	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); rig.set_hand_pose("L", "open"))
+	tw.tween_property(self, "hand_r", s + Vector3(0.1, 0.02, -0.04), 0.45)
+	tw.parallel().tween_property(self, "hand_l", s + Vector3(-0.1, 0.02, -0.04), 0.45)
+	tw.parallel().tween_property(self, "pron_r", 0.4, 0.45)
+	tw.parallel().tween_property(self, "pron_l", 0.4, 0.45)
+	tw.parallel().tween_property(self, "lean_add", 0.14, 0.45)
+	tw.parallel().tween_property(self, "smile_add", 0.35, 0.45)
+	tw.tween_property(self, "hand_r", Vector3(s.x + 0.06, felt_y + 0.01, s.z + 0.2), 0.55).set_ease(Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(self, "hand_l", Vector3(s.x - 0.06, felt_y + 0.01, s.z + 0.2), 0.55)
+	tw.parallel().tween_property(self, "lean_add", 0.02, 0.55)
+	tw.parallel().tween_property(self, "smile_add", 0.6, 0.55)
+	tw.tween_interval(0.4)
+	_finish_to_rest(tw, 0.5)
+
+## Verloren: zucht (borst zakt, schouders omlaag, achterover), kort hoofdschudden, mondhoeken omlaag.
+func gesture_lose() -> void:
+	var tw := _new_gesture("")
+	tw.tween_property(self, "lean_add", 0.06, 0.5).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(self, "head_nod", 0.16, 0.5)
+	tw.parallel().tween_property(self, "jaw_add", 0.12, 0.5)
+	tw.parallel().tween_property(self, "smile_add", -0.35, 0.5)
+	tw.tween_property(self, "lean_add", -0.12, 0.9)
+	tw.parallel().tween_property(self, "jaw_add", 0.0, 0.9)
+	tw.parallel().tween_property(self, "head_nod", -0.05, 0.9)
+	for k in 2:
+		tw.tween_property(self, "head_shake", 0.16, 0.22)
+		tw.tween_property(self, "head_shake", -0.16, 0.26)
+	tw.tween_property(self, "head_shake", 0.0, 0.2)
+	tw.tween_interval(0.5)
+	_finish_to_rest(tw, 0.7)
 
 # ------------------------------------------------------------------ emotes
 
@@ -651,10 +710,24 @@ func _update(dt: float) -> void:
 		_head_pitch = lerpf(_head_pitch, 0.0, kh2)
 		_eye_yaw = lerpf(_eye_yaw, 0.0, kh2)
 		_eye_pitch = lerpf(_eye_pitch, 0.0, kh2)
-	# oogbewegingen (saccades)
+	# oogbewegingen (saccades): meestal klein, soms een grotere sprong; daarbij vaak een knipper en een kort brauwtje
 	if _t >= _sacc_next:
-		_sacc_next = _t + rng.randf_range(0.7, 2.6)
-		_sacc = Vector2(rng.randf_range(-0.05, 0.05), rng.randf_range(-0.03, 0.03))
+		_sacc_next = _t + rng.randf_range(0.4, 2.4)
+		var big := rng.randf() < 0.25
+		var ns := Vector2(rng.randf_range(-0.12, 0.12), rng.randf_range(-0.05, 0.04)) if big else Vector2(rng.randf_range(-0.035, 0.035), rng.randf_range(-0.02, 0.02))
+		if big and rng.randf() < 0.4 and _blink_next > 0.15:
+			_blink_next = 0.02
+		if big and rng.randf() < 0.3:
+			_brow_flick = rng.randf_range(0.12, 0.25)
+		_sacc = ns
+	# lippen: af en toe even op elkaar persen of de onderlip optrekken (nadenken)
+	if _t >= _lip_next:
+		_lip_next = _t + rng.randf_range(3.0, 9.0)
+		_lip_kind = rng.randi_range(0, 2)
+		_lip_until = _t + rng.randf_range(0.6, 1.6)
+	var lip_w := 1.0 if _t < _lip_until else 0.0
+	_lip = lerpf(_lip, lip_w, 1.0 - exp(-6.0 * dt))
+	_brow_flick = lerpf(_brow_flick, 0.0, 1.0 - exp(-2.5 * dt))
 	# reiken: ligt een gebaardoel buiten bereik, dan buigt de romp naar voren (niet met gestrekte armen graaien)
 	var need := -1.0
 	if mocap != null:
@@ -681,25 +754,32 @@ func _update(dt: float) -> void:
 	var head_basis := Basis.from_euler(Vector3(head_pitch_total * 0.65, head_yaw_total * 0.65, head_roll * 0.6))
 	rig.set_neck_head(neck_basis, head_basis)
 	rig.set_eye_dir(_eye_yaw + _sacc.x, _eye_pitch + _sacc.y)
-	# knipperen
+	# knipperen: snel dicht, trager open; wisselende duur, soms half of dubbel
 	_blink_next -= dt
 	var blink := 0.0
 	if _blink_next <= 0.0:
 		_blink_t += dt
-		var dur := 0.17
-		blink = sin(clampf(_blink_t / dur, 0.0, 1.0) * PI)
-		if _blink_t >= dur:
+		var u := clampf(_blink_t / _blink_dur, 0.0, 1.0)
+		blink = _blink_amp * (u / 0.35 if u < 0.35 else 1.0 - smoothstep(0.35, 1.0, u))
+		if _blink_t >= _blink_dur:
 			_blink_t = 0.0
-			_blink_next = _p["blink"] * rng.randf_range(0.55, 1.5)
+			_blink_next = _p["blink"] * rng.randf_range(0.5, 1.6)
+			_blink_dur = rng.randf_range(0.13, 0.24)
+			_blink_amp = 0.6 if rng.randf() < 0.1 else 1.0
 			if rng.randf() < 0.12:
 				_blink_next = 0.22
-	rig.set_lids(clampf(_p["lid"] - blink * 1.1 + (smile_add * 0.15), 0.0, 1.0))
-	rig.set_brows(clampf(_p["bi"], -1.0, 1.0), clampf(_p["br"] + smile_add * 0.3, -1.0, 1.0))
-	var sm := clampf(_p["smile"] + smile_add, -1.0, 1.0)
-	var q := Vector3(snappedf(sm, 0.06), snappedf(_p["asym"], 0.25), snappedf(_p["press"], 0.2))
+	rig.set_lids(clampf(_p["lid"] - blink * 1.1 + (smile_add * 0.15) + _brow_flick * 0.2, 0.0, 1.0))
+	rig.set_brows(clampf(_p["bi"] + _brow_flick * 0.5, -1.0, 1.0), clampf(_p["br"] + smile_add * 0.3 + _brow_flick, -1.0, 1.0))
+	var sm := clampf(_p["smile"] + smile_add + (0.08 if _lip_kind == 2 else 0.0) * _lip, -1.0, 1.0)
+	var asym: float = _p["asym"] + (0.6 if _lip_kind == 2 else 0.0) * _lip
+	var press: float = _p["press"] + (0.45 if _lip_kind == 0 else 0.0) * _lip
+	var q := Vector3(snappedf(sm, 0.04), snappedf(asym, 0.1), snappedf(press, 0.08))
 	if q != _last_mouth_q:
 		_last_mouth_q = q
 		rig.set_mouth(q.x, q.y, q.z)
+	# kaak en onderlip: lippen een fractie uit elkaar bij het uitademen, onderlip bij nadenken
+	rig.set_jaw(snappedf(clampf(0.012 + 0.018 * maxf(0.0, -br) * (1.0 - press) + jaw_add, 0.0, 1.0), 0.006),
+		snappedf((0.35 if _lip_kind == 1 else 0.0) * _lip, 0.05))
 	# glow
 	_glow = lerpf(_glow, _glow_target, 1.0 - exp(-5.0 * dt))
 	rig.set_glow(_glow)
