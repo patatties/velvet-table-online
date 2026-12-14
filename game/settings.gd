@@ -1,0 +1,90 @@
+extends RefCounted
+## Instellingen, opgeslagen in Documenten\My Games\Velvet Table\config\settings.cfg.
+
+const Paths = preload("paths.gd")
+const GameLog = preload("game_log.gd")
+
+const WINDOW_WINDOWED := 0
+const WINDOW_BORDERLESS := 1
+const WINDOW_FULLSCREEN := 2
+const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3440, 1440), Vector2i(3840, 2160)]
+const FPS_CAPS := [0, 30, 60, 120, 144, 240]   # 0 = ongecapt
+const VSYNC_MODES := [DisplayServer.VSYNC_ENABLED, DisplayServer.VSYNC_DISABLED, DisplayServer.VSYNC_ADAPTIVE]
+
+static var window_mode := WINDOW_WINDOWED
+static var resolution_index := 0
+static var vsync_index := 0
+static var fps_cap_index := 2
+static var volume := 0.8
+static var tempo_index := 1   # 0 snel, 1 normaal, 2 rustig
+
+static func load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(Paths.config_file()) != OK:
+		return
+	window_mode = clampi(int(cfg.get_value("display", "window_mode", window_mode)), 0, 2)
+	resolution_index = clampi(int(cfg.get_value("display", "resolution", resolution_index)), 0, RESOLUTIONS.size() - 1)
+	vsync_index = clampi(int(cfg.get_value("display", "vsync", vsync_index)), 0, VSYNC_MODES.size() - 1)
+	fps_cap_index = clampi(int(cfg.get_value("display", "fps_cap", fps_cap_index)), 0, FPS_CAPS.size() - 1)
+	volume = clampf(float(cfg.get_value("audio", "volume", volume)), 0.0, 1.0)
+	tempo_index = clampi(int(cfg.get_value("game", "tempo", tempo_index)), 0, 2)
+
+static func save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("display", "window_mode", window_mode)
+	cfg.set_value("display", "resolution", resolution_index)
+	cfg.set_value("display", "vsync", vsync_index)
+	cfg.set_value("display", "fps_cap", fps_cap_index)
+	cfg.set_value("audio", "volume", volume)
+	cfg.set_value("game", "tempo", tempo_index)
+	var err := cfg.save(Paths.config_file())
+	if err != OK:
+		GameLog.warn("instellingen opslaan mislukt (%d)" % err)
+
+static func tempo_factor() -> float:
+	return [0.5, 1.0, 1.6][tempo_index]
+
+## Past alles toe. In testmodus blijft het venster klein en windowed.
+static func apply(test_mode := false) -> void:
+	DisplayServer.window_set_vsync_mode(VSYNC_MODES[vsync_index])
+	Engine.max_fps = FPS_CAPS[fps_cap_index]
+	_apply_volume()
+	if test_mode or DisplayServer.get_name() == "headless":
+		return
+	match window_mode:
+		WINDOW_WINDOWED:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+			var size: Vector2i = RESOLUTIONS[resolution_index]
+			var screen := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+			size = Vector2i(mini(size.x, screen.size.x), mini(size.y, screen.size.y))
+			DisplayServer.window_set_size(size)
+			DisplayServer.window_set_position(screen.position + (screen.size - size) / 2)
+		WINDOW_BORDERLESS:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
+			var sc := DisplayServer.window_get_current_screen()
+			DisplayServer.window_set_position(DisplayServer.screen_get_position(sc))
+			DisplayServer.window_set_size(DisplayServer.screen_get_size(sc))
+		WINDOW_FULLSCREEN:
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+
+static func _apply_volume() -> void:
+	var bus := AudioServer.get_bus_index("Master")
+	if bus >= 0:
+		AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(volume, 0.0001)))
+
+## Testmodus: klein venster, windowed, nooit focus stelen, optioneel dempen.
+static func apply_test_mode(mute: bool) -> void:
+	if mute:
+		var bus := AudioServer.get_bus_index("Master")
+		if bus >= 0:
+			AudioServer.set_bus_mute(bus, true)
+	if DisplayServer.get_name() == "headless":
+		return
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
+	DisplayServer.window_set_size(Vector2i(1280, 720))
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
