@@ -16,7 +16,7 @@ static func load_current(path := "") -> RefCounted:
 	if cfg.load(p) != OK:
 		return AvatarAppearance.presets()[0]
 	var d := {}
-	for k in ["name", "frame", "build", "skin", "face_shape", "eye_color", "hair_style", "hair_color", "facial_hair", "outfit", "outfit_color", "accessories"]:
+	for k in ["name", "model", "frame", "build", "skin", "face_shape", "eye_color", "hair_style", "hair_color", "facial_hair", "outfit", "outfit_color", "accessories"]:
 		if cfg.has_section_key("avatar", k):
 			d[k] = cfg.get_value("avatar", k)
 	if typeof(d.get("accessories")) == TYPE_PACKED_STRING_ARRAY:

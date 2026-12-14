@@ -7,7 +7,7 @@ const Session = preload("res://game/session.gd")
 const GameLog = preload("res://game/game_log.gd")
 const Studio = preload("res://game/avatar/avatar_studio.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
-const Builder = preload("res://game/avatar/procedural_avatar_builder.gd")
+const Builder = preload("res://game/avatar/rocketbox_avatar_builder.gd")
 const Actor = preload("res://game/avatar/avatar_actor.gd")
 const Social = preload("res://game/avatar/avatar_social.gd")
 
@@ -33,14 +33,15 @@ func _ready() -> void:
 			_: studio.frame_full()
 	else:
 		var n := presets.size()
+		var gap := 0.95 if n <= 8 else 0.68     # iedereen naast elkaar, bij veel personages iets dichter op elkaar
 		for i in n:
 			var a := Actor.new()
 			add_child(a)
 			a.setup(builder.build(presets[i]), sit, i + 1)
-			a.position = Vector3((i - (n - 1) * 0.5) * 0.95, 0, 0.0)
+			a.position = Vector3((i - (n - 1) * 0.5) * gap, 0, 0.0)
 			a.set_rest_gaze(studio.camera.global_position)
 			actors.append(a)
-		studio.frame_wide(n * 0.95 * 0.5)
+		studio.frame_wide(n * gap * 0.5 * 1.25 + 0.3)
 	if Session.mood_demo >= 0:
 		for a in actors:
 			a.set_mood(Session.mood_demo)

@@ -70,9 +70,9 @@ func test_wire_ongeldige_waarden_worden_genegeerd() -> void:
 	assert_eq(AvatarAppearance.sanitize_wire("rommel"), {})
 	assert_eq(AvatarAppearance.sanitize_wire([1, 2]), {})
 
-func test_presets_acht_divers_en_uniek() -> void:
+func test_presets_twaalf_divers_en_uniek() -> void:
 	var ps := AvatarAppearance.presets()
-	assert_eq(ps.size(), 8)
+	assert_eq(ps.size(), 12)
 	var names := {}
 	var keys := {}
 	var skins := {}
@@ -83,8 +83,8 @@ func test_presets_acht_divers_en_uniek() -> void:
 		skins[p.skin] = true
 		frames[p.frame] = true
 		assert_eq(AvatarAppearance.from_dict(p.to_dict()).to_dict(), p.to_dict(), "preset %s is geldig" % p.name)
-	assert_eq(names.size(), 8, "unieke namen")
-	assert_eq(keys.size(), 8, "unieke looks")
+	assert_eq(names.size(), 12, "unieke namen")
+	assert_eq(keys.size(), 12, "unieke looks")
 	assert_true(skins.size() >= 5, "diverse huidskleuren")
 	assert_eq(frames.size(), 2, "mannelijke en vrouwelijke modellen")
 	assert_true(AvatarAppearance.preset_by_name("Victor") != null)

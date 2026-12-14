@@ -11,7 +11,7 @@ Status: prototype in ontwikkeling.
 - Besturing aan tafel: knoppen of F (fold), C (check/call), R (bet/raise), A (all-in), Tab (camera), Esc (menu).
 - Tests: `godot_console --headless --path . --script tests/run_tests.gd`
 - Testmodus (na `--`): `--test --windowed --mute --no-input-capture --autoplay N [--bots K --stack S --seed N --fast --screenshot pad]`
-- Personages: hoofdmenu "Kies personage" (8 presets) en "Character creator" (3D-voorvertoning, slepen om te draaien); opgeslagen in `Documenten\My Games\Velvet Table\config\avatar.cfg`. Aan tafel: toets E opent het menu met stemmingen (1-5) en emotes (6-9, 0). In LAN zien anderen je personage, stemming en emotes.
+- Personages: realistische mensen (Microsoft Rocketbox, MIT; zie Credits). Hoofdmenu "Kies personage" (12 presets) en "Character creator" (basispersonage, naam, bril; 3D-voorvertoning, slepen om te draaien); opgeslagen in `Documenten\My Games\Velvet Table\config\avatar.cfg`. Aan tafel: toets E opent het menu met stemmingen (1-5) en emotes (6-9, 0). In LAN zien anderen je personage, stemming en emotes.
 - Instellingen en logs: `Documenten\My Games\Velvet Table\{config,logs}\`.
 
 ## LAN spelen
@@ -48,3 +48,6 @@ Geen eigen servers: één speler is de host en draait de tafel; de anderen verbi
 - **Auto-update:** bij het starten (achtergrond-thread, ± 3 s time-out) vraagt het spel `releases/latest` van `patatties/velvet-table-online` op. Is er een nieuwere versie, dan wordt het pakket voor dit platform gedownload naar `Documenten\My Games\Velvet Table\cache\update\`, de SHA-256 vergeleken met `checksums.txt` van dezelfde release (klopt het niet: niet installeren), de draaiende exe hernoemd naar `.old` en de nieuwe neergezet. Daarna verschijnt "Update geïnstalleerd" met een herstart-knop; `.old` wordt bij de volgende start opgeruimd. Geen internet, GitHub onbereikbaar of een niet-beschrijfbare exe-map: het spel start gewoon (zie het log). Uitzetten: instelling **Updates uitstellen** (Instellingen), opdrachtregel `--no-update`; testmodus (`--test`) en de editor updaten nooit.
 - **TwoFly:** `twofly.json` in de root beschrijft het spel voor de launcher: `type: game` (eigen spel, geen vanilla en geen repack), entry `Velvet Table.exe`, updates via GitHub Releases van `patatties/velvet-table-online`, saves in `Documenten\My Games\Velvet Table`, LAN ja, Steam nog niet (AppID 480 gereserveerd).
 - **Opdrachtregel van de exe:** opties voor het spel staan na `--`, omdat Godot zelf ook opties kent (bv. `--test`): `"Velvet Table.exe" -- --test --windowed --mute --no-input-capture --autoplay 3 --no-update`.
+
+## Credits
+- Personages: [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), Copyright (c) 2020 Microsoft, MIT-licentie. Licentietekst en gebruikte modellen: `assets/avatars/LICENSE-Rocketbox.txt`. Omgezet met `tools/import_rocketbox.gd` (textures verkleind naar WebP, 25 ARKit-blendshapes per gezicht). De oude procedurele personages blijven als fallback (model -1, of als de modelbestanden ontbreken).

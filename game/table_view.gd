@@ -13,7 +13,7 @@ const Settings = preload("settings.gd")
 const Session = preload("session.gd")
 const Cinematic = preload("cinematic.gd")
 const AvatarActor = preload("res://game/avatar/avatar_actor.gd")
-const AvatarBuilder = preload("res://game/avatar/procedural_avatar_builder.gd")
+const AvatarBuilder = preload("res://game/avatar/rocketbox_avatar_builder.gd")
 const AvatarDirector = preload("res://game/avatar/avatar_director.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 
@@ -237,13 +237,13 @@ func _build_seats() -> void:
 		ship.add_child(root)
 		d["root"] = root
 		# stoel: gestoffeerde zitting en rug (leer met naden), messing voet
-		_add_mesh(MeshUtil.rounded_box(Vector3(0.6, 0.11, 0.58), 0.04, 5), chair_mat, Vector3(0, 0.5, 0.08), Vector3.ONE, root)
-		var back := _add_mesh(MeshUtil.rounded_box(Vector3(0.58, 0.66, 0.11), 0.05, 5), chair_mat, Vector3(0, 0.88, 0.36), Vector3.ONE, root)
+		_add_mesh(MeshUtil.rounded_box(Vector3(0.6, 0.11, 0.58), 0.04, 5), chair_mat, Vector3(0, 0.445, 0.08), Vector3.ONE, root)
+		var back := _add_mesh(MeshUtil.rounded_box(Vector3(0.58, 0.66, 0.11), 0.05, 5), chair_mat, Vector3(0, 0.83, 0.36), Vector3.ONE, root)
 		back.rotation_degrees.x = 7.0
-		_add_mesh(_cyl(0.035, 0.45), post_mat, Vector3(0, 0.25, 0.08), Vector3.ONE, root)
+		_add_mesh(_cyl(0.035, 0.4), post_mat, Vector3(0, 0.2, 0.08), Vector3.ONE, root)
 		_add_mesh(MeshUtil.lathe(PackedVector2Array([Vector2(0, 0), Vector2(0.28, 0), Vector2(0.28, 0.012), Vector2(0.28, 0.012), Vector2(0.06, 0.04), Vector2(0.06, 0.04), Vector2(0, 0.04)]), 32), Mats.brass(), Vector3(0, 0.0, 0.08), Vector3.ONE, root)
 		for sx in [-1.0, 1.0]:
-			_add_mesh(MeshUtil.rounded_box(Vector3(0.07, 0.05, 0.5), 0.02, 3), chair_mat, Vector3(sx * 0.32, 0.72, 0.1), Vector3.ONE, root)
+			_add_mesh(MeshUtil.rounded_box(Vector3(0.07, 0.05, 0.5), 0.02, 3), chair_mat, Vector3(sx * 0.32, 0.665, 0.1), Vector3.ONE, root)
 		# speler: personage (AvatarBuilder) met eigen leven (AvatarActor)
 		var actor := AvatarActor.new()
 		actor.name = "Actor"

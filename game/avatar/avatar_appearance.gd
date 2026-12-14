@@ -2,7 +2,8 @@ extends RefCounted
 ## AvatarAppearance: pure data (geen nodes, geen meshes) die beschrijft hoe een speler eruitziet.
 ## Serialiseerbaar naar een Dictionary (opslag) en naar een compacte "wire"-vorm (netwerk), altijd gevalideerd:
 ## onbekende sleutels vallen weg, onbekende of ongeldige waarden worden vervangen door de standaardwaarde.
-## Een AvatarBuilder (procedureel nu, later glTF-personages) bouwt hieruit een Node3D.
+## Een AvatarBuilder bouwt hieruit een Node3D: standaard een realistisch Rocketbox-personage (veld `model`, zie
+## rocketbox_catalog.gd); de overige uiterlijk-velden zijn er voor de procedurele fallback (model = -1).
 
 const MAX_NAME := 20
 
@@ -37,9 +38,15 @@ const EYE_COLOR_NAMES := ["Bruin", "Hazel", "Groen", "Blauw", "Grijs"]
 const EYE_COLORS := [Color(0.20, 0.10, 0.05), Color(0.38, 0.25, 0.09), Color(0.16, 0.34, 0.20), Color(0.18, 0.32, 0.52), Color(0.40, 0.44, 0.48)]
 
 ## Wire-sleutels (netwerk): korte namen, alleen ints (behalve n).
-const WIRE_INT_KEYS := ["fr", "bd", "sk", "hs", "hc", "fh", "of", "oc", "ac", "ey", "fs"]
+const WIRE_INT_KEYS := ["md", "fr", "bd", "sk", "hs", "hc", "fh", "of", "oc", "ac", "ey", "fs"]
+
+const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
+
+## Accessoires die bij de realistische personages zichtbaar zijn (de rest hoort bij de procedurele fallback).
+const REAL_ACCESSORIES := ["bril"]
 
 var name := "Speler"
+var model := 0                    # index in RocketboxCatalog.MODELS; -1 = procedureel personage
 var frame := "m"
 var build := "atletisch"
 var skin := 2
@@ -75,6 +82,12 @@ static func _pick(v, options: Array, fallback: String) -> String:
 		return v
 	return fallback
 
+## Model-index: -1 (procedureel) of een geldige catalogus-index.
+static func _model_idx(v, fallback: int) -> int:
+	if (typeof(v) == TYPE_INT or (typeof(v) == TYPE_FLOAT and v == floorf(v))) and int(v) >= -1 and int(v) < Catalog.count():
+		return int(v)
+	return fallback
+
 static func _idx(v, count: int, fallback: int) -> int:
 	if typeof(v) == TYPE_INT and v >= 0 and v < count:
 		return v
@@ -86,6 +99,8 @@ static func _idx(v, count: int, fallback: int) -> int:
 func apply_dict(d: Dictionary) -> void:
 	if d.has("name"):
 		name = clean_name(d["name"])
+	if d.has("model"):
+		model = _model_idx(d["model"], model)
 	frame = _pick(d.get("frame"), FRAMES, frame)
 	build = _pick(d.get("build"), BUILDS, build)
 	skin = _idx(d.get("skin"), SKIN_COLORS.size(), skin)
@@ -110,7 +125,7 @@ static func from_dict(d) -> RefCounted:
 	return a
 
 func to_dict() -> Dictionary:
-	return {"name": name, "frame": frame, "build": build, "skin": skin, "face_shape": face_shape, "eye_color": eye_color,
+	return {"name": name, "model": model, "frame": frame, "build": build, "skin": skin, "face_shape": face_shape, "eye_color": eye_color,
 		"hair_style": hair_style, "hair_color": hair_color, "facial_hair": facial_hair, "outfit": outfit,
 		"outfit_color": outfit_color, "accessories": accessories.duplicate()}
 
@@ -127,7 +142,7 @@ func to_wire() -> Dictionary:
 	for i in ACCESSORIES.size():
 		if accessories.has(ACCESSORIES[i]):
 			ac |= 1 << i
-	return {"n": name, "fr": FRAMES.find(frame), "bd": BUILDS.find(build), "sk": skin, "hs": HAIR_STYLES.find(hair_style),
+	return {"n": name, "md": model, "fr": FRAMES.find(frame), "bd": BUILDS.find(build), "sk": skin, "hs": HAIR_STYLES.find(hair_style),
 		"hc": hair_color, "fh": FACIAL_HAIR.find(facial_hair), "of": OUTFITS.find(outfit), "oc": outfit_color,
 		"ac": ac, "ey": eye_color, "fs": FACE_SHAPES.find(face_shape)}
 
@@ -143,6 +158,7 @@ static func from_wire(w) -> RefCounted:
 	if typeof(w) != TYPE_DICTIONARY:
 		return a
 	a.name = clean_name(w.get("n", "Speler"))
+	a.model = _model_idx(w.get("md"), a.model)
 	a.frame = FRAMES[_idx(w.get("fr"), FRAMES.size(), FRAMES.find(a.frame))]
 	a.build = BUILDS[_idx(w.get("bd"), BUILDS.size(), BUILDS.find(a.build))]
 	a.skin = _idx(w.get("sk"), SKIN_COLORS.size(), a.skin)
@@ -187,9 +203,19 @@ func key() -> String:
 
 # ------------------------------------------------------------------ willekeur
 
-## Willekeurig personage (de opgegeven rng maakt het reproduceerbaar). Houdt rekening met wat bij elkaar past.
-static func random_look(rng: RandomNumberGenerator, keep_name := "") -> RefCounted:
+## Willekeurig personage (de opgegeven rng maakt het reproduceerbaar): een van de realistische basispersonages,
+## eventueel met bril. Met procedural = true een willekeurig procedureel personage (fallback, tests).
+static func random_look(rng: RandomNumberGenerator, keep_name := "", procedural := false) -> RefCounted:
+	if not procedural:
+		var ps := presets()
+		var b = ps[rng.randi() % ps.size()]
+		b.name = keep_name if keep_name != "" else "Speler"
+		if not Catalog.entry(b.model).get("glasses", false) and rng.randf() < 0.25:
+			if not b.accessories.has("bril"):
+				b.accessories = ["bril"] + b.accessories
+		return b
 	var a = load("res://game/avatar/avatar_appearance.gd").new()
+	a.model = -1
 	a.name = keep_name if keep_name != "" else "Speler"
 	a.frame = FRAMES[rng.randi() % 2]
 	a.build = BUILDS[rng.randi() % 3]
@@ -213,32 +239,52 @@ static func random_look(rng: RandomNumberGenerator, keep_name := "") -> RefCount
 			a.accessories.append(acc)
 	return a
 
+## Realistisch personage (Rocketbox) of de procedurele fallback?
+func is_realistic() -> bool:
+	return model >= 0
+
 # ------------------------------------------------------------------ presets
 
-## Acht kant-en-klare personages. De namen zijn ook de namen van de bots aan tafel.
+## Twaalf kant-en-klare personages: de realistische Rocketbox-mensen met een eigen naam. De namen zijn ook de namen
+## van de bots aan tafel. De overige velden benaderen het uiterlijk voor de procedurele fallback.
 static func presets() -> Array:
 	var P := [
-		{"name": "Marlène", "frame": "f", "build": "slank", "skin": 1, "face_shape": "hartvorm", "eye_color": 3,
-			"hair_style": "golvend", "hair_color": 3, "facial_hair": "geen", "outfit": "cocktail", "outfit_color": 3, "accessories": ["ketting"]},
-		{"name": "Victor", "frame": "m", "build": "atletisch", "skin": 2, "face_shape": "vierkant", "eye_color": 1,
-			"hair_style": "achterover", "hair_color": 9, "facial_hair": "stoppels", "outfit": "smoking", "outfit_color": 1, "accessories": ["horloge"]},
-		{"name": "Isa", "frame": "f", "build": "atletisch", "skin": 3, "face_shape": "ovaal", "eye_color": 0,
-			"hair_style": "bob", "hair_color": 0, "facial_hair": "geen", "outfit": "casual", "outfit_color": 7, "accessories": ["bril"]},
-		{"name": "Bruno", "frame": "m", "build": "stevig", "skin": 5, "face_shape": "vierkant", "eye_color": 0,
-			"hair_style": "kaal", "hair_color": 0, "facial_hair": "baard", "outfit": "linnen", "outfit_color": 6, "accessories": ["horloge", "hoed"]},
-		{"name": "Dolores", "frame": "f", "build": "slank", "skin": 6, "face_shape": "lang", "eye_color": 0,
-			"hair_style": "krullen", "hair_color": 0, "facial_hair": "geen", "outfit": "cocktail", "outfit_color": 4, "accessories": ["ketting"]},
-		{"name": "Casper", "frame": "m", "build": "slank", "skin": 0, "face_shape": "lang", "eye_color": 4,
-			"hair_style": "zijscheiding", "hair_color": 5, "facial_hair": "geen", "outfit": "casual", "outfit_color": 2, "accessories": ["bril"]},
-		{"name": "Yara", "frame": "f", "build": "stevig", "skin": 4, "face_shape": "ovaal", "eye_color": 1,
-			"hair_style": "paardenstaart", "hair_color": 1, "facial_hair": "geen", "outfit": "linnen", "outfit_color": 5, "accessories": ["horloge"]},
-		{"name": "Kenji", "frame": "m", "build": "atletisch", "skin": 1, "face_shape": "hartvorm", "eye_color": 0,
-			"hair_style": "knot", "hair_color": 0, "facial_hair": "sik", "outfit": "smoking", "outfit_color": 0, "accessories": []},
+		{"name": "Marlène", "model": 1, "frame": "f", "build": "slank", "skin": 0, "face_shape": "ovaal", "eye_color": 3,
+			"hair_style": "bob", "hair_color": 6, "facial_hair": "geen", "outfit": "casual", "outfit_color": 3, "accessories": ["bril"]},
+		{"name": "Victor", "model": 8, "frame": "m", "build": "atletisch", "skin": 1, "face_shape": "lang", "eye_color": 2,
+			"hair_style": "kortgeknipt", "hair_color": 0, "facial_hair": "geen", "outfit": "smoking", "outfit_color": 1, "accessories": []},
+		{"name": "Isa", "model": 2, "frame": "f", "build": "slank", "skin": 1, "face_shape": "ovaal", "eye_color": 1,
+			"hair_style": "paardenstaart", "hair_color": 1, "facial_hair": "geen", "outfit": "casual", "outfit_color": 8, "accessories": []},
+		{"name": "Bruno", "model": 9, "frame": "m", "build": "stevig", "skin": 1, "face_shape": "vierkant", "eye_color": 4,
+			"hair_style": "kaal", "hair_color": 8, "facial_hair": "stoppels", "outfit": "linnen", "outfit_color": 8, "accessories": []},
+		{"name": "Dolores", "model": 0, "frame": "f", "build": "atletisch", "skin": 6, "face_shape": "ovaal", "eye_color": 0,
+			"hair_style": "pixie", "hair_color": 0, "facial_hair": "geen", "outfit": "smoking", "outfit_color": 2, "accessories": []},
+		{"name": "Casper", "model": 6, "frame": "m", "build": "slank", "skin": 1, "face_shape": "ovaal", "eye_color": 0,
+			"hair_style": "zijscheiding", "hair_color": 1, "facial_hair": "geen", "outfit": "smoking", "outfit_color": 1, "accessories": []},
+		{"name": "Yara", "model": 4, "frame": "f", "build": "slank", "skin": 3, "face_shape": "hartvorm", "eye_color": 0,
+			"hair_style": "krullen", "hair_color": 1, "facial_hair": "geen", "outfit": "cocktail", "outfit_color": 3, "accessories": ["ketting"]},
+		{"name": "Kenji", "model": 7, "frame": "m", "build": "atletisch", "skin": 1, "face_shape": "ovaal", "eye_color": 0,
+			"hair_style": "kortgeknipt", "hair_color": 0, "facial_hair": "geen", "outfit": "smoking", "outfit_color": 2, "accessories": []},
+		{"name": "Charlotte", "model": 3, "frame": "f", "build": "slank", "skin": 0, "face_shape": "ovaal", "eye_color": 3,
+			"hair_style": "knot", "hair_color": 2, "facial_hair": "geen", "outfit": "casual", "outfit_color": 7, "accessories": ["ketting"]},
+		{"name": "Malik", "model": 10, "frame": "m", "build": "atletisch", "skin": 4, "face_shape": "vierkant", "eye_color": 0,
+			"hair_style": "kortgeknipt", "hair_color": 0, "facial_hair": "sik", "outfit": "smoking", "outfit_color": 8, "accessories": []},
+		{"name": "Elena", "model": 5, "frame": "f", "build": "slank", "skin": 1, "face_shape": "hartvorm", "eye_color": 3,
+			"hair_style": "bob", "hair_color": 0, "facial_hair": "geen", "outfit": "casual", "outfit_color": 9, "accessories": []},
+		{"name": "Henri", "model": 11, "frame": "m", "build": "stevig", "skin": 0, "face_shape": "lang", "eye_color": 4,
+			"hair_style": "achterover", "hair_color": 9, "facial_hair": "geen", "outfit": "linnen", "outfit_color": 7, "accessories": ["bril"]},
 	]
 	var out: Array = []
 	for d in P:
 		out.append(from_dict(d))
 	return out
+
+## Preset bij een model (basispersonage) of null.
+static func preset_for_model(m: int):
+	for p in presets():
+		if p.model == m:
+			return p
+	return null
 
 static func preset_names() -> Array:
 	var out: Array = []

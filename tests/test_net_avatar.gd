@@ -1,5 +1,5 @@
 extends "case_base.gd"
-## Netwerk en personages (protocol 2): appearance in hello/lobby/state, strikte validatie, stemming/emote
+## Netwerk en personages (protocol 3, realistische personages): appearance in hello/lobby/state, strikte validatie, stemming/emote
 ## doorgeven met rate limiting, en de spiegel.
 
 const Protocol = preload("res://net/protocol.gd")
@@ -9,12 +9,12 @@ const TableMirror = preload("res://net/table_mirror.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Social = preload("res://game/avatar/avatar_social.gd")
 
-func test_protocol_versie_2() -> void:
-	assert_eq(Protocol.PROTO, 2)
+func test_protocol_versie_3() -> void:
+	assert_eq(Protocol.PROTO, 3)
 
 func test_hello_met_personage_wordt_gevalideerd() -> void:
 	var look: Dictionary = AvatarAppearance.presets()[3].to_wire()
-	var hello := {"t": "hello", "proto": 2, "game": "velvet-table", "name": "Piet", "app": look}
+	var hello := {"t": "hello", "proto": Protocol.PROTO, "game": "velvet-table", "name": "Piet", "app": look}
 	var v := Protocol.validate(hello, false)
 	assert_eq(v["app"], look, "geldig personage blijft intact")
 	# onbekende sleutels vallen weg, ongeldige waarden worden genegeerd (standaardwaarde)
@@ -23,18 +23,28 @@ func test_hello_met_personage_wordt_gevalideerd() -> void:
 	dirty["sk"] = 4000
 	dirty["of"] = "jas"
 	dirty["n"] = "x".repeat(60)
-	var v2 := Protocol.validate({"t": "hello", "proto": 2, "game": "velvet-table", "name": "Piet", "app": dirty}, false)
+	var v2 := Protocol.validate({"t": "hello", "proto": Protocol.PROTO, "game": "velvet-table", "name": "Piet", "app": dirty}, false)
 	assert_true(v2.has("app"), "bericht blijft geldig")
 	assert_true(not v2["app"].has("hax"), "onbekende sleutel weggegooid")
 	var def = AvatarAppearance.new()
 	assert_eq(v2["app"]["sk"], def.skin, "sk buiten bereik -> standaard")
 	assert_eq(v2["app"]["of"], AvatarAppearance.OUTFITS.find(def.outfit), "verkeerd type -> standaard")
 	assert_eq(v2["app"]["n"], "Speler", "te lange naam genegeerd")
+	# model: -1 (procedureel) en geldige catalogusnummers zijn goed, de rest valt terug op de standaard
+	for md in [-1, 0, 11]:
+		var wm := look.duplicate()
+		wm["md"] = md
+		assert_eq(Protocol.validate({"t": "hello", "proto": Protocol.PROTO, "game": "velvet-table", "name": "Piet", "app": wm}, false)["app"]["md"], md, "md=%d" % md)
+	for bad in [-2, 12, 999, "bf01", 1.5]:
+		var wb := look.duplicate()
+		wb["md"] = bad
+		var vb := Protocol.validate({"t": "hello", "proto": Protocol.PROTO, "game": "velvet-table", "name": "Piet", "app": wb}, false)
+		assert_eq(vb["app"]["md"], def.model, "ongeldig md=%s -> standaard" % str(bad))
 	# geen Dictionary / rommel: veld weg, hello blijft
 	for junk in ["tekst", 12, [1, 2, 3], null]:
-		var v3 := Protocol.validate({"t": "hello", "proto": 2, "game": "velvet-table", "name": "Piet", "app": junk}, false)
+		var v3 := Protocol.validate({"t": "hello", "proto": Protocol.PROTO, "game": "velvet-table", "name": "Piet", "app": junk}, false)
 		assert_true(not v3.is_empty() and not v3.has("app"), "app=%s genegeerd" % str(junk))
-	assert_eq(Protocol.validate({"t": "hello", "proto": 2, "game": "velvet-table", "name": "Piet"}, false).has("app"), false, "app is optioneel")
+	assert_eq(Protocol.validate({"t": "hello", "proto": Protocol.PROTO, "game": "velvet-table", "name": "Piet"}, false).has("app"), false, "app is optioneel")
 
 func test_lobby_en_state_dragen_personages() -> void:
 	var a: Dictionary = AvatarAppearance.presets()[1].to_wire()

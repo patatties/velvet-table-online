@@ -14,7 +14,7 @@ const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 
-const BOT_NAMES := ["Marlène", "Victor", "Isa", "Bruno", "Dolores", "Casper", "Yara", "Kenji"]   # = namen van de personage-presets
+static var BOT_NAMES: Array = AvatarAppearance.preset_names()   # = namen van de personage-presets
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)     # blinds, fold/check/call/bet/raise/allin
@@ -90,7 +90,7 @@ func setup() -> void:
 	appearances = [me]
 	for i in range(1, table.seats.size()):
 		var pr = AvatarAppearance.preset_by_name(table.seats[i].name)
-		appearances.append(pr if pr != null else AvatarAppearance.presets()[i % 8])
+		appearances.append(pr if pr != null else AvatarAppearance.presets()[i % AvatarAppearance.presets().size()])
 	expected_total = table.total_chips()
 	disp_stack = []
 	disp_bet = []

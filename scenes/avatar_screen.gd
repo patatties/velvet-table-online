@@ -1,5 +1,5 @@
 extends Control
-## Personage kiezen en character creator (vanuit het hoofdmenu). Links opties of acht kant-en-klare personages,
+## Personage kiezen en character creator (vanuit het hoofdmenu). Links de basispersonages (realistische mensen) of de presets,
 ## rechts een 3D-voorvertoning op een draaiplateau met studiobelichting (slepen om te draaien).
 ## Opslaan naar Documenten\My Games\Velvet Table\config\avatar.cfg (via AvatarStore).
 
@@ -9,9 +9,10 @@ const GameLog = preload("res://game/game_log.gd")
 const Studio = preload("res://game/avatar/avatar_studio.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
-const Builder = preload("res://game/avatar/procedural_avatar_builder.gd")
+const Builder = preload("res://game/avatar/rocketbox_avatar_builder.gd")
 const Actor = preload("res://game/avatar/avatar_actor.gd")
 const Social = preload("res://game/avatar/avatar_social.gd")
+const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
 
 signal back
 
@@ -353,7 +354,7 @@ func _build_creator() -> Control:
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 7)
+	v.add_theme_constant_override("separation", 8)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
 	# naam
@@ -365,28 +366,43 @@ func _build_creator() -> Control:
 		_status_update())
 	v.add_child(_name_edit)
 	_controls["name"] = _name_edit
-	v.add_child(_cap("Lichaam"))
-	_opt(v, "frame", "Model", AvatarAppearance.FRAME_NAMES, AvatarAppearance.FRAMES)
-	_opt(v, "build", "Bouw", AvatarAppearance.BUILD_NAMES, AvatarAppearance.BUILDS)
-	_swatches(v, "skin", "Huidskleur", AvatarAppearance.SKIN_COLORS, AvatarAppearance.SKIN_NAMES)
-	v.add_child(_cap("Gezicht en haar"))
-	_opt(v, "face_shape", "Gezichtsvorm", AvatarAppearance.FACE_SHAPE_NAMES, AvatarAppearance.FACE_SHAPES)
-	_swatches(v, "eye_color", "Ogen", AvatarAppearance.EYE_COLORS, AvatarAppearance.EYE_COLOR_NAMES)
-	_opt(v, "hair_style", "Haarstijl", AvatarAppearance.HAIR_STYLE_NAMES, AvatarAppearance.HAIR_STYLES)
-	_swatches(v, "hair_color", "Haarkleur", AvatarAppearance.HAIR_COLORS, AvatarAppearance.HAIR_COLOR_NAMES)
-	_opt(v, "facial_hair", "Gezichtsbeharing", AvatarAppearance.FACIAL_HAIR_NAMES, AvatarAppearance.FACIAL_HAIR)
-	v.add_child(_cap("Kleding"))
-	_opt(v, "outfit", "Outfit", AvatarAppearance.OUTFIT_NAMES, AvatarAppearance.OUTFITS)
-	_swatches(v, "outfit_color", "Kleur", AvatarAppearance.OUTFIT_COLORS, AvatarAppearance.OUTFIT_COLOR_NAMES)
+	# basispersonage: de realistische mensen (Rocketbox); kleding en gezicht horen bij het model
+	v.add_child(_cap("Personage"))
+	var hint := UiTheme.label("Kies een basispersonage. Gezicht, haar en kleding horen bij het model.", 14, UiTheme.GOLD_DIM)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(hint)
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 6)
+	v.add_child(nav)
+	var prev := Button.new()
+	prev.text = "<"
+	prev.focus_mode = Control.FOCUS_NONE
+	prev.pressed.connect(func(): _step_model(-1))
+	nav.add_child(prev)
+	var o := OptionButton.new()
+	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	o.fit_to_longest_item = false
+	for i in Catalog.count():
+		o.add_item(_model_label(i), i)
+	o.item_selected.connect(func(k): _set_model(o.get_item_id(k)))
+	nav.add_child(o)
+	_controls["model"] = o
+	var nxt := Button.new()
+	nxt.text = ">"
+	nxt.focus_mode = Control.FOCUS_NONE
+	nxt.pressed.connect(func(): _step_model(1))
+	nav.add_child(nxt)
+	var desc := UiTheme.label("", 15)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(desc)
+	_controls["model_desc"] = desc
+	# accessoires die bij de realistische mensen goed ogen
 	v.add_child(_cap("Accessoires"))
-	var acc := GridContainer.new()
-	acc.columns = 2
-	v.add_child(acc)
-	for i in AvatarAppearance.ACCESSORIES.size():
+	for aid in AvatarAppearance.REAL_ACCESSORIES:
+		var i: int = AvatarAppearance.ACCESSORIES.find(aid)
 		var c := CheckButton.new()
 		c.text = AvatarAppearance.ACCESSORY_NAMES[i]
 		c.focus_mode = Control.FOCUS_NONE
-		var aid: String = AvatarAppearance.ACCESSORIES[i]
 		c.toggled.connect(func(on):
 			var list: Array = current.accessories.duplicate()
 			if on and not list.has(aid):
@@ -397,7 +413,7 @@ func _build_creator() -> Control:
 			d["accessories"] = list
 			current.apply_dict(d)
 			_rebuild_actor())
-		acc.add_child(c)
+		v.add_child(c)
 		_controls["acc_" + aid] = c
 	var rnd := Button.new()
 	rnd.text = "Willekeurig"
@@ -410,77 +426,50 @@ func _build_creator() -> Control:
 	v.add_child(rnd)
 	return sc
 
+func _model_label(i: int) -> String:
+	var p = AvatarAppearance.preset_for_model(i)
+	var e: Dictionary = Catalog.entry(i)
+	return "%s (%s)" % [p.name if p != null else e["id"], "vrouw" if e["frame"] == "f" else "man"]
+
+func _step_model(dirn: int) -> void:
+	var m: int = current.model if current.model >= 0 else 0
+	_set_model(posmod(m + dirn, Catalog.count()))
+
+## Ander basispersonage: neem ook de bijbehorende fallback-velden van de preset over (naam en accessoires blijven).
+func _set_model(m: int) -> void:
+	var p = AvatarAppearance.preset_for_model(m)
+	var d: Dictionary = p.to_dict() if p != null else current.to_dict()
+	d["name"] = current.name
+	d["model"] = m
+	var acc: Array = []
+	for a in current.accessories:
+		if AvatarAppearance.REAL_ACCESSORIES.has(a):
+			acc.append(a)
+	d["accessories"] = acc
+	current = AvatarAppearance.from_dict(d)
+	_sync_controls()
+	_rebuild_actor()
+
 func _cap(t: String) -> Label:
 	var l := UiTheme.label(t, 15, UiTheme.GOLD)
 	return l
-
-func _opt(parent: Control, field: String, caption: String, names: Array, ids: Array) -> void:
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 10)
-	parent.add_child(h)
-	var l := UiTheme.label(caption, 17)
-	l.custom_minimum_size.x = 130
-	h.add_child(l)
-	var o := OptionButton.new()
-	for n in names:
-		o.add_item(n)
-	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	o.item_selected.connect(func(i):
-		var d: Dictionary = current.to_dict()
-		d[field] = ids[i]
-		current.apply_dict(d)
-		_rebuild_actor())
-	h.add_child(o)
-	_controls[field] = o
-
-func _swatches(parent: Control, field: String, caption: String, colors: Array, names: Array) -> void:
-	var l := UiTheme.label(caption, 17)
-	parent.add_child(l)
-	var fl := HFlowContainer.new()
-	fl.add_theme_constant_override("h_separation", 6)
-	fl.add_theme_constant_override("v_separation", 6)
-	parent.add_child(fl)
-	var buttons: Array = []
-	for i in colors.size():
-		var b := Button.new()
-		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(34, 34)
-		b.tooltip_text = names[i]
-		b.focus_mode = Control.FOCUS_NONE
-		var sb := UiTheme.box(colors[i], UiTheme.GOLD_DIM, 2, 6, 0)
-		var sh := UiTheme.box(colors[i], UiTheme.GOLD, 3, 6, 0)
-		b.add_theme_stylebox_override("normal", sb)
-		b.add_theme_stylebox_override("hover", sh)
-		b.add_theme_stylebox_override("pressed", sh)
-		b.add_theme_stylebox_override("focus", sb)
-		var idx: int = i
-		b.pressed.connect(func():
-			var d: Dictionary = current.to_dict()
-			d[field] = idx
-			current.apply_dict(d)
-			for k in buttons.size():
-				buttons[k].button_pressed = (k == idx)
-			_rebuild_actor())
-		fl.add_child(b)
-		buttons.append(b)
-	_controls[field] = buttons
 
 ## Zet de bedieningselementen gelijk met `current`.
 func _sync_controls() -> void:
 	if _name_edit == null:
 		return
 	_name_edit.text = current.name
-	var d: Dictionary = current.to_dict()
-	var lists := {"frame": AvatarAppearance.FRAMES, "build": AvatarAppearance.BUILDS, "face_shape": AvatarAppearance.FACE_SHAPES,
-		"hair_style": AvatarAppearance.HAIR_STYLES, "facial_hair": AvatarAppearance.FACIAL_HAIR, "outfit": AvatarAppearance.OUTFITS}
-	for f in lists:
-		_controls[f].select(lists[f].find(d[f]))
-	for f in ["skin", "eye_color", "hair_color", "outfit_color"]:
-		var bl: Array = _controls[f]
-		for k in bl.size():
-			bl[k].button_pressed = (k == d[f])
-	for aid in AvatarAppearance.ACCESSORIES:
-		_controls["acc_" + aid].set_pressed_no_signal(d["accessories"].has(aid))
+	var o: OptionButton = _controls["model"]
+	var m: int = current.model
+	o.select(o.get_item_index(m) if m >= 0 else -1)
+	var e: Dictionary = Catalog.entry(m)
+	var desc: Label = _controls["model_desc"]
+	desc.text = e.get("desc", "Procedureel personage (oude stijl)")
+	for aid in AvatarAppearance.REAL_ACCESSORIES:
+		var c: CheckButton = _controls["acc_" + aid]
+		c.set_pressed_no_signal(current.accessories.has(aid))
+		# heeft het model zelf al een bril, dan geen tweede
+		c.disabled = aid == "bril" and e.get("glasses", false)
 	var pk := -1
 	var presets := AvatarAppearance.presets()
 	for i in presets.size():

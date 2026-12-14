@@ -65,7 +65,7 @@ func _ready() -> void:
 	if Session.screen == "creator" or Session.screen == "presets":
 		_open_avatar(AvatarScreen.MODE_CREATOR if Session.screen == "creator" else AvatarScreen.MODE_PRESETS)
 		if Session.preset_index >= 0:
-			_avatar._pick_preset(Session.preset_index % 8)
+			_avatar._pick_preset(Session.preset_index % AvatarAppearance.presets().size())
 		if Session.screenshot_path != "":
 			_avatar.screenshot_and_quit(Session.screenshot_path)
 		return

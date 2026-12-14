@@ -8,7 +8,7 @@ extends RefCounted
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 
-const PROTO := 2
+const PROTO := 3         # 3: realistische personages (veld "md" in app)
 const GAME_ID := "velvet-table"
 const DEFAULT_PORT := 47610
 const DISCOVERY_PORT := 47611
@@ -80,7 +80,7 @@ const SUB := {
 	"shown": {"s": "int", "c": "ints:2", "d": "str:40"},
 	"legal": {"to_call": "int", "call_amount": "int", "can_check": "bool", "can_call": "bool", "can_raise": "bool",
 		"kind": "str:6", "min_raise_to": "int", "max_raise_to": "int"},
-	"app": {"n": "?str:20", "fr": "?int", "bd": "?int", "sk": "?int", "hs": "?int", "hc": "?int", "fh": "?int", "of": "?int",
+	"app": {"n": "?str:20", "md": "?int", "fr": "?int", "bd": "?int", "sk": "?int", "hs": "?int", "hc": "?int", "fh": "?int", "of": "?int",
 		"oc": "?int", "ac": "?int", "ey": "?int", "fs": "?int"},
 	"beacon": {"game": "str:20", "proto": "int", "name": "str:40", "players": "int", "max": "int", "sb": "int",
 		"bb": "int", "ver": "str:40", "port": "int", "started": "bool"},

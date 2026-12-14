@@ -19,7 +19,7 @@ signal session_finished(summary: Dictionary)
 enum State { LOBBY, PLAYING, FINISHED, CLOSED }
 
 const LOCAL_PEER := 1
-const BOT_NAMES := ["Marlène", "Victor", "Isa", "Bruno", "Dolores", "Casper", "Yara", "Kenji"]   # = namen van de personage-presets
+static var BOT_NAMES: Array = AvatarAppearance.preset_names()   # = namen van de personage-presets
 const EMOTE_MIN := 1.0        # seconden tussen twee emotes van dezelfde speler
 const MOOD_MIN := 1.5
 const HELLO_TIMEOUT := 5.0
@@ -364,7 +364,7 @@ func _on_hello(p: int, msg: Dictionary) -> void:
 	if msg.has("app"):
 		mm["app"] = msg["app"]
 	elif mm["app"].is_empty():
-		var dp = AvatarAppearance.presets()[seat % 8]
+		var dp = AvatarAppearance.presets()[seat % AvatarAppearance.presets().size()]
 		mm["app"] = dp.to_wire()
 	_pending.erase(p)
 	_peer_seat[p] = seat

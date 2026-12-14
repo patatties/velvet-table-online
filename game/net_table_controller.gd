@@ -101,7 +101,7 @@ func seat_appearance(i: int):
 			_look_cache[k] = AvatarAppearance.from_wire(w)
 		return _look_cache[k]
 	var pr = AvatarAppearance.preset_by_name(table.seats[i].name)
-	return pr if pr != null else AvatarAppearance.presets()[i % 8]
+	return pr if pr != null else AvatarAppearance.presets()[i % AvatarAppearance.presets().size()]
 
 func _on_lobby(lobby: Dictionary) -> void:
 	if table.apply_lobby_apps(lobby):
