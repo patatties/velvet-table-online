@@ -8,6 +8,7 @@ static var _next_lobby := 1
 
 var _peer_id := 0
 var _lobby_id := ""
+var _hosting := false
 
 static func reset_all() -> void:
 	_lobbies.clear()
@@ -16,6 +17,9 @@ static func reset_all() -> void:
 
 func get_peer_id() -> int:
 	return _peer_id
+
+func is_host() -> bool:
+	return _hosting and is_connected_to_lobby()
 
 func is_connected_to_lobby() -> bool:
 	return _lobby_id != ""
@@ -26,6 +30,7 @@ func host_lobby(info: Dictionary) -> String:
 	var id := "local-%d" % _next_lobby
 	_next_lobby += 1
 	_lobbies[id] = {"info": info.duplicate(), "members": []}
+	_hosting = true
 	_enter(id)
 	return id
 
@@ -61,6 +66,11 @@ func leave_lobby() -> void:
 		_lobbies.erase(_lobby_id)
 	_lobby_id = ""
 	_peer_id = 0
+	_hosting = false
+
+func update_lobby_info(info: Dictionary) -> void:
+	if is_host():
+		_lobbies[_lobby_id]["info"] = info.duplicate()
 
 func list_lobbies() -> Array:
 	var out: Array = []
