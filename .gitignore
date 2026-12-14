@@ -3,3 +3,6 @@ export/
 build/
 *.tmp
 build_info.json
+
+# MetaHuman-assets (Unreal Engine EULA): nooit in git, zie work\notes\metahuman.md
+assets_private/

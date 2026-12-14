@@ -55,6 +55,10 @@ static var angle_deg := 0.0
 static var mood_demo := -1
 static var hud_demo := false      # --hud-demo: tafel met menselijke stoel (geen autoplay), preflop vanzelf "Call any"
 static var shot_turn := ""        # --shot-turn human|other: screenshot alleen als de mens / een ander aan de beurt is
+# MetaHuman-proef: --metahuman-seat N geeft stoel N een MetaHuman (als de assets er zijn, anders Rocketbox);
+# --metahuman ID kiest welke (standaard de eerste beschikbare, zie metahuman_catalog.gd)
+static var metahuman_seat := -1
+static var metahuman_id := ""
 
 static func parse_args(args: PackedStringArray) -> void:
 	var i := 0
@@ -107,6 +111,8 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--mood": mood_demo = _int_arg(args, i); i += 1
 			"--hud-demo": hud_demo = true
 			"--shot-turn": shot_turn = _str_arg(args, i); i += 1
+			"--metahuman-seat": metahuman_seat = _int_arg(args, i); i += 1
+			"--metahuman": metahuman_id = _str_arg(args, i); i += 1
 			"--res":
 				var parts := (args[i + 1] if i + 1 < args.size() else "").split("x")
 				if parts.size() == 2:

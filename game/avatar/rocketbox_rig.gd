@@ -109,6 +109,9 @@ static func create(p_root: Node3D, p_skel: Skeleton3D, p_face: MeshInstance3D):
 	r._setup(p_root, p_skel, p_face)
 	return r
 
+## Extra gezichtsmeshes die dezelfde blendshapes volgen (MetaHuman: wenkbrauwen, wimpers). Leeg bij Rocketbox.
+var face_followers: Array = []
+
 func _setup(p_root: Node3D, p_skel: Skeleton3D, p_face: MeshInstance3D) -> void:
 	root = p_root
 	skel = p_skel
@@ -236,8 +239,13 @@ static func PROXIES_BONE(proxy: String) -> String:
 			return pr[1]
 	return ""
 
+## Botindex op Rocketbox-naam ("Bip01 L Hand"). Andere skeletten (MetaHumanRig) vertalen de naam in _bn().
 func _bi(n: String) -> int:
-	return skel.find_bone(n)
+	return skel.find_bone(_bn(n))
+
+## Rocketbox-botnaam -> botnaam in dit skelet. Rocketbox zelf: ongewijzigd.
+func _bn(n: String) -> String:
+	return n
 
 static func _desc(kids: Array, i: int, out: Array) -> void:
 	out.append(i)

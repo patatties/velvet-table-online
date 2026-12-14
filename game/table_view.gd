@@ -14,6 +14,8 @@ const Session = preload("session.gd")
 const Cinematic = preload("cinematic.gd")
 const AvatarActor = preload("res://game/avatar/avatar_actor.gd")
 const AvatarBuilder = preload("res://game/avatar/rocketbox_avatar_builder.gd")
+const MetaHumanBuilder = preload("res://game/avatar/metahuman_avatar_builder.gd")
+const MetaHumanCatalog = preload("res://game/avatar/metahuman_catalog.gd")
 const AvatarDirector = preload("res://game/avatar/avatar_director.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Audio = preload("audio.gd")
@@ -376,6 +378,17 @@ func _chair_mats() -> Array:
 	chair_mat.set_shader_parameter("stitch_density", 14.0)
 	return [chair_mat, _mat(Color(0.05, 0.04, 0.04), 0.35, 0.7)]
 
+## Personage voor stoel i: Rocketbox, of (proef, --metahuman-seat) een MetaHuman als die assets er zijn.
+func _build_avatar(i: int, look) -> Node3D:
+	if i == Session.metahuman_seat:
+		var id: String = Session.metahuman_id if Session.metahuman_id != "" else MetaHumanCatalog.first_available()
+		if id != "" and MetaHumanCatalog.available(id):
+			var mh: Node3D = MetaHumanBuilder.new().build_id(look, id)
+			if mh != null:
+				return mh
+		push_warning("MetaHuman voor stoel %d niet beschikbaar (assets ontbreken), Rocketbox gebruikt" % i)
+	return builder.build(look)
+
 func _build_seats() -> void:
 	builder = AvatarBuilder.new()
 	var n: int = ctrl.table.seats.size()
@@ -411,7 +424,7 @@ func _build_seats() -> void:
 		actor.name = "Actor"
 		root.add_child(actor)
 		var look = ctrl.seat_appearance(i)
-		actor.setup(builder.build(look), true, 1000 + i * 17)
+		actor.setup(_build_avatar(i, look), true, 1000 + i * 17)
 		actor.set_reach(_rim_distance(root.position, yaw))
 		actor.set_rim(_rim_samples(root.position, yaw))
 		d["avatar"] = actor
