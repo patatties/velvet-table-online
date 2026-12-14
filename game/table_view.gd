@@ -556,6 +556,7 @@ func _cam_transform(pos: Vector3, target: Vector3) -> Transform3D:
 	return Transform3D(Basis.looking_at(target - pos, Vector3.UP), pos)
 
 var debug_pose = null   # Transform3D voor testmodus (--view low)
+var _dolly := -1.0       # huidige terugschuif van de stoelcamera (zie cam_dolly)
 
 func base_transform() -> Transform3D:
 	if debug_pose != null:
@@ -616,6 +617,8 @@ func _process(delta: float) -> void:
 		_shake = 0.0
 		_shake_t = 0.0
 		camera.fov = fov_for_aspect()
+	_dolly = cam_dolly() if _dolly < 0.0 else lerpf(_dolly, cam_dolly(), 1.0 - exp(-6.0 * delta))
+	off.z += _dolly
 	camera.transform = Transform3D(Basis.from_euler(rot), off)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -758,11 +761,12 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 		"post_bb": d["action"] = tr("big blind")
 		"fold": d["action"] = tr("fold")
 		"check": d["action"] = tr("check")
-		"call": d["action"] = tr("call %s") % ChipStack.format_amount(entry["amount"])
-		"bet": d["action"] = tr("bet %s") % ChipStack.format_amount(entry["to"])
-		"raise": d["action"] = tr("raise %s") % ChipStack.format_amount(entry["to"])
+		# alleen het werkwoord: het bedrag staat al op het 3D-inzetlabel bij de fiches (niet dubbel op het naamplaatje)
+		"call": d["action"] = tr("call")
+		"bet": d["action"] = tr("bet")
+		"raise": d["action"] = tr("raise")
 		"allin":
-			d["action"] = tr("all-in %s") % ChipStack.format_amount(ctrl.disp_bet[seat]) if ctrl.disp_bet[seat] > 0 else tr("all-in")
+			d["action"] = tr("all-in")
 			cinema.request_allin(seat)
 			Audio.play("allin", -9.0, 0.0)
 			if Settings.camera_shake and not Session.no_sway and not cinema.active:
@@ -1131,6 +1135,19 @@ func demo_gesture(kind: String) -> void:
 			a.gesture_allin(stack_l, bet_l)
 		else:
 			a.gesture_bet(stack_l, bet_l)
+
+
+## Stoelcamera iets naar achteren langs de kijkrichting (lokale +z), zodat de HUD (pot bovenin, eigen kaarten onderin)
+## geen hoofd van de overbuur en geen bordkaarten bedekt. Bij bredere schermen wordt de verticale beeldhoek kleiner
+## (CAM_MAX_HFOV); dan schuift de camera zo ver terug dat de overbuur even groot blijft als bij 16:9.
+const SEAT_CAM_DOLLY := 0.16
+func cam_dolly() -> float:
+	if overview or (cinema != null and cinema.active) or debug_pose != null:
+		return 0.0
+	var t := tan(deg_to_rad(SEAT_CAM_FOV) * 0.5)
+	var t2 := tan(deg_to_rad(fov_for_aspect()) * 0.5)
+	var dist := 2.0 * (B + SEAT_RIM) + SEAT_CAM_BACK     # ongeveer tot de overbuur
+	return SEAT_CAM_DOLLY + maxf(0.0, dist * (t / maxf(t2, 0.01) - 1.0))
 
 ## Verticale beeldhoek voor de huidige beeldverhouding: bij 16:9 SEAT_CAM_FOV. Smaller (16:10, 4:3): dezelfde
 ## horizontale hoek als 16:9 (de tafel blijft passen). Breder (21:9, 32:9): eerst meer zijkant, maar horizontaal nooit

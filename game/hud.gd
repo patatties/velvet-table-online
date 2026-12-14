@@ -35,9 +35,12 @@ var view                       # TableView (voor handnamen bij de showdown); mag
 var root: Control
 var safe: Control
 var pot_label: Label
+var pot_panel: PanelContainer
 var street_label: Label
 var turn_label: Label
 var stack_label: Label
+var my_bet_cap: Label           # eigen inzet in deze ronde (de 3D-fiches liggen onder het eigen paneel)
+var my_bet_label: Label
 var log_panel: PanelContainer
 var log_box: RichTextLabel
 var log_toggle: Button
@@ -103,6 +106,8 @@ func setup(controller) -> void:
 	_layout_safe()
 	if view != null and view.get("pot_stack") != null:
 		view.pot_stack.show_label = false      # één pot: de HUD toont hem, niet ook nog een label boven de fiches
+	if view != null and view.get("seats") != null and not view.seats.is_empty() and view.seats[0].get("bet") != null:
+		view.seats[0]["bet"].show_label = false   # eigen inzet staat in het eigen paneel; het 3D-label viel eronder
 	if view != null and view.get("lift_human_cards") != null:
 		view.lift_human_cards = not Settings.card_preview   # kaarten groot in de HUD: in 3D blijven ze op het vilt liggen
 	ctrl.hand_started.connect(_on_hand_started)
@@ -139,6 +144,7 @@ func _caption(text: String, col := UiTheme.GOLD_DIM) -> Label:
 func _build_top() -> void:
 	var panel := PanelContainer.new()
 	panel.name = "PotPanel"
+	pot_panel = panel
 	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.position.y = 8
@@ -311,6 +317,13 @@ func _build_me() -> void:
 	st.add_child(sc)
 	stack_label = UiTheme.heading("", 20, UiTheme.GOLD, 700)
 	st.add_child(stack_label)
+	my_bet_cap = _caption(tr("BET"))
+	my_bet_cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	my_bet_cap.visible = false
+	st.add_child(my_bet_cap)
+	my_bet_label = UiTheme.heading("", 20, UiTheme.GOLD_BRIGHT, 700)
+	my_bet_label.visible = false
+	st.add_child(my_bet_label)
 	me_ring = TurnRing.new()
 	me_ring.radius = 12.0
 	me_ring.width = 3.0
@@ -526,47 +539,56 @@ func _build_emote_menu() -> void:
 func _toggle_emotes() -> void:
 	emote_panel.visible = not emote_panel.visible
 
-## Winst-melding onder de pot: naam en bedrag (serif), handnaam eronder.
+## Winst-melding: een smalle balk op de plek van de pot (bovenin), zodat hij geen hoofd van de overbuur en geen
+## bordkaarten bedekt. De potbalk wijkt zolang de melding staat.
 func _build_banner() -> void:
 	banner = PanelContainer.new()
 	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	banner.theme = root.theme
-	var sb := UiTheme.glow_box(Color(0.045, 0.032, 0.036, 0.9), UiTheme.GOLD, Color(1.0, 0.78, 0.35, 0.18), 16, 1, 10, 22)
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 10
+	var sb := UiTheme.glow_box(Color(0.045, 0.032, 0.036, 0.92), UiTheme.GOLD, Color(1.0, 0.78, 0.35, 0.18), 16, 1, 10, 22)
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 3
+	sb.content_margin_left = 22
+	sb.content_margin_right = 22
+	sb.set_corner_radius_all(22)
 	banner.add_theme_stylebox_override("panel", sb)
 	root.add_child(banner)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", -2)
-	banner.add_child(v)
-	banner_title = UiTheme.heading("", 30, UiTheme.GOLD_BRIGHT, 700)
-	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(banner_title)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner.add_child(h)
+	banner_title = UiTheme.heading("", 26, UiTheme.GOLD_BRIGHT, 700)
+	banner_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(banner_title)
 	banner_sub = UiTheme.label("", 15, UiTheme.CREAM)
-	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(banner_sub)
+	banner_sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(banner_sub)
 	banner.visible = false
 
-const BANNER_Y := 66.0
+const BANNER_Y := 8.0
 
 func show_banner(title: String, sub: String, secs := 3.0) -> void:
 	banner_title.text = title
-	banner_sub.text = sub
+	banner_sub.text = ("·  " + sub) if sub != "" else ""
 	banner_sub.visible = sub != ""
 	banner.visible = true
 	banner.reset_size()
 	banner.size = banner.get_combined_minimum_size()
 	banner.position.x = round((root.size.x - banner.size.x) * 0.5)
 	banner.modulate.a = 0.0
-	banner.position.y = BANNER_Y - 12.0
+	banner.position.y = BANNER_Y - 8.0
 	if _banner_tw != null:
 		_banner_tw.kill()
 	var speed := 1.0 / Settings.anim_factor()
 	_banner_tw = create_tween()
 	_banner_tw.tween_property(banner, "modulate:a", 1.0, 0.35 / speed).set_trans(Tween.TRANS_SINE)
 	_banner_tw.parallel().tween_property(banner, "position:y", BANNER_Y, 0.45 / speed).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if pot_panel != null:
+		_banner_tw.parallel().tween_property(pot_panel, "modulate:a", 0.0, 0.25 / speed)
 	_banner_tw.tween_interval(secs / speed)
 	_banner_tw.tween_property(banner, "modulate:a", 0.0, 0.6 / speed)
+	if pot_panel != null:
+		_banner_tw.parallel().tween_property(pot_panel, "modulate:a", 1.0, 0.6 / speed)
 	_banner_tw.tween_callback(func(): banner.visible = false)
 
 ## Eigen kaarten in de HUD (instelling "Own cards in the HUD", standaard aan).
@@ -664,6 +686,10 @@ func _set_buttons_enabled(on: bool) -> void:
 func _update_pot() -> void:
 	pot_label.text = ChipStack.format_amount(ctrl.pot_display_total())
 	stack_label.text = ChipStack.format_amount(ctrl.disp_stack[ctrl.human_seat])
+	var mine: int = ctrl.disp_bet[ctrl.human_seat] if ctrl.human_seat < ctrl.disp_bet.size() else 0
+	my_bet_cap.visible = mine > 0
+	my_bet_label.visible = mine > 0
+	my_bet_label.text = ChipStack.format_amount(mine)
 
 func _on_hand_started(hand) -> void:
 	street_label.text = tr("PREFLOP")
@@ -766,6 +792,7 @@ func _on_turn_ended(seat: int) -> void:
 	if seat == ctrl.human_seat:
 		_human_turn = false
 		pre.after_turn()
+		_demo_pre()      # testmodus: preflop ook na een raise weer "Call any", anders foldt de demo op tijd
 		_set_buttons_enabled(false)
 
 func _update_amount_label() -> void:
