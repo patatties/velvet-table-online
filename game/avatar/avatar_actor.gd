@@ -114,6 +114,7 @@ var _reach_lean := 0.0           # extra voorover buigen om een gebaardoel te be
 var _eff :={"R": Vector3.ZERO, "L": Vector3.ZERO}   # waar de polsen nu echt zijn (voor de start van een gebaar)
 # rusthoudingen van de handen (zie _update_rest)
 var cards_local = null            # midden van de eigen kaarten op het vilt (avatar-ruimte); null = geen kaarten
+var stack_local = null            # midden van de eigen fichesstapel (avatar-ruimte), zie AvatarDirector; null = onbekend
 var rest_kind := "rail"
 var _rest_w := 0.0                # 0 = armen van de mocap, 1 = rusthouding
 var _rest_next := 0.0
@@ -278,7 +279,7 @@ static func _blob() -> Texture2D:
 ## schaduwen van de zon en lampen zijn te zacht of te ver weg om dat contact te tonen; zonder dit lijken armen en
 ## stoelen te zweven. Niet op Laag (Graphics.current 0).
 func _make_shadows() -> void:
-	if Graphics.current <= 0:
+	if Graphics.current <= 0 or OS.get_environment("VT_NO_CONTACT") != "":
 		return
 	for k in ["R", "L", "chair"]:
 		var d := Decal.new()
@@ -295,9 +296,9 @@ func _make_shadows() -> void:
 		add_child(d)
 		_shadows[k] = d
 	var ch: Decal = _shadows["chair"]
-	ch.size = Vector3(0.95, 0.3, 0.9)
-	ch.position = Vector3(0.0, 0.0, 0.08)
-	ch.modulate = Color(0, 0, 0, 0.5)
+	ch.size = Vector3(0.9, 0.04, 0.9)
+	ch.position = Vector3(0.0, -0.009, 0.1)   # bovenkant 0,011: het dek en het kleed, niet de messing voetplaat
+	ch.modulate = Color(0, 0, 0, 0.75)
 	ch.lower_fade = 0.1
 	ch.upper_fade = 1.0
 
@@ -323,13 +324,13 @@ func _update_shadows() -> void:
 		if surf < 0.0:
 			surf = table_surface(b.x, -b.z)
 		var h := minf(wrist.y, a.y) - surf
-		var alpha := 0.0 if surf < 0.0 else 0.62 * (1.0 - smoothstep(0.035, 0.2, h))
+		var alpha := 0.0 if surf < 0.0 else 0.78 * (1.0 - smoothstep(0.04, 0.2, h))
 		d.visible = alpha > 0.01
 		if not d.visible:
 			continue
 		d.modulate = Color(0, 0, 0, alpha)
 		var ln := maxf(Vector2(b.x - a.x, b.z - a.z).length(), 0.08) + 0.08
-		d.size = Vector3(0.12 + h * 0.3, 0.24, ln + h * 0.3)
+		d.size = Vector3(0.15 + h * 0.35, 0.24, ln + 0.04 + h * 0.35)
 		d.basis = Basis(Vector3.UP, atan2(-dir.x, -dir.z))
 		d.position = Vector3(c.x, surf + 0.02, c.z)
 
@@ -1070,7 +1071,7 @@ func _update_rest(dt: float) -> void:
 	_rest_w = move_toward(_rest_w, want, dt * 1.1)
 	var e := smoothstep(0.0, 1.0, _rest_t)
 	for side in ["R", "L"]:
-		var tg := _rest_target(side)
+		var tg := _avoid_stack(_rest_target(side))
 		if _rest_t < 1.0 and _rest_from.has(side):
 			var fr: Array = _rest_from[side]
 			var p: Vector3 = (fr[0] as Vector3).lerp(tg[0], e) + Vector3.UP * sin(_rest_t * PI) * 0.035
@@ -1459,3 +1460,25 @@ func _temper_lean(pose: Dictionary) -> void:
 	for c in LEAN_CHAIN:
 		if pose.has(c[0]):
 			pose[c[0]] = Basis(Quaternion.IDENTITY.slerp((pose[c[0]] as Basis).get_rotation_quaternion(), s))
+
+## Een rustende hand ligt niet in de eigen fiches: ligt de hand (pols tot vingertoppen) te dicht bij de stapel, dan
+## schuift hij opzij (alleen langs de rand, zodat hij op dezelfde plek van de rand blijft liggen).
+const STACK_CLEAR := 0.1
+func _avoid_stack(tg: Array) -> Array:
+	if stack_local == null:
+		return tg
+	var w: Vector3 = tg[0]
+	var tip: Vector3 = w + (tg[1] as Basis) * Vector3(0, -HAND_LEN, 0)
+	var s := Vector2(stack_local.x, stack_local.z)
+	var a := Vector2(w.x, w.z)
+	var b := Vector2(tip.x, tip.z)
+	var ab := b - a
+	var t := clampf((s - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
+	var c := a + ab * t
+	var d := c.distance_to(s)
+	if d >= STACK_CLEAR:
+		return tg
+	var dirx := signf(c.x - s.x) if absf(c.x - s.x) > 0.005 else signf(w.x)
+	var out := tg.duplicate()
+	out[0] = w + Vector3(dirx * (STACK_CLEAR - d), 0, 0)
+	return out

@@ -97,6 +97,9 @@ func on_hand_started(hand) -> void:
 		_folded[i] = false
 		_invested[i] = 0
 		var a = actor(i)
+		if a != null and "stack_local" in a:
+			# de eigen fiches: daar leggen de handen zich niet op (rusthouding schuift opzij)
+			a.stack_local = _local(i, view.ship.to_global(view.seats[i]["stack_pos"]))
 		if a == null or not _bot(i):
 			continue
 		var st: int = hand.seats[i].stack + hand.seats[i].bet
