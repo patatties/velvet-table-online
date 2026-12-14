@@ -41,8 +41,8 @@ const BUTTON_SPOT := [-0.2, 0.21]
 const SEAT_CAM_POS := Vector3(0.0, 1.31, 1.12)
 const SEAT_CAM_TARGET := Vector3(0.0, 0.93, -0.45)
 const SEAT_CAM_FOV := 46.0
-const OVERVIEW_POS := Vector3(0.0, 2.45, 2.05)
-const OVERVIEW_TARGET := Vector3(0.0, 0.62, 0.05)
+const OVERVIEW_POS := Vector3(0.0, 2.75, 1.8)
+const OVERVIEW_TARGET := Vector3(0.0, 0.6, -0.08)
 const AVATAR_COLORS := [Color(0.16, 0.19, 0.30), Color(0.34, 0.14, 0.14), Color(0.13, 0.27, 0.22), Color(0.30, 0.24, 0.12), Color(0.24, 0.14, 0.30), Color(0.14, 0.22, 0.30)]
 const SKIN_COLORS := [Color(0.78, 0.60, 0.50), Color(0.55, 0.38, 0.28), Color(0.86, 0.70, 0.60), Color(0.42, 0.28, 0.2), Color(0.72, 0.55, 0.42), Color(0.9, 0.75, 0.65)]
 
