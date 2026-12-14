@@ -18,7 +18,7 @@ param(
   [switch]$AllowDirty,
   [string]$OutRoot = ""
 )
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Continue"   # stderr van Godot is geen fout; exitcodes worden zelf gecontroleerd
 $proj = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 if ($OutRoot -eq "") { $OutRoot = Join-Path (Split-Path $proj -Parent) "work\build" }
 
