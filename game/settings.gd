@@ -38,7 +38,8 @@ static var start_time_index := 0       # 0 gouden uur, 1 zonsondergang, 2 blauw 
 static var breathing := true           # subtiele ademhaling van de stoelcamera
 static var player_name := ""           # spelersnaam voor LAN (leeg = vragen / "Player")
 static var last_address := ""          # laatst gebruikte ip:poort bij "Verbinden met IP"
-static var defer_updates := false      # "updates uitstellen": niet op nieuwe versies controleren
+static var check_on_startup := true    # "Check for updates on startup" (uit = updates uitstellen, AGENTS 6.6)
+static var last_update_check := 0      # unix-tijd van de laatste geslaagde update-controle (0 = nooit)
 
 static func load_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -69,7 +70,11 @@ static func load_settings() -> void:
 	breathing = bool(cfg.get_value("graphics", "breathing", breathing))
 	player_name = str(cfg.get_value("player", "name", player_name)).left(20)
 	last_address = str(cfg.get_value("player", "last_address", last_address)).left(80)
-	defer_updates = bool(cfg.get_value("updates", "defer", defer_updates))
+	if cfg.has_section_key("updates", "check_on_startup"):
+		check_on_startup = bool(cfg.get_value("updates", "check_on_startup", check_on_startup))
+	elif cfg.has_section_key("updates", "defer"):      # oudere instelling "Defer updates"
+		check_on_startup = not bool(cfg.get_value("updates", "defer", false))
+	last_update_check = maxi(int(cfg.get_value("updates", "last_check", last_update_check)), 0)
 
 static func save_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -98,7 +103,8 @@ static func save_settings() -> void:
 	cfg.set_value("graphics", "breathing", breathing)
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("player", "last_address", last_address)
-	cfg.set_value("updates", "defer", defer_updates)
+	cfg.set_value("updates", "check_on_startup", check_on_startup)
+	cfg.set_value("updates", "last_check", last_update_check)
 	var err := cfg.save(Paths.config_file())
 	if err != OK:
 		GameLog.warn("instellingen opslaan mislukt (%d)" % err)

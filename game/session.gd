@@ -14,6 +14,7 @@ static var mute := false
 static var sound := false          # --sound: geluid aan in testmodus (standaard is testmodus stil)
 static var no_input_capture := false
 static var no_update := false      # --no-update: nooit op updates controleren
+static var update_hook := false     # --update-hook: testmodus, Instellingen > Updates drukt zelf op controleren en installeren (daarna afsluiten); mag installeren ondanks --test/--no-update
 static var foreground := false     # --foreground: testvenster bewust zichtbaar (standaard blijft het buiten beeld, zonder focus)
 static var autoplay := 0
 static var fast := false
@@ -74,6 +75,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--voice-test": voice_test = true
 			"--no-input-capture": no_input_capture = true
 			"--no-update": no_update = true
+			"--update-hook": update_hook = true
 			"--foreground": foreground = true
 			"--fast": fast = true
 			"--autoplay": autoplay = _int_arg(args, i); i += 1
