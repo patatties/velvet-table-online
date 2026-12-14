@@ -1,5 +1,7 @@
 extends CanvasLayer
 ## Naamplaatjes boven de spelers: klein donker glas met een gouden rand, naam (serif), stack en laatste actie.
+## De laatste actie staat als label onder het plaatje ("Call 20", "Raise to 80", "Fold"); bij een nieuwe actie licht
+## het plaatje kort op en springt het label even groter in beeld, zodat je ziet wie wat deed.
 ## Wie aan de beurt is krijgt een zacht pulserende gouden rand; wie gepast heeft vervaagt. 2D-overlay, dus
 ## altijd scherp en leesbaar, ook in tegenlicht. Positie volgt het hoofd van de speler via de camera.
 
@@ -77,17 +79,27 @@ func _make_plate(parent: Control) -> Dictionary:
 	ring.width = 2.5
 	holder.add_child(ring)
 	var act_l := Label.new()
-	act_l.add_theme_font_override("font", Mats.ui(500))
-	act_l.add_theme_font_size_override("font_size", 12)
+	act_l.add_theme_font_override("font", Mats.ui(600))
+	act_l.add_theme_font_size_override("font_size", 14)
 	act_l.add_theme_color_override("font_color", UiTheme.CREAM)
 	act_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pill.add_child(act_l)
 	pill.visible = false
 	return {"holder": holder, "panel": panel, "sb": sb, "name": name_l, "stack": stack_l, "pill": pill, "psb": psb,
-		"act": act_l, "ring": ring, "turn": false, "fade": 1.0, "fade_to": 1.0, "win": false, "shown": true, "last_act": ""}
+		"act": act_l, "ring": ring, "turn": false, "fade": 1.0, "fade_to": 1.0, "win": false, "shown": true, "last_act": "",
+		"flash": 0.0}
 
-## Werkt de inhoud bij. state: "normal", "turn", "folded", "out", "win".
-func refresh(i: int, name: String, stack_text: String, action: String, state: String, visible_on: bool) -> void:
+## Een speler deed net iets: plaatje kort laten oplichten en het actielabel even groter laten opspringen.
+func flash(i: int) -> void:
+	if i < 0 or i >= plates.size():
+		return
+	var p: Dictionary = plates[i]
+	p["flash"] = 1.0
+	p["pop"] = true
+
+## Werkt de inhoud bij. state: "normal", "turn", "folded", "out", "win". kind: soort actie (fold, call, raise, allin, ...)
+## voor de kleur van het label.
+func refresh(i: int, name: String, stack_text: String, action: String, state: String, visible_on: bool, kind := "") -> void:
 	if i < 0 or i >= plates.size():
 		return
 	var p: Dictionary = plates[i]
@@ -97,8 +109,8 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 	p["turn"] = state == "turn"
 	p["win"] = state == "win"
 	p["fade_to"] = 0.42 if (state == "folded" or state == "out") else 1.0
-	var act := action.to_upper() if action.length() <= 18 else action
-	if act != p["last_act"]:
+	var act := action
+	if act != p["last_act"] or p.get("pop", false):
 		p["last_act"] = act
 		p["pill"].visible = act != ""
 		if act != "":
@@ -106,16 +118,29 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 			var pill: Control = p["pill"]
 			pill.modulate.a = 0.0
 			var tw := pill.create_tween()
-			tw.tween_property(pill, "modulate:a", 1.0, 0.18)
+			tw.tween_property(pill, "modulate:a", 1.0, 0.15)
+			if p.get("pop", false):
+				pill.scale = Vector2.ONE * 1.35
+				tw.parallel().tween_property(pill, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	p["pop"] = false
 	var psb: StyleBoxFlat = p["psb"]
 	if state == "win":
 		psb.bg_color = Color(0.80, 0.62, 0.26, 0.95)
 		psb.border_color = UiTheme.GOLD_BRIGHT
 		p["act"].add_theme_color_override("font_color", UiTheme.INK)
-	elif action.to_lower().begins_with("all-in"):
+	elif kind == "allin" or action.to_lower().begins_with("all-in"):
 		psb.bg_color = Color(0.45, 0.06, 0.10, 0.95)
 		psb.border_color = UiTheme.GOLD
 		p["act"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+	elif kind == "bet" or kind == "raise":
+		# inzetten en opzetten: warm goud, valt op
+		psb.bg_color = Color(0.34, 0.22, 0.07, 0.95)
+		psb.border_color = UiTheme.GOLD
+		p["act"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+	elif kind == "fold":
+		psb.bg_color = Color(0.07, 0.06, 0.06, 0.85)
+		psb.border_color = Color(UiTheme.GOLD_DIM, 0.4)
+		p["act"].add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.7))
 	else:
 		psb.bg_color = Color(0.09, 0.07, 0.07, 0.9)
 		psb.border_color = Color(UiTheme.GOLD_DIM, 0.7)
@@ -157,7 +182,9 @@ func _process(delta: float) -> void:
 		if pill.visible:
 			var ps: Vector2 = pill.get_combined_minimum_size()
 			pill.size = ps
+			pill.pivot_offset = ps * 0.5
 			pill.position = Vector2(round((sz.x - ps.x) * 0.5), sz.y - 3.0)
+		p["flash"] = maxf(0.0, p["flash"] - delta / 1.4)
 		# vervagen bij folden, gloed bij de beurt
 		p["fade"] = lerpf(p["fade"], p["fade_to"], 1.0 - exp(-6.0 * delta))
 		holder.modulate.a = p["fade"]
@@ -180,13 +207,20 @@ func _process(delta: float) -> void:
 			sb.set_border_width_all(2)
 			sb.shadow_color = Color(1.0, 0.8, 0.4, 0.35)
 			sb.shadow_size = 12
+		elif p["flash"] > 0.0:
+			# net iets gedaan: plaatje licht kort op (dooft in ~1,4 s uit)
+			var fl: float = p["flash"]
+			sb.border_color = Color(UiTheme.GOLD_DIM, 0.9).lerp(UiTheme.GOLD_BRIGHT, fl)
+			sb.set_border_width_all(2 if fl > 0.4 else 1)
+			sb.shadow_color = Color(0, 0, 0, 0.45).lerp(Color(1.0, 0.82, 0.45, 0.55), fl)
+			sb.shadow_size = int(6 + 12 * fl)
 		else:
 			sb.border_color = Color(UiTheme.GOLD_DIM, 0.9)
 			sb.set_border_width_all(1)
 			sb.shadow_color = Color(0, 0, 0, 0.45)
 			sb.shadow_size = 6
 		if not p["turn"]:
-			sb.bg_color = Color(0.035, 0.027, 0.032, 0.80)
+			sb.bg_color = Color(0.035, 0.027, 0.032, 0.80).lerp(Color(0.18, 0.12, 0.05, 0.92), p["flash"])
 			ring.visible = false
 
 	_separate(vis, vp_size)

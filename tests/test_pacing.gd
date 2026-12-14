@@ -1,0 +1,96 @@
+extends "case_base.gd"
+## Tempo aan tafel (core/pacing.gd): denktijd van bots, pauzes na handelingen, Game speed; en de actielabels.
+
+const Pacing = preload("res://core/pacing.gd")
+const LogText = preload("res://game/log_text.gd")
+const Settings = preload("res://game/settings.gd")
+
+func _lg(to_call: int, can_check: bool) -> Dictionary:
+	return {"to_call": to_call, "call_amount": to_call, "can_check": can_check, "can_call": to_call > 0, "can_raise": true,
+		"kind": "bet" if can_check else "raise", "min_raise_to": 20, "max_raise_to": 1000}
+
+func _avg(choice: Dictionary, lg: Dictionary, pot: int, stack: int, style: int, speed: int, n := 400) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var lo := INF
+	var hi := 0.0
+	var sum := 0.0
+	for k in n:
+		var t := Pacing.think_time(choice, lg, pot, stack, 10, style, rng, speed)
+		lo = minf(lo, t)
+		hi = maxf(hi, t)
+		sum += t
+	return [sum / n, lo, hi]
+
+func test_zwaarte_van_beslissingen() -> void:
+	assert_eq(Pacing.weight({"action": "check"}, _lg(0, true), 30, 1000, 10), 0, "check = makkelijk")
+	assert_eq(Pacing.weight({"action": "fold"}, _lg(10, false), 15, 1000, 10), 0, "fold tegen de blind = makkelijk")
+	assert_eq(Pacing.weight({"action": "fold"}, _lg(300, false), 200, 1000, 10), 1, "fold tegen een grote inzet = nadenken")
+	assert_eq(Pacing.weight({"action": "call"}, _lg(10, false), 30, 1000, 10), 0, "kleine call")
+	assert_eq(Pacing.weight({"action": "call"}, _lg(60, false), 200, 1000, 10), 1, "flinke call")
+	assert_eq(Pacing.weight({"action": "call"}, _lg(400, false), 300, 1000, 10), 2, "call van een groot deel van de stack")
+	assert_eq(Pacing.weight({"action": "raise", "amount": 60}, _lg(20, false), 100, 1000, 10), 1, "gewone raise")
+	assert_eq(Pacing.weight({"action": "raise", "amount": 600}, _lg(20, false), 100, 1000, 10), 2, "grote raise")
+	assert_eq(Pacing.weight({"action": "allin"}, _lg(20, false), 100, 1000, 10), 2, "all-in = groot")
+
+func test_denktijd_menselijk() -> void:
+	var easy := _avg({"action": "check"}, _lg(0, true), 30, 1000, -1, Pacing.Speed.NORMAL)
+	var mid := _avg({"action": "raise", "amount": 60}, _lg(20, false), 100, 1000, -1, Pacing.Speed.NORMAL)
+	var big := _avg({"action": "allin"}, _lg(20, false), 100, 1000, -1, Pacing.Speed.NORMAL)
+	assert_true(easy[1] >= 0.6 and easy[0] > 0.9 and easy[0] < 2.2, "check: ~0,8-2 s (gem. %.2f, min %.2f)" % [easy[0], easy[1]])
+	assert_true(mid[0] > easy[0] + 0.8, "raise duurt langer dan check (%.2f vs %.2f)" % [mid[0], easy[0]])
+	assert_true(big[0] > mid[0] and big[0] > 3.0 and big[0] < 6.5, "grote beslissing 2,5-6 s (gem. %.2f)" % big[0])
+	assert_true(big[2] > 6.0, "af en toe tanken (max %.2f)" % big[2])
+	assert_true(big[2] <= Pacing.TANK_MAX + 0.001, "nooit langer dan %.1f s" % Pacing.TANK_MAX)
+	assert_true(easy[2] < 2.0 * 1.0 + 5.0 + 0.01, "ook een makkelijke tank blijft beperkt")
+
+func test_temperament() -> void:
+	var c := {"action": "call"}
+	var lg := _lg(60, false)
+	var cautious := _avg(c, lg, 200, 1000, 0, Pacing.Speed.NORMAL)
+	var aggressive := _avg(c, lg, 200, 1000, 1, Pacing.Speed.NORMAL)
+	var wild := _avg(c, lg, 200, 1000, 2, Pacing.Speed.NORMAL)
+	assert_true(cautious[0] > aggressive[0], "voorzichtig denkt langer dan agressief (%.2f vs %.2f)" % [cautious[0], aggressive[0]])
+	assert_true(wild[2] - wild[1] > aggressive[2] - aggressive[1], "onvoorspelbaar wisselt meer")
+
+func test_game_speed() -> void:
+	var c := {"action": "raise", "amount": 60}
+	var lg := _lg(20, false)
+	var fast := _avg(c, lg, 100, 1000, -1, Pacing.Speed.FAST)
+	var normal := _avg(c, lg, 100, 1000, -1, Pacing.Speed.NORMAL)
+	var relaxed := _avg(c, lg, 100, 1000, -1, Pacing.Speed.RELAXED)
+	assert_true(fast[0] < normal[0] and normal[0] < relaxed[0], "snel < normaal < rustig (%.2f %.2f %.2f)" % [fast[0], normal[0], relaxed[0]])
+	for k in ["fold", "check", "call", "bet", "raise", "allin"]:
+		assert_true(Pacing.action_pause(k, Pacing.Speed.FAST) < Pacing.action_pause(k, Pacing.Speed.RELAXED), "pauze %s volgt Game speed" % k)
+		assert_true(Pacing.action_pause(k, Pacing.Speed.FAST) >= 0.5, "%s: ook snel blijft het label even staan" % k)
+	assert_true(Pacing.action_pause("raise") > Pacing.action_pause("check"), "na een raise iets langer stilstaan")
+	assert_true(Pacing.action_pause("post_bb") < Pacing.action_pause("check"), "blinds gaan snel")
+	assert_true(Pacing.board_pause(3) > Pacing.board_pause(1), "flop langer dan turn")
+	assert_true(Pacing.settle_cap(true) > Pacing.settle_cap(false), "na bordkaarten langer wachten op de dealer")
+	# Settings.tempo_index = Pacing.Speed (0 snel, 1 normaal, 2 rustig): bestaande settings.cfg blijft geldig
+	assert_eq(Pacing.Speed.FAST, 0, "tempo 0 = snel")
+	assert_eq(Pacing.Speed.RELAXED, 2, "tempo 2 = rustig")
+	var names: Array = preload("res://scenes/main.gd").tempo_names()
+	assert_eq(names.size(), 3, "drie standen")
+	assert_eq(names[0], "Relaxed", "weergave: Relaxed / Normal / Fast")
+	assert_eq(names[2], "Fast", "weergave: Relaxed / Normal / Fast")
+
+func test_vaste_seed_zelfde_beslissingen() -> void:
+	# de denktijd gebruikt een eigen rng: beslissingen van bots blijven met een vaste seed gelijk
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1
+	var a := Pacing.think_time({"action": "check"}, _lg(0, true), 30, 1000, 10, 0, rng)
+	rng.seed = 1
+	var b := Pacing.think_time({"action": "check"}, _lg(0, true), 30, 1000, 10, 0, rng)
+	assert_eq(a, b, "zelfde rng-toestand = zelfde denktijd")
+
+func test_actielabels() -> void:
+	assert_eq(LogText.label("call", 20, 0), "Call 20", "call met bedrag")
+	assert_eq(LogText.label("raise", 60, 80), "Raise to 80", "raise to")
+	assert_eq(LogText.label("bet", 40, 40), "Bet 40", "bet")
+	assert_eq(LogText.label("check", 0, 0), "Check", "check")
+	assert_eq(LogText.label("fold", 0, 0), "Fold", "fold")
+	assert_eq(LogText.label("allin", 950, 950), "All-in", "all-in")
+	assert_eq(LogText.label("raise", 1000, 12500), "Raise to 12,500", "duizendtallen")
+	assert_eq(LogText.label("post_bb", 10, 0), "Big blind 10", "big blind")
+	assert_eq(LogText.label("onbekend", 0, 0), "", "onbekend: geen label")

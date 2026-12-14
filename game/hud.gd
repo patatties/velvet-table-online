@@ -44,6 +44,7 @@ var my_bet_label: Label
 var log_panel: PanelContainer
 var log_box: RichTextLabel
 var log_toggle: Button
+var last_action: RichTextLabel   # bovenaan het log: de laatste handeling, groot (ook als het log ingeklapt is)
 var btn_fold: Button
 var btn_call: Button
 var btn_raise: Button
@@ -238,6 +239,19 @@ func _build_log() -> void:
 	log_toggle.tooltip_text = tr("Show or hide the table log (L)")
 	log_toggle.pressed.connect(_toggle_log)
 	v.add_child(log_toggle)
+	last_action = RichTextLabel.new()
+	last_action.name = "LastAction"
+	last_action.bbcode_enabled = true
+	last_action.fit_content = true
+	last_action.scroll_active = false
+	last_action.custom_minimum_size = Vector2(290, 0)
+	last_action.add_theme_font_override("normal_font", Mats.ui(600))
+	last_action.add_theme_font_override("bold_font", Mats.ui(700))
+	last_action.add_theme_font_size_override("normal_font_size", 18)
+	last_action.add_theme_font_size_override("bold_font_size", 18)
+	last_action.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	last_action.visible = false
+	v.add_child(last_action)
 	log_box = RichTextLabel.new()
 	log_box.scroll_following = true
 	log_box.bbcode_enabled = true
@@ -884,6 +898,24 @@ func _on_hand_finished(result: Dictionary) -> void:
 
 func _on_log(text: String) -> void:
 	log_box.append_text(HudText.log_bbcode(text) + "\n")
+	_show_last(text)
+
+## Laatste handeling groot bovenaan het log ("Malik raises to 80"), met een korte opflits als hij verandert.
+const LAST_KINDS := ["fold", "check", "call", "bet", "raise", "allin", "board", "show", "win"]
+func _show_last(text: String) -> void:
+	if last_action == null:
+		return
+	var kind := HudText.classify(text)
+	if kind == "header":
+		last_action.visible = false
+		return
+	if not LAST_KINDS.has(kind):
+		return
+	last_action.text = HudText.log_bbcode(text, kind)
+	last_action.visible = true
+	last_action.modulate = Color(1.6, 1.4, 1.0, 0.0)
+	var tw := last_action.create_tween()
+	tw.tween_property(last_action, "modulate", Color(1, 1, 1, 1), 0.35)
 
 func _on_session_finished(summary: Dictionary) -> void:
 	_set_buttons_enabled(false)

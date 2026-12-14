@@ -17,8 +17,10 @@ const MenuBackdrop = preload("res://game/menu_backdrop.gd")
 const Fade = preload("res://game/fade.gd")
 
 const STACKS := [500, 1000, 2000, 5000, 10000]
+## "Game speed" in weergavevolgorde (rustig, normaal, snel). Settings.tempo_index telt andersom (0 snel ... 2 rustig),
+## zo blijft een bestaande settings.cfg geldig: weergave-index = 2 - tempo_index.
 static func tempo_names() -> Array:
-	return [TranslationServer.translate("Fast"), TranslationServer.translate("Normal"), TranslationServer.translate("Relaxed")]
+	return [TranslationServer.translate("Relaxed"), TranslationServer.translate("Normal"), TranslationServer.translate("Fast")]
 const LOGO := "res://assets/brand/logo_menu.png"
 const LOGO_H := 258.0
 
@@ -241,13 +243,14 @@ func _build_setup() -> void:
 	_stack_option.select(maxi(0, STACKS.find(Session.start_stack)) if STACKS.has(Session.start_stack) else 1)
 	_stack_option.custom_minimum_size.x = 260
 	r2.add_child(_stack_option)
-	var r3 := _row(v, tr("Bot speed"))
+	var r3 := _row(v, tr("Game speed"))
 	var tempo := OptionButton.new()
 	for n in tempo_names():
 		tempo.add_item(n)
-	tempo.select(Settings.tempo_index)
+	tempo.select(2 - Settings.tempo_index)
 	tempo.custom_minimum_size.x = 260
-	tempo.item_selected.connect(func(i): Settings.tempo_index = i; Settings.save_settings())
+	tempo.tooltip_text = tr("How long the other players think and how long the table pauses after each action")
+	tempo.item_selected.connect(func(i): Settings.tempo_index = 2 - i; Settings.save_settings())
 	r3.add_child(tempo)
 	var info := UiTheme.label("", 15, UiTheme.GOLD_DIM)
 	v.add_child(info)
@@ -315,6 +318,7 @@ func _build_settings() -> void:
 	_check(v2, tr("Cinematic camera shots"), Settings.cinematic, func(on): Settings.cinematic = on)
 	_check(v2, tr("Camera breathing (subtle)"), Settings.breathing, func(on): Settings.breathing = on)
 	v2.add_child(UiTheme.label(tr("Game"), 18, UiTheme.GOLD_DIM))
+	_option(v2, tr("Game speed"), tempo_names(), 2 - Settings.tempo_index, func(i): Settings.tempo_index = 2 - i)
 	_check(v2, tr("Fast animations"), Settings.fast_anim, func(on): Settings.fast_anim = on)
 	_check(v2, tr("Camera reacts to all-in"), Settings.camera_shake, func(on): Settings.camera_shake = on)
 	_check(v2, tr("Own cards in the HUD"), Settings.card_preview, func(on): Settings.card_preview = on)
@@ -391,6 +395,7 @@ func _start_cmdline_net() -> void:
 			"max_players": 6, "stack": Session.start_stack, "bots": Session.num_bots if Session.autoplay > 0 else 0,
 			"player_name": name, "port": Session.net_port, "bind": Session.net_bind, "autoplay": Session.autoplay > 0,
 			"max_hands": Session.autoplay, "seed": Session.rng_seed, "speed": 25.0 if Session.fast else 1.0,
+			"tempo": 0 if Session.autoplay > 0 else Settings.tempo_index,
 			"hand_pause": 1.2 if Session.autoplay > 0 else 3.0}
 		err = NetSession.host_table(get_tree(), cfg)
 		if err == "" and Session.min_players > 0 and (Session.autoplay > 0 or Session.test_mode):

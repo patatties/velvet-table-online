@@ -11,6 +11,7 @@ const LogText = preload("res://game/log_text.gd")
 const HandNames = preload("res://core/hand_names.gd")
 const GameLog = preload("game_log.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+const Pacing = preload("res://core/pacing.gd")
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)
@@ -36,6 +37,9 @@ var human_seat := 0
 var human_controlled := true
 var speed := 1.0
 var hand_pause := 3.0
+var tempo: int = Pacing.Speed.NORMAL     # alleen voor de lokale pauzes; het echte tempo bepaalt de host
+var wait_for_presentation := false      # zie TableController: op stem en gebaar wachten (niet bij autoplay/--fast)
+var presentation_busy := Callable()
 var max_hands := 0
 var small_blind := 5
 var big_blind := 10
@@ -234,16 +238,37 @@ func _on_act(msg: Dictionary) -> void:
 	disp_bet[i] += msg["n"]
 	action_taken.emit(i, e)
 	log_line.emit(_describe(e))
-	await _delay(Protocol.PACE_ACTION)
+	if wait_for_presentation and not str(e["t"]).begins_with("post_"):
+		await _settle(Pacing.action_pause(e["t"], tempo), Pacing.settle_cap(false, tempo))
+	elif wait_for_presentation:
+		await _delay(Pacing.action_pause(e["t"], tempo))
+	else:
+		await _delay(Protocol.PACE_ACTION)
 
 func _on_board(msg: Dictionary) -> void:
 	_sweep()
-	await _delay(Protocol.PACE_SWEEP)
+	if wait_for_presentation:
+		await _settle(Protocol.PACE_SWEEP, 2.5)
+	else:
+		await _delay(Protocol.PACE_SWEEP)
 	table.apply(msg)
 	board_dealt.emit(msg["ph"], msg["c"])
 	var n := 3 if msg["ph"] == 2 else (4 if msg["ph"] == 3 else 5)
 	log_line.emit("%s: %s" % [["", "", tr("Flop"), tr("Turn"), tr("River")][clampi(msg["ph"], 0, 4)], Card.list_to_str(table.board.slice(0, n))])
-	await _delay(Protocol.PACE_FLOP if msg["c"].size() == 3 else Protocol.PACE_STREET)
+	if wait_for_presentation:
+		await _settle(Pacing.board_pause(msg["c"].size(), tempo), Pacing.settle_cap(true, tempo))
+	else:
+		await _delay(Protocol.PACE_FLOP if msg["c"].size() == 3 else Protocol.PACE_STREET)
+
+## Minstens `min_sec` wachten en daarna tot stem en gebaar klaar zijn (hooguit `cap` s). Loopt de presentatie achter op
+## de host (berichten in de wachtrij), dan niet extra wachten: de host bepaalt het tempo.
+func _settle(min_sec: float, cap: float) -> void:
+	await _delay(min_sec)
+	if not presentation_busy.is_valid():
+		return
+	var t0 := Time.get_ticks_msec()
+	while client.queue.size() <= 2 and presentation_busy.call() and (Time.get_ticks_msec() - t0) < cap * 1000.0:
+		await get_tree().process_frame
 
 func _on_turn(msg: Dictionary) -> void:
 	if hand == null:
