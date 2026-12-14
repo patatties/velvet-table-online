@@ -3,6 +3,7 @@ extends RefCounted
 ## Opdrachtregel (na `--`): --test --windowed --mute --no-input-capture --autoplay N
 ##   --bots K --stack S --seed N --fast --screenshot pad --maxtime SEC
 ##   --quality 0..3 --time 0..1 --freeze-time --no-sway --no-cinematic --view seat|overview|cine --res BxH --fps-report
+##   LAN: --host [--port P --bind IP --min-players K --table-name T] | --join ip:poort; --name spelersnaam
 
 static var num_bots := 3
 static var start_stack := 1000
@@ -26,6 +27,14 @@ static var view_mode := ""        # "", "seat", "overview", "cine"
 static var fps_report := false
 static var screenshot_quit := false
 static var speed_override := 0.0
+# LAN (zie net/): --host, --join ip:poort, --name N, --port P, --bind IP, --min-players K, --table-name T
+static var net_mode := ""          # "", "host", "join"
+static var net_address := ""
+static var net_port := 47610
+static var net_bind := "*"
+static var player_name := ""       # leeg = uit instellingen
+static var min_players := 2        # host met --host: start vanzelf zodra zoveel mensen aan tafel zitten
+static var table_name := ""
 
 static func parse_args(args: PackedStringArray) -> void:
 	var i := 0
@@ -52,12 +61,22 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--screenshot-quit": screenshot_quit = true
 			"--speed": speed_override = float(args[i + 1]) if i + 1 < args.size() else 0.0; i += 1
 			"--view": view_mode = args[i + 1] if i + 1 < args.size() else ""; i += 1
+			"--host": net_mode = "host"
+			"--join": net_mode = "join"; net_address = _str_arg(args, i); i += 1
+			"--name": player_name = _str_arg(args, i); i += 1
+			"--port": net_port = clampi(_int_arg(args, i), 1024, 65535); i += 1
+			"--bind": net_bind = _str_arg(args, i); i += 1
+			"--min-players": min_players = clampi(_int_arg(args, i), 1, 6); i += 1
+			"--table-name": table_name = _str_arg(args, i); i += 1
 			"--res":
 				var parts := (args[i + 1] if i + 1 < args.size() else "").split("x")
 				if parts.size() == 2:
 					window_size = Vector2i(int(parts[0]), int(parts[1]))
 				i += 1
 		i += 1
+
+static func _str_arg(args: PackedStringArray, i: int) -> String:
+	return args[i + 1] if i + 1 < args.size() else ""
 
 static func _int_arg(args: PackedStringArray, i: int) -> int:
 	return int(args[i + 1]) if i + 1 < args.size() else 0

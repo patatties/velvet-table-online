@@ -6,6 +6,8 @@ const UiTheme = preload("res://game/ui_theme.gd")
 const Settings = preload("res://game/settings.gd")
 const Session = preload("res://game/session.gd")
 const GameLog = preload("res://game/game_log.gd")
+const LanMenu = preload("res://scenes/lan_menu.gd")
+const NetSession = preload("res://net/net_session.gd")
 
 const STACKS := [500, 1000, 2000, 5000, 10000]
 const TEMPO_NAMES := ["Snel", "Normaal", "Rustig"]
@@ -18,6 +20,7 @@ var _settings_box: Control
 var _bots_label: Label
 var _bots_slider: HSlider
 var _stack_option: OptionButton
+var _lan: Control
 
 func _ready() -> void:
 	$VersionLabel.text = BuildInfo.version_string()
@@ -31,7 +34,7 @@ func _ready() -> void:
 		Settings.apply(true)
 	else:
 		Settings.apply()
-	if Session.autoplay > 0:
+	if Session.autoplay > 0 and Session.net_mode == "":
 		get_tree().change_scene_to_file.call_deferred("res://scenes/table.tscn")
 		return
 	theme = UiTheme.make()
@@ -39,7 +42,12 @@ func _ready() -> void:
 	_build_menu()
 	_build_setup()
 	_build_settings()
+	_lan = LanMenu.new()
+	add_child(_lan)
+	_lan.back.connect(func(): _show(_menu_box))
 	_show(_settings_box if Session.view_mode == "settings" else _menu_box)
+	if Session.net_mode != "":
+		_start_cmdline_net.call_deferred()
 	if Session.screenshot_path != "" and Session.autoplay == 0:
 		_menu_screenshot.call_deferred()
 
@@ -87,7 +95,7 @@ func _btn(parent: Control, text: String, cb: Callable) -> Button:
 	return b
 
 func _show(box: Control) -> void:
-	for b in [_menu_box, _setup_box, _settings_box]:
+	for b in [_menu_box, _setup_box, _settings_box, _lan]:
 		b.visible = (b == box)
 
 func _build_menu() -> void:
@@ -100,6 +108,7 @@ func _build_menu() -> void:
 	gap.custom_minimum_size.y = 30
 	_menu_box.add_child(gap)
 	_btn(_menu_box, "Speel tegen bots", func(): _show(_setup_box))
+	_btn(_menu_box, "Speel op LAN", func(): _show(_lan))
 	_btn(_menu_box, "Instellingen", func(): _show(_settings_box))
 	_btn(_menu_box, "Afsluiten", func(): get_tree().quit())
 	for c in _menu_box.get_children():
@@ -259,3 +268,42 @@ func _menu_screenshot() -> void:
 		DirAccess.make_dir_recursive_absolute(Session.screenshot_path.get_base_dir())
 		img.save_png(Session.screenshot_path)
 	get_tree().quit(0)
+
+## Opdrachtregel: --host of --join ip:poort (met --name, --port, --bind, --min-players; --autoplay N laat de
+## eigen stoel door bot-logica spelen en stopt na N handen). Gaat via de wachtkamer naar de tafel.
+func _start_cmdline_net() -> void:
+	var mode := Session.net_mode      # eenmalig: niet opnieuw starten als we later terug in het menu komen
+	Session.net_mode = ""
+	var name := Session.player_name if Session.player_name != "" else (Settings.player_name if Settings.player_name != "" else "Speler")
+	var err := ""
+	if mode == "host":
+		var cfg := {"name": Session.table_name if Session.table_name != "" else "Tafel van %s" % name,
+			"max_players": 6, "stack": Session.start_stack, "bots": Session.num_bots if Session.autoplay > 0 else 0,
+			"player_name": name, "port": Session.net_port, "bind": Session.net_bind, "autoplay": Session.autoplay > 0,
+			"max_hands": Session.autoplay, "seed": Session.rng_seed, "speed": 25.0 if Session.fast else 1.0,
+			"hand_pause": 1.2 if Session.autoplay > 0 else 3.0}
+		err = NetSession.host_table(get_tree(), cfg)
+		if err == "" and Session.min_players > 0 and (Session.autoplay > 0 or Session.test_mode):
+			NetSession.current.autostart_min = Session.min_players
+	elif mode == "join":
+		err = NetSession.join_table(get_tree(), Session.net_address, name, Session.autoplay > 0)
+	GameLog.info("LAN via opdrachtregel: %s %s -> %s" % [mode, Session.net_address, err if err != "" else "ok"])
+	if err != "":
+		if Session.autoplay > 0:
+			GameLog.error("LAN-start mislukt: " + err)
+			get_tree().quit(4)
+			return
+		_show(_lan)
+		_lan.show_home(err)
+		return
+	_show(_lan)
+	_lan.open_lobby()
+	if Session.autoplay > 0:
+		NetSession.current.client.closed.connect(func(reason):
+			if not NetSession.current or not NetSession.current.client.started:
+				GameLog.error("LAN gestopt voor de start: " + reason)
+				get_tree().quit(4))
+	if Session.max_time > 0.0:
+		get_tree().create_timer(Session.max_time).timeout.connect(func():
+			GameLog.error("maximale testtijd bereikt; afgebroken")
+			get_tree().quit(3))

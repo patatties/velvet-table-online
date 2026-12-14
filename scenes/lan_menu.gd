@@ -1,0 +1,403 @@
+extends Control
+## "Speel op LAN": naam, Tafel hosten / Tafels zoeken / Verbinden met IP, en de wachtkamer.
+## Zelfde stijl als het hoofdmenu. Gaat naar de tafelscene zodra de host het spel start.
+
+const UiTheme = preload("res://game/ui_theme.gd")
+const Settings = preload("res://game/settings.gd")
+const Session = preload("res://game/session.gd")
+const Protocol = preload("res://net/protocol.gd")
+const NetSession = preload("res://net/net_session.gd")
+const Enet = preload("res://net/enet_transport.gd")
+
+signal back
+
+const STACKS := [500, 1000, 2000, 5000, 10000]
+
+var _home: Control
+var _host_box: Control
+var _browse_box: Control
+var _lobby_box: Control
+var _status: Label
+var _name_edit: LineEdit
+var _ip_edit: LineEdit
+var _table_name: LineEdit
+var _max_opt: OptionButton
+var _stack_opt: OptionButton
+var _bots_slider: HSlider
+var _bots_label: Label
+var _host_info: Label
+var _list: ItemList
+var _browse_status: Label
+var _lobbies: Array = []
+var _finder = null
+var _lobby_title: Label
+var _lobby_addr: Label
+var _players: Label
+var _lobby_status: Label
+var _lobby_stack: OptionButton
+var _lobby_bots: HSlider
+var _lobby_bots_label: Label
+var _start_btn: Button
+var _host_controls: Control
+var _switching := false
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_home()
+	_build_host()
+	_build_browse()
+	_build_lobby()
+	show_home()
+
+# ------------------------------------------------------------------ hulpjes (zoals het hoofdmenu)
+
+func _column() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_CENTER)
+	v.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	v.grow_vertical = Control.GROW_DIRECTION_BOTH
+	v.add_theme_constant_override("separation", 14)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	add_child(v)
+	return v
+
+func _title(parent: Control, text: String, size := 56) -> Label:
+	var t := UiTheme.label(text, size, UiTheme.GOLD)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	parent.add_child(t)
+	return t
+
+func _btn(parent: Control, text: String, cb: Callable, w := 340) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(w, 54)
+	b.add_theme_font_size_override("font_size", 24)
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+func _row(parent: Control, caption: String, cap_w := 240) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 16)
+	var l := UiTheme.label(caption, 22)
+	l.custom_minimum_size.x = cap_w
+	h.add_child(l)
+	parent.add_child(h)
+	return h
+
+func _panel(parent: Control) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	parent.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 16)
+	panel.add_child(v)
+	return v
+
+func _buttons(parent: Control) -> HBoxContainer:
+	var bx := HBoxContainer.new()
+	bx.add_theme_constant_override("separation", 14)
+	bx.alignment = BoxContainer.ALIGNMENT_CENTER
+	parent.add_child(bx)
+	return bx
+
+func _show(box: Control) -> void:
+	for b in [_home, _host_box, _browse_box, _lobby_box]:
+		b.visible = (b == box)
+	if box != _browse_box and _finder != null:
+		_finder.stop_discovery()
+		_finder = null
+
+func _player_name() -> String:
+	var n := Protocol.clean_name(_name_edit.text)
+	Settings.player_name = n
+	Settings.save_settings()
+	return n
+
+# ------------------------------------------------------------------ startscherm
+
+func _build_home() -> void:
+	_home = _column()
+	_title(_home, "Speel op LAN")
+	var v := _panel(_home)
+	var r := _row(v, "Jouw naam")
+	_name_edit = LineEdit.new()
+	_name_edit.max_length = Protocol.MAX_NAME
+	_name_edit.text = Session.player_name if Session.player_name != "" else Settings.player_name
+	_name_edit.placeholder_text = "Speler"
+	_name_edit.custom_minimum_size.x = 300
+	_name_edit.text_changed.connect(func(_t): Settings.player_name = Protocol.clean_text(_name_edit.text, Protocol.MAX_NAME))
+	_name_edit.focus_exited.connect(func(): Settings.save_settings())
+	r.add_child(_name_edit)
+	_btn(v, "Tafel hosten", func(): _show(_host_box)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_btn(v, "Tafels zoeken", _open_browse).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var r2 := _row(v, "Verbinden met IP")
+	_ip_edit = LineEdit.new()
+	_ip_edit.placeholder_text = "192.168.1.20:%d" % Protocol.DEFAULT_PORT
+	_ip_edit.text = Settings.last_address
+	_ip_edit.custom_minimum_size.x = 300
+	_ip_edit.text_submitted.connect(func(_t): _join_ip())
+	r2.add_child(_ip_edit)
+	_btn(r2, "Verbinden", _join_ip, 170)
+	_status = UiTheme.label("", 18, UiTheme.CREAM)
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.custom_minimum_size.x = 640
+	_home.add_child(_status)
+	var bx := _buttons(_home)
+	_btn(bx, "Terug", func(): back.emit(), 220)
+
+func show_home(message := "") -> void:
+	_status.text = message
+	_show(_home)
+
+func _join_ip() -> void:
+	var addr := _ip_edit.text.strip_edges()
+	if Protocol.parse_address(addr).is_empty():
+		_status.text = "Vul een ip-adres in, eventueel met poort (bv. 192.168.1.20:%d)." % Protocol.DEFAULT_PORT
+		return
+	Settings.last_address = addr
+	_join(addr)
+
+func _join(addr: String) -> void:
+	var err := NetSession.join_table(get_tree(), addr, _player_name())
+	if err != "":
+		_status.text = err
+		return
+	open_lobby()
+
+# ------------------------------------------------------------------ hosten
+
+func _build_host() -> void:
+	_host_box = _column()
+	_title(_host_box, "Tafel hosten")
+	var v := _panel(_host_box)
+	var r1 := _row(v, "Naam van de tafel")
+	_table_name = LineEdit.new()
+	_table_name.max_length = 40
+	_table_name.custom_minimum_size.x = 300
+	r1.add_child(_table_name)
+	var r2 := _row(v, "Aantal stoelen")
+	_max_opt = OptionButton.new()
+	for k in range(2, Protocol.MAX_SEATS + 1):
+		_max_opt.add_item(str(k))
+	_max_opt.select(Protocol.MAX_SEATS - 2)
+	_max_opt.custom_minimum_size.x = 300
+	r2.add_child(_max_opt)
+	var r3 := _row(v, "Startstack")
+	_stack_opt = _stack_option(r3)
+	var r4 := _row(v, "Bots (lege stoelen)")
+	_bots_slider = HSlider.new()
+	_bots_slider.min_value = 0
+	_bots_slider.max_value = 5
+	_bots_slider.step = 1
+	_bots_slider.value = 0
+	_bots_slider.custom_minimum_size = Vector2(240, 28)
+	_bots_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	r4.add_child(_bots_slider)
+	_bots_label = UiTheme.label("0", 22, UiTheme.GOLD)
+	r4.add_child(_bots_label)
+	_bots_slider.value_changed.connect(func(x): _bots_label.text = str(int(x)))
+	_host_info = UiTheme.label("Andere spelers vinden de tafel via 'Tafels zoeken' of verbinden met jouw ip-adres.", 15, UiTheme.GOLD_DIM)
+	_host_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_host_info.custom_minimum_size.x = 560
+	v.add_child(_host_info)
+	var bx := _buttons(_host_box)
+	_btn(bx, "Terug", func(): _show(_home), 220)
+	_btn(bx, "Tafel openen", _host_open, 220)
+	_host_box.visibility_changed.connect(func():
+		if _host_box.visible and _table_name.text == "":
+			_table_name.text = "Tafel van %s" % Protocol.clean_name(_name_edit.text))
+
+func _stack_option(parent: Control) -> OptionButton:
+	var o := OptionButton.new()
+	for s in STACKS:
+		var keep: int = Session.start_stack
+		Session.start_stack = s
+		var b := Session.blinds()
+		Session.start_stack = keep
+		o.add_item("%d  (blinds %d/%d)" % [s, b.x, b.y])
+	o.select(1)
+	o.custom_minimum_size.x = 300
+	parent.add_child(o)
+	return o
+
+func _host_open() -> void:
+	var cfg := {"name": _table_name.text, "max_players": _max_opt.selected + 2, "stack": STACKS[_stack_opt.selected],
+		"bots": int(_bots_slider.value), "player_name": _player_name(), "port": Session.net_port, "bind": Session.net_bind}
+	var err := NetSession.host_table(get_tree(), cfg)
+	if err != "":
+		show_home(err)
+		return
+	open_lobby()
+
+# ------------------------------------------------------------------ tafels zoeken
+
+func _build_browse() -> void:
+	_browse_box = _column()
+	_title(_browse_box, "Tafels op het netwerk")
+	var v := _panel(_browse_box)
+	_list = ItemList.new()
+	_list.custom_minimum_size = Vector2(640, 260)
+	_list.item_activated.connect(func(_i): _join_selected())
+	v.add_child(_list)
+	_browse_status = UiTheme.label("", 16, UiTheme.GOLD_DIM)
+	_browse_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_browse_status.custom_minimum_size.x = 640
+	v.add_child(_browse_status)
+	var bx := _buttons(_browse_box)
+	_btn(bx, "Terug", func(): _show(_home), 220)
+	_btn(bx, "Meedoen", _join_selected, 220)
+
+func _open_browse() -> void:
+	_show(_browse_box)
+	_finder = Enet.new()
+	_finder.bind_address = Session.net_bind
+	_finder.lobbies_updated.connect(_on_lobbies)
+	_finder.list_lobbies()
+	_browse_status.text = "Zoeken naar tafels op het netwerk..." if _finder.last_error == "" else _finder.last_error
+	_on_lobbies([])
+
+func _on_lobbies(list: Array) -> void:
+	_lobbies = list
+	_list.clear()
+	for l in list:
+		var line := "%s   %d/%d spelers   blinds %d/%d%s" % [l["name"], l["players"], l["max"], l["sb"], l["bb"], "   (bezig)" if l["started"] else ""]
+		if not l["compatible"]:
+			line += "   -- andere versie (protocol %d, jij %d)" % [l["proto"], Protocol.PROTO]
+		_list.add_item(line)
+	if list.is_empty() and _finder != null and _finder.last_error == "":
+		_browse_status.text = "Zoeken naar tafels op het netwerk... (nog niets gevonden)"
+	elif not list.is_empty():
+		_browse_status.text = "%d tafel(s) gevonden. Kies er een en klik op Meedoen." % list.size()
+
+func _join_selected() -> void:
+	var sel := _list.get_selected_items()
+	if sel.is_empty() or sel[0] >= _lobbies.size():
+		_browse_status.text = "Kies eerst een tafel."
+		return
+	var l: Dictionary = _lobbies[sel[0]]
+	if not l["compatible"]:
+		_browse_status.text = "Deze tafel gebruikt een andere versie van Velvet Table (protocol %d, jij %d). Werk bij om mee te doen." % [l["proto"], Protocol.PROTO]
+		return
+	_join(l["id"])
+
+# ------------------------------------------------------------------ wachtkamer
+
+func _build_lobby() -> void:
+	_lobby_box = _column()
+	_lobby_title = _title(_lobby_box, "Wachtkamer")
+	var v := _panel(_lobby_box)
+	_lobby_addr = UiTheme.label("", 16, UiTheme.GOLD_DIM)
+	v.add_child(_lobby_addr)
+	_players = UiTheme.label("", 22)
+	_players.custom_minimum_size = Vector2(560, 180)
+	v.add_child(_players)
+	_host_controls = VBoxContainer.new()
+	_host_controls.add_theme_constant_override("separation", 12)
+	v.add_child(_host_controls)
+	var r1 := _row(_host_controls, "Startstack")
+	_lobby_stack = _stack_option(r1)
+	_lobby_stack.item_selected.connect(func(_i): _push_settings())
+	var r2 := _row(_host_controls, "Bots (lege stoelen)")
+	_lobby_bots = HSlider.new()
+	_lobby_bots.min_value = 0
+	_lobby_bots.max_value = 5
+	_lobby_bots.step = 1
+	_lobby_bots.custom_minimum_size = Vector2(240, 28)
+	_lobby_bots.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	r2.add_child(_lobby_bots)
+	_lobby_bots_label = UiTheme.label("0", 22, UiTheme.GOLD)
+	r2.add_child(_lobby_bots_label)
+	_lobby_bots.drag_ended.connect(func(_c): _push_settings())
+	_lobby_bots.value_changed.connect(func(x): _lobby_bots_label.text = str(int(x)))
+	_lobby_status = UiTheme.label("", 18, UiTheme.CREAM)
+	_lobby_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lobby_status.custom_minimum_size.x = 560
+	v.add_child(_lobby_status)
+	var bx := _buttons(_lobby_box)
+	_btn(bx, "Verlaten", _leave_lobby, 220)
+	_start_btn = _btn(bx, "Start", _start_game, 220)
+
+func open_lobby() -> void:
+	_show(_lobby_box)
+	var net = NetSession.current
+	if net == null:
+		show_home("Geen verbinding.")
+		return
+	if not net.changed.is_connected(_refresh_lobby):
+		net.changed.connect(_refresh_lobby)
+	if net.is_host():
+		_lobby_stack.select(maxi(0, STACKS.find(net.host.start_stack)))
+		_lobby_bots.value = net.host.num_bots
+		_lobby_bots_label.text = str(net.host.num_bots)
+	_refresh_lobby()
+
+func _push_settings() -> void:
+	var net = NetSession.current
+	if net != null and net.is_host():
+		net.host.set_settings(STACKS[_lobby_stack.selected], int(_lobby_bots.value))
+
+func _refresh_lobby() -> void:
+	var net = NetSession.current
+	if net == null or not _lobby_box.visible:
+		return
+	var c = net.client
+	if c.status == "closed":
+		var why: String = c.closed_reason
+		net.shutdown()
+		show_home(why)
+		return
+	var lob: Dictionary = c.lobby
+	_lobby_title.text = lob.get("name", "Wachtkamer")
+	var host: bool = net.is_host()
+	_host_controls.visible = host
+	_start_btn.visible = host
+	if host:
+		_lobby_addr.text = "Anderen verbinden met: %s:%d  (of via 'Tafels zoeken')" % [Enet.local_address() if net.bind_address == "*" else net.bind_address, net.port]
+		_start_btn.disabled = not net.host.can_start()
+		_lobby_bots.max_value = maxi(0, net.host.max_players - net.host.human_count())
+	else:
+		_lobby_addr.text = "Blinds %d/%d, startstack %d" % [lob.get("sb", 0), lob.get("bb", 0), lob.get("stack", 0)] if not lob.is_empty() else ""
+	var lines: PackedStringArray = []
+	for p in lob.get("players", []):
+		var tag := ""
+		if p["kind"] == "bot":
+			tag = "  (bot)"
+		elif not p["conn"]:
+			tag = "  (verbinding weg)"
+		if p["seat"] == c.seat:
+			tag += "  - jij"
+		lines.append("Stoel %d:  %s%s" % [p["seat"] + 1, p["name"], tag])
+	if host and net.host.num_bots > 0:
+		lines.append("+ %d bot(s) bij de start" % mini(net.host.num_bots, net.host.max_players - net.host.human_count()))
+	_players.text = "\n".join(lines)
+	match c.status:
+		"connecting": _lobby_status.text = "Verbinden..."
+		"waiting": _lobby_status.text = "Klaar om te starten." if host else "Wachten tot de host het spel start..."
+		"reconnecting": _lobby_status.text = "Verbinding weg, opnieuw verbinden..."
+		"playing": _lobby_status.text = "Het spel begint."
+	if host and not net.host.can_start():
+		_lobby_status.text = "Wacht op een tweede speler of voeg een bot toe."
+
+func _start_game() -> void:
+	var net = NetSession.current
+	if net != null and net.is_host():
+		if not net.host.start_game():
+			_lobby_status.text = "Er zijn minstens 2 spelers (of bots) nodig."
+
+func _leave_lobby() -> void:
+	if NetSession.current != null:
+		NetSession.current.shutdown()
+	show_home("Je hebt de tafel verlaten.")
+
+func _process(_dt: float) -> void:
+	if _finder != null:
+		_finder.poll(_dt)
+	var net = NetSession.current
+	if net != null and _lobby_box.visible and not _switching:
+		if net.client.started:
+			_switching = true
+			get_tree().change_scene_to_file("res://scenes/table.tscn")
+		elif net.client.status == "closed":
+			_refresh_lobby()
