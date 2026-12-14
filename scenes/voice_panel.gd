@@ -97,7 +97,7 @@ func _on_pick(k: int) -> void:
 	if look.voice != Voice.OWN:
 		preview()
 
-## Voorbeeldzin in de gekozen stem: "Raise to four hundred." (eigen stem: alles wat je hebt opgenomen).
+## Voorbeeldzin in de gekozen stem: "Raise." (eigen stem: alles wat je hebt opgenomen).
 func preview() -> void:
 	if look == null:
 		return
@@ -109,7 +109,7 @@ func preview() -> void:
 		if _queue.is_empty():
 			return
 	else:
-		_queue = [Voice.variant("raise_to")] + Voice.number_keys(400) + [Voice.variant("nice_hand")]
+		_queue = [Voice.variant("raise"), Voice.variant("nice_hand")]
 	_queue_voice = Voice.preferred(look)
 	_player.stop()
 	_play_next()
