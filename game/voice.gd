@@ -6,6 +6,7 @@ extends RefCounted
 
 const DIR := "res://assets/voices/"
 const Paths = preload("paths.gd")
+const Card = preload("res://core/card.gd")
 const OWN := "own"
 ## Zinnen die je zelf kunt inspreken (Character Creator). Ontbreekt er een (of een bedrag), dan valt die clip terug
 ## op de automatische TTS-stem van je personage.
@@ -137,11 +138,23 @@ const DEALER := "dealer"
 static func has_dealer() -> bool:
 	return index().get("voices", {}).has(DEALER)
 
-## Dealer: een kaart ("c_As").
+## Dealer: een kaart ("c_As"). Volgt de kaartcodering van core/card.gd (kleur * 13 + rang - 2). Tot en met 0.3.1
+## rekende dit met rang = c / 4 en kleur = c % 4: dan noemde de dealer bij bijna elke kaart een andere kaart.
 static func card_line(c: int) -> String:
 	if c < 0 or c > 51:
 		return ""
-	return "c_" + "23456789TJQKA"[c / 4] + "cdhs"[c % 4]
+	return "c_" + Card.to_str(c)
+
+## Dealer meldt het bord: "Flop. Ace of hearts. Seven of clubs. Two of spades." (phase 2 flop, 3 turn, 4 river), in
+## dezelfde volgorde als de kaarten op tafel komen.
+static func board_lines(phase: int, cards: Array) -> Array:
+	var head: String = {2: "d_flop", 3: "d_turn", 4: "d_river"}.get(phase, "")
+	var out: Array = [head] if head != "" else []
+	for c in cards:
+		var l := card_line(int(c))
+		if l != "":
+			out.append(l)
+	return out
 
 ## Dealer meldt een handeling: "Seat three, raise to four hundred." (de eigen stoel: zonder stoelnummer).
 static func dealer_action_lines(seat: int, entry: Dictionary) -> Array:
