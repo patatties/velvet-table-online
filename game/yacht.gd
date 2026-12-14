@@ -5,6 +5,9 @@ extends Node3D
 const MeshUtil = preload("mesh_util.gd")
 const Mats = preload("materials.gd")
 const Settings = preload("settings.gd")
+const EnvMats = preload("env/env_mats.gd")
+const YachtDressing = preload("env/yacht_dressing.gd")
+const Seascape = preload("env/seascape.gd")
 
 const DECK_X := 7.0
 const DECK_Z0 := -5.2        # achterschip (ver van de camera)
@@ -13,6 +16,7 @@ const SEA_Y := -1.95
 const SUN_AZIMUTH_DEG := 24.0
 const E_START := 11.0         # zonshoogte (graden) bij t = 0 (gouden uur)
 const E_END := -16.0          # bij t = 1 (vroege avond)
+const SKY_DIR := "res://assets/environment/sky/"
 
 var ship: Node3D
 var world: Node3D
@@ -23,10 +27,10 @@ var moon: DirectionalLight3D
 var sky_mat: ShaderMaterial
 var sky: Sky
 var sea_mat: ShaderMaterial
-var lanterns: Array = []       # OmniLight3D
-var lantern_glass: StandardMaterial3D
-var lantern_flame: StandardMaterial3D
+var lanterns: Array = []       # OmniLight3D (lantaarns en windlichten, uit de aankleding)
 var table_spot: SpotLight3D
+var dressing                    # env/yacht_dressing.gd
+var seascape                    # env/seascape.gd
 
 var tod := 0.0                 # 0..1
 var tod_rate := 1.0 / 2700.0   # per seconde; 0 = bevroren
@@ -34,7 +38,6 @@ var sway_on := true
 var elev_deg := E_START
 var _acc := 0.0
 var _clock := 0.0
-var _flicker_seed: Array = []
 
 # ------------------------------------------------------------------ opbouw
 
@@ -49,9 +52,15 @@ func build() -> void:
 	_build_sea()
 	_build_hull_and_deck()
 	_build_rails()
-	_build_cabin()
-	_build_furniture()
-	_build_lanterns()
+	dressing = YachtDressing.new()
+	dressing.name = "Dressing"
+	ship.add_child(dressing)
+	dressing.build()
+	lanterns = dressing.lantern_lights
+	seascape = Seascape.new()
+	seascape.name = "Seascape"
+	world.add_child(seascape)
+	seascape.build(self)
 	_build_table_light()
 	apply_tod(tod)
 
@@ -96,18 +105,12 @@ func _multi(parent: Node, mesh: Mesh, mat: Material, xforms: Array) -> void:
 func _build_sky_and_env() -> void:
 	sky_mat = ShaderMaterial.new()
 	sky_mat.shader = load("res://game/shaders/sky.gdshader")
-	var cn := FastNoiseLite.new()
-	cn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	cn.frequency = 0.012
-	cn.fractal_type = FastNoiseLite.FRACTAL_FBM
-	cn.fractal_octaves = 5
-	cn.fractal_gain = 0.55
-	var ct := NoiseTexture2D.new()
-	ct.noise = cn
-	ct.width = 512
-	ct.height = 512
-	ct.seamless = true
-	sky_mat.set_shader_parameter("cloud_noise", ct)
+	# drie HDRI's (Poly Haven, CC0): gouden uur, zonsondergang, schemering
+	sky_mat.set_shader_parameter("sky_a", load(SKY_DIR + "kloppenheim_06_puresky.exr"))
+	sky_mat.set_shader_parameter("sky_b", load(SKY_DIR + "belfast_sunset_puresky.exr"))
+	sky_mat.set_shader_parameter("sky_c", load(SKY_DIR + "qwantani_dusk_2_puresky.exr"))
+	sky_mat.set_shader_parameter("sun_u", Vector3(0.6138, 0.6050, 0.6030))
+	sky_mat.set_shader_parameter("sun_az", deg_to_rad(SUN_AZIMUTH_DEG))
 	sky = Sky.new()
 	sky.sky_material = sky_mat
 	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
@@ -202,6 +205,19 @@ func _build_sea() -> void:
 	nt.as_normal_map = true
 	nt.bump_strength = 4.0
 	sea_mat.set_shader_parameter("detail_normal", nt)
+	var fn := FastNoiseLite.new()
+	fn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	fn.frequency = 0.018
+	fn.fractal_type = FastNoiseLite.FRACTAL_FBM
+	fn.fractal_octaves = 5
+	fn.fractal_gain = 0.6
+	var ft := NoiseTexture2D.new()
+	ft.noise = fn
+	ft.width = 512
+	ft.height = 512
+	ft.seamless = true
+	ft.normalize = true
+	sea_mat.set_shader_parameter("foam_noise", ft)
 	var near := PlaneMesh.new()
 	near.size = Vector2(240, 240)
 	near.subdivide_width = 480
@@ -217,7 +233,7 @@ func _build_sea() -> void:
 	f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	f.extra_cull_margin = 100.0
 
-# ------------------------------------------------------------------ dek, romp, cabine
+# ------------------------------------------------------------------ dek, romp, reling
 
 func _build_hull_and_deck() -> void:
 	var w := DECK_X * 2.0 + 0.4
@@ -227,18 +243,17 @@ func _build_hull_and_deck() -> void:
 	hull.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var band := Mats.std(Color(0.02, 0.04, 0.09), 0.25)
 	_mi(ship, _box(Vector3(w + 0.02, 0.16, d + 0.02)), band, Vector3(0, -1.75, cz))
-	_mi(ship, _box(Vector3(w + 0.02, 0.025, d + 0.02)), Mats.brass(), Vector3(0, -0.45, cz))
-	# teakdek
+	_mi(ship, _box(Vector3(w + 0.02, 0.025, d + 0.02)), EnvMats.steel(), Vector3(0, -0.45, cz))
+	# teakdek (foto-textuur, kitnaden)
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(DECK_X * 2.0 - 0.1, DECK_Z1 - DECK_Z0 - 0.1)
-	var deck := _mi(ship, pm, Mats.teak(), Vector3(0, 0.0, cz))
+	var deck := _mi(ship, pm, EnvMats.teak_deck(), Vector3(0, 0.0, cz))
 	deck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# dekrand (gelakt hout)
-	var edge_mat := Mats.wood(Color(0.09, 0.04, 0.02), Color(0.24, 0.12, 0.06), 0, 30.0, 3.0)
-	_mi(ship, _box(Vector3(w, 0.07, 0.3)), edge_mat, Vector3(0, 0.0, DECK_Z0 + 0.05))
-	_mi(ship, _box(Vector3(w, 0.07, 0.3)), edge_mat, Vector3(0, 0.0, DECK_Z1 - 0.05))
-	_mi(ship, _box(Vector3(0.3, 0.07, d)), edge_mat, Vector3(-DECK_X - 0.05, 0.0, cz))
-	_mi(ship, _box(Vector3(0.3, 0.07, d)), edge_mat, Vector3(DECK_X + 0.05, 0.0, cz))
+	# dekrand (gelakt mahonie)
+	var edge_mat := EnvMats.mahogany(1.5)
+	_mi(ship, MeshUtil.rounded_box(Vector3(w, 0.07, 0.3), 0.02, 2), edge_mat, Vector3(0, 0.0, DECK_Z0 + 0.05))
+	_mi(ship, MeshUtil.rounded_box(Vector3(0.3, 0.07, d), 0.02, 2), edge_mat, Vector3(-DECK_X - 0.05, 0.0, cz))
+	_mi(ship, MeshUtil.rounded_box(Vector3(0.3, 0.07, d), 0.02, 2), edge_mat, Vector3(DECK_X + 0.05, 0.0, cz))
 	# vloerkleed onder de tafel
 	var rug := PlaneMesh.new()
 	rug.size = Vector2(8.2, 4.7)
@@ -255,19 +270,22 @@ func _stanchion_mesh() -> ArrayMesh:
 	return MeshUtil.lathe(prof, 16)
 
 func _build_rails() -> void:
-	var rail_mat := Mats.wood(Color(0.09, 0.04, 0.02), Color(0.27, 0.13, 0.06), 0, 40.0, 3.0)
-	rail_mat.set_shader_parameter("roughness_base", 0.3)
+	var rail_mat := EnvMats.mahogany(1.0)
+	var steel := EnvMats.steel()
 	var x0 := -DECK_X + 0.1
 	var x1 := DECK_X - 0.1
 	var zs := DECK_Z0 + 0.12
 	var ze := DECK_Z1 - 1.2
+	var gate := 0.75          # opening naar de trap in het midden van de hekreling
 	var posts: Array = []
-	var cables: Array = []   # [mittelpunt, lengte, as]
 	var step := 0.95
-	# achterreling
-	var n := int(round((x1 - x0) / step))
-	for i in n + 1:
-		posts.append(Vector3(lerpf(x0, x1, float(i) / n), 0.0, zs))
+	# achterreling (twee delen naast de trapopening)
+	for side in [-1.0, 1.0]:
+		var a: float = gate * side
+		var b: float = x1 * side
+		var n := int(round(absf(b - a) / step))
+		for i in n + 1:
+			posts.append(Vector3(lerpf(a, b, float(i) / n), 0.0, zs))
 	# zijrelingen
 	var m := int(round((ze - zs) / step))
 	for i in m + 1:
@@ -277,179 +295,24 @@ func _build_rails() -> void:
 	var xf: Array = []
 	for p in posts:
 		xf.append(Transform3D(Basis.IDENTITY, p))
-	_multi(ship, _stanchion_mesh(), Mats.brass(), xf)
+	_multi(ship, _stanchion_mesh(), steel, xf)
 	# toprail en tussenkabels
-	var back_len := x1 - x0
-	_mi(ship, MeshUtil.rounded_box(Vector3(back_len + 0.1, 0.055, 0.1), 0.026, 3), rail_mat, Vector3(0, 0.935, zs))
+	var seg := x1 - gate
+	for side in [-1.0, 1.0]:
+		var cx: float = side * (gate + seg * 0.5)
+		_mi(ship, MeshUtil.rounded_box(Vector3(seg + 0.1, 0.055, 0.1), 0.026, 3), rail_mat, Vector3(cx, 0.935, zs))
+		var cab := _cyl(0.005, 1.0, 6)
+		for yy in [0.32, 0.62]:
+			var c1 := _mi(ship, cab, steel, Vector3(cx, yy, zs), Vector3(0, 0, 90), Vector3(1, seg, 1))
+			c1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var side_len := ze - zs
 	for sx in [x0, x1]:
 		_mi(ship, MeshUtil.rounded_box(Vector3(0.1, 0.055, side_len + 0.1), 0.026, 3), rail_mat, Vector3(sx, 0.935, (zs + ze) * 0.5))
-	var cab := _cyl(0.008, 1.0, 8)
-	for yy in [0.32, 0.62]:
-		var c1 := _mi(ship, cab, Mats.brass(), Vector3(0, yy, zs), Vector3(0, 0, 90), Vector3(1, back_len, 1))
-		c1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		for sx in [x0, x1]:
-			_mi(ship, cab, Mats.brass(), Vector3(sx, yy, (zs + ze) * 0.5), Vector3(90, 0, 0), Vector3(1, side_len, 1))
-	# reddingsboei
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.17
-	ring.outer_radius = 0.30
-	ring.rings = 32
-	ring.ring_segments = 12
-	var rmat := Mats.std(Color(0.92, 0.28, 0.08), 0.45)
-	_mi(ship, ring, rmat, Vector3(-3.4, 0.62, zs + 0.06), Vector3(90, 0, 0))
+		for yy in [0.32, 0.62]:
+			var c2 := _mi(ship, _cyl(0.005, 1.0, 6), steel, Vector3(sx, yy, (zs + ze) * 0.5), Vector3(90, 0, 0), Vector3(1, side_len, 1))
+			c2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-func _build_cabin() -> void:
-	var z := DECK_Z1 - 0.55
-	_mi(ship, _box(Vector3(DECK_X * 2.0, 3.4, 1.1)), Mats.white_paint(), Vector3(0, 1.7, DECK_Z1 - 0.05 + 0.0))
-	_mi(ship, _box(Vector3(DECK_X * 2.0 + 0.3, 0.12, 2.2)), Mats.white_paint(), Vector3(0, 3.45, DECK_Z1 - 0.6))
-	var glass := _mi(ship, _box(Vector3(DECK_X * 1.6, 2.3, 0.04)), Mats.glass(Color(0.03, 0.06, 0.08, 0.55)), Vector3(0, 1.25, z - 0.02))
-	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var trim := Mats.wood(Color(0.09, 0.04, 0.02), Color(0.27, 0.13, 0.06), 0, 40.0, 3.0)
-	for i in 9:
-		var x := lerpf(-DECK_X * 0.8, DECK_X * 0.8, i / 8.0)
-		_mi(ship, _box(Vector3(0.07, 2.35, 0.08)), trim, Vector3(x, 1.25, z - 0.02))
-	_mi(ship, _box(Vector3(DECK_X * 1.6 + 0.07, 0.07, 0.08)), trim, Vector3(0, 2.42, z - 0.02))
-	_mi(ship, _box(Vector3(DECK_X * 1.6 + 0.07, 0.07, 0.08)), trim, Vector3(0, 0.08, z - 0.02))
-
-# ------------------------------------------------------------------ meubels
-
-func _build_furniture() -> void:
-	var frame := Mats.wood(Color(0.09, 0.04, 0.02), Color(0.27, 0.13, 0.06), 0, 40.0, 3.0)
-	frame.set_shader_parameter("clearcoat_amount", 0.35)
-	frame.set_shader_parameter("roughness_base", 0.5)
-	var cream := Mats.fabric(Color(0.80, 0.74, 0.62))
-	var navy := Mats.fabric(Color(0.07, 0.11, 0.2))
-	var gold := Mats.fabric(Color(0.62, 0.45, 0.2))
-	# bank rechts langs de zijreling
-	_sofa(Vector3(DECK_X - 1.3, 0.0, -1.2), 90.0, 3.6, frame, cream, [navy, gold, navy, gold])
-	# twee ligbedden links achter
-	_lounger(Vector3(-5.5, 0.0, -3.4), 18.0, frame, cream)
-	_lounger(Vector3(-4.2, 0.0, -4.1), 18.0, frame, cream)
-	# ligbed rechts achter
-	_lounger(Vector3(5.2, 0.0, -4.0), -10.0, frame, cream)
-	# bijzettafeltjes
-	_side_table(Vector3(-5.4, 0.0, -0.8), frame, true)
-	_side_table(Vector3(DECK_X - 2.5, 0.0, -3.4), frame, true)
-	_side_table(Vector3(-3.7, 0.0, -3.9), frame, false)
-
-func _sofa(pos: Vector3, yaw: float, length: float, frame: Material, fab: Material, pillows: Array) -> void:
-	var root := Node3D.new()
-	root.position = pos
-	root.rotation_degrees.y = yaw
-	ship.add_child(root)
-	_mi(root, MeshUtil.rounded_box(Vector3(length, 0.22, 1.05), 0.03, 3), frame, Vector3(0, 0.14, 0))
-	for lx in [-length * 0.5 + 0.1, length * 0.5 - 0.1]:
-		_mi(root, _box(Vector3(0.08, 0.06, 0.9)), frame, Vector3(lx, 0.03, 0))
-	var n := 3
-	var cw := (length - 0.3) / n
-	for i in n:
-		var x := -length * 0.5 + 0.15 + cw * (i + 0.5)
-		_mi(root, MeshUtil.rounded_box(Vector3(cw - 0.02, 0.2, 0.82), 0.07, 5), fab, Vector3(x, 0.36, 0.08))
-		var back := _mi(root, MeshUtil.rounded_box(Vector3(cw - 0.02, 0.5, 0.2), 0.08, 5), fab, Vector3(x, 0.72, -0.34), Vector3(-10, 0, 0))
-		back.name = "Back"
-	for sx in [-1.0, 1.0]:
-		_mi(root, MeshUtil.rounded_box(Vector3(0.14, 0.42, 1.0), 0.06, 4), fab, Vector3(sx * (length * 0.5 - 0.07), 0.5, 0.0))
-	for i in pillows.size():
-		var x := -length * 0.5 + 0.5 + (length - 1.0) * (i / maxf(1.0, pillows.size() - 1.0))
-		_mi(root, MeshUtil.rounded_box(Vector3(0.42, 0.4, 0.13), 0.05, 4), pillows[i], Vector3(x, 0.68, -0.14), Vector3(-18 + (i % 2) * 8, (i - 1.5) * 9, (i % 2) * 7 - 3))
-
-func _lounger(pos: Vector3, yaw: float, frame: Material, fab: Material) -> void:
-	var root := Node3D.new()
-	root.position = pos
-	root.rotation_degrees.y = yaw
-	ship.add_child(root)
-	for sx in [-0.34, 0.34]:
-		_mi(root, _box(Vector3(0.06, 0.3, 1.95)), frame, Vector3(sx, 0.17, 0))
-	_mi(root, MeshUtil.rounded_box(Vector3(0.74, 0.12, 1.2), 0.05, 4), fab, Vector3(0, 0.36, 0.38))
-	_mi(root, MeshUtil.rounded_box(Vector3(0.74, 0.12, 0.85), 0.05, 4), fab, Vector3(0, 0.55, -0.62), Vector3(32, 0, 0))
-
-func _side_table(pos: Vector3, frame: Material, with_drinks: bool) -> void:
-	var root := Node3D.new()
-	root.position = pos
-	ship.add_child(root)
-	var prof := PackedVector2Array([Vector2(0, 0), Vector2(0.26, 0), Vector2(0.26, 0.015), Vector2(0.26, 0.015), Vector2(0.035, 0.05), Vector2(0.035, 0.05), Vector2(0.03, 0.5), Vector2(0.03, 0.5), Vector2(0.34, 0.52), Vector2(0.34, 0.52), Vector2(0.34, 0.55), Vector2(0.0, 0.55)])
-	_mi(root, MeshUtil.lathe(prof, 40), Mats.wood(Color(0.07, 0.03, 0.02), Color(0.22, 0.11, 0.055), 0, 30.0, 3.0))
-	_mi(root, _cyl(0.345, 0.012, 40), Mats.brass(), Vector3(0, 0.551, 0))
-	if with_drinks:
-		_glass(root, Vector3(-0.1, 0.557, 0.06), true)
-		_glass(root, Vector3(0.12, 0.557, -0.08), false)
-	else:
-		_glass(root, Vector3(0.0, 0.557, 0.05), true)
-
-func _glass(parent: Node, pos: Vector3, amber: bool) -> void:
-	var prof := PackedVector2Array([Vector2(0, 0), Vector2(0.03, 0.0), Vector2(0.03, 0.006), Vector2(0.034, 0.1), Vector2(0.034, 0.1), Vector2(0.0, 0.1)])
-	var gm := Mats.glass(Color(0.85, 0.9, 0.95, 0.18))
-	var g := _mi(parent, MeshUtil.lathe(prof, 20), gm, pos)
-	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var lq := Mats.std(Color(0.55, 0.28, 0.06) if amber else Color(0.8, 0.75, 0.4), 0.1)
-	lq.emission_enabled = true
-	lq.emission = Color(0.6, 0.3, 0.05) if amber else Color(0.6, 0.55, 0.2)
-	lq.emission_energy_multiplier = 0.25
-	_mi(parent, _cyl(0.028, 0.06, 20), lq, pos + Vector3(0, 0.035, 0))
-
-# ------------------------------------------------------------------ lantaarns
-
-func _build_lanterns() -> void:
-	lantern_glass = Mats.std(Color(1.0, 0.8, 0.5, 0.75), 0.15)
-	lantern_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	lantern_glass.emission_enabled = true
-	lantern_glass.emission = Color(1.0, 0.62, 0.25)
-	lantern_glass.emission_energy_multiplier = 0.05
-	lantern_glass.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var spots := [
-		[Vector3(-3.9, 0.0, -3.3), 0.9], [Vector3(3.9, 0.0, -3.3), 0.9],
-		[Vector3(-5.4, 0.55, -0.8), 0.32], [Vector3(DECK_X - 2.5, 0.55, -3.4), 0.32],
-		[Vector3(-3.7, 0.55, -3.9), 0.32],
-		[Vector3(-5.6, 0.0, 2.2), 0.8], [Vector3(5.6, 0.0, 2.6), 0.8],
-	]
-	for s in spots:
-		_lantern(s[0], s[1])
-
-func _lantern(pos: Vector3, h: float) -> void:
-	var root := Node3D.new()
-	root.position = pos
-	ship.add_child(root)
-	var s := h / 0.9
-	var r := 0.085 * clampf(s, 0.55, 1.0)
-	var base_h := 0.06
-	var body_h := h * 0.55
-	var prof := PackedVector2Array([Vector2(0, 0), Vector2(r * 1.5, 0), Vector2(r * 1.5, 0.012), Vector2(r * 1.5, 0.012), Vector2(r * 1.1, base_h), Vector2(r * 1.1, base_h), Vector2(0, base_h)])
-	var stem_h := h - body_h - base_h - 0.05
-	if stem_h > 0.05:
-		_mi(root, _cyl(0.012, stem_h, 10), Mats.brass(), Vector3(0, base_h + stem_h * 0.5, 0))
-	var by := base_h + maxf(stem_h, 0.0)
-	_mi(root, MeshUtil.lathe(prof, 20), Mats.brass(), Vector3(0, 0, 0))
-	var gl := _mi(root, _cyl(r, body_h, 20), lantern_glass, Vector3(0, by + body_h * 0.5, 0))
-	gl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for k in 4:
-		var a := TAU * k / 4.0 + PI / 4.0
-		_mi(root, _cyl(0.006, body_h, 6), Mats.brass(), Vector3(cos(a) * r, by + body_h * 0.5, sin(a) * r))
-	var cap := PackedVector2Array([Vector2(0, 0), Vector2(r * 1.25, 0), Vector2(r * 1.25, 0), Vector2(r * 0.3, r * 1.0), Vector2(r * 0.3, r * 1.0), Vector2(0, r * 1.0)])
-	_mi(root, MeshUtil.lathe(cap, 20), Mats.brass(), Vector3(0, by + body_h, 0))
-	var flame := Mats.std(Color(1, 0.8, 0.4), 0.5)
-	flame.emission_enabled = true
-	flame.emission = Color(1.0, 0.7, 0.3)
-	flame.emission_energy_multiplier = 0.1
-	var sph := SphereMesh.new()
-	sph.radius = 0.018
-	sph.height = 0.045
-	var fl := _mi(root, sph, flame, Vector3(0, by + body_h * 0.3, 0))
-	fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if lantern_flame == null:
-		lantern_flame = flame
-	var light := OmniLight3D.new()
-	light.position = Vector3(0, by + body_h * 0.45, 0)
-	light.light_color = Color(1.0, 0.64, 0.30)
-	light.light_energy = 0.0
-	light.omni_range = 4.2
-	light.omni_attenuation = 1.6
-	light.shadow_enabled = false
-	light.light_specular = 0.6
-	root.add_child(light)
-	lanterns.append(light)
-	_flicker_seed.append(randf() * 100.0)
-
+## Spot boven de tafel (zit in de overstek/lichtsnoeren; geen zichtbare lamp meer) en een zacht vullicht.
 func _build_table_light() -> void:
 	table_spot = SpotLight3D.new()
 	table_spot.position = Vector3(0, 3.6, 0.3)
@@ -469,12 +332,6 @@ func _build_table_light() -> void:
 	fill.omni_range = 9.0
 	fill.shadow_enabled = false
 	ship.add_child(fill)
-	# de lamp zelf: een messing kap aan een dunne stang
-	var prof := PackedVector2Array([Vector2(0.0, -0.01), Vector2(0.48, -0.125), Vector2(0.48, -0.125), Vector2(0.5, -0.12), Vector2(0.5, -0.12), Vector2(0.03, 0.0), Vector2(0.03, 0.0)])
-	var shade := _mi(ship, MeshUtil.lathe(prof, 40), Mats.brass(), Vector3(0, 3.75, 0.3))
-	shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var rod := _mi(ship, _cyl(0.012, 1.0, 8), Mats.brass(), Vector3(0, 4.25, 0.3), Vector3.ZERO, Vector3(1, 1, 1))
-	rod.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 # ------------------------------------------------------------------ tijd en schommelen
 
@@ -492,6 +349,7 @@ func apply_tod(t: float) -> void:
 	elev_deg = e
 	var sv := sun_vector(e)
 	sky_mat.set_shader_parameter("sun_dir", sv)
+	_apply_sky(e)
 	sun.transform.basis = Basis.looking_at(-sv, Vector3.UP)
 	# zonlicht: goudgeel -> diep oranje, uit zodra de zon onder is
 	var col := Color(1.0, 0.80, 0.52).lerp(Color(1.0, 0.52, 0.22), clampf(1.0 - e / 11.0, 0.0, 1.0))
@@ -504,48 +362,62 @@ func apply_tod(t: float) -> void:
 	var dusk := clampf((4.0 - e) / 16.0, 0.0, 1.0)   # 0 overdag, 1 laat
 	moon.light_energy = lerpf(0.0, 0.5, dusk)
 	moon.light_color = Color(0.55, 0.6, 0.95).lerp(Color(0.4, 0.5, 0.95), dusk)
-	env.ambient_light_energy = lerpf(1.0, 1.9, dusk)
-	env.tonemap_exposure = lerpf(1.08, 1.4, dusk)
+	env.ambient_light_energy = lerpf(1.0, 1.25, dusk)
+	env.tonemap_exposure = lerpf(1.08, 1.22, dusk)
 	var haze := Color(1.0, 0.78, 0.55).lerp(Color(0.9, 0.45, 0.30), clampf(1.0 - e / 8.0, 0.0, 1.0))
 	haze = haze.lerp(Color(0.18, 0.2, 0.38), clampf((-e) / 12.0, 0.0, 1.0))
 	env.fog_light_color = haze
 	env.volumetric_fog_albedo = haze.lightened(0.2)
 	env.volumetric_fog_ambient_inject = lerpf(0.25, 0.8, dusk)
 	sea_mat.set_shader_parameter("scatter_energy", lerpf(0.06, 1.0, clampf((e + 6.0) / 17.0, 0.0, 1.0)))
+	sea_mat.set_shader_parameter("uw_light", 0.8 * _smooth(1.0, -6.0, e))
 	# lantaarns gaan aan rond de schemering
 	var lan := clampf((3.0 - e) / 10.0, 0.0, 1.0)
 	_set_lanterns(lan)
 	table_spot.light_energy = lerpf(5.0, 6.5, dusk)
 
-func _set_lanterns(k: float) -> void:
-	lantern_glass.emission_energy_multiplier = 0.05 + k * 1.1
-	lantern_glass.albedo_color.a = lerpf(0.55, 0.8, k)
-	if lantern_flame != null:
-		lantern_flame.emission_energy_multiplier = 0.1 + k * 6.0
-	for i in lanterns.size():
-		var l: OmniLight3D = lanterns[i]
-		var fl := 1.0 + 0.05 * sin(_clock * 7.3 + _flicker_seed[i]) + 0.03 * sin(_clock * 13.1 + _flicker_seed[i] * 2.0)
-		l.light_energy = k * 1.5 * fl
-		l.visible = k > 0.01
+## HDRI-overvloeiing en kleuring per zonshoogte (graden).
+func _apply_sky(e: float) -> void:
+	var ab := _smooth(7.0, 1.0, e)       # 0 = gouden uur, 1 = zonsondergang
+	var bc := _smooth(-3.0, -10.0, e)    # 0 = zonsondergang, 1 = schemering
+	var w := Vector3((1.0 - ab), ab * (1.0 - bc), bc)
+	if ab < 1.0:
+		w = Vector3(1.0 - ab, ab, 0.0)
+	sky_mat.set_shader_parameter("weights", w)
+	var dark := lerpf(1.0, 0.07, _smooth(-6.0, -16.0, e))
+	sky_mat.set_shader_parameter("gains", Vector3(0.4, 0.34, 0.45 * dark))
+	sky_mat.set_shader_parameter("tint_a", Color(1.12, 0.94, 0.78))
+	sky_mat.set_shader_parameter("tint_b", Color(1.18, 0.86, 0.74).lerp(Color(0.78, 0.8, 1.08), _smooth(0.0, -6.0, e)))
+	sky_mat.set_shader_parameter("tint_c", Color(0.6, 0.64, 1.0).lerp(Color(0.4, 0.5, 1.0), _smooth(-8.0, -16.0, e)))
+	sky_mat.set_shader_parameter("saturation", lerpf(1.25, 1.1, bc))
+	var sc := Color(1.0, 0.78, 0.5).lerp(Color(1.0, 0.45, 0.16), _smooth(9.0, 0.0, e))
+	sky_mat.set_shader_parameter("sun_color", sc * 1.4)
+	sky_mat.set_shader_parameter("sun_disc", _smooth(-2.0, 0.5, e))
+	var haze := Color(1.0, 0.62, 0.34).lerp(Color(0.95, 0.42, 0.3), _smooth(4.0, -3.0, e)).lerp(Color(0.25, 0.22, 0.42), _smooth(-4.0, -14.0, e))
+	sky_mat.set_shader_parameter("haze_color", haze)
+	sky_mat.set_shader_parameter("haze_amount", lerpf(0.35, 0.12, _smooth(-4.0, -14.0, e)) * lerpf(0.6, 1.0, _smooth(10.0, 2.0, e)))
+	sky_mat.set_shader_parameter("night", _smooth(-7.0, -15.0, e))
 
-var _lan_k := 0.0
+static func _smooth(a: float, b: float, x: float) -> float:
+	return smoothstep(0.0, 1.0, clampf((x - a) / (b - a), 0.0, 1.0))
+func _set_lanterns(k: float) -> void:
+	if dressing != null:
+		dressing.set_dusk(k)
+	if seascape != null:
+		seascape.set_dusk(k, elev_deg)
 
 func _process(delta: float) -> void:
 	_clock += delta
-	sky_mat.set_shader_parameter("cloud_time", _clock)
 	if tod_rate > 0.0 and tod < 1.0:
 		tod = minf(1.0, tod + tod_rate * delta)
 	_acc += delta
 	if _acc >= 0.5:
 		_acc = 0.0
 		apply_tod(tod)
-	elif _clock > 0.0:
-		var e := elev_deg
-		var lan := clampf((3.0 - e) / 10.0, 0.0, 1.0)
-		for i in lanterns.size():
-			var l: OmniLight3D = lanterns[i]
-			var fl := 1.0 + 0.05 * sin(_clock * 7.3 + _flicker_seed[i]) + 0.03 * sin(_clock * 13.1 + _flicker_seed[i] * 2.0)
-			l.light_energy = lan * 1.5 * fl
+	if dressing != null:
+		dressing.tick(_clock)
+	if seascape != null:
+		seascape.tick(_clock, delta)
 	_sway(delta)
 
 func _sway(_delta: float) -> void:
