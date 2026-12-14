@@ -60,6 +60,7 @@ func glance_all(pos: Vector3, secs: float, chance := 1.0, except := -1) -> void:
 
 func tick(delta: float) -> void:
 	_t += delta
+	_tick_drinks()
 	for i in view.seats.size():
 		if _t < _next_glance[i]:
 			continue
@@ -67,7 +68,7 @@ func tick(delta: float) -> void:
 		if a == null or not view.seats[i]["avatar"].visible:
 			_next_glance[i] = _t + 1.0
 			continue
-		_next_glance[i] = _t + rng.randf_range(1.6, 4.5)
+		_next_glance[i] = _t + rng.randf_range(1.6, 4.5) * (a.glance_scale() if a.has_method("glance_scale") else 1.0)
 		var r := rng.randf()
 		var n: int = view.seats.size()
 		if r < 0.34:
@@ -96,6 +97,9 @@ func on_hand_started(hand) -> void:
 		_folded[i] = false
 		_invested[i] = 0
 		var a = actor(i)
+		if a != null and "stack_local" in a:
+			# de eigen fiches: daar leggen de handen zich niet op (rusthouding schuift opzij)
+			a.stack_local = _local(i, view.ship.to_global(view.seats[i]["stack_pos"]))
 		if a == null or not _bot(i):
 			continue
 		var st: int = hand.seats[i].stack + hand.seats[i].bet
@@ -114,6 +118,7 @@ func _local(i: int, world_pos: Vector3) -> Vector3:
 	return view.seats[i]["root"].to_local(world_pos)
 
 func on_turn_started(seat: int, _is_human: bool) -> void:
+	_turn = seat
 	var a = actor(seat)
 	if a != null:
 		a.set_active(true)
@@ -121,6 +126,8 @@ func on_turn_started(seat: int, _is_human: bool) -> void:
 	glance_all(_seat_head(seat), 1.8, 0.65, seat)
 
 func on_turn_ended(seat: int) -> void:
+	if _turn == seat:
+		_turn = -1
 	var a = actor(seat)
 	if a != null:
 		a.set_active(false)
@@ -157,6 +164,66 @@ func on_action(seat: int, entry: Dictionary) -> void:
 
 func on_board(_phase: int, _cards: Array) -> void:
 	glance_all(_board_point(), 1.5, 0.85)
+	# na nieuwe kaarten: sommigen kijken hun eigen kaarten nog eens na (nerveus vaker dan zelfverzekerd)
+	if not gestures_on():
+		return
+	for i in range(1, view.seats.size()):
+		var a = actor(i)
+		if a == null or not _bot(i) or _folded[i] or not view.seats[i]["avatar"].visible or not a.has_method("recheck_chance"):
+			continue
+		if rng.randf() < a.recheck_chance():
+			var seat_i := i
+			view.get_tree().create_timer(rng.randf_range(1.2, 3.0) / maxf(view.spd(), 0.1)).timeout.connect(func():
+				var ac = actor(seat_i)
+				if ac != null and not view.seats[seat_i]["folded"] and view.seats[seat_i]["cards"].size() > 0 \
+						and view.ctrl.hand != null and not _busy(seat_i):
+					ac.gesture_peek(_local(seat_i, _own_cards_point(seat_i))))
+
+## Is iemand nu aan de beurt of met de handen bezig (gebaar)?
+func _busy(i: int) -> bool:
+	var a = actor(i)
+	if a == null:
+		return true
+	return maxf(a.gw_r, a.gw_l) > 0.01 or _turn == i
+
+# ------------------------------------------------------------------ drinken
+
+var _next_drink: Array = []
+var _turn := -1
+
+## Af en toe een slokje, niet als je aan de beurt bent of net iets doet; nooit twee tegelijk.
+func _tick_drinks() -> void:
+	if _next_drink.size() != view.seats.size():
+		_next_drink.clear()
+		for i in view.seats.size():
+			var a = actor(i)
+			_next_drink.append(_t + rng.randf_range(8.0, 40.0) + (a.drink_interval() * 0.3 if a != null and a.has_method("drink_interval") else 0.0))
+	if not gestures_on():
+		return
+	for i in range(1, view.seats.size()):
+		if _t < _next_drink[i]:
+			continue
+		var a = actor(i)
+		if a == null or not a.has_method("gesture_drink") or not view.seats[i]["avatar"].visible:
+			_next_drink[i] = _t + 30.0
+			continue
+		if _busy(i) or _next_to_act(i):
+			_next_drink[i] = _t + rng.randf_range(3.0, 8.0)
+			continue
+		_next_drink[i] = _t + a.drink_interval()
+		a.gesture_drink()
+		return
+
+## Is deze stoel binnenkort aan de beurt (de volgende)? Dan geen slokje.
+func _next_to_act(i: int) -> bool:
+	if _turn < 0 or _folded[i]:
+		return false
+	var n: int = view.seats.size()
+	for k in range(1, n):
+		var j := (_turn + k) % n
+		if not _folded[j]:
+			return j == i
+	return false
 
 func on_showdown(hands: Dictionary) -> void:
 	var first := true

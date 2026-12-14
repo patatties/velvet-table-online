@@ -7,6 +7,8 @@ extends Node3D
 const Social = preload("avatar_social.gd")
 const ChipStack = preload("res://game/chip_stack.gd")
 const MocapLayer = preload("mocap_layer.gd")
+const Temperament = preload("avatar_temperament.gd")
+const Graphics = preload("res://game/graphics.gd")
 
 ## Tafelmaten (avatar-ruimte = stoelruimte, vloer op y=0): leren rand (buis rond de middellijn, zie table_view.gd)
 const Dims = preload("res://game/table_dims.gd")
@@ -112,6 +114,7 @@ var _reach_lean := 0.0           # extra voorover buigen om een gebaardoel te be
 var _eff :={"R": Vector3.ZERO, "L": Vector3.ZERO}   # waar de polsen nu echt zijn (voor de start van een gebaar)
 # rusthoudingen van de handen (zie _update_rest)
 var cards_local = null            # midden van de eigen kaarten op het vilt (avatar-ruimte); null = geen kaarten
+var stack_local = null            # midden van de eigen fichesstapel (avatar-ruimte), zie AvatarDirector; null = onbekend
 var rest_kind := "rail"
 var _rest_w := 0.0                # 0 = armen van de mocap, 1 = rusthouding
 var _rest_next := 0.0
@@ -122,6 +125,43 @@ var _rest_width := 0.0            # persoonlijk: handen iets breder of smaller
 var _rest_turn := 0.0             # persoonlijk: handen meer of minder naar binnen gedraaid
 var _guard_side := "L"            # met welke hand iemand zijn kaarten afdekt
 var _auto_pose := {}              # kant -> vingerhouding die de rusthouding zelf zette (andere laten we staan)
+# temperament en levendigheid (zie avatar_temperament.gd en _update_life)
+var temper := Temperament.RELAXED
+var _tp: Dictionary = Temperament.profile(Temperament.RELAXED)
+var _tilt := 0.0                  # vaste kanteling van het hoofd (ontspannen: iets scheef)
+var _breath_ph := 0.0             # fase van de ademhaling (0..1 per ademhaling)
+var _breath := 0.0                # -1 uitgeademd .. 1 ingeademd
+var _sigh_next := 20.0
+var _sigh := 0.0                  # 0..1: deze ademhaling is een diepe zucht
+var _shift := Vector2.ZERO        # gewichtsverschuiving: (rol, draai) van de romp
+var _shift_target := Vector2.ZERO
+var _shift_next := 6.0
+var _sacc_head := Vector2.ZERO    # het hoofd gaat een beetje mee met grote oogsprongen
+var _sacc_head_t := Vector2.ZERO
+var roll_add := 0.0               # romp opzij (gebaren, bv. naar het glas reiken); + = naar links
+var _has_lift := false            # rig kan vingers optillen (tikken)
+var _tap_next := 10.0
+var _tap_until := 0.0
+var _tap_t := 0.0
+var _tap_side := "R"
+var _tap_w := 0.0
+var _reach_r := 0.0               # hoe ver een hand nu reikt (0..1): schouder naar voren, romp draait mee
+var _reach_l := 0.0
+# contactschaduwen (zachte decals onder onderarmen en stoel), zie _make_shadows
+var _shadows := {}
+static var _blob_tex: Texture2D = null
+const AVATAR_LAYER := 1 << 10     # renderlaag van de personages: de eigen contactschaduw valt er niet op
+# drinken uit het eigen glas (bijzettafeltje van de stoel, zie yacht_dressing.gd add_seat_side)
+var _glass: Array = []            # [[node, oorspronkelijke transform], ...] (glas, drank, ijs)
+var _glass_hold := false
+var _glass_up := Basis.IDENTITY
+var _glass_tilt := 0.0            # glas naar de mond kantelen (radialen), om de bovenrand
+var _glass_h := 0.05               # hoogte van de handpalm op het glas (draaipunt van het kantelen)
+var _glass_err := Vector3.ZERO
+var _glass_t0 := 0.0
+var _drink_aim := Vector3.INF     # gewenste plek van de handpalm t.o.v. de lippen (avatar-ruimte); INF = uit
+var _drink_side := "R"
+var _drink_corr := Vector3.ZERO   # bijsturing van het handdoel (lichaamsmaten verschillen, IK is niet exact)
 
 func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	avatar = p_avatar
@@ -136,6 +176,13 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	_guard_side = "L" if rng.randf() < 0.7 else "R"
 	rest_kind = REST_KINDS[rng.randi() % 3]
 	_rest_next = rng.randf_range(4.0, 14.0)
+	set_temperament(Temperament.for_person(String(avatar.get_meta("person", "")), rng))
+	_breath_ph = rng.randf()
+	_sigh_next = rng.randf_range(12.0, 40.0)
+	_shift_next = rng.randf_range(2.0, 8.0)
+	_tap_next = rng.randf_range(3.0, 12.0)
+	_set_layers(avatar)
+	_has_lift = rig.has_method("set_finger_lift")
 	seated = p_seated
 	rig.set_stance(seated)
 	for s in ["Left", "Right"]:
@@ -147,6 +194,7 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	if seated and use_mocap and rig.has_method("has_mocap") and MocapLayer.available():
 		mocap = MocapLayer.new()
 		if mocap.setup(String(avatar.get_meta("frame", "m")), rng.randi()):
+			mocap.fidget_scale = _tp["fidget"]
 			add_child(mocap)
 		else:
 			mocap.free()
@@ -165,12 +213,126 @@ func disable_mocap() -> void:
 	rig.mocap = {}
 	_apply_rest()
 
+## Temperament (Temperament.CONFIDENT/NERVOUS/RELAXED): tempo, houding, ademhaling, blik, friemelen.
+func set_temperament(t: int) -> void:
+	temper = clampi(t, 0, Temperament.PROFILES.size() - 1)
+	_tp = Temperament.profile(temper)
+	_tilt = float(_tp["tilt"]) * (1.0 if rng.randf() < 0.5 else -1.0)
+	if mocap != null:
+		mocap.fidget_scale = _tp["fidget"]
+
+func temperament_name() -> String:
+	return Temperament.NAMES[temper]
+
+## Tijd tussen blikwisselingen (voor AvatarDirector): nerveus vaker, zelfverzekerd en ontspannen langer vasthouden.
+func glance_scale() -> float:
+	return _tp["glance"]
+
+## Kans dat iemand na nieuwe boardkaarten zijn eigen kaarten opnieuw bekijkt.
+func recheck_chance() -> float:
+	return _tp["recheck"]
+
+## Seconden tot het volgende slokje (voor AvatarDirector).
+func drink_interval() -> float:
+	var r: Array = _tp["drink"]
+	return rng.randf_range(r[0], r[1])
+
+func _tempo() -> float:
+	return _tempo_bias * float(_tp["tempo"])
+
+## Personages op een eigen renderlaag (naast laag 1), zodat de contactschaduwen niet op henzelf vallen.
+func _set_layers(n: Node) -> void:
+	if n is VisualInstance3D:
+		(n as VisualInstance3D).layers = AVATAR_LAYER
+	for c in n.get_children():
+		_set_layers(c)
+
 ## Tafelrand per stoel: afstanden langs -Z voor x = -0.6 .. 0.6 (13 waarden), zie table_view.gd.
 func set_rim(samples: PackedFloat32Array) -> void:
 	rim = samples
 	if samples.size() > 6:
 		reach = samples[6]
 	_apply_rest()
+	if seated and _shadows.is_empty():
+		_make_shadows()
+
+# ------------------------------------------------------------------ contactschaduwen
+
+## Zachte ronde vlek (wit met alfa, de decal kleurt hem zwart).
+static func _blob() -> Texture2D:
+	if _blob_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		g.add_point(0.45, Color(1, 1, 1, 0.55))
+		var t := GradientTexture2D.new()
+		t.gradient = g
+		t.fill = GradientTexture2D.FILL_RADIAL
+		t.fill_from = Vector2(0.5, 0.5)
+		t.fill_to = Vector2(1.0, 0.5)
+		t.width = 64
+		t.height = 64
+		_blob_tex = t
+	return _blob_tex
+
+## Contactschaduwen: onder de onderarmen/handen (op de rand en het vilt) en onder de stoel (op het dek). Echte
+## schaduwen van de zon en lampen zijn te zacht of te ver weg om dat contact te tonen; zonder dit lijken armen en
+## stoelen te zweven. Niet op Laag (Graphics.current 0).
+func _make_shadows() -> void:
+	if Graphics.current <= 0 or OS.get_environment("VT_NO_CONTACT") != "":
+		return
+	for k in ["R", "L", "chair"]:
+		var d := Decal.new()
+		d.name = "ContactShadow" + k
+		d.texture_albedo = _blob()
+		d.modulate = Color(0, 0, 0, 0.0)
+		d.albedo_mix = 1.0
+		d.cull_mask = 0xFFFFF & ~AVATAR_LAYER
+		d.upper_fade = 0.35
+		d.lower_fade = 0.35
+		d.distance_fade_enabled = true
+		d.distance_fade_begin = 9.0
+		d.distance_fade_length = 3.0
+		add_child(d)
+		_shadows[k] = d
+	var ch: Decal = _shadows["chair"]
+	ch.size = Vector3(0.9, 0.04, 0.9)
+	ch.position = Vector3(0.0, -0.009, 0.1)   # bovenkant 0,011: het dek en het kleed, niet de messing voetplaat
+	ch.modulate = Color(0, 0, 0, 0.75)
+	ch.lower_fade = 0.1
+	ch.upper_fade = 1.0
+
+## Volgt de onderarmen: een langwerpige vlek onder pols en onderarm, sterker naarmate de arm dichter op het
+## oppervlak ligt.
+func _update_shadows() -> void:
+	if _shadows.is_empty():
+		return
+	for side in ["R", "L"]:
+		var d: Decal = _shadows[side]
+		var pre := "Left" if side == "L" else "Right"
+		var wrist: Vector3 = local_xf(rig.bone(pre + "Hand")).origin
+		var elbow: Vector3 = local_xf(rig.bone(pre + "LowerArm")).origin
+		var dir := Vector3(wrist.x - elbow.x, 0.0, wrist.z - elbow.z)
+		if dir.length() < 0.02:
+			dir = Vector3.FORWARD
+		dir = dir.normalized()
+		# van halverwege de onderarm tot iets voorbij de pols (handpalm)
+		var a := elbow.lerp(wrist, 0.45)
+		var b := wrist + dir * 0.09
+		var c := (a + b) * 0.5
+		var surf := table_surface(c.x, -c.z)
+		if surf < 0.0:
+			surf = table_surface(b.x, -b.z)
+		var h := minf(wrist.y, a.y) - surf
+		var alpha := 0.0 if surf < 0.0 else 0.78 * (1.0 - smoothstep(0.04, 0.2, h))
+		d.visible = alpha > 0.01
+		if not d.visible:
+			continue
+		d.modulate = Color(0, 0, 0, alpha)
+		var ln := maxf(Vector2(b.x - a.x, b.z - a.z).length(), 0.08) + 0.08
+		d.size = Vector3(0.15 + h * 0.35, 0.24, ln + 0.04 + h * 0.35)
+		d.basis = Basis(Vector3.UP, atan2(-dir.x, -dir.z))
+		d.position = Vector3(c.x, surf + 0.02, c.z)
 
 func rim_at(x: float) -> float:
 	if rim.size() < 2:
@@ -273,12 +435,16 @@ func _apply_rest() -> void:
 	arm_w_r = 1.0
 	arm_w_l = 1.0
 	lean_add = 0.0
+	roll_add = 0.0
+	spine_yaw_add = 0.0
 	head_nod = 0.0
 	head_shake = 0.0
 	smile_add = 0.0
 	rig.set_hand_pose("R", "relaxed")
 	rig.set_hand_pose("L", "relaxed")
 	_remove_chip()
+	if _glass_hold:
+		_release_glass()
 
 # ------------------------------------------------------------------ stemming, blik, glow
 
@@ -320,6 +486,8 @@ var _w_tween: Tween
 func _new_gesture(arms := "R") -> Tween:
 	if _g_tween != null and _g_tween.is_valid():
 		_g_tween.kill()
+	if _glass_hold:
+		_release_glass()
 	if mocap != null:
 		mocap.suspended = true
 		mocap.stop_fidget()
@@ -337,7 +505,7 @@ func _new_gesture(arms := "R") -> Tween:
 			_w_tween.parallel().tween_property(self, "gw_l", 1.0, 0.28)
 	_g_tween = create_tween()
 	# stemming bepaalt het tempo: nerveus sneller, verveeld/teleurgesteld trager (half zo sterk als bij de idles)
-	_g_tween.set_speed_scale(lerpf(1.0, MOOD_TEMPO[clampi(mood, 0, MOOD_TEMPO.size() - 1)], 0.5) * sqrt(_tempo_bias))
+	_g_tween.set_speed_scale(lerpf(1.0, MOOD_TEMPO[clampi(mood, 0, MOOD_TEMPO.size() - 1)], 0.5) * sqrt(_tempo()))
 	_g_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	return _g_tween
 
@@ -357,6 +525,8 @@ func _finish_to_rest(tw: Tween, dur := 0.4) -> void:
 	tw.parallel().tween_property(self, "pron_r", 0.92 if seated else 0.1, dur)
 	tw.parallel().tween_property(self, "pron_l", 0.92 if seated else 0.1, dur)
 	tw.parallel().tween_property(self, "lean_add", 0.0, dur)
+	tw.parallel().tween_property(self, "roll_add", 0.0, dur)
+	tw.parallel().tween_property(self, "spine_yaw_add", 0.0, dur)
 	tw.parallel().tween_property(self, "head_nod", 0.0, dur)
 	tw.parallel().tween_property(self, "head_shake", 0.0, dur)
 	tw.parallel().tween_property(self, "smile_add", 0.0, dur)
@@ -370,6 +540,7 @@ func _finish_to_rest(tw: Tween, dur := 0.4) -> void:
 func gesture_peek(card_local: Vector3) -> void:
 	var c := Vector3(card_local.x, felt_y, card_local.z)
 	var tw := _new_gesture("RL")
+	_glance_local(c, 2.2)
 	tw.tween_property(self, "hand_r", c + Vector3(0.05, 0.02, 0.07), 0.45)
 	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.08, 0.05, 0.05), 0.5)
 	tw.parallel().tween_property(self, "pron_l", 0.15, 0.5)
@@ -391,6 +562,7 @@ func gesture_peek(card_local: Vector3) -> void:
 func gesture_fold(card_local: Vector3) -> void:
 	var c := Vector3(card_local.x, felt_y, card_local.z)
 	var tw := _new_gesture()
+	_glance_local(c, 0.8)
 	tw.tween_property(self, "hand_r", c + Vector3(0.0, 0.02, 0.09), 0.35)
 	tw.parallel().tween_property(self, "lean_add", 0.08, 0.35)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); _ev("fold_push"))
@@ -406,6 +578,8 @@ func gesture_bet(stack_local: Vector3, bet_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.07)
 	var b := Vector3(bet_local.x, felt_y, bet_local.z + 0.05)
 	var tw := _new_gesture()
+	_glance_local(s, 0.7)
+	create_tween().tween_callback(func(): _glance_local(b, 0.9)).set_delay(0.45)
 	tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.05, 0.0), 0.3)
 	tw.parallel().tween_property(self, "lean_add", 0.07, 0.3)
 	tw.parallel().tween_property(self, "pron_r", 0.75, 0.3)
@@ -432,6 +606,8 @@ func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.08)
 	var b := Vector3(bet_local.x, felt_y, bet_local.z + 0.05)
 	var tw := _new_gesture("RL")
+	_glance_local(s, 0.6)
+	create_tween().tween_callback(func(): _glance_local(b, 1.2)).set_delay(0.4)
 	tw.tween_property(self, "hand_r", s + Vector3(0.07, 0.035, 0.0), 0.35)
 	tw.parallel().tween_property(self, "hand_l", s + Vector3(-0.07, 0.035, 0.0), 0.35)
 	tw.parallel().tween_property(self, "lean_add", 0.12, 0.35)
@@ -467,6 +643,7 @@ func gesture_check() -> void:
 func gesture_fiddle(stack_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.06)
 	var tw := _new_gesture()
+	_glance_local(s, 1.2)
 	tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.05, 0.0), 0.4)
 	tw.parallel().tween_property(self, "lean_add", 0.05, 0.4)
 	tw.parallel().tween_property(self, "pron_r", 0.75, 0.4)
@@ -484,6 +661,7 @@ func gesture_collect(pile_local: Vector3, stack_local := Vector3.INF) -> void:
 	var st: Vector3 = stack_local if stack_local != Vector3.INF else p + Vector3(0, 0, 0.18)
 	var e := Vector3(st.x, felt_y, st.z + 0.02)
 	var tw := _new_gesture("RL")
+	_glance_local(p, 1.6)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "rake"); rig.set_hand_pose("L", "rake"))
 	tw.tween_property(self, "hand_r", p + Vector3(0.11, 0.04, -0.03), 0.45)
 	tw.parallel().tween_property(self, "hand_l", p + Vector3(-0.11, 0.04, -0.03), 0.45)
@@ -529,6 +707,148 @@ func gesture_lose() -> void:
 	tw.tween_property(self, "head_shake", 0.0, 0.2)
 	tw.tween_interval(0.5)
 	_finish_to_rest(tw, 0.7)
+
+## Een slokje uit het eigen glas op het bijzettafeltje: kijken, romp en schouder draaien mee, glas pakken, naar de
+## mond, kantelen (hoofd iets achterover), terugzetten op precies dezelfde plek. false als er geen glas is of de
+## handen bezig zijn.
+const TILT := 0.75
+func gesture_drink() -> bool:
+	if not seated or mocap == null or maxf(gw_r, gw_l) > 0.01 or _glass_hold or not _find_glass():
+		return false
+	var g: Node3D = _glass[0][0]
+	var gp: Vector3 = _avatar_local(g.global_position)
+	var side := "R" if gp.x >= 0.0 else "L"
+	var sg := 1.0 if side == "R" else -1.0
+	var pre := "Right" if side == "R" else "Left"
+	var sh: Vector3 = local_xf(rig.bone(pre + "UpperArm")).origin
+	# glashoogte: een tumbler hou je halverwege vast, een wijn- of champagneglas laag aan de kelk
+	var gh := 0.1
+	if g is VisualInstance3D:
+		gh = clampf((g as VisualInstance3D).get_aabb().size.y * g.scale.y, 0.05, 0.3)
+	var grip_h := gh * (0.42 if gh < 0.14 else 0.38)
+	_glass_h = grip_h
+	var grip := gp + Vector3(0, grip_h, 0)
+	var to_sh := Vector3(sh.x - grip.x, 0, sh.z - grip.z).normalized()
+	var wrist := grip + to_sh * 0.07 + Vector3(0, 0.02, 0)
+	# lippen ~7,5 cm onder en iets voor het midden tussen de ogen; het glas (rechtop in de palm) vlak ervoor en eronder
+	var eyes: Vector3 = local_xf(rig.head_holder).origin
+	var lips := Vector3(0.0, eyes.y - 0.075, eyes.z - 0.03)    # midden: tijdens het drinken kijkt iemand recht vooruit
+	# handpalm (grip_point ligt ~8 cm voorbij de pols, in de richting van de onderarm) vlak voor en onder de lippen;
+	# de elleboog hangt dan onder en buiten de schouder
+	var palm := lips + Vector3(0, -(gh - grip_h) - 0.012, -0.055)
+	var elbow := sh + Vector3(sg * 0.07, -0.24, -0.03)
+	var at_mouth := palm - (palm - elbow).normalized() * 0.085
+	var hp := "hand_r" if side == "R" else "hand_l"
+	var pp := "pron_r" if side == "R" else "pron_l"
+	var tw := _new_gesture(side)
+	tw.tween_callback(func(): look_at_point(g.global_position, 1.4); rig.set_hand_pose(side, "cup"))
+	tw.tween_property(self, hp, wrist + to_sh * 0.03 + Vector3(0, 0.06, 0), 0.6)
+	tw.parallel().tween_property(self, "roll_add", -sg * 0.1, 0.65)
+	tw.parallel().tween_property(self, "spine_yaw_add", -sg * 0.16, 0.65)
+	tw.parallel().tween_property(self, pp, 0.0, 0.5)
+	tw.tween_property(self, hp, wrist, 0.22).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func(): rig.set_hand_pose(side, "grip"); _grab_glass(side))
+	tw.tween_interval(0.1)
+	# naar de mond, onderweg de romp weer recht
+	tw.tween_callback(func(): _glance_local(lips + Vector3(0, -0.04, -0.6), 2.4))
+	tw.parallel().tween_property(self, hp, at_mouth, 0.8)
+	tw.parallel().tween_property(self, "roll_add", 0.0, 0.75)
+	tw.parallel().tween_property(self, "spine_yaw_add", 0.0, 0.75)
+	tw.parallel().tween_property(self, "lean_add", 0.03, 0.75)
+	tw.tween_callback(func(): _glance_local(lips + Vector3(0, -0.04, -0.6), 1.6); _drink_aim = palm - lips; _drink_side = side)
+	tw.tween_property(self, "_glass_tilt", TILT, 0.45)
+	tw.parallel().tween_property(self, "head_nod", -0.13, 0.45)
+	tw.parallel().tween_property(self, hp, at_mouth + Vector3(0, (gh - grip_h) * (1.0 - cos(TILT)), -(gh - grip_h) * sin(TILT)), 0.45)
+	tw.parallel().tween_property(self, "_drink_aim", palm - lips + Vector3(0, (gh - grip_h) * (1.0 - cos(TILT)), -(gh - grip_h) * sin(TILT)), 0.45)
+	tw.tween_interval(0.55)
+	tw.tween_property(self, "_glass_tilt", 0.0, 0.35)
+	tw.parallel().tween_property(self, "head_nod", 0.03, 0.4)
+	tw.tween_interval(0.25)
+	# terugzetten (de bijsturing naar de mond zakt weg)
+	tw.tween_callback(func(): _drink_aim = Vector3.INF)
+	tw.tween_callback(func(): look_at_point(g.global_position, 1.2))
+	tw.tween_property(self, hp, wrist + Vector3(0, 0.045, 0), 0.75)
+	tw.parallel().tween_property(self, "roll_add", -sg * 0.1, 0.75)
+	tw.parallel().tween_property(self, "spine_yaw_add", -sg * 0.16, 0.75)
+	tw.parallel().tween_property(self, "head_nod", 0.0, 0.5)
+	tw.tween_property(self, hp, wrist, 0.18).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func(): _release_glass(true); rig.set_hand_pose(side, "open"))
+	tw.tween_property(self, hp, wrist + to_sh * 0.07 + Vector3(0, 0.04, 0), 0.22)
+	_finish_to_rest(tw, 0.55)
+	return true
+
+func _avatar_local(world: Vector3) -> Vector3:
+	return avatar.to_local(world) if avatar.is_inside_tree() else world
+
+## Ogen (en hoofd) gaan voor de hand uit: eerst kijken waar je naar reikt.
+func _glance_local(p: Vector3, secs: float) -> void:
+	look_at_point(avatar.to_global(p) if avatar.is_inside_tree() else p, secs)
+
+## Het glas (met drank en ijs) op het bijzettafeltje van de eigen stoel, als dat er is.
+func _find_glass() -> bool:
+	if not _glass.is_empty():
+		return is_instance_valid(_glass[0][0])
+	var seat := get_parent()
+	var side_t: Node3D = seat.get_node_or_null("SeatSide") if seat != null else null
+	if side_t == null or not is_inside_tree():
+		return false
+	var g: Node3D = side_t.get_node_or_null("Glass")
+	if g == null:
+		return false
+	_glass.append([g, g.transform, Transform3D.IDENTITY])
+	for c in side_t.get_children():
+		if c == g or not (c is Node3D):
+			continue
+		var p: Vector3 = (c as Node3D).position
+		if Vector2(p.x - g.position.x, p.z - g.position.z).length() < 0.04 and p.y >= g.position.y - 0.001:
+			_glass.append([c, c.transform, Transform3D.IDENTITY])
+	return true
+
+## Waar de handpalm het glas vasthoudt (wereldruimte), zoals grip_point.
+func _palm_world(side: String) -> Vector3:
+	return grip_point(side)
+
+func _grab_glass(side: String) -> void:
+	if _glass.is_empty() or not is_inside_tree() or not is_instance_valid(_glass[0][0]):
+		return
+	var g0: Transform3D = (_glass[0][0] as Node3D).global_transform
+	# het glas blijft rechtop in de handpalm (alleen _glass_tilt kantelt het); het kleine verschil tussen waar het
+	# glas staat en waar de palm is, vloeit in een halve tel weg (geen sprong)
+	_glass_up = g0.basis
+	_glass_err = (g0.origin + _glass_up * Vector3(0, _glass_h, 0)) - _palm_world(side)
+	_glass_t0 = _t
+	for e in _glass:
+		if is_instance_valid(e[0]):
+			e[2] = g0.affine_inverse() * (e[0] as Node3D).global_transform
+	_glass_tilt = 0.0
+	_glass_hold = true
+	set_meta("glass_side", side)
+
+## Terugzetten: zacht naar de oorspronkelijke plek op het tafeltje.
+func _release_glass(soft := false) -> void:
+	_glass_hold = false
+	_glass_tilt = 0.0
+	_drink_aim = Vector3.INF
+	for e in _glass:
+		if not is_instance_valid(e[0]):
+			continue
+		if soft and is_inside_tree():
+			create_tween().tween_property(e[0], "transform", e[1], 0.15).set_trans(Tween.TRANS_SINE)
+		else:
+			(e[0] as Node3D).transform = e[1]
+
+func _update_glass() -> void:
+	if not _glass_hold or not is_inside_tree():
+		return
+	var axis: Vector3 = avatar.global_basis.x.normalized()
+	# kantelen om de handpalm; de hand gaat tegelijk omhoog en naar voren (zie gesture_drink), zodat de rand aan de
+	# lippen blijft
+	var palm := _palm_world(get_meta("glass_side", "R")) + _glass_err * (1.0 - smoothstep(0.0, 0.45, _t - _glass_t0))
+	var br := Basis(axis, _glass_tilt) * _glass_up
+	var g := Transform3D(br, palm - br * Vector3(0, _glass_h, 0))
+	for e in _glass:
+		if is_instance_valid(e[0]):
+			(e[0] as Node3D).global_transform = g * (e[2] as Transform3D)
 
 # ------------------------------------------------------------------ emotes
 
@@ -732,12 +1052,12 @@ func _update_rest(dt: float) -> void:
 		var total := 0.0
 		for k in REST_KINDS.size():
 			if REST_KINDS[k] != rest_kind and (REST_KINDS[k] != "cards" or cards_local != null):
-				total += REST_WEIGHTS[k]
+				total += float(_tp["rest"][k])
 		var r := rng.randf() * total
 		for k in REST_KINDS.size():
 			if REST_KINDS[k] == rest_kind or (REST_KINDS[k] == "cards" and cards_local == null):
 				continue
-			r -= REST_WEIGHTS[k]
+			r -= float(_tp["rest"][k])
 			if r <= 0.0:
 				_switch_rest(REST_KINDS[k])
 				break
@@ -751,7 +1071,7 @@ func _update_rest(dt: float) -> void:
 	_rest_w = move_toward(_rest_w, want, dt * 1.1)
 	var e := smoothstep(0.0, 1.0, _rest_t)
 	for side in ["R", "L"]:
-		var tg := _rest_target(side)
+		var tg := _avoid_stack(_rest_target(side))
 		if _rest_t < 1.0 and _rest_from.has(side):
 			var fr: Array = _rest_from[side]
 			var p: Vector3 = (fr[0] as Vector3).lerp(tg[0], e) + Vector3.UP * sin(_rest_t * PI) * 0.035
@@ -871,20 +1191,23 @@ func _update(dt: float) -> void:
 	var tt := _t + _phase
 	# motion capture: basishouding van romp, benen en armen (de procedurele lagen komen erbovenop)
 	if mocap != null:
-		mocap.set_style(MOOD_TEMPO[mood] * _tempo_bias, clampf(MOOD_BACK[mood] + _back_bias, 0.0, 0.45) * (1.0 - maxf(gw_r, gw_l)))
+		mocap.set_style(MOOD_TEMPO[mood] * _tempo(), clampf(MOOD_BACK[mood] + _back_bias + float(_tp["back"]), 0.0, 0.45) * (1.0 - maxf(gw_r, gw_l)))
 		mocap.advance(dt)
 		mocap.pose(_pose)
 		_temper_lean(_pose)
 		rig.mocap = _pose
 		rig.mocap_hips = _pose["_hips"]
 		rig.set_hips(rig.dims["hips_seated"], SEAT_HIPS_Z)
-	# ademhaling
-	var br := sin(tt * TAU * _p["rate"])
-	var breath: float = _p["amp"] * br
-	rig.set_chest_scale(0.0048 * breath)
+	# ademhaling: b01 0 = uitgeademd .. 1 = ingeademd; br dezelfde golf van -1 tot 1
+	var b01 := _update_breath(dt)
+	var br := b01 * 2.0 - 1.0
+	var bamp: float = _p["amp"] * float(_tp["amp"]) * (1.0 + 1.7 * _sigh)
+	rig.set_chest_scale(0.0048 * br * bamp)
+	_update_shift(dt)
 	# romp
 	var lean_base: float = (TABLE_LEAN.get(mocap.sex, 0.05) * (1.0 - _lean_back()) if mocap != null else SEAT_BASE_LEAN) if seated else 0.02
-	var sway := sin(tt * 0.37) * 0.012 + sin(tt * 0.91) * 0.005
+	var sw: float = _tp["sway"]
+	var sway := (sin(tt * 0.37) * 0.012 + sin(tt * 0.91) * 0.005 + sin(tt * 1.73 + 0.5) * 0.002) * sw
 	var gaze_yaw_body := 0.0
 	# kijken
 	if _gaze_on and _t > _gaze_until:
@@ -915,7 +1238,7 @@ func _update(dt: float) -> void:
 		_eye_pitch = lerpf(_eye_pitch, 0.0, kh2)
 	# oogbewegingen (saccades): meestal klein, soms een grotere sprong; daarbij vaak een knipper en een kort brauwtje
 	if _t >= _sacc_next:
-		_sacc_next = _t + rng.randf_range(0.4, 2.4)
+		_sacc_next = _t + rng.randf_range(0.4, 2.4) * float(_tp["sacc"])
 		var big := rng.randf() < 0.25
 		var ns := Vector2(rng.randf_range(-0.12, 0.12), rng.randf_range(-0.05, 0.04)) if big else Vector2(rng.randf_range(-0.035, 0.035), rng.randf_range(-0.02, 0.02))
 		if big and rng.randf() < 0.4 and _blink_next > 0.15:
@@ -923,6 +1246,9 @@ func _update(dt: float) -> void:
 		if big and rng.randf() < 0.3:
 			_brow_flick = rng.randf_range(0.12, 0.25)
 		_sacc = ns
+		# bij een grote sprong (en geen vaste blik) draait het hoofd een stukje mee; anders zakt het terug
+		_sacc_head_t = ns * float(_tp["sacc_head"]) * 2.2 if big and not _gaze_on else Vector2.ZERO
+	_sacc_head = _sacc_head.lerp(_sacc_head_t, 1.0 - exp(-4.0 * dt))
 	# lippen: af en toe even op elkaar persen of de onderlip optrekken (nadenken)
 	if _t >= _lip_next:
 		_lip_next = _t + rng.randf_range(3.0, 9.0)
@@ -933,6 +1259,7 @@ func _update(dt: float) -> void:
 	_brow_flick = lerpf(_brow_flick, 0.0, 1.0 - exp(-2.5 * dt))
 	# reiken: ligt een gebaardoel buiten bereik, dan buigt de romp naar voren (niet met gestrekte armen graaien)
 	var need := -1.0
+	var reach_w := {"R": 0.0, "L": 0.0}
 	if mocap != null:
 		if seated:
 			_update_rest(dt)
@@ -940,23 +1267,33 @@ func _update(dt: float) -> void:
 		for sd in [["Right", hand_r, gw_r, "R"], ["Left", hand_l, gw_l, "L"]]:
 			var sh: Vector3 = local_xf(rig.bone(sd[0] + "UpperArm")).origin
 			if sd[2] > 0.01:
-				need = maxf(need, (sh.distance_to(sd[1]) - arm * 0.9) * sd[2])
+				var dd: float = sh.distance_to(sd[1])
+				need = maxf(need, (dd - arm * 0.9) * sd[2])
+				reach_w[sd[3]] = clampf((dd - arm * 0.6) / (arm * 0.3), 0.0, 1.0) * smoothstep(0.0, 1.0, sd[2])
 			if _rest_w > 0.01 and _rest_cur.has(sd[3]):
 				need = maxf(need, (sh.distance_to(_rest_cur[sd[3]][0]) - arm * 0.84) * _rest_w * (1.0 - sd[2]))
 	if maxf(gw_r, gw_l) > 0.01 or _rest_w > 0.01:
 		_reach_lean = clampf(_reach_lean + clampf(need, -0.05, 0.2) * 6.0 * dt, 0.0, 0.6)
 	else:
 		_reach_lean = lerpf(_reach_lean, 0.0, 1.0 - exp(-3.0 * dt))
-	var spine_pitch: float = lean_base + _p["lean"] + lean_add + _reach_lean + 0.0075 * br * _p["amp"]
-	rig.set_spine(-spine_pitch, sin(tt * 0.5) * 0.006, gaze_yaw_body + spine_yaw_add + sway * 0.4)
-	# schouders
+	# reiken met de schouder: bij een ver doel gaat de schouder mee naar voren en draait de romp een beetje mee
+	# (de arm alleen strekken oogt als een robotarm)
+	var kr := 1.0 - exp(-5.0 * dt)
+	_reach_r = lerpf(_reach_r, reach_w["R"], kr)
+	_reach_l = lerpf(_reach_l, reach_w["L"], kr)
+	var spine_pitch: float = lean_base + _p["lean"] + float(_tp["lean"]) + lean_add + _reach_lean - 0.014 * b01 * bamp
+	var spine_roll: float = _shift.x + sin(tt * 0.5) * 0.006 * sw + roll_add
+	var spine_yaw: float = gaze_yaw_body + spine_yaw_add + sway * 0.4 + _shift.y + 0.1 * (_reach_r - _reach_l)
+	rig.set_spine(-spine_pitch, spine_roll, spine_yaw)
+	# schouders: gaan mee omhoog bij het inademen, naar voren bij het reiken
 	for s in ["Left", "Right"]:
 		var b: Node3D = rig.bone(s + "UpperArm")
-		b.position = _shoulder_base[s] + Vector3(0, _p["sh"] + 0.0016 * br * _p["amp"], 0)
-	# nek en hoofd
-	var head_pitch_total: float = _head_pitch + _p["hp"] + head_nod + spine_pitch * 0.55
-	var head_yaw_total: float = _head_yaw + head_shake + sin(tt * 0.23) * 0.02
-	var head_roll: float = _p["hr"] + sin(tt * 0.29 + 1.0) * 0.012
+		var rw := _reach_r if s == "Right" else _reach_l
+		b.position = _shoulder_base[s] + Vector3(0, _p["sh"] + 0.0055 * b01 * bamp + 0.008 * rw, -0.032 * rw)
+	# nek en hoofd (het hoofd blijft ongeveer recht als de romp opzij leunt)
+	var head_pitch_total: float = _head_pitch + _p["hp"] + float(_tp["chin"]) + head_nod + spine_pitch * 0.55 + _sacc_head.y + 0.006 * b01 * bamp
+	var head_yaw_total: float = _head_yaw + head_shake + sin(tt * 0.23) * 0.02 * sw + _sacc_head.x
+	var head_roll: float = _p["hr"] + _tilt - spine_roll * 0.7 + sin(tt * 0.29 + 1.0) * 0.012 * sw
 	var neck_basis := Basis.from_euler(Vector3(head_pitch_total * 0.35, head_yaw_total * 0.35, head_roll * 0.4))
 	var head_basis := Basis.from_euler(Vector3(head_pitch_total * 0.65, head_yaw_total * 0.65, head_roll * 0.6))
 	rig.set_neck_head(neck_basis, head_basis)
@@ -970,7 +1307,7 @@ func _update(dt: float) -> void:
 		blink = _blink_amp * (u / 0.35 if u < 0.35 else 1.0 - smoothstep(0.35, 1.0, u))
 		if _blink_t >= _blink_dur:
 			_blink_t = 0.0
-			_blink_next = _p["blink"] * rng.randf_range(0.5, 1.6)
+			_blink_next = _p["blink"] * float(_tp["blink"]) * rng.randf_range(0.5, 1.6)
 			_blink_dur = rng.randf_range(0.13, 0.24)
 			_blink_amp = 0.6 if rng.randf() < 0.1 else 1.0
 			if rng.randf() < 0.12:
@@ -985,7 +1322,7 @@ func _update(dt: float) -> void:
 		_last_mouth_q = q
 		rig.set_mouth(q.x, q.y, q.z)
 	# kaak en onderlip: lippen een fractie uit elkaar bij het uitademen, onderlip bij nadenken
-	rig.set_jaw(snappedf(clampf(0.012 + 0.018 * maxf(0.0, -br) * (1.0 - press) + jaw_add, 0.0, 1.0), 0.006),
+	rig.set_jaw(snappedf(clampf(0.012 + (0.018 + 0.05 * _sigh) * maxf(0.0, -br) * (1.0 - press) + jaw_add, 0.0, 1.0), 0.006),
 		snappedf((0.35 if _lip_kind == 1 else 0.0) * _lip, 0.05))
 	# glow
 	_glow = lerpf(_glow, _glow_target, 1.0 - exp(-5.0 * dt))
@@ -997,6 +1334,18 @@ func _update(dt: float) -> void:
 		tap = fid * 0.007 * maxf(0.0, sin(tt * 9.0)) * (1.0 if sin(tt * 0.9) > -0.2 else 0.0)
 	var off_r := Vector3(sin(tt * 0.8) * 0.002, tap + 0.002 * br, sin(tt * 0.6) * 0.002)
 	var off_l := Vector3(sin(tt * 0.7 + 2.0) * 0.002, 0.002 * br, sin(tt * 0.5) * 0.002)
+	# drinken: handdoel bijsturen tot de handpalm (met het glas) echt voor de mond is
+	if _drink_aim != Vector3.INF and _glass_hold and avatar.is_inside_tree():
+		# relatief t.o.v. de lippen van nu (het hoofd beweegt mee, bv. achterover bij het kantelen)
+		var ey: Vector3 = local_xf(rig.head_holder).origin
+		var err: Vector3 = Vector3(0.0, ey.y - 0.075, ey.z - 0.03) + _drink_aim - _avatar_local(_palm_world(_drink_side))
+		_drink_corr = (_drink_corr + err * minf(1.0, 7.0 * dt)).limit_length(0.18)
+	else:
+		_drink_corr = _drink_corr.lerp(Vector3.ZERO, 1.0 - exp(-5.0 * dt))
+	if _drink_side == "R":
+		off_r += _drink_corr
+	else:
+		off_l += _drink_corr
 	if mocap != null:
 		_solve_arm_mocap("R", hand_r + off_r, pron_r, flex_r, gw_r)
 		_solve_arm_mocap("L", hand_l + off_l, pron_l, flex_l, gw_l)
@@ -1009,12 +1358,82 @@ func _update(dt: float) -> void:
 		_solve_arm("R", hand_r + off_r, pron_r, flex_r, arm_w_r)
 		_solve_arm("L", hand_l + off_l, pron_l, flex_l, arm_w_l)
 	_update_chip(dt)
+	_update_tap(dt)
+	_update_shadows()
+	_update_glass()
+
+## Ademhaling: inademen gaat sneller dan uitademen (40/60), af en toe een diepe zucht. Geeft 0 (uit) .. 1 (in).
+func _update_breath(dt: float) -> float:
+	var rate: float = _p["rate"] * float(_tp["breath"]) * (0.62 if _sigh > 0.5 else 1.0)
+	_breath_ph += dt * rate
+	if _breath_ph >= 1.0:
+		_breath_ph -= 1.0
+		_sigh = 0.0
+		if _t >= _sigh_next:
+			_sigh = 1.0
+			_sigh_next = _t + rng.randf_range(25.0, 60.0) * (0.6 if temper == Temperament.NERVOUS else 1.0)
+	var u := _breath_ph
+	_breath = (1.0 - cos(PI * u / 0.4)) * 0.5 if u < 0.4 else (1.0 + cos(PI * (u - 0.4) / 0.6)) * 0.5
+	return _breath
+
+## Gewichtsverschuiving: om de zoveel tijd (temperament) een andere zithouding, iets opzij en/of gedraaid;
+## kritisch gedempte veer (snel op gang, zacht stil), niet het eeuwige sinus-wiegen.
+var _shift_vel := Vector2.ZERO
+func _update_shift(dt: float) -> void:
+	if _t >= _shift_next:
+		var r: Array = _tp["shift"]
+		_shift_next = _t + rng.randf_range(r[0], r[1])
+		var a: float = _tp["shift_amp"]
+		_shift_target = Vector2(rng.randf_range(-a, a), rng.randf_range(-a, a) * 0.8) if rng.randf() < 0.8 else Vector2.ZERO
+	var w := 2.2
+	_shift_vel += ((_shift_target - _shift) * w * w - _shift_vel * 2.0 * w) * dt
+	_shift += _shift_vel * dt
+
+## Vingers tikken of trommelen op het vilt (temperament: nerveus vaak, zelfverzekerd met een wijsvinger, ontspannen
+## zelden), alleen met een rustende hand op tafel.
+var _tap_style := 0
+func _update_tap(dt: float) -> void:
+	if not _has_lift:
+		return
+	var can := seated and mocap != null and _rest_w > 0.85 and maxf(gw_r, gw_l) < 0.01 and (rest_kind == "rail" or rest_kind == "cards")
+	var r: Array = _tp["tap"]
+	if can and _t >= _tap_next and _t >= _tap_until:
+		_tap_until = _t + rng.randf_range(1.4, 3.8)
+		_tap_next = _tap_until + rng.randf_range(r[0], r[1])
+		_tap_t = 0.0
+		_tap_style = int(_tp["tap_style"]) if rng.randf() < 0.8 else 1 - int(_tp["tap_style"])
+		if rest_kind == "cards" and cards_local != null:
+			_tap_side = "R" if _guard_side == "L" else "L"
+		else:
+			_tap_side = "R" if rng.randf() < 0.6 else "L"
+	var on := can and _t < _tap_until
+	var w0 := _tap_w
+	_tap_w = move_toward(_tap_w, 1.0 if on else 0.0, dt * 4.0)
+	if _tap_w <= 0.0:
+		if w0 > 0.0:
+			rig.set_finger_lift("R", [0.0, 0.0, 0.0, 0.0])
+			rig.set_finger_lift("L", [0.0, 0.0, 0.0, 0.0])
+		return
+	_tap_t += dt * _tempo()
+	var lift := [0.0, 0.0, 0.0, 0.0]
+	if _tap_style == 0:
+		# trommelen: pink, ring, middel, wijs, kort na elkaar; dan een tel rust
+		var u := fposmod(_tap_t / 0.62, 1.0)
+		for f in 4:
+			var v := clampf((u - (3 - f) * 0.1) / 0.17, 0.0, 1.0)
+			lift[f] = sin(v * PI) * _tap_w
+	else:
+		# wijsvinger: rustig tikken, een beetje ongelijk
+		var s := sin(_tap_t * TAU * 1.9 + sin(_tap_t * 1.3) * 0.6)
+		lift[0] = maxf(s, 0.0) * maxf(s, 0.0) * 1.15 * _tap_w
+	rig.set_finger_lift(_tap_side, lift)
+	rig.set_finger_lift("L" if _tap_side == "R" else "R", [0.0, 0.0, 0.0, 0.0])
 
 ## Hoe ver iemand nu achterover zit (0..1), zoals de mocap-laag het mengt.
 func _lean_back() -> float:
 	if mocap == null:
 		return 0.0
-	return clampf(MOOD_BACK[mood] + _back_bias, 0.0, 0.45) * (1.0 - maxf(gw_r, gw_l))
+	return clampf(MOOD_BACK[mood] + _back_bias + float(_tp["back"]), 0.0, 0.45) * (1.0 - maxf(gw_r, gw_l))
 
 ## Sommige mocap-clips zijn opgenomen leunend op een gewone tafel (ellebogen erop): het hoofd komt dan tot 0,45 m naar
 ## voren of ver opzij. Aan de pokertafel (rand, buren dichtbij) oogt dat als over de tafel hangen. Daarom: hoe ver het
@@ -1041,3 +1460,25 @@ func _temper_lean(pose: Dictionary) -> void:
 	for c in LEAN_CHAIN:
 		if pose.has(c[0]):
 			pose[c[0]] = Basis(Quaternion.IDENTITY.slerp((pose[c[0]] as Basis).get_rotation_quaternion(), s))
+
+## Een rustende hand ligt niet in de eigen fiches: ligt de hand (pols tot vingertoppen) te dicht bij de stapel, dan
+## schuift hij opzij (alleen langs de rand, zodat hij op dezelfde plek van de rand blijft liggen).
+const STACK_CLEAR := 0.1
+func _avoid_stack(tg: Array) -> Array:
+	if stack_local == null:
+		return tg
+	var w: Vector3 = tg[0]
+	var tip: Vector3 = w + (tg[1] as Basis) * Vector3(0, -HAND_LEN, 0)
+	var s := Vector2(stack_local.x, stack_local.z)
+	var a := Vector2(w.x, w.z)
+	var b := Vector2(tip.x, tip.z)
+	var ab := b - a
+	var t := clampf((s - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
+	var c := a + ab * t
+	var d := c.distance_to(s)
+	if d >= STACK_CLEAR:
+		return tg
+	var dirx := signf(c.x - s.x) if absf(c.x - s.x) > 0.005 else signf(w.x)
+	var out := tg.duplicate()
+	out[0] = w + Vector3(dirx * (STACK_CLEAR - d), 0, 0)
+	return out

@@ -101,6 +101,7 @@ var floor_y := 0.0                # hoogte van de vloer t.o.v. de wortel
 var _shrug_mouth := 0.0
 var _shrug_lip := 0.0
 var _foot_lock := {}              # "Left"/"Right" -> vergrendelde enkelpositie (wortel-ruimte)
+var _finger_lift := {"L": [0.0, 0.0, 0.0, 0.0], "R": [0.0, 0.0, 0.0, 0.0]}   # wijsvinger..pink optillen (0..1)
 
 ## Bouwt de rig voor een skelet dat ergens onder `p_root` hangt. `p_face` = mesh met de gezichtsblendshapes (mag null).
 static func create(p_root: Node3D, p_skel: Skeleton3D, p_face: MeshInstance3D):
@@ -417,6 +418,10 @@ func set_hand_pose(side: String, pose: String) -> void:
 	if POSES.has(pose):
 		_hand_pose[side] = pose
 
+## Vingers optillen (tikken, trommelen) bovenop de handhouding: wijsvinger..pink, 0 = liggen, 1 = ~35 graden omhoog.
+func set_finger_lift(side: String, lift: Array) -> void:
+	_finger_lift[side] = lift
+
 func get_hand_pose(side: String) -> String:
 	return _hand_pose[side]
 
@@ -558,6 +563,7 @@ func sync(dt := 1.0 / 60.0) -> void:
 				var ang := 0.0
 				for j in int(m["seg"]) + 1:
 					ang += cur[(f - 1) * 3 + j]
+				ang -= float(_finger_lift[side][f - 1]) * 0.6
 				basis = basis * Basis(Vector3.RIGHT, cur[12] * SPREAD_DIR[f - 1]) * Basis(Vector3.BACK, sg * ang)
 		elif m.has("shrug"):
 			var base: Vector3 = m["base"]

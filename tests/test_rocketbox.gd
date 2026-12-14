@@ -325,3 +325,82 @@ func test_rusthouding_handen_liggen_op_tafel() -> void:
 				assert_true(Vector2(gw.x, gw.z).distance_to(Vector2(a.cards_local.x, a.cards_local.z)) < 0.14, "hand op de kaarten (%s)" % gw)
 				assert_eq(a.rig.get_hand_pose(g), "flat")
 			_cleanup(a)
+
+# ------------------------------------------------------------------ levendigheid (temperament, adem, tikken, drinken)
+
+const Temperament = preload("res://game/avatar/avatar_temperament.gd")
+
+func test_temperament_vast_per_preset_en_verschillend() -> void:
+	var a = _actor(9, true)      # Bruno
+	assert_eq(a.temper, Temperament.RELAXED, "Bruno is ontspannen")
+	var b = _actor(6, true)      # Casper
+	assert_eq(b.temper, Temperament.NERVOUS, "Casper is nerveus")
+	assert_true(b._tempo() > a._tempo() * 1.1, "nerveus beweegt sneller dan ontspannen")
+	assert_true(b.glance_scale() < a.glance_scale(), "nerveus kijkt vaker weg")
+	var seen := {}
+	for p in AvatarAppearance.presets():
+		seen[Temperament.for_person(p.name, RandomNumberGenerator.new())] = true
+	assert_eq(seen.size(), 3, "alle drie de temperamenten komen voor aan tafel")
+	_cleanup(a)
+	_cleanup(b)
+
+func test_ademhaling_en_gewichtsverschuiving_zichtbaar() -> void:
+	var a = _actor(9, true)
+	a.set_rim(_rim())
+	var lo := 9.0
+	var hi := -9.0
+	var shift_max := 0.0
+	for i in 1200:
+		a._update(0.05)
+		a.rig.sync(0.05)
+		var y: float = a.rig.bone("RightUpperArm").position.y
+		lo = minf(lo, y)
+		hi = maxf(hi, y)
+		shift_max = maxf(shift_max, a._shift.length())
+	assert_true(hi - lo > 0.004, "schouders gaan zichtbaar op en neer met de adem (%.4f m)" % (hi - lo))
+	assert_true(shift_max > 0.01, "gewicht verschuift (%.3f rad)" % shift_max)
+	_cleanup(a)
+
+func test_nerveus_trommelt_met_de_vingers() -> void:
+	var a = _actor(6, true)      # Casper, nerveus
+	a.set_rim(_rim())
+	a.rest_kind = "rail"
+	a._rest_next = 1.0e9
+	a.mocap._next_fid = 1.0e9
+	var lifted := 0.0
+	for i in 800:
+		a._update(0.05)
+		for s in ["L", "R"]:
+			for v in a.rig._finger_lift[s]:
+				lifted = maxf(lifted, v)
+	assert_true(lifted > 0.5, "binnen 40 s tikt of trommelt hij (%.2f)" % lifted)
+	_cleanup(a)
+
+## Zonder bijzettafeltje met glas (of buiten de scène: de testrunner heeft geen actieve boom) is er niets te drinken:
+## het gebaar weigert netjes en de actor blijft gewoon in zijn rusthouding. Het drinken zelf: zie --gesture drink.
+func test_drinken_zonder_glas_weigert_netjes() -> void:
+	var a = _actor(2, true)
+	a.set_rim(_rim())
+	assert_true(not a.gesture_drink(), "geen glas, geen gebaar")
+	_step(a, 20)
+	assert_true(not a._glass_hold and a.hand_r.is_finite())
+	_cleanup(a)
+
+## Iedereen zit hoog genoeg: ogen ruim boven de tafelrand, ook als iemand onderuit zakt of voorover leunt
+## (Bruno en de kleinere vrouwelijke personages verdwijnen niet achter de rand vanuit de standaardcamera).
+func test_zithoogte_ogen_boven_de_rand() -> void:
+	var rail := preload("res://game/table_dims.gd").rail_top()
+	for model in Catalog.count():
+		var a = _actor(model, true)
+		a.set_rim(_rim())
+		var lo := 9.0
+		for i in 600:
+			if i == 200:
+				a.set_base_mood(Social.DISAPPOINTED if "DISAPPOINTED" in Social else 4)
+			if i == 400:
+				a.set_base_mood(2)
+			a._update(0.05)
+			a.rig.sync(0.05)
+			lo = minf(lo, a.local_xf(a.rig.head_holder).origin.y)
+		assert_true(lo > rail + 0.3, "ogen minstens 30 cm boven de rand (model %d: %.3f m)" % [model, lo - rail])
+		_cleanup(a)
