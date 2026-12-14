@@ -1,0 +1,39 @@
+extends SceneTree
+## Mini-testrunner. Draaien (headless, geen venster):
+##   godot --headless --path . --script tests/run_tests.gd
+## Zoekt tests/test_*.gd; elke methode test_* wordt uitgevoerd. Exitcode 1 bij falen.
+
+func _initialize() -> void:
+	var passed := 0
+	var failed := 0
+	var assertions := 0
+	var failed_names: Array = []
+	var files: Array = []
+	for f in DirAccess.get_files_at("res://tests"):
+		if f.begins_with("test_") and f.ends_with(".gd"):
+			files.append(f)
+	files.sort()
+	var t0 := Time.get_ticks_msec()
+	for f in files:
+		var script: GDScript = load("res://tests/" + f)
+		var methods: Array = []
+		for m in script.get_script_method_list():
+			if m["name"].begins_with("test_"):
+				methods.append(m["name"])
+		for m in methods:
+			var inst = script.new()
+			inst.call(m)
+			assertions += inst.assertions
+			if inst.assertions == 0:
+				inst.failures.append("test deed geen enkele assertie (script-fout?)")
+			if inst.failures.is_empty():
+				passed += 1
+			else:
+				failed += 1
+				failed_names.append("%s::%s" % [f, m])
+				for msg in inst.failures:
+					print("  FAIL %s::%s: %s" % [f, m, msg])
+	for n in failed_names:
+		print("FAILED: ", n)
+	print("TESTS: %d geslaagd, %d mislukt, %d asserties, %d bestanden, %.1fs" % [passed, failed, assertions, files.size(), (Time.get_ticks_msec() - t0) / 1000.0])
+	quit(1 if failed > 0 else 0)
