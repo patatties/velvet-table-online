@@ -684,10 +684,16 @@ func base_transform() -> Transform3D:
 		return debug_pose
 	return _cam_transform(OVERVIEW_POS, OVERVIEW_TARGET) if overview else _cam_transform(SEAT_CAM_POS, SEAT_CAM_TARGET)
 
-func toggle_camera() -> void:
+## Het bovenaanzicht dat het spel zelf aanzet; terug bij de volgende hand.
+var _auto_overview := false
+var _hand_allin := false          # deze hand is er een all-in geweest (runout-herkenning)
+signal auto_overview_started(reason: String)
+
+func toggle_camera(auto := false) -> void:
 	if cinema != null and cinema.active:
 		cinema.abort(true)
 	overview = not overview
+	_auto_overview = auto and overview      # zelf wisselen (C / knop) heft de automatische stand op
 	_look_target = Vector2.ZERO
 	var target := base_transform()
 	if _cam_tween:
@@ -699,6 +705,19 @@ func toggle_camera() -> void:
 		_cam_flags(true)
 	else:
 		_cam_tween.tween_callback(func(): _cam_flags(false))
+
+## Showdown en all-in-runout: de camera schuift naar het bovenaanzicht, zodat alle handen, het bord en de pot
+## (ook als die naar de winnaar gaat) in beeld zijn. Geen draaiende camera. Volgt de instelling "Cinematic camera shots".
+func auto_overview(reason: String) -> void:
+	if overview or debug_pose != null or cinema == null or not cinema.enabled():
+		return
+	toggle_camera(true)
+	auto_overview_started.emit(reason)
+
+func end_auto_overview() -> void:
+	if _auto_overview and overview:
+		toggle_camera()
+	_auto_overview = false
 
 func set_camera(is_overview: bool, instant := false) -> void:
 	if overview == is_overview:
@@ -844,6 +863,8 @@ func _fly(t: Tween, card: Node3D, dest: Vector3, yaw: float, dur := 0.36, height
 		card.rotation.y = lerp_angle(y0, yaw, e) + sin(w * PI) * 0.35, 0.0, 1.0, dur)
 
 func _on_hand_started(hand) -> void:
+	end_auto_overview()
+	_hand_allin = false
 	_clear_hand()
 	_turn_seat = -1
 	_focus_seat = -1
@@ -912,6 +933,7 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 		plates.flash(seat)
 	match entry["t"]:
 		"allin":
+			_hand_allin = true
 			cinema.request_allin(seat)
 			Audio.play("allin", -9.0, 0.0)
 			if Settings.camera_shake and not Session.no_sway and not cinema.active:
@@ -1094,9 +1116,26 @@ func _on_swept() -> void:
 	for i in seats.size():
 		_refresh_seat(i)
 
+## Is er na deze straat nog te bieden? Nee als hooguit een speler nog fiches heeft (volgens de getoonde stapels).
+func _is_runout() -> bool:
+	if not _hand_allin or ctrl.hand == null:
+		return false
+	var live := 0
+	var with_chips := 0
+	for i in seats.size():
+		if seats[i]["folded"] or seats[i]["cards"].is_empty():
+			continue
+		live += 1
+		if ctrl.disp_stack[i] > 0:
+			with_chips += 1
+	return live >= 2 and with_chips <= 1
+
 func _on_board(_phase: int, cards: Array) -> void:
 	if director != null:
 		director.on_board(_phase, cards)
+	if _is_runout():
+		auto_overview("runout")
+		_flatten_own_cards()
 	# met dealergebaren: eerst een kaart branden (dicht naar de muck), dan de bordkaarten één voor één uit de hand
 	var by_hand: bool = dealer != null and dealer.gestures_on()
 	var delay := 0.5 if by_hand else 0.0
@@ -1185,8 +1224,7 @@ func _board_ints() -> Array:
 func _on_showdown(hands: Dictionary) -> void:
 	if director != null:
 		director.on_showdown(hands)
-	if ctrl.pot_display_total() >= ctrl.big_blind * 6:
-		cinema.request_showdown()
+	auto_overview("showdown")
 	var board := _board_ints()
 	var k := 0
 	for i in hands:
@@ -1204,12 +1242,39 @@ func _on_showdown(hands: Dictionary) -> void:
 			t.tween_property(c, "rotation:z", 0.0, 0.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 			t.parallel().tween_property(c, "position:y", TOP_Y + 0.03, 0.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 			t.tween_property(c, "position:y", TOP_Y + 0.002 + 0.002 * j, 0.2)
+			if overview:
+				_present_step(t, c, i, j)
 		k += 1
 		if board.size() >= 3:
 			hand_texts[i] = HandNames.describe(hands[i] + board)
 			seats[i]["action"] = hand_texts[i]
 			seats[i]["act_kind"] = "show"
 		_refresh_seat(i)
+	_flatten_own_cards()
+
+## Open kaarten bij het bovenaanzicht: groter, rechtop voor de camera (niet meer gedraaid naar de stoel) en licht naar
+## de camera gekanteld, zodat ze van bovenaf leesbaar zijn.
+const SHOW_SCALE := 1.45
+const SHOW_TILT := 0.45
+func _present_step(t: Tween, c: Node3D, seat: int, j: int) -> void:
+	var d: Dictionary = seats[seat]
+	var mid: Vector3 = (d["card_pos"][0] + d["card_pos"][1]) * 0.5
+	var dest := Vector3(mid.x + (j - 0.5) * 0.085, TOP_Y + 0.012 + 0.002 * j, mid.z)
+	t.tween_property(c, "position", dest, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(c, "rotation", Vector3(SHOW_TILT, (j - 0.5) * 0.06, 0.0), 0.35)
+	t.parallel().tween_property(c, "scale", Vector3.ONE * SHOW_SCALE, 0.35)
+
+## Eigen opgetilde kaarten (hangen bij de stoelcamera) bij het bovenaanzicht net zo neerleggen als de rest.
+func _flatten_own_cards() -> void:
+	if not overview:
+		return
+	var d: Dictionary = seats[0]
+	for r in d["cards"].size():
+		var c = d["cards"][r]
+		if not c.has_meta("lifted"):
+			continue
+		c.remove_meta("lifted")
+		_present_step(_tween_on(c), c, 0, r)
 
 ## Winnende vijf kaarten (van alle winnaars bij de showdown) laten oplichten; de rest iets dimmen.
 func _highlight_winners(winners: Array) -> void:
@@ -1313,7 +1378,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 	for i in payouts.size():
 		if payouts[i] > payouts[best]:
 			best = i
-	if payouts[best] > 0:
+	if payouts[best] > 0 and not showdown:
 		cinema.request_win(best, payouts[best])
 
 

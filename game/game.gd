@@ -58,6 +58,8 @@ func _ready() -> void:
 		view.plates.hide()
 	if Session.screenshot_path != "" and Session.view_mode == "auto:result":
 		ctrl.hand_finished.connect(_on_result_shot)
+	elif Session.screenshot_path != "" and Session.view_mode in ["auto:showdown", "auto:runout"]:
+		view.auto_overview_started.connect(_on_overview_shot)
 	elif Session.screenshot_path != "" and Session.view_mode.begins_with("auto:"):
 		view.cinema.state_changed.connect(_on_cine_state)
 	elif Session.screenshot_path != "":
@@ -312,4 +314,18 @@ func _on_cine_state(active: bool) -> void:
 	DirAccess.make_dir_recursive_absolute(Session.screenshot_path.get_base_dir())
 	img.save_png(Session.screenshot_path)
 	GameLog.info("screenshot (shot %s) %s %dx%d" % [want, Session.screenshot_path, img.get_width(), img.get_height()])
+	get_tree().quit(0)
+
+## --view auto:showdown | auto:runout : screenshot in het bovenaanzicht dat het spel bij de showdown (pot onderweg naar
+## de winnaar) of bij de all-in-runout (bord wordt uitgedeeld) zelf kiest.
+func _on_overview_shot(reason: String) -> void:
+	if _shot_done or reason != Session.view_mode.substr(5):
+		return
+	_shot_done = true
+	await get_tree().create_timer(2.2 if reason == "showdown" else 1.8).timeout
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	DirAccess.make_dir_recursive_absolute(Session.screenshot_path.get_base_dir())
+	img.save_png(Session.screenshot_path)
+	GameLog.info("screenshot (overzicht %s) %s %dx%d" % [reason, Session.screenshot_path, img.get_width(), img.get_height()])
 	get_tree().quit(0)
