@@ -1,12 +1,14 @@
 shader_type spatial;
 render_mode diffuse_burley;
-// Pokerfiche: kleur met witte randstrepen (inlay) rondom, een ringlijn en een lichte middenschijf.
+// Pokerfiche: kleur met witte randstrepen (inlay) rondom, een ringlijn en een lichte middenschijf met het embleem.
 
 uniform vec3 base_color : source_color = vec3(0.7, 0.1, 0.1);
 uniform vec3 stripe_color : source_color = vec3(0.92, 0.9, 0.84);
 uniform vec3 inlay_color : source_color = vec3(0.85, 0.8, 0.7);
 uniform float chip_radius = 0.03;
 uniform int segments = 8;
+uniform sampler2D emblem_tex : hint_default_transparent, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform bool has_emblem = false;
 
 varying vec3 lp;
 varying vec3 ln;
@@ -32,6 +34,12 @@ void fragment() {
 		col = mix(col, inlay_color, disc);
 		col = mix(col, base_color * 0.85, disc_ring * disc);
 		rough = mix(0.32, 0.5, disc);
+		if (has_emblem) {
+			// embleem klein in de middenschijf, in de kleur van de fiche gedrukt (onderkant gespiegeld)
+			vec2 euv = vec2(lp.x, lp.z * sign(ln.y)) / (chip_radius * 1.02) + 0.5;
+			float e = texture(emblem_tex, euv).a * disc;
+			col = mix(col, base_color * 0.8, e * 0.9);
+		}
 	} else {
 		// zijkant en afschuining: strepen in de lengte
 		float stripe = step(0.2, seg) * step(seg, 0.8);

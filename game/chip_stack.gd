@@ -13,6 +13,7 @@ const CHIP_R := 0.03
 const CHIP_H := 0.0075
 const MAX_COLUMN := 14
 const MAX_COLUMNS := 8
+const EMBLEM := "res://assets/brand/chip_emblem.png"   # wit masker van het embleem (tools/brand/make_brand.gd)
 
 static var _mesh: ArrayMesh = null
 static var _mats := {}
@@ -50,6 +51,7 @@ static func _ensure() -> void:
 		Vector2(R - b, -H * 0.5), Vector2(0, -H * 0.5)])
 	prof.reverse()   # profielen lopen tegen de klok in (onderzijde, buitenrand, bovenzijde)
 	_mesh = MeshUtil.lathe(prof, 40)
+	var emblem: Texture2D = load(EMBLEM) if ResourceLoader.exists(EMBLEM) else null
 	for d in DENOMS:
 		var m := ShaderMaterial.new()
 		m.shader = load("res://game/shaders/chip.gdshader")
@@ -58,6 +60,9 @@ static func _ensure() -> void:
 		m.set_shader_parameter("stripe_color", Color(0.93, 0.91, 0.85) if base.get_luminance() < 0.7 else Color(0.2, 0.18, 0.2))
 		m.set_shader_parameter("inlay_color", base.lerp(Color(0.95, 0.92, 0.85), 0.72))
 		m.set_shader_parameter("chip_radius", CHIP_R)
+		if emblem != null:
+			m.set_shader_parameter("emblem_tex", emblem)
+			m.set_shader_parameter("has_emblem", true)
 		_mats[d] = m
 
 static func breakdown(value: int) -> Array:
