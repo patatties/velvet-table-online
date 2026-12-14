@@ -12,6 +12,7 @@ const DECK_X := 7.0
 const STERN_Z := -5.2
 const SALON_Z := 4.63          # glazen achterwand van de salon
 const ROOF_Y := 3.4
+const HARDTOP_Z := -1.75       # voorrand van de hardtop (steekt over de tafel)
 
 var lights: Array = []         # [OmniLight3D, basisenergie, flikkert?]
 var lantern_lights: Array = [] # OmniLight3D van de lantaarns (ook voor ambience.gd)
@@ -61,14 +62,24 @@ func _build_salon() -> void:
 		P.mi(self, P.box(Vector3(0.25, ROOF_Y, depth)), paint, Vector3(sx * (DECK_X - 0.12), ROOF_Y * 0.5, SALON_Z + depth * 0.5))
 	# boven het glas
 	P.mi(self, P.box(Vector3(glass_w * 2.0, ROOF_Y - 2.55, 0.25)), paint, Vector3(0, 2.55 + (ROOF_Y - 2.55) * 0.5, SALON_Z + 0.12))
-	# dak van de salon, steekt 1.1 m over het achterdek uit
-	P.mi(self, MeshUtil.rounded_box(Vector3(DECK_X * 2.0 + 0.2, 0.2, depth + 1.1), 0.06, 3), paint, Vector3(0, ROOF_Y + 0.1, SALON_Z + depth * 0.5 - 0.55))
-	# ledstrip onder de overstek
-	P.mi(self, P.box(Vector3(DECK_X * 2.0 - 0.2, 0.012, 0.03)), led_mat, Vector3(0, ROOF_Y - 0.007, SALON_Z - 1.0), Vector3.ZERO, Vector3.ONE, false)
-	# inbouwspots in de overstek
-	for i in 8:
-		var x := lerpf(-DECK_X + 1.0, DECK_X - 1.0, i / 7.0)
-		P.mi(self, P.cyl(0.045, 0.01, 16), bulb_mat, Vector3(x, ROOF_Y - 0.004, SALON_Z - 0.5), Vector3.ZERO, Vector3.ONE, false)
+	# hardtop: het dak van de salon loopt door tot over de pokertafel (zoals bij de meeste jachten het bovendek
+	# over het achterdek steekt); daaronder een teakplafond, inbouwspots en de hanglamp boven de tafel (yacht.gd).
+	var roof_len := zb - HARDTOP_Z
+	P.mi(self, MeshUtil.rounded_box(Vector3(DECK_X * 2.0 + 0.2, 0.2, roof_len), 0.06, 3), paint, Vector3(0, ROOF_Y + 0.1, HARDTOP_Z + roof_len * 0.5))
+	var ceil_len := SALON_Z - HARDTOP_Z - 0.1
+	var ceiling := P.mi(self, P.box(Vector3(DECK_X * 2.0 - 0.1, 0.012, ceil_len)), EM.teak(1.1), Vector3(0, ROOF_Y - 0.006, HARDTOP_Z + 0.05 + ceil_len * 0.5), Vector3.ZERO, Vector3.ONE, false)
+	ceiling.name = "TeakCeiling"
+	# twee slanke RVS-staanders aan de voorrand, in de lijn van de zijrelingen
+	for sx in [-1.0, 1.0]:
+		P.mi(self, P.cyl(0.045, ROOF_Y, 20), steel, Vector3(sx * (DECK_X - 0.08), ROOF_Y * 0.5, HARDTOP_Z + 0.2))
+		P.mi(self, P.cyl(0.075, 0.02, 20), steel, Vector3(sx * (DECK_X - 0.08), 0.01, HARDTOP_Z + 0.2))
+	# ledstrip langs de voorrand
+	P.mi(self, P.box(Vector3(DECK_X * 2.0 - 0.2, 0.012, 0.03)), led_mat, Vector3(0, ROOF_Y - 0.014, HARDTOP_Z + 0.12), Vector3.ZERO, Vector3.ONE, false)
+	# inbouwspots in het plafond (twee rijen, niet boven de tafel zelf)
+	for z in [HARDTOP_Z + 0.7, SALON_Z - 0.5]:
+		for i in 8:
+			var x := lerpf(-DECK_X + 1.0, DECK_X - 1.0, i / 7.0)
+			P.mi(self, P.cyl(0.04, 0.01, 16), bulb_mat, Vector3(x, ROOF_Y - 0.014, z), Vector3.ZERO, Vector3.ONE, false)
 	# glazen schuifdeuren met dunne RVS-profielen
 	var glass := StandardMaterial3D.new()
 	glass.albedo_color = Color(0.08, 0.1, 0.11, 0.28)
@@ -163,8 +174,8 @@ func _build_upper_works() -> void:
 	bal.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	bal.roughness = 0.03
 	bal.metallic_specular = 1.0
-	P.mi(self, P.box(Vector3(DECK_X * 2.0 - 0.4, 0.95, 0.02)), bal, Vector3(0, ROOF_Y + 0.68, 3.55), Vector3.ZERO, Vector3.ONE, false)
-	P.mi(self, MeshUtil.rounded_box(Vector3(DECK_X * 2.0 - 0.3, 0.05, 0.08), 0.02, 2), steel, Vector3(0, ROOF_Y + 1.17, 3.55))
+	P.mi(self, P.box(Vector3(DECK_X * 2.0 - 0.4, 0.95, 0.02)), bal, Vector3(0, ROOF_Y + 0.68, HARDTOP_Z + 0.05), Vector3.ZERO, Vector3.ONE, false)
+	P.mi(self, MeshUtil.rounded_box(Vector3(DECK_X * 2.0 - 0.3, 0.05, 0.08), 0.02, 2), steel, Vector3(0, ROOF_Y + 1.17, HARDTOP_Z + 0.05))
 	# bovensalon (teruggezet), donkere ramen
 	P.mi(self, MeshUtil.rounded_box(Vector3(10.0, 2.4, 7.0), 0.25, 3), paint, Vector3(0, ROOF_Y + 1.4, 9.3))
 	P.mi(self, P.box(Vector3(8.6, 1.3, 0.04)), dark, Vector3(0, ROOF_Y + 1.5, 5.79))
@@ -198,7 +209,7 @@ func _build_starboard_lounge() -> void:
 	root.position = Vector3(DECK_X - 0.62, 0, -2.3)
 	add_child(root)
 	var teak := EM.teak(1.4)
-	var cushion := EM.linen(Color(0.93, 0.89, 0.82), 2.2)
+	var cushion := EM.linen(Color(0.80, 0.77, 0.71), 2.2)
 	var length := 3.9
 	# plint en zitting (lengte langs z)
 	P.mi(root, MeshUtil.rounded_box(Vector3(0.9, 0.3, length), 0.03, 3), teak, Vector3(0, 0.15, 0))
@@ -207,18 +218,17 @@ func _build_starboard_lounge() -> void:
 	var cl := (length - 0.1) / n
 	for i in n:
 		var z := -length * 0.5 + 0.05 + cl * (i + 0.5)
-		P.mi(root, MeshUtil.rounded_box(Vector3(0.82, 0.16, cl - 0.02), 0.06, 5), cushion, Vector3(-0.02, 0.38, z), Vector3(0, 0, -1.0 + i))
-		P.mi(root, MeshUtil.rounded_box(Vector3(0.2, 0.5, cl - 0.03), 0.08, 5), cushion, Vector3(0.36, 0.7, z), Vector3(0, 0, -11 + i))
-	# kussens (Poly Haven) en losse velours kussens
+		# zitkussens strak naast elkaar, rugkussens licht achterover (geen scheve blokken)
+		P.mi(root, MeshUtil.rounded_box(Vector3(0.8, 0.15, cl - 0.015), 0.06, 5), cushion, Vector3(-0.03, 0.375, z))
+		P.mi(root, MeshUtil.rounded_box(Vector3(0.18, 0.48, cl - 0.02), 0.08, 5), cushion, Vector3(0.34, 0.68, z), Vector3(0, 0, -9.0))
+	# sierkussens (Poly Haven) tegen de rugleuning en een los, effen kussen in de kleur van de vlagstreep
 	var pil := P.model("throw_pillows_01")
-	P.place(root, pil, Vector3(0.18, 0.47, -1.0), -90.0, 0.85)
-	pil.rotation_degrees = Vector3(0, -80, 4)
-	for k in 2:
-		P.mi(root, MeshUtil.rounded_box(Vector3(0.13, 0.42, 0.42), 0.06, 4), EM.velvet(Color(0.13, 0.2, 0.32) if k == 0 else Color(0.62, 0.42, 0.18)), Vector3(0.18, 0.66, 0.6 + k * 0.48), Vector3(4 - k * 6, 0, -14 + k * 5))
-	# plaid over het uiteinde
-	var plaid := EM.linen(Color(0.48, 0.38, 0.3), 5.0)
-	P.mi(root, MeshUtil.rounded_box(Vector3(0.7, 0.05, 0.42), 0.02, 3), plaid, Vector3(-0.03, 0.48, 1.62), Vector3(0, 6, 2))
-	P.mi(root, MeshUtil.rounded_box(Vector3(0.05, 0.32, 0.42), 0.02, 3), plaid, Vector3(-0.42, 0.34, 1.62), Vector3(0, 6, -6))
+	P.place(root, pil, Vector3(0.2, 0.47, -1.15), -90.0, 0.85)
+	pil.rotation_degrees = Vector3(0, -90, 6)
+	P.mi(root, MeshUtil.rounded_box(Vector3(0.12, 0.4, 0.4), 0.06, 4), EM.velvet(Color(0.12, 0.17, 0.27)), Vector3(0.21, 0.66, 1.25), Vector3(0, 0, -12))
+	# netjes opgevouwen plaid op het uiteinde van de zitting
+	var plaid := EM.linen(Color(0.30, 0.34, 0.40), 5.0)
+	P.mi(root, MeshUtil.rounded_box(Vector3(0.44, 0.05, 0.32), 0.022, 3), plaid, Vector3(-0.08, 0.475, 1.6), Vector3(0, 4, 0))
 	# salontafel ervoor
 	var t := Node3D.new()
 	t.position = Vector3(DECK_X - 1.95, 0, -2.2)
@@ -323,8 +333,10 @@ func _build_plants() -> void:
 # ------------------------------------------------------------------ lantaarns en kaarsen
 
 func _build_lanterns() -> void:
-	for s in [[Vector3(-1.05, 0, -4.85), 0.0], [Vector3(1.05, 0, -4.85), 20.0], [Vector3(6.55, 0, -0.1), 45.0], [Vector3(-6.55, 0, -3.95), 10.0], [Vector3(-4.6, 0, 3.9), 0.0], [Vector3(3.0, 0, 3.95), 30.0]]:
-		var root := P.place(self, P.model("wooden_lantern_01"), s[0], s[1], 1.35)
+	# op de dekhoeken en bij de salon; niet meer naast de trapopening op de achterreling (vanaf de tafel lazen ze
+	# daar als houten kistjes met een rooster, precies achter de speler tegenover je)
+	for s in [[Vector3(6.5, 0, -0.05), 45.0], [Vector3(-6.45, 0, -3.85), 10.0], [Vector3(-4.6, 0, 3.95), 0.0], [Vector3(3.0, 0, 4.0), 30.0]]:
+		var root := P.place(self, P.model("wooden_lantern_01"), s[0], s[1], 1.15)
 		_flame(root, Vector3(0, 0.16, 0), 0.6, 3.6)
 
 func _flame(parent: Node3D, pos: Vector3, energy: float, rng: float) -> void:
@@ -419,8 +431,8 @@ func _build_festoons() -> void:
 	bulb.radial_segments = 10
 	bulb.rings = 5
 	var strings := [
-		[Vector3(-6.2, ROOF_Y - 0.05, SALON_Z - 1.05), Vector3(-6.85, 1.0, STERN_Z + 0.15), 0.55],
-		[Vector3(6.2, ROOF_Y - 0.05, SALON_Z - 1.05), Vector3(6.85, 1.0, STERN_Z + 0.15), 0.55],
+		[Vector3(-6.75, ROOF_Y - 0.1, HARDTOP_Z + 0.2), Vector3(-6.85, 1.0, STERN_Z + 0.15), 0.3],
+		[Vector3(6.75, ROOF_Y - 0.1, HARDTOP_Z + 0.2), Vector3(6.85, 1.0, STERN_Z + 0.15), 0.3],
 	]
 	var xforms: Array = []
 	for s in strings:
