@@ -256,11 +256,11 @@ func _build_hull_and_deck() -> void:
 	_mi(ship, MeshUtil.rounded_box(Vector3(0.3, 0.07, d), 0.02, 2), edge_mat, Vector3(DECK_X + 0.05, 0.0, cz))
 	# vloerkleed onder de tafel
 	var rug := PlaneMesh.new()
-	rug.size = Vector2(8.2, 4.7)
+	rug.size = Vector2(4.9, 3.5)
 	var rm := ShaderMaterial.new()
 	rm.shader = load("res://game/shaders/rug.gdshader")
-	rm.set_shader_parameter("size", Vector2(8.2, 4.7))
-	var rg := _mi(ship, rug, rm, Vector3(0, 0.006, -0.1))
+	rm.set_shader_parameter("size", Vector2(4.9, 3.5))
+	var rg := _mi(ship, rug, rm, Vector3(0, 0.006, 0.0))
 	rg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _stanchion_mesh() -> ArrayMesh:
@@ -315,12 +315,12 @@ func _build_rails() -> void:
 ## Spot boven de tafel (zit in de overstek/lichtsnoeren; geen zichtbare lamp meer) en een zacht vullicht.
 func _build_table_light() -> void:
 	table_spot = SpotLight3D.new()
-	table_spot.position = Vector3(0, 3.6, 0.3)
+	table_spot.position = Vector3(0, 3.2, 0.1)
 	table_spot.rotation_degrees = Vector3(-90, 0, 0)
 	table_spot.light_color = Color(1.0, 0.82, 0.6)
 	table_spot.light_energy = 6.0
 	table_spot.spot_range = 7.0
-	table_spot.spot_angle = 60.0
+	table_spot.spot_angle = 42.0
 	table_spot.spot_attenuation = 0.7
 	table_spot.shadow_enabled = true
 	table_spot.light_volumetric_fog_energy = 0.7

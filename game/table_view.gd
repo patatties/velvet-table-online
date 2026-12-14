@@ -21,19 +21,28 @@ const Ambience = preload("ambience.gd")
 const NamePlates = preload("name_plates.gd")
 const HandNames = preload("res://core/hand_names.gd")
 
-const A := 2.55          # halve breedte van de tafel (x)
-const B := 1.40          # halve diepte (z)
-const TOP_Y := 0.902     # bovenkant van het vilt
+const Dims = preload("table_dims.gd")
+const A := Dims.A             # halve lengte van de tafel (x), tot de middellijn van de leren rand
+const B := Dims.B             # halve diepte (z)
+const TOP_Y := Dims.TOP_Y     # bovenkant van het vilt
 const FELT_PRINT := "res://assets/brand/felt_print.png"
 const SLOT_COUNT := 6
 const SLOTS_FOR := {1: [0], 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 5], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5]}
-const DECK_POS := Vector3(1.6, TOP_Y + 0.02, 0.0)
-const POT_POS := Vector3(0.0, TOP_Y, -0.38)
-const BOARD_Z := 0.1
-const SEAT_CAM_POS := Vector3(0.0, 1.86, 3.2)
-const SEAT_CAM_TARGET := Vector3(0.0, 0.86, -0.55)
-const OVERVIEW_POS := Vector3(0.0, 4.1, 3.4)
-const OVERVIEW_TARGET := Vector3(0.0, 0.75, 0.1)
+const DECK_POS := Vector3(0.31, TOP_Y + 0.012, -0.2)
+const POT_POS := Vector3(0.0, TOP_Y, -0.19)
+const BOARD_Z := 0.02
+const BOARD_STEP := 0.072     # kaarten van 63 mm met een vingerbreedte ertussen
+## Plekken per stoel in stoelruimte: [x (rechts van de speler), afstand voorbij de middellijn van de rand]
+const CARD_SPOT := [0.026, 0.135]
+const STACK_SPOT := [0.17, 0.095]
+const BET_SPOT := [-0.03, 0.28]
+const BUTTON_SPOT := [-0.2, 0.21]
+## Stoelcamera: op ooghoogte van de speler aan tafel (zitting 0,48 m), iets achter de rand
+const SEAT_CAM_POS := Vector3(0.0, 1.31, 1.12)
+const SEAT_CAM_TARGET := Vector3(0.0, 0.93, -0.45)
+const SEAT_CAM_FOV := 46.0
+const OVERVIEW_POS := Vector3(0.0, 2.45, 2.05)
+const OVERVIEW_TARGET := Vector3(0.0, 0.62, 0.05)
 const AVATAR_COLORS := [Color(0.16, 0.19, 0.30), Color(0.34, 0.14, 0.14), Color(0.13, 0.27, 0.22), Color(0.30, 0.24, 0.12), Color(0.24, 0.14, 0.30), Color(0.14, 0.22, 0.30)]
 const SKIN_COLORS := [Color(0.78, 0.60, 0.50), Color(0.55, 0.38, 0.28), Color(0.86, 0.70, 0.60), Color(0.42, 0.28, 0.2), Color(0.72, 0.55, 0.42), Color(0.9, 0.75, 0.65)]
 
@@ -99,6 +108,7 @@ func setup(controller) -> void:
 	add_child(cinema)
 	cinema.setup(self)
 	pot_stack = ChipStack.new(true)
+	pot_stack.pile = true
 	pot_stack.position = POT_POS
 	ship.add_child(pot_stack)
 	ambience = Ambience.new()
@@ -144,20 +154,21 @@ func build_backdrop(quality: int) -> void:
 	var cm := _chair_mats()
 	for k in SLOT_COUNT:
 		var theta := TAU * k / SLOT_COUNT
-		var out := _seat_pos(1.0, theta, 0.0).normalized()
+		var place := _seat_place(theta)
 		var root := Node3D.new()
-		root.position = _seat_pos(1.30, theta, 0.0)
-		root.rotation.y = atan2(out.x, out.z) + randf_range(-0.12, 0.12)
+		root.position = place[0] + Vector3(sin(place[1]), 0, cos(place[1])) * 0.12   # lege stoelen iets naar achteren
+		root.rotation.y = place[1] + randf_range(-0.12, 0.12)
 		ship.add_child(root)
 		_build_chair(root, cm[0], cm[1])
 		yacht.dressing.add_seat_side(root, k)
-		var right := Vector3(out.z, 0, -out.x)
 		var st := ChipStack.new(false)
-		st.position = _seat_pos(0.8, theta) + right * 0.42
+		st.position = _seat_spot(place[0], place[1], STACK_SPOT)
+		st.rotation.y = place[1]
 		ship.add_child(st)
 		st.set_amount([1840, 965, 2310, 1200, 655, 3075][k])
 	# een pot en een open flop
 	var pot := ChipStack.new(false)
+	pot.pile = true
 	pot.position = POT_POS
 	ship.add_child(pot)
 	pot.set_amount(1450)
@@ -165,7 +176,7 @@ func build_backdrop(quality: int) -> void:
 	for k in flop.size():
 		var c := CardNode.new()
 		c.set_card(flop[k])
-		c.position = Vector3((k - 2) * 0.2, TOP_Y + 0.002, BOARD_Z)
+		c.position = Vector3((k - 2) * BOARD_STEP, TOP_Y + 0.002, BOARD_Z)
 		c.rotation.y = randf_range(-0.04, 0.04)
 		ship.add_child(c)
 	dealer_button = Node3D.new()
@@ -201,7 +212,16 @@ func _rim_samples(pos: Vector3, yaw: float) -> PackedFloat32Array:
 		out.append(_rim_distance(pos + right * (-0.6 + 0.1 * k), yaw))
 	return out
 
-const SEAT_RIM := 0.41      # afstand van het midden van de stoel tot de middellijn van de leren rand (alle stoelen gelijk)
+const SEAT_RIM := Dims.SEAT_RIM   # afstand van het midden van de stoel tot de middellijn van de leren rand
+
+## Plek op het vilt voor stoel (pos, yaw): `spot` = [x rechts van de speler, afstand voorbij de middellijn van de rand].
+## Gemeten langs de kijkrichting van de stoel vanaf de echte rand, dus overal even ver van de rand.
+func _seat_spot(pos: Vector3, yaw: float, spot: Array) -> Vector3:
+	var right := Vector3(cos(yaw), 0, -sin(yaw))
+	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
+	var p := pos + right * float(spot[0])
+	p += fwd * (_rim_distance(p, yaw) + float(spot[1]))
+	return Vector3(p.x, TOP_Y, p.z)
 
 ## Plaats en draaiing van stoel `theta`: iedereen even ver van de rand, gedraaid tussen het midden van de tafel en
 ## de loodlijn op de rand (zo zit niemand scheef voor de rand, en kijkt iedereen toch naar de pot).
@@ -209,7 +229,7 @@ func _seat_place(theta: float) -> Array:
 	var out := _seat_pos(1.0, theta, 0.0).normalized()
 	var edge := _seat_pos(1.0, theta, 0.0)
 	var normal := Vector3(edge.x / (A * A), 0, edge.z / (B * B)).normalized()
-	var yaw := lerp_angle(atan2(out.x, out.z), atan2(normal.x, normal.z), 0.55)
+	var yaw := lerp_angle(atan2(out.x, out.z), atan2(normal.x, normal.z), 0.8)
 	var pos := _seat_pos(1.30, theta, 0.0)
 	var fwd := Vector3(sin(yaw), 0, cos(yaw))
 	for k in 6:
@@ -268,52 +288,65 @@ func _build_table() -> void:
 	var leather := Mats.leather(Color(0.085, 0.04, 0.032), true)
 	var brass := Mats.brass()
 	var felt := Mats.felt()
-	# houten zijkant (gelakt) en sierlijke voet
-	_add_mesh(_cyl(1.0, 0.1), wood, Vector3(0, 0.82, 0), Vector3(A + 0.1, 1, B + 0.1))
+	var R := Dims.RAIL_R
+	var rail_bottom := Dims.RAIL_Y - Dims.RAIL_FLAT * R
+	# houten zijkant (gelakt) onder de rand: 7 cm hoog, iets binnen de rand (knieruimte eronder)
+	var apron_y := rail_bottom - 0.03
+	_add_mesh(_cyl(1.0, 0.075), wood, Vector3(0, apron_y, 0), Vector3(A + R * 0.55, 1, B + R * 0.55))
+	# sierlijke voet (profiel voor 0,82 m hoog, geschaald naar de echte tafelhoogte)
 	var ped := PackedVector2Array([
 		Vector2(0.0, 0.0), Vector2(0.62, 0.0), Vector2(0.62, 0.015), Vector2(0.58, 0.05), Vector2(0.58, 0.05), Vector2(0.30, 0.10),
 		Vector2(0.30, 0.10), Vector2(0.22, 0.22), Vector2(0.22, 0.22), Vector2(0.19, 0.5), Vector2(0.19, 0.5), Vector2(0.25, 0.7),
 		Vector2(0.25, 0.7), Vector2(0.45, 0.78), Vector2(0.45, 0.78), Vector2(0.45, 0.82), Vector2(0.0, 0.82)])
-	_add_mesh(MeshUtil.lathe(ped, 64), wood_v, Vector3(0, 0.0, 0))
-	_add_mesh(MeshUtil.lathe(PackedVector2Array([Vector2(0.2, 0.0), Vector2(0.2, 0.0), Vector2(0.235, 0.0), Vector2(0.235, 0.04), Vector2(0.2, 0.04)]), 48), brass, Vector3(0, 0.34, 0))
-	_add_mesh(_cyl(1.0, 0.02), brass, Vector3(0, 0.012, 0), Vector3(0.64, 1, 0.64))
+	var ph := apron_y / 0.82
+	var pw := 0.62
+	_add_mesh(MeshUtil.lathe(ped, 64), wood_v, Vector3(0, 0.0, 0), Vector3(pw, ph, pw))
+	_add_mesh(MeshUtil.lathe(PackedVector2Array([Vector2(0.2, 0.0), Vector2(0.2, 0.0), Vector2(0.235, 0.0), Vector2(0.235, 0.04), Vector2(0.2, 0.04)]), 48), brass, Vector3(0, 0.34 * ph, 0), Vector3(pw, ph, pw))
+	_add_mesh(_cyl(1.0, 0.012), brass, Vector3(0, 0.007, 0), Vector3(0.64 * pw, 1, 0.64 * pw))
 	# vilt
-	_add_mesh(_cyl(1.0, 0.04), felt, Vector3(0, 0.88, 0), Vector3(A - 0.09, 1, B - 0.09))
+	_add_mesh(_cyl(1.0, 0.03), felt, Vector3(0, TOP_Y - 0.015, 0), Vector3(A - R * 0.6, 1, B - R * 0.6))
 	# leren rand met stiknaden + messing biezen
-	_add_mesh(MeshUtil.oval_tube(A, B, 0.1, 0.9, 200, 20, 10.0, 0.85), leather)
-	_add_mesh(MeshUtil.oval_tube(A - 0.1, B - 0.1, 0.014, 0.904, 200, 10), brass)
-	_add_mesh(MeshUtil.oval_tube(A + 0.095, B + 0.095, 0.012, 0.87, 200, 10), brass)
-	# gouden wedlijn op het vilt
+	_add_mesh(MeshUtil.oval_tube(A, B, R, Dims.RAIL_Y, 200, 20, 4.2, Dims.RAIL_FLAT), leather)
+	_add_mesh(MeshUtil.oval_tube(A - R, B - R, 0.006, TOP_Y + 0.002, 200, 8), brass)
+	_add_mesh(MeshUtil.oval_tube(A + R * 0.95, B + R * 0.95, 0.006, rail_bottom + 0.012, 200, 8), brass)
+	# gouden wedlijn op het vilt (~20 cm binnen de rand)
 	var line := _mat(Color(0.8, 0.62, 0.25), 0.4, 0.8)
 	line.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_add_mesh(MeshUtil.oval_tube(A * 0.62, B * 0.6, 0.0035, TOP_Y + 0.001, 160, 5), line)
-	# logo als ingeweven goudopdruk in het vilt (huisstijl: embleem + woordmerk, zie tools/brand)
+	_add_mesh(MeshUtil.oval_tube(A - 0.27, B - 0.25, 0.002, TOP_Y + 0.001, 160, 5), line)
+	# logo als ingeweven goudopdruk in het vilt (huisstijl: embleem + woordmerk, zie tools/brand), tussen bord en speler
 	if ResourceLoader.exists(FELT_PRINT):
 		var print_tex: Texture2D = load(FELT_PRINT)
-		var half_w := 0.62
+		var half_w := 0.2
 		var half_d := half_w * float(print_tex.get_height()) / float(print_tex.get_width())
 		felt.set_shader_parameter("print_tex", print_tex)
-		felt.set_shader_parameter("print_rect", Vector4(0.0, 0.52, half_w, half_d))
+		felt.set_shader_parameter("print_rect", Vector4(0.0, 0.15, half_w, half_d))
 		felt.set_shader_parameter("has_print", true)
-	# dealerstapel
-	var deck := _add_mesh(MeshUtil.rounded_box(Vector3(0.1, 0.03, 0.14), 0.004, 2), _mat(Color(0.45, 0.05, 0.1), 0.45), DECK_POS - Vector3(0, 0.005, 0))
+	# dealerstapel (52 kaarten van 63 x 88 mm)
+	var deck := _add_mesh(MeshUtil.rounded_box(Vector3(Dims.CARD_SIZE.x - 0.001, 0.016, Dims.CARD_SIZE.y - 0.001), 0.003, 2), _mat(Color(0.86, 0.83, 0.76), 0.7), Vector3(DECK_POS.x, TOP_Y + 0.008, DECK_POS.z))
+	deck.rotation.y = 0.35
 	deck.name = "Deck"
+	var top_card := CardNode.new()
+	top_card.set_card(-1)
+	top_card.set_open(false)
+	top_card.position = Vector3(0, 0.0085, 0)
+	deck.add_child(top_card)
 
 func _seat_pos(f: float, theta: float, y := TOP_Y) -> Vector3:
 	return Vector3(A * f * sin(theta), y, B * f * cos(theta))
 
-const CHAIR_LIFT := 0.08    # zitting op 0.58 m: bij de hoge leren rand (0.985 m) zitten de onderarmen natuurlijk op de rand
+const CHAIR_LIFT := Dims.SEAT_TOP - 0.5    # zitting op 0,48 m (echte stoelhoogte bij een rand van 0,79 m)
 
-## Stoel: gestoffeerde zitting en rug (leer met naden), messing voet.
+## Stoel: gestoffeerde zitting en rug (leer met naden), messing voet. Armleuningen lager dan de onderkant van de
+## tafelrand, zodat de stoel onder de rand kan staan (speler zit dicht aan tafel).
 func _build_chair(root: Node3D, chair_mat: Material, post_mat: Material) -> void:
 	var up := Vector3(0, CHAIR_LIFT, 0)
-	_add_mesh(MeshUtil.rounded_box(Vector3(0.6, 0.11, 0.58), 0.04, 5), chair_mat, Vector3(0, 0.445, 0.08) + up, Vector3.ONE, root)
-	var back := _add_mesh(MeshUtil.rounded_box(Vector3(0.58, 0.66, 0.11), 0.05, 5), chair_mat, Vector3(0, 0.83, 0.36) + up, Vector3.ONE, root)
-	back.rotation_degrees.x = 7.0
-	_add_mesh(_cyl(0.035, 0.4 + CHAIR_LIFT), post_mat, Vector3(0, 0.2 + CHAIR_LIFT * 0.5, 0.08), Vector3.ONE, root)
-	_add_mesh(MeshUtil.lathe(PackedVector2Array([Vector2(0, 0), Vector2(0.28, 0), Vector2(0.28, 0.012), Vector2(0.28, 0.012), Vector2(0.06, 0.04), Vector2(0.06, 0.04), Vector2(0, 0.04)]), 32), Mats.brass(), Vector3(0, 0.0, 0.08), Vector3.ONE, root)
+	_add_mesh(MeshUtil.rounded_box(Vector3(0.54, 0.11, 0.52), 0.04, 5), chair_mat, Vector3(0, 0.445, 0.1) + up, Vector3.ONE, root)
+	var back := _add_mesh(MeshUtil.rounded_box(Vector3(0.52, 0.6, 0.1), 0.05, 5), chair_mat, Vector3(0, 0.8, 0.36) + up, Vector3.ONE, root)
+	back.rotation_degrees.x = 8.0
+	_add_mesh(_cyl(0.035, 0.4 + CHAIR_LIFT), post_mat, Vector3(0, 0.2 + CHAIR_LIFT * 0.5, 0.1), Vector3.ONE, root)
+	_add_mesh(MeshUtil.lathe(PackedVector2Array([Vector2(0, 0), Vector2(0.26, 0), Vector2(0.26, 0.012), Vector2(0.26, 0.012), Vector2(0.06, 0.04), Vector2(0.06, 0.04), Vector2(0, 0.04)]), 32), Mats.brass(), Vector3(0, 0.0, 0.1), Vector3.ONE, root)
 	for sx in [-1.0, 1.0]:
-		_add_mesh(MeshUtil.rounded_box(Vector3(0.07, 0.05, 0.5), 0.02, 3), chair_mat, Vector3(sx * 0.32, 0.665, 0.1) + up, Vector3.ONE, root)
+		_add_mesh(MeshUtil.rounded_box(Vector3(0.06, 0.045, 0.4), 0.02, 3), chair_mat, Vector3(sx * 0.29, 0.64, 0.15) + up, Vector3.ONE, root)
 
 func _chair_mats() -> Array:
 	var chair_mat := Mats.leather(Color(0.17, 0.045, 0.06), true, false)
@@ -339,10 +372,11 @@ func _build_seats() -> void:
 		d["theta"] = theta
 		d["yaw"] = yaw
 		d["right"] = right
-		d["card_pos"] = [_seat_pos(0.83, theta) - right * 0.08, _seat_pos(0.83, theta) + right * 0.08]
-		d["stack_pos"] = _seat_pos(0.8, theta) + right * 0.42
-		d["bet_pos"] = _seat_pos(0.64, theta) - right * 0.12
-		d["button_pos"] = _seat_pos(0.58, theta) - right * 0.5
+		var p0: Vector3 = place[0]
+		d["card_pos"] = [_seat_spot(p0, yaw, [-CARD_SPOT[0], CARD_SPOT[1]]), _seat_spot(p0, yaw, CARD_SPOT)]
+		d["stack_pos"] = _seat_spot(p0, yaw, STACK_SPOT)
+		d["bet_pos"] = _seat_spot(p0, yaw, BET_SPOT)
+		d["button_pos"] = _seat_spot(p0, yaw, BUTTON_SPOT)
 		var root := Node3D.new()
 		root.position = place[0]
 		root.rotation.y = yaw
@@ -364,10 +398,12 @@ func _build_seats() -> void:
 		# fiches
 		var st := ChipStack.new(false)
 		st.position = d["stack_pos"]
+		st.rotation.y = yaw
 		ship.add_child(st)
 		d["stack"] = st
 		var bt := ChipStack.new(true)
 		bt.position = d["bet_pos"]
+		bt.rotation.y = yaw
 		ship.add_child(bt)
 		d["bet"] = bt
 		d["cards"] = []
@@ -377,20 +413,20 @@ func _build_seats() -> void:
 	# dealer button
 	dealer_button = Node3D.new()
 	var puck := MeshInstance3D.new()
-	puck.mesh = MeshUtil.lathe(PackedVector2Array([Vector2(0.0, -0.006), Vector2(0.04, -0.006), Vector2(0.04, 0.002), Vector2(0.036, 0.006), Vector2(0, 0.006)]), 32)
+	puck.mesh = MeshUtil.lathe(PackedVector2Array([Vector2(0.0, -0.004), Vector2(0.025, -0.004), Vector2(0.025, 0.002), Vector2(0.022, 0.004), Vector2(0, 0.004)]), 32)
 	puck.material_override = _mat(Color(0.95, 0.93, 0.85), 0.3)
 	dealer_button.add_child(puck)
 	var dl := Label3D.new()
 	dl.text = "D"
 	dl.font = Mats.serif_bold()
 	dl.font_size = 64
-	dl.pixel_size = 0.0009
+	dl.pixel_size = 0.00055
 	dl.modulate = Color(0.1, 0.05, 0.05)
 	dl.outline_size = 0
 	dl.rotation_degrees = Vector3(-90, 0, 0)
-	dl.position = Vector3(0, 0.0075, 0)
+	dl.position = Vector3(0, 0.0052, 0)
 	dealer_button.add_child(dl)
-	dealer_button.position = seats[0]["button_pos"] + Vector3(0, 0.006, 0)
+	dealer_button.position = seats[0]["button_pos"] + Vector3(0, 0.004, 0)
 	dealer_button.visible = false
 	ship.add_child(dealer_button)
 
@@ -417,7 +453,7 @@ func _build_camera() -> void:
 	rig.name = "CameraRig"
 	ship.add_child(rig)
 	camera = Camera3D.new()
-	camera.fov = 58.0
+	camera.fov = SEAT_CAM_FOV
 	camera.near = 0.05
 	camera.far = 9000.0
 	rig.add_child(camera)
@@ -482,11 +518,11 @@ func _process(delta: float) -> void:
 		var s := _shake * _shake
 		off += Vector3(sin(_shake_t * 31.0) * 0.006, sin(_shake_t * 23.0 + 1.0) * 0.005, 0.0) * s
 		rot.z += sin(_shake_t * 17.0) * 0.004 * s
-		camera.fov = 58.0 - 3.0 * sin(minf(_shake_t / 1.2, 1.0) * PI) * (1.0 if _shake_t < 1.2 else 0.0)
+		camera.fov = SEAT_CAM_FOV - 3.0 * sin(minf(_shake_t / 1.2, 1.0) * PI) * (1.0 if _shake_t < 1.2 else 0.0)
 	else:
 		_shake = 0.0
 		_shake_t = 0.0
-		camera.fov = 58.0
+		camera.fov = SEAT_CAM_FOV
 	camera.transform = Transform3D(Basis.from_euler(rot), off)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -524,10 +560,10 @@ func _refresh_seat(i: int) -> void:
 
 # ------------------------------------------------------------------ signalen
 
-const HUMAN_LIFT_Z := 1.43       # eigen kaarten: boven de rand, naar de speler toe getild
-const HUMAN_LIFT_Y := 0.16
-const HUMAN_TILT := 0.95
-const HUMAN_SCALE := 1.32
+const HUMAN_LIFT_Z := 0.55       # eigen kaarten: boven de rand, naar de speler toe getild (in de onderkant van de stoelcamera)
+const HUMAN_LIFT_Y := 0.25
+const HUMAN_TILT := 1.05
+const HUMAN_SCALE := 0.95
 
 func _clear_hand() -> void:
 	for d in seats:
@@ -577,7 +613,7 @@ func _on_hand_started(hand) -> void:
 	var n := seats.size()
 	dealer_button.visible = true
 	var tw := _tween()
-	tw.tween_property(dealer_button, "position", seats[hand.button]["button_pos"] + Vector3(0, 0.006, 0), 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(dealer_button, "position", seats[hand.button]["button_pos"] + Vector3(0, 0.004, 0), 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	var delay := 0.1
 	for r in 2:
 		for k in n:
@@ -595,7 +631,7 @@ func _on_hand_started(hand) -> void:
 			if _is_human_cards(i):
 				# eigen kaarten: optillen naar de speler en omdraaien, groter en goed leesbaar
 				var side := -1.0 if r == 0 else 1.0
-				var lift := Vector3(side * 0.088, TOP_Y + HUMAN_LIFT_Y + 0.003 * r, HUMAN_LIFT_Z)
+				var lift := Vector3(side * 0.036 - 0.03, TOP_Y + HUMAN_LIFT_Y + 0.003 * r, HUMAN_LIFT_Z)
 				t.tween_interval(0.12)
 				t.tween_callback(func(): Audio.play_at(ship, lift, "card_flip", -8.0))
 				t.tween_property(card, "rotation:z", 0.0, 0.32).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -723,7 +759,7 @@ func _on_board(_phase: int, cards: Array) -> void:
 		var idx := board_cards.size()
 		var card := _make_card(c)
 		board_cards.append(card)
-		var dest := Vector3((idx - 2) * 0.2, TOP_Y + 0.002, BOARD_Z)
+		var dest := Vector3((idx - 2) * BOARD_STEP, TOP_Y + 0.002, BOARD_Z)
 		var t := _tween_on(card)
 		t.tween_interval(delay)
 		_fly(t, card, dest, 0.0, 0.4, 0.05)
@@ -820,7 +856,7 @@ func _highlight_winners(winners: Array) -> void:
 			if not c.has_meta("lifted"):
 				t.parallel().tween_property(c, "position:y", c.position.y + 0.02, 0.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 				if board_cards.has(c):
-					t.parallel().tween_property(c, "position:z", c.position.z + 0.05, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+					t.parallel().tween_property(c, "position:z", c.position.z + 0.025, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		else:
 			t.tween_method(func(g: float): c.set_dim(g), 0.0, 1.0, 0.5)
 
@@ -840,6 +876,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 	var wait := 0.55 if showdown else 0.1
 	for i in winners:
 		var share := ChipStack.new(true)
+		share.pile = true
 		share.set_amount(payouts[i])
 		share.position = POT_POS
 		ship.add_child(share)

@@ -37,10 +37,10 @@ func _apply() -> void:
 	var w := TAU * _t / 90.0
 	# tussen twee lege stoelen door (stoelen staan om de 60 graden), langzaam heen en weer
 	var a := deg_to_rad(30.0) + deg_to_rad(13.0) * sin(w) + deg_to_rad(4.0) * sin(w * 2.3 + 1.0)
-	var r := 3.05 + 0.25 * sin(w * 1.3 + 0.4)
-	var h := 1.45 + 0.18 * sin(w * 0.9 + 2.0)
+	var r := 1.95 + 0.18 * sin(w * 1.3 + 0.4)
+	var h := 1.2 + 0.12 * sin(w * 0.9 + 2.0)
 	var pos := Vector3(sin(a) * r, h, cos(a) * r)
 	# kijkt over de tafel heen naar de horizon (zon), iets meedraaiend
-	var target := Vector3(-sin(a) * 1.2, 0.9, -2.6)
+	var target := Vector3(-sin(a) * 0.8, 0.72, -2.2)
 	view.rig.transform = Transform3D(Basis.looking_at(target - pos, Vector3.UP), pos)
 	view.camera.transform = Transform3D(Basis.from_euler(Vector3(0, 0, sin(w * 1.7) * 0.006)), Vector3.ZERO)

@@ -9,10 +9,11 @@ const COLORS := {
 }
 const MeshUtil = preload("mesh_util.gd")
 const Mats = preload("materials.gd")
-const CHIP_R := 0.03
-const CHIP_H := 0.0075
-const MAX_COLUMN := 14
+const CHIP_R := 0.0195          # echte fiche: 39 mm
+const CHIP_H := 0.0034          # 3,4 mm dik
+const MAX_COLUMN := 20          # casino: kolommen van 20
 const MAX_COLUMNS := 8
+const PER_ROW := 4
 const EMBLEM := "res://assets/brand/chip_emblem.png"   # wit masker van het embleem (tools/brand/make_brand.gd)
 
 static var _mesh: ArrayMesh = null
@@ -20,6 +21,8 @@ static var _mats := {}
 
 var amount := 0
 var show_label := true
+var pile := false               # pot: stapels los door elkaar in plaats van in een nette rij
+var _height := 0.0
 var _label: Label3D
 var _holder: Node3D
 
@@ -30,7 +33,7 @@ func _init(p_label := true) -> void:
 	_label = Label3D.new()
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_label.no_depth_test = true
-	_label.pixel_size = 0.0022
+	_label.pixel_size = 0.0011
 	_label.font = Mats.serif_bold()
 	_label.font_size = 56
 	_label.outline_size = 14
@@ -44,7 +47,7 @@ static func _ensure() -> void:
 		return
 	var R := CHIP_R
 	var H := CHIP_H
-	var b := H * 0.28
+	var b := H * 0.22
 	var prof := PackedVector2Array([
 		Vector2(0, H * 0.5), Vector2(R - b, H * 0.5), Vector2(R - b, H * 0.5), Vector2(R, H * 0.5 - b),
 		Vector2(R, H * 0.5 - b), Vector2(R, -H * 0.5 + b), Vector2(R, -H * 0.5 + b), Vector2(R - b, -H * 0.5),
@@ -84,8 +87,12 @@ func set_amount(value: int) -> void:
 	for c in _holder.get_children():
 		c.queue_free()
 		_holder.remove_child(c)
+	_height = 0.0
+	if value <= 0:
+		_update_label()
+		return
 	var cols: Array = []   # [denom, hoogte]
-	for pair in breakdown(value):
+	for pair in display_breakdown(value):
 		var left: int = pair[1]
 		while left > 0:
 			var h := mini(left, MAX_COLUMN)
@@ -93,23 +100,64 @@ func set_amount(value: int) -> void:
 			left -= h
 	cols = cols.slice(0, MAX_COLUMNS)
 	var n := cols.size()
-	var per_row := 4
+	# kolommen in rijen van PER_ROW naast elkaar, volgende rij ervoor (-z = naar het midden van de tafel)
+	var per_row := mini(n, PER_ROW) if not pile else mini(n, 3)
+	var xf_by_denom := {}
 	for k in n:
 		var row := k / per_row
 		var col_in_row := k % per_row
 		var in_this_row := mini(per_row, n - row * per_row)
-		var x := (col_in_row - (in_this_row - 1) / 2.0) * (CHIP_R * 2.15)
-		var z := row * (CHIP_R * 2.1)
+		var x := (col_in_row - (in_this_row - 1) / 2.0) * (CHIP_R * 2.08)
+		var z := -row * (CHIP_R * 2.06)
+		if pile:
+			# pot: losse stapels, iets rommelig door elkaar (zoals de dealer ze bij elkaar schuift)
+			x += _jit(k, 31) * CHIP_R * 0.9
+			z += _jit(k, 47) * CHIP_R * 0.9 + (n / per_row) * CHIP_R
 		var denom: int = cols[k][0]
 		var height: int = cols[k][1]
+		_height = maxf(_height, CHIP_H * height)
+		if not xf_by_denom.has(denom):
+			xf_by_denom[denom] = []
 		for j in height:
-			var mi := MeshInstance3D.new()
-			mi.mesh = _mesh
-			mi.material_override = _mats[denom]
-			mi.position = Vector3(x + _jit(k, j) * 0.0018, CHIP_H * (j + 0.5), z + _jit(k, j + 7) * 0.0018)
-			mi.rotation.y = _jit(k + 3, j + 11) * TAU
-			_holder.add_child(mi)
+			var lean := 0.0007 if pile else 0.0004
+			var p := Vector3(x + _jit(k, j) * lean * 2.0, CHIP_H * (j + 0.5), z + _jit(k, j + 7) * lean * 2.0)
+			xf_by_denom[denom].append(Transform3D(Basis(Vector3.UP, _jit(k + 3, j + 11) * TAU), p))
+	for denom in xf_by_denom:
+		var list: Array = xf_by_denom[denom]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _mesh
+		mm.instance_count = list.size()
+		for q in list.size():
+			mm.set_instance_transform(q, list[q])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = _mats[denom]
+		_holder.add_child(mmi)
 	_update_label()
+
+## Aantallen per denominatie zoals een echte stapel eruitziet: zoveel mogelijk fiches van een kleine waarde
+## (kolommen van 20, maximaal MAX_COLUMNS kolommen), in plaats van zo weinig mogelijk fiches (breakdown()).
+static func display_breakdown(value: int) -> Array:
+	if value <= 0:
+		return []
+	var asc: Array = DENOMS.duplicate()
+	asc.reverse()
+	for top in asc:
+		var out: Array = []
+		var rest := value
+		var cols := 0
+		for d in DENOMS:
+			if d > top:
+				continue
+			var n: int = rest / d
+			if n > 0:
+				out.append([d, n])
+				rest -= n * d
+				cols += ceili(n / float(MAX_COLUMN))
+		if cols <= MAX_COLUMNS:
+			return out
+	return breakdown(value)
 
 func _jit(a: int, b: int) -> float:
 	return fposmod(sin(a * 12.9898 + b * 78.233) * 43758.5453, 1.0) - 0.5
@@ -117,7 +165,7 @@ func _jit(a: int, b: int) -> float:
 func _update_label() -> void:
 	_label.visible = show_label and amount > 0
 	_label.text = format_amount(amount)
-	_label.position.y = 0.04 + CHIP_H * MAX_COLUMN * minf(1.0, amount / 400.0) + 0.05
+	_label.position.y = _height + 0.045
 
 static func format_amount(v: int) -> String:
 	var s := str(v)

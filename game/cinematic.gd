@@ -39,13 +39,13 @@ func request_allin(seat: int) -> void:
 		return    # het eigen all-in: geen shot, de speler wil direct verder
 	var d: Dictionary = view.seats[seat]
 	var root: Node3D = d["root"]
-	var head: Vector3 = root.position + Vector3(0, 1.4, 0)
+	var head: Vector3 = root.position + Vector3(0, 1.18, 0)
 	var inward := (Vector3(0, 0, 0) - Vector3(root.position.x, 0, root.position.z)).normalized()
 	var side := Vector3(inward.z, 0, -inward.x)
-	var p0 := head + inward * 3.3 + Vector3(0, 0.9, 0) + side * 1.1
-	var p1 := head + inward * 1.9 + Vector3(0, 0.3, 0) - side * 0.25
-	var tgt0 := head + Vector3(0, -0.1, 0) + inward * 0.4
-	var tgt1 := head + Vector3(0, -0.12, 0)
+	var p0 := head + inward * 1.75 + Vector3(0, 0.45, 0) + side * 0.6
+	var p1 := head + inward * 1.05 + Vector3(0, 0.1, 0) - side * 0.14
+	var tgt0 := head + Vector3(0, -0.1, 0) + inward * 0.22
+	var tgt1 := head + Vector3(0, -0.1, 0)
 	GameLog.info("allin shot: stoel %d head=%s p0=%s p1=%s tgt0=%s" % [seat, str(head), str(p0), str(p1), str(tgt0)])
 	_play("allin", func(w: float) -> Transform3D:
 		return _look_at(p0.lerp(p1, w), tgt0.lerp(tgt1, w)),
@@ -54,12 +54,12 @@ func request_allin(seat: int) -> void:
 func request_showdown() -> void:
 	if not enabled() or not _cooldown_ok():
 		return
-	var c := Vector3(0, 0.95, 0.1)
+	var c := Vector3(0, 0.8, 0.02)
 	_play("showdown", func(w: float) -> Transform3D:
 		var a := lerpf(deg_to_rad(-32), deg_to_rad(34), w)
-		var r := lerpf(4.4, 3.5, w)
-		var h := lerpf(2.1, 1.55, w)
-		return _look_at(Vector3(sin(a) * r, h, cos(a) * r + 0.1), c + Vector3(0, 0, -0.1)),
+		var r := lerpf(2.25, 1.75, w)
+		var h := lerpf(1.75, 1.38, w)
+		return _look_at(Vector3(sin(a) * r, h, cos(a) * r + 0.05), c + Vector3(0, 0, -0.05)),
 		func(_w: float) -> Vector3: return c, 4.4, -1)
 
 func request_win(seat: int, amount: int) -> void:
@@ -73,21 +73,21 @@ func request_win(seat: int, amount: int) -> void:
 	var sp: Vector3 = d["stack_pos"]
 	var inward := Vector3(-sp.x, 0, -sp.z).normalized()
 	var base_a := atan2(sp.x, sp.z)
-	var tgt := sp + Vector3(0, 0.05, 0)
+	var tgt := sp + Vector3(0, 0.03, 0)
 	_play("win", func(w: float) -> Transform3D:
 		var a := base_a + lerpf(deg_to_rad(-55), deg_to_rad(30), w)
-		var r := lerpf(1.35, 0.95, w)
-		return _look_at(Vector3(sp.x + sin(a) * r, sp.y + lerpf(0.55, 0.4, w), sp.z + cos(a) * r), tgt),
+		var r := lerpf(0.78, 0.52, w)
+		return _look_at(Vector3(sp.x + sin(a) * r, sp.y + lerpf(0.36, 0.25, w), sp.z + cos(a) * r), tgt),
 		func(_w: float) -> Vector3: return tgt, 3.6, seat)
 
 ## Voor schermafbeeldingen en tests: speel een shot ongeacht de instellingen.
 func play_demo() -> void:
-	var c := Vector3(0, 0.95, 0.1)
+	var c := Vector3(0, 0.8, 0.02)
 	_play("demo", func(w: float) -> Transform3D:
 		var a := lerpf(deg_to_rad(-38), deg_to_rad(38), w)
-		var r := lerpf(4.0, 3.2, w)
-		var h := lerpf(2.0, 1.45, w)
-		return _look_at(Vector3(sin(a) * r, h, cos(a) * r + 0.1), c),
+		var r := lerpf(2.15, 1.7, w)
+		var h := lerpf(1.6, 1.3, w)
+		return _look_at(Vector3(sin(a) * r, h, cos(a) * r + 0.05), c),
 		func(_w: float) -> Vector3: return c, 6.0, -1)
 
 # ------------------------------------------------------------------ afspelen

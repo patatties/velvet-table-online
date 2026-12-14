@@ -1,0 +1,46 @@
+extends "case_base.gd"
+## Tafel, kaarten en fiches op echte maat (zie game/table_dims.gd en work/notes/referentie-pkr.md).
+
+const Dims = preload("res://game/table_dims.gd")
+const CardNode = preload("res://game/card_node.gd")
+const ChipStack = preload("res://game/chip_stack.gd")
+const RbRig = preload("res://game/avatar/rocketbox_rig.gd")
+
+func test_tafel_is_een_echte_6max_tafel() -> void:
+	var w := 2.0 * (Dims.A + Dims.RAIL_R)
+	var d := 2.0 * (Dims.B + Dims.RAIL_R)
+	assert_true(w >= 2.1 and w <= 2.4, "lengte 2,1-2,4 m (%.2f)" % w)
+	assert_true(d >= 1.1 and d <= 1.25, "breedte 1,1-1,25 m (%.2f)" % d)
+	var rail_top := Dims.rail_top()
+	assert_true(rail_top >= 0.76 and rail_top <= 0.80, "bovenkant rand 0,76-0,80 m (%.3f)" % rail_top)
+	assert_true(Dims.RAIL_R * 2.0 >= 0.10 and Dims.RAIL_R * 2.0 <= 0.13, "rand 10-13 cm breed")
+	assert_true(Dims.TOP_Y < rail_top and Dims.TOP_Y > rail_top - 0.06, "vilt net onder de rand")
+	assert_true(Dims.SEAT_TOP >= 0.45 and Dims.SEAT_TOP <= 0.50, "zitting 0,45-0,50 m")
+	assert_eq(RbRig.SEAT_TOP, Dims.SEAT_TOP, "personages zitten op de echte zitting")
+
+func test_speler_zit_dicht_aan_tafel() -> void:
+	# afstand van het bekken (iets achter het midden van de stoel) tot de buitenkant van de rand
+	var gap: float = Dims.SEAT_RIM - Dims.RAIL_R + 0.075
+	assert_true(gap > 0.2 and gap < 0.4, "bekken 20-40 cm van de rand (%.2f)" % gap)
+	assert_true(Dims.TABLE_UNDER > Dims.SEAT_TOP + 0.15, "dijen passen onder de tafel")
+
+func test_kaarten_en_fiches_op_echte_maat() -> void:
+	assert_true(CardNode.SIZE.is_equal_approx(Vector2(0.063, 0.088)), "pokerkaart 63 x 88 mm")
+	assert_true(absf(ChipStack.CHIP_R * 2.0 - 0.039) < 0.0015, "fiche 39 mm")
+	assert_true(ChipStack.CHIP_H > 0.003 and ChipStack.CHIP_H < 0.0036, "fiche ~3,3 mm dik")
+
+func test_stapels_zien_eruit_als_echte_stapels() -> void:
+	# een stack van 965 bestaat uit tientallen fiches in kolommen van hoogstens 20, niet uit vijf losse fiches
+	for v in [175, 965, 3075, 25000, 1234567]:
+		var total := 0
+		var cols := 0
+		for pair in ChipStack.display_breakdown(v):
+			total += pair[0] * pair[1]
+			cols += ceili(pair[1] / float(ChipStack.MAX_COLUMN))
+		assert_eq(total, v, "waarde klopt (%d)" % v)
+		if v < 100000:
+			assert_true(cols <= ChipStack.MAX_COLUMNS, "past in %d kolommen (%d)" % [ChipStack.MAX_COLUMNS, v])
+	var n := 0
+	for pair in ChipStack.display_breakdown(965):
+		n += pair[1]
+	assert_true(n >= 20, "965 = minstens 20 fiches (%d)" % n)

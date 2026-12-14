@@ -4,7 +4,7 @@ extends Node3D
 
 const CardArt = preload("card_art.gd")
 
-const SIZE := Vector2(0.125, 0.175)
+const SIZE := preload("table_dims.gd").CARD_SIZE   # 63 x 88 mm
 
 static var _mesh: QuadMesh = null
 
