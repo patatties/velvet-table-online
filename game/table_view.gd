@@ -20,6 +20,7 @@ const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const A := 2.55          # halve breedte van de tafel (x)
 const B := 1.40          # halve diepte (z)
 const TOP_Y := 0.902     # bovenkant van het vilt
+const FELT_PRINT := "res://assets/brand/felt_print.png"
 const SLOT_COUNT := 6
 const SLOTS_FOR := {1: [0], 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 5], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5]}
 const DECK_POS := Vector3(1.6, TOP_Y + 0.02, 0.0)
@@ -191,18 +192,14 @@ func _build_table() -> void:
 	var line := _mat(Color(0.8, 0.62, 0.25), 0.4, 0.8)
 	line.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_add_mesh(MeshUtil.oval_tube(A * 0.62, B * 0.6, 0.0035, TOP_Y + 0.001, 160, 5), line)
-	# logo op het vilt
-	var logo := Label3D.new()
-	logo.text = "VELVET TABLE"
-	logo.font = Mats.serif_bold()
-	logo.font_size = 96
-	logo.pixel_size = 0.0034
-	logo.modulate = Color(0.62, 0.48, 0.2)
-	logo.outline_size = 0
-	logo.rotation_degrees = Vector3(-90, 0, 0)
-	logo.position = Vector3(0, TOP_Y + 0.002, -0.78)
-	logo.shaded = true
-	ship.add_child(logo)
+	# logo als ingeweven goudopdruk in het vilt (huisstijl: embleem + woordmerk, zie tools/brand)
+	if ResourceLoader.exists(FELT_PRINT):
+		var print_tex: Texture2D = load(FELT_PRINT)
+		var half_w := 0.62
+		var half_d := half_w * float(print_tex.get_height()) / float(print_tex.get_width())
+		felt.set_shader_parameter("print_tex", print_tex)
+		felt.set_shader_parameter("print_rect", Vector4(0.0, 0.52, half_w, half_d))
+		felt.set_shader_parameter("has_print", true)
 	# dealerstapel
 	var deck := _add_mesh(MeshUtil.rounded_box(Vector3(0.1, 0.03, 0.14), 0.004, 2), _mat(Color(0.45, 0.05, 0.1), 0.45), DECK_POS - Vector3(0, 0.005, 0))
 	deck.name = "Deck"
