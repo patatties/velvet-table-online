@@ -1,6 +1,222 @@
 extends Control
+## Hoofdmenu: Speel tegen bots, Instellingen, Afsluiten. Verwerkt ook de opdrachtregel-opties (testmodus).
 
 const BuildInfo = preload("res://game/build_info.gd")
+const UiTheme = preload("res://game/ui_theme.gd")
+const Settings = preload("res://game/settings.gd")
+const Session = preload("res://game/session.gd")
+const GameLog = preload("res://game/game_log.gd")
+
+const STACKS := [500, 1000, 2000, 5000, 10000]
+const TEMPO_NAMES := ["Snel", "Normaal", "Rustig"]
+
+static var _args_done := false
+
+var _menu_box: Control
+var _setup_box: Control
+var _settings_box: Control
+var _bots_label: Label
+var _bots_slider: HSlider
+var _stack_option: OptionButton
 
 func _ready() -> void:
 	$VersionLabel.text = BuildInfo.version_string()
+	Settings.load_settings()
+	if not _args_done:
+		_args_done = true
+		Session.parse_args(OS.get_cmdline_user_args())
+		GameLog.info("Velvet Table %s gestart (test=%s autoplay=%d)" % [BuildInfo.version_string(), str(Session.test_mode), Session.autoplay])
+	if Session.test_mode:
+		Settings.apply_test_mode(Session.mute)
+		Settings.apply(true)
+	else:
+		Settings.apply()
+	if Session.autoplay > 0:
+		get_tree().change_scene_to_file.call_deferred("res://scenes/table.tscn")
+		return
+	theme = UiTheme.make()
+	_build_background()
+	_build_menu()
+	_build_setup()
+	_build_settings()
+	_show(_menu_box)
+
+func _build_background() -> void:
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.20, 0.05, 0.08))
+	grad.set_color(1, Color(0.02, 0.015, 0.02))
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.45)
+	gt.fill_to = Vector2(1.0, 1.0)
+	gt.width = 512
+	gt.height = 512
+	var tr := TextureRect.new()
+	tr.texture = gt
+	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(tr)
+	move_child(tr, 1)
+
+func _column() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_CENTER)
+	v.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	v.grow_vertical = Control.GROW_DIRECTION_BOTH
+	v.add_theme_constant_override("separation", 14)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	add_child(v)
+	return v
+
+func _title(parent: Control, text: String, size := 84) -> void:
+	var t := UiTheme.label(text, size, UiTheme.GOLD)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	parent.add_child(t)
+
+func _btn(parent: Control, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(340, 54)
+	b.add_theme_font_size_override("font_size", 24)
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+func _show(box: Control) -> void:
+	for b in [_menu_box, _setup_box, _settings_box]:
+		b.visible = (b == box)
+
+func _build_menu() -> void:
+	_menu_box = _column()
+	_title(_menu_box, "Velvet Table")
+	var sub := UiTheme.label("Poker met speelgeld, geen echt geld", 20, UiTheme.GOLD_DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_menu_box.add_child(sub)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 30
+	_menu_box.add_child(gap)
+	_btn(_menu_box, "Speel tegen bots", func(): _show(_setup_box))
+	_btn(_menu_box, "Instellingen", func(): _show(_settings_box))
+	_btn(_menu_box, "Afsluiten", func(): get_tree().quit())
+	for c in _menu_box.get_children():
+		if c is Button:
+			c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+func _row(parent: Control, caption: String) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 16)
+	var l := UiTheme.label(caption, 22)
+	l.custom_minimum_size.x = 300
+	h.add_child(l)
+	parent.add_child(h)
+	return h
+
+func _build_setup() -> void:
+	_setup_box = _column()
+	_title(_setup_box, "Nieuwe sessie", 56)
+	var panel := PanelContainer.new()
+	_setup_box.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 18)
+	panel.add_child(v)
+	var r1 := _row(v, "Aantal bots")
+	_bots_slider = HSlider.new()
+	_bots_slider.min_value = 1
+	_bots_slider.max_value = 5
+	_bots_slider.step = 1
+	_bots_slider.value = Session.num_bots
+	_bots_slider.custom_minimum_size = Vector2(260, 28)
+	_bots_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	r1.add_child(_bots_slider)
+	_bots_label = UiTheme.label(str(Session.num_bots), 22, UiTheme.GOLD)
+	_bots_label.custom_minimum_size.x = 30
+	r1.add_child(_bots_label)
+	_bots_slider.value_changed.connect(func(v2): _bots_label.text = str(int(v2)))
+	var r2 := _row(v, "Startstack")
+	_stack_option = OptionButton.new()
+	for s in STACKS:
+		_stack_option.add_item(str(s))
+	_stack_option.select(maxi(0, STACKS.find(Session.start_stack)) if STACKS.has(Session.start_stack) else 1)
+	_stack_option.custom_minimum_size.x = 260
+	r2.add_child(_stack_option)
+	var r3 := _row(v, "Tempo van de bots")
+	var tempo := OptionButton.new()
+	for n in TEMPO_NAMES:
+		tempo.add_item(n)
+	tempo.select(Settings.tempo_index)
+	tempo.custom_minimum_size.x = 260
+	tempo.item_selected.connect(func(i): Settings.tempo_index = i; Settings.save_settings())
+	r3.add_child(tempo)
+	var info := UiTheme.label("", 15, UiTheme.GOLD_DIM)
+	v.add_child(info)
+	var upd := func():
+		var st: int = STACKS[_stack_option.selected]
+		var old: int = Session.start_stack
+		Session.start_stack = st
+		var b := Session.blinds()
+		Session.start_stack = old
+		info.text = "Blinds %d/%d" % [b.x, b.y]
+	_stack_option.item_selected.connect(func(_i): upd.call())
+	upd.call()
+	var bx := HBoxContainer.new()
+	bx.add_theme_constant_override("separation", 14)
+	bx.alignment = BoxContainer.ALIGNMENT_CENTER
+	_setup_box.add_child(bx)
+	_btn(bx, "Terug", func(): _show(_menu_box)).custom_minimum_size.x = 200
+	_btn(bx, "Start", _start_game).custom_minimum_size.x = 200
+
+func _start_game() -> void:
+	Session.num_bots = int(_bots_slider.value)
+	Session.start_stack = STACKS[_stack_option.selected]
+	get_tree().change_scene_to_file("res://scenes/table.tscn")
+
+func _build_settings() -> void:
+	_settings_box = _column()
+	_title(_settings_box, "Instellingen", 56)
+	var panel := PanelContainer.new()
+	_settings_box.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	panel.add_child(v)
+	_option(v, "Venstermodus", ["Venster", "Randloos venster", "Volledig scherm"], Settings.window_mode, func(i): Settings.window_mode = i)
+	var res_names: Array = []
+	for r in Settings.RESOLUTIONS:
+		res_names.append("%d x %d" % [r.x, r.y])
+	_option(v, "Resolutie (venster)", res_names, Settings.resolution_index, func(i): Settings.resolution_index = i)
+	_option(v, "Verticale synchronisatie", ["Aan", "Uit", "Adaptief"], Settings.vsync_index, func(i): Settings.vsync_index = i)
+	var fps_names: Array = []
+	for f in Settings.FPS_CAPS:
+		fps_names.append("Ongecapt" if f == 0 else "%d fps" % f)
+	_option(v, "FPS-limiet", fps_names, Settings.fps_cap_index, func(i): Settings.fps_cap_index = i)
+	var rv := _row(v, "Volume")
+	var vol := HSlider.new()
+	vol.min_value = 0
+	vol.max_value = 100
+	vol.step = 1
+	vol.value = Settings.volume * 100.0
+	vol.custom_minimum_size = Vector2(260, 28)
+	vol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vol.value_changed.connect(func(x):
+		Settings.volume = x / 100.0
+		Settings.apply())
+	rv.add_child(vol)
+	var bx := HBoxContainer.new()
+	bx.alignment = BoxContainer.ALIGNMENT_CENTER
+	_settings_box.add_child(bx)
+	_btn(bx, "Opslaan en terug", func():
+		Settings.save_settings()
+		_show(_menu_box)).custom_minimum_size.x = 260
+
+func _option(parent: Control, caption: String, items: Array, selected: int, on_change: Callable) -> void:
+	var r := _row(parent, caption)
+	var o := OptionButton.new()
+	for it in items:
+		o.add_item(it)
+	o.select(selected)
+	o.custom_minimum_size.x = 260
+	o.item_selected.connect(func(i):
+		on_change.call(i)
+		Settings.apply(Session.test_mode))
+	r.add_child(o)
