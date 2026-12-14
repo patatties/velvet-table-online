@@ -7,7 +7,7 @@ Status: prototype in ontwikkeling.
 
 ## Starten
 
-- Spelen: `godot --path .` (hoofdmenu: "Speel tegen bots", Instellingen, Afsluiten).
+- Spelen: `godot --path .` (hoofdmenu: "Speel tegen bots", "Speel op LAN", Instellingen, Afsluiten).
 - Besturing aan tafel: knoppen of F (fold), C (check/call), R (bet/raise), A (all-in), Tab (camera), Esc (menu).
 - Tests: `godot_console --headless --path . --script tests/run_tests.gd`
 - Testmodus (na `--`): `--test --windowed --mute --no-input-capture --autoplay N [--bots K --stack S --seed N --fast --screenshot pad]`
