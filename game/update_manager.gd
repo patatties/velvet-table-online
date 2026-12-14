@@ -36,7 +36,7 @@ static func start_once(tree: SceneTree) -> void:
 		return
 	_started = true
 	if not OS.has_feature("editor"):
-		Updater.cleanup_old(OS.get_executable_path())
+		cleanup_with_retry(tree, OS.get_executable_path())
 	var why := skip_reason()
 	if why != "":
 		GameLog.info("update: overgeslagen (%s)" % why)
@@ -44,6 +44,31 @@ static func start_once(tree: SceneTree) -> void:
 	var m := new()
 	m.name = "UpdateManager"
 	tree.root.add_child.call_deferred(m)
+
+## Oude exe('s) van een vorige update opruimen: meteen, en lukt dat niet (het vorige proces houdt de .old nog vast,
+## bv. vlak na "Restart now"), dan opnieuw na Updater.CLEANUP_RETRY seconden, tot het gelukt is. Ook in testmodus
+## en met uitgestelde updates. Geeft true als het meteen gelukt is.
+static func cleanup_with_retry(tree: SceneTree, exe_path: String, delays: Array = Updater.CLEANUP_RETRY) -> bool:
+	if Updater.old_files(exe_path).is_empty():
+		return true
+	if Updater.cleanup_old(exe_path):
+		GameLog.info("update: oude exe opgeruimd")
+		return true
+	GameLog.info("update: oude exe nog vergrendeld; straks opnieuw")
+	_retry_cleanup(tree, exe_path, delays, 0)
+	return false
+
+static func _retry_cleanup(tree: SceneTree, exe_path: String, delays: Array, k: int) -> void:
+	if tree == null or k >= delays.size():
+		if k >= delays.size():
+			GameLog.warn("update: oude exe kon niet worden opgeruimd; volgende start opnieuw")
+		return
+	var wait: float = delays[k] - (delays[k - 1] if k > 0 else 0.0)
+	tree.create_timer(maxf(wait, 0.05), true, false, true).timeout.connect(func():
+		if Updater.cleanup_old(exe_path):
+			GameLog.info("update: oude exe opgeruimd (poging %d)" % (k + 2))
+		else:
+			_retry_cleanup(tree, exe_path, delays, k + 1))
 
 func _ready() -> void:
 	_transport = HttpTransport.new()

@@ -276,3 +276,43 @@ func test_http_transport_offline_en_time_out() -> void:
 	assert_eq(HttpTransport.parse_url("https://api.github.com/repos/x")["port"], 443)
 	assert_eq(HttpTransport.parse_url("http://127.0.0.1:8080/a?b=1")["path"], "/a?b=1")
 	assert_eq(HttpTransport.resolve_location(HttpTransport.parse_url("https://a.b/x/y"), "/z"), "https://a.b:443/z")
+
+func test_cleanup_ruimt_ook_reservenamen_op() -> void:
+	var tmp := _tmp()
+	var exe := tmp.path_join("Velvet Table.exe")
+	_write(exe, OLD_BYTES)
+	_write(exe + ".old", OLD_BYTES)
+	_write(exe + ".old.1", OLD_BYTES)
+	_write(exe + ".old.notes", "blijft")      # geen reservenaam: niet aanraken
+	assert_eq(Updater.old_files(exe).size(), 2, "twee oude exe's gevonden")
+	assert_true(Updater.cleanup_old(exe), "alles opgeruimd")
+	assert_true(not FileAccess.file_exists(exe + ".old") and not FileAccess.file_exists(exe + ".old.1"))
+	assert_true(FileAccess.file_exists(exe + ".old.notes") and FileAccess.file_exists(exe), "andere bestanden blijven")
+	assert_true(Updater.cleanup_old(exe), "niets meer te doen is ook goed")
+	_rm(tmp)
+
+func test_vergrendelde_old() -> void:
+	var tmp := _tmp()
+	var exe := tmp.path_join("Velvet Table.exe")
+	var nieuw := tmp.path_join("nieuw.exe")
+	_write(exe, OLD_BYTES)
+	_write(nieuw, NEW_BYTES)
+	_write(exe + ".old", "VORIGE")
+	# de .old is nog open (vorig proces): opruimen lukt nu niet, maar later wel (UpdateManager probeert opnieuw)
+	var lock := FileAccess.open(exe + ".old", FileAccess.READ)
+	var locked := FileAccess.file_exists(exe + ".old") and DirAccess.remove_absolute(exe + ".old") != OK
+	if locked:
+		assert_true(not Updater.cleanup_old(exe), "vergrendeld: nog niet opgeruimd")
+		var r := Updater.replace_exe(nieuw, exe)
+		assert_true(not r["ok"], "niet hernoembaar en niet verwijderbaar: update niet toegepast")
+		assert_eq(FileAccess.get_file_as_string(exe), OLD_BYTES, "huidige exe blijft intact")
+	lock = null
+	assert_true(Updater.cleanup_old(exe), "na het loslaten opgeruimd")
+	assert_eq(Updater.old_files(exe).size(), 0)
+	# een opzij gezette .old.<n> (hernoemd omdat hij vastzat) gaat bij de volgende poging ook weg
+	_write(exe + ".old.3", "VORIGE")
+	var r2 := Updater.replace_exe(nieuw, exe)
+	assert_true(r2["ok"], str(r2))
+	assert_true(Updater.cleanup_old(exe))
+	assert_eq(Updater.old_files(exe).size(), 0, "ook .old en .old.3 weg")
+	_rm(tmp)

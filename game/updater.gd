@@ -200,7 +200,12 @@ static func replace_exe(new_file: String, exe_path: String) -> Dictionary:
 	if FileAccess.file_exists(old):
 		DirAccess.remove_absolute(old)
 		if FileAccess.file_exists(old):
-			return {"ok": false, "error": "oude %s.old kan niet worden opgeruimd" % exe_path.get_file()}
+			# nog vergrendeld (vorig proces draait nog): opzij zetten als .old.<n>; cleanup_old ruimt hem later op
+			var n := 1
+			while FileAccess.file_exists("%s.%d" % [old, n]) and n < 100:
+				n += 1
+			if DirAccess.rename_absolute(old, "%s.%d" % [old, n]) != OK or FileAccess.file_exists(old):
+				return {"ok": false, "error": "oude %s.old kan niet worden opgeruimd" % exe_path.get_file()}
 	if DirAccess.rename_absolute(exe_path, old) != OK:
 		return {"ok": false, "error": "exe-map niet beschrijfbaar (%s); update niet toegepast" % exe_path.get_base_dir()}
 	if DirAccess.copy_absolute(new_file, exe_path) != OK or not FileAccess.file_exists(exe_path):
@@ -215,11 +220,31 @@ static func replace_exe(new_file: String, exe_path: String) -> Dictionary:
 		OS.execute("chmod", ["+x", exe_path])
 	return {"ok": true, "error": ""}
 
-## Bij de start: .old van een vorige update opruimen (mislukken is niet erg).
-static func cleanup_old(exe_path: String) -> void:
-	var old := exe_path + ".old"
-	if FileAccess.file_exists(old):
-		DirAccess.remove_absolute(old)
+## Bij de start: .old van een vorige update opruimen (mislukken is niet erg). Ruimt ook reserve-namen op
+## (`<exe>.old.<n>`, zie replace_exe). Geeft true als er niets meer over is. Vlak na "Restart now" draait het oude
+## proces soms nog even en is de .old vergrendeld: UpdateManager probeert het daarom kort na de start opnieuw.
+static func cleanup_old(exe_path: String) -> bool:
+	var clean := true
+	for f in old_files(exe_path):
+		DirAccess.remove_absolute(f)
+		if FileAccess.file_exists(f):
+			clean = false
+	return clean
+
+## Alle achtergebleven oude exe's naast `exe_path`: `<exe>.old` en `<exe>.old.<n>`.
+static func old_files(exe_path: String) -> Array:
+	var out: Array = []
+	var dir := exe_path.get_base_dir()
+	var base := exe_path.get_file() + ".old"
+	if not DirAccess.dir_exists_absolute(dir):
+		return out
+	for f in DirAccess.get_files_at(dir):
+		if f == base or (f.begins_with(base + ".") and f.substr(base.length() + 1).is_valid_int()):
+			out.append(dir.path_join(f))
+	return out
+
+## Wachttijden (s na de start) waarop een vergrendelde .old opnieuw wordt opgeruimd.
+const CLEANUP_RETRY := [1.5, 4.0, 10.0, 25.0, 60.0]
 
 static func can_write_dir(dir: String) -> bool:
 	var probe := dir.path_join(".vt_write_probe_%d" % OS.get_process_id())
