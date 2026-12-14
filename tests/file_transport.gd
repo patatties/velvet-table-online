@@ -20,4 +20,7 @@ func download(url: String, dest: String, _timeout_s: float, _max_bytes: int) -> 
 	var r = routes.get(url)
 	if r == null or not r.has("file"):
 		return {"ok": false, "code": 404, "error": "HTTP 404"}
-	return {"ok": DirAccess.copy_absolute(r["file"], dest) == OK, "code": 200, "error": ""}
+	var ok := DirAccess.copy_absolute(r["file"], dest) == OK
+	bytes_total = FileAccess.get_file_as_bytes(dest).size() if ok else 0
+	bytes_done = bytes_total
+	return {"ok": ok, "code": 200, "error": ""}
