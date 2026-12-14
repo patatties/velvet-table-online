@@ -10,7 +10,7 @@ func test_taal_is_engels() -> void:
 func test_pot_is_actueel() -> void:
 	var found := Extract.collect()
 	assert_gt(found.size(), 150, "veel teksten gevonden")
-	var pot := FileAccess.get_file_as_string(Extract.POT_PATH)
+	var pot := FileAccess.get_file_as_string(Extract.POT_PATH).replace("\r", "")
 	assert_eq(pot, Extract.build_pot(found), "localization/velvet_table.pot is verouderd: draai tools/i18n_extract.gd")
 
 func test_geen_nederlands_in_teksten() -> void:
