@@ -3,3 +3,4 @@ export/
 build/
 *.tmp
 build_info.json
+test_override.cfg

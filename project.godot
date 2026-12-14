@@ -5,6 +5,7 @@ config_version=5
 
 config/name="Velvet Table"
 config/description="Realistic 3D poker with play money."
+config/project_settings_override="res://test_override.cfg"
 config/version="0.2.1"
 config/icon="res://assets/icon/icon.png"
 boot_splash/bg_color=Color(0.027, 0.012, 0.024, 1)
