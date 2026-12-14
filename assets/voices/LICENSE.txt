@@ -1,0 +1,19 @@
+Velvet Table - character voices
+================================
+
+The voice clips in this folder (*.vox, Ogg Vorbis) were generated for Velvet Table with text-to-speech,
+using tools/voices/make_voices.py. They are synthetic voices; no recordings of real people were used
+directly, and no voice is an imitation of any person, game or product.
+
+TTS engine: Piper (https://github.com/rhasspy/piper), used offline as a tool only; it is not part of the game.
+Voice model: "en-us-libritts-high" (Piper voices, licensed CC BY 4.0), trained on the LibriTTS corpus.
+Piper itself is MIT-licensed.
+
+LibriTTS corpus: Heiga Zen, Viet Dang, Rob Clark, Yu Zhang, Ron J. Weiss, Ye Jia, Zhifeng Chen and Yonghui Wu,
+"LibriTTS: A Corpus Derived from LibriSpeech for Text-to-Speech", Interspeech 2019.
+https://www.openslr.org/60/ - licensed under Creative Commons Attribution 4.0 International (CC BY 4.0),
+https://creativecommons.org/licenses/by/4.0/
+LibriTTS is derived from LibriSpeech, which is based on public-domain LibriVox audiobook recordings.
+
+Changes: the clips were synthesized from short game phrases, trimmed, level-normalized, some slightly
+pitch-shifted, and encoded as Ogg Vorbis. The speaker numbers per voice are listed in voices.json.

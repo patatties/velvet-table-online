@@ -39,7 +39,7 @@ const EYE_COLOR_NAMES := ["Brown", "Hazel", "Green", "Blue", "Grey"]
 const EYE_COLORS := [Color(0.20, 0.10, 0.05), Color(0.38, 0.25, 0.09), Color(0.16, 0.34, 0.20), Color(0.18, 0.32, 0.52), Color(0.40, 0.44, 0.48)]
 
 ## Wire-sleutels (netwerk): korte namen, alleen ints (behalve n).
-const WIRE_INT_KEYS := ["md", "fr", "bd", "sk", "hs", "hc", "fh", "of", "oc", "ac", "ey", "fs"]
+const WIRE_INT_KEYS := ["md", "fr", "bd", "sk", "hs", "hc", "fh", "of", "oc", "ac", "ey", "fs", "vc"]
 
 const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
 
@@ -59,6 +59,7 @@ var facial_hair := "geen"
 var outfit := "smoking"
 var outfit_color := 0
 var accessories: Array = []
+var voice := ""                   # stem: "" = automatisch, "m1".."m9"/"f1".."f9" (TTS) of "own" (zelf ingesproken)
 
 func _init(d: Dictionary = {}) -> void:
 	if not d.is_empty():
@@ -118,6 +119,8 @@ func apply_dict(d: Dictionary) -> void:
 			if d["accessories"].has(a):
 				acc.append(a)
 		accessories = acc
+	if d.has("voice"):
+		voice = clean_voice(d["voice"])
 
 static func from_dict(d) -> RefCounted:
 	var a = load("res://game/avatar/avatar_appearance.gd").new()
@@ -128,7 +131,7 @@ static func from_dict(d) -> RefCounted:
 func to_dict() -> Dictionary:
 	return {"name": name, "model": model, "frame": frame, "build": build, "skin": skin, "face_shape": face_shape, "eye_color": eye_color,
 		"hair_style": hair_style, "hair_color": hair_color, "facial_hair": facial_hair, "outfit": outfit,
-		"outfit_color": outfit_color, "accessories": accessories.duplicate()}
+		"outfit_color": outfit_color, "accessories": accessories.duplicate(), "voice": voice}
 
 func duplicate_app() -> RefCounted:
 	return from_dict(to_dict())
@@ -145,7 +148,7 @@ func to_wire() -> Dictionary:
 			ac |= 1 << i
 	return {"n": name, "md": model, "fr": FRAMES.find(frame), "bd": BUILDS.find(build), "sk": skin, "hs": HAIR_STYLES.find(hair_style),
 		"hc": hair_color, "fh": FACIAL_HAIR.find(facial_hair), "of": OUTFITS.find(outfit), "oc": outfit_color,
-		"ac": ac, "ey": eye_color, "fs": FACE_SHAPES.find(face_shape)}
+		"ac": ac, "ey": eye_color, "fs": FACE_SHAPES.find(face_shape), "vc": voice_to_wire(voice)}
 
 ## Schone wire-vorm uit willekeurige invoer (nooit objecten, alleen bekende sleutels, bereiken gecontroleerd).
 ## Ongeldige velden vallen terug op de standaardwaarde. Geeft {} als de invoer geen Dictionary is.
@@ -176,7 +179,48 @@ static func from_wire(w) -> RefCounted:
 		for i in ACCESSORIES.size():
 			if ac & (1 << i):
 				a.accessories.append(ACCESSORIES[i])
+	a.voice = voice_from_wire(w.get("vc"))
 	return a
+
+## Stem in wire-vorm: 0 automatisch, 1..99 mannenstem mN, 101..199 vrouwenstem fN, 900 zelf ingesproken.
+static func voice_to_wire(v: String) -> int:
+	if v == "own":
+		return 900
+	if v.length() >= 2 and (v[0] == "m" or v[0] == "f") and v.substr(1).is_valid_int():
+		var n := int(v.substr(1))
+		if n >= 1 and n <= 99:
+			return n + (100 if v[0] == "f" else 0)
+	return 0
+
+## Alleen bekende waarden: een stem die niet in assets/voices/voices.json staat wordt "" (automatisch).
+static func voice_from_wire(w) -> String:
+	if typeof(w) != TYPE_INT:
+		return ""
+	if w == 900:
+		return "own"
+	var v := ""
+	if w >= 1 and w <= 99:
+		v = "m%d" % w
+	elif w >= 101 and w <= 199:
+		v = "f%d" % (w - 100)
+	if v == "" or not _known_voices().has(v):
+		return ""
+	return v
+
+static var _voice_ids: Dictionary = {}
+
+static func _known_voices() -> Dictionary:
+	if _voice_ids.is_empty():
+		var txt := FileAccess.get_file_as_string("res://assets/voices/voices.json")
+		var d = JSON.parse_string(txt) if txt != "" else null
+		if d is Dictionary and d.get("voices") is Dictionary:
+			for id in d["voices"]:
+				if str(id) != "dealer":
+					_voice_ids[str(id)] = true
+	return _voice_ids
+
+static func clean_voice(v) -> String:
+	return voice_from_wire(voice_to_wire(str(v)))
 
 # ------------------------------------------------------------------ afgeleide kleuren
 

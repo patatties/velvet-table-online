@@ -21,6 +21,9 @@ static var volume := 0.8             # master
 static var music_volume := 0.45       # lounge-muziek
 static var sfx_volume := 0.8          # fiches, kaarten, interface
 static var amb_volume := 0.6          # zee, wind, meeuwen, kraken
+static var voice_volume := 0.9        # stemmen van de personages
+static var voice_mode := 0            # 0 handelingen + tafelpraat, 1 alleen handelingen, 2 uit
+static var dealer_mode := 1           # dealerstem: 0 uit, 1 kaarten en jouw beurt, 2 ook alle handelingen en de winnaar
 static var fast_anim := false         # snelle animaties (alles korter)
 static var camera_shake := true       # kleine camerabeweging bij all-in
 static var card_preview := true       # eigen kaarten ook groot in de HUD
@@ -49,6 +52,9 @@ static func load_settings() -> void:
 	music_volume = clampf(float(cfg.get_value("audio", "music", music_volume)), 0.0, 1.0)
 	sfx_volume = clampf(float(cfg.get_value("audio", "sfx", sfx_volume)), 0.0, 1.0)
 	amb_volume = clampf(float(cfg.get_value("audio", "ambience", amb_volume)), 0.0, 1.0)
+	voice_volume = clampf(float(cfg.get_value("audio", "voices", voice_volume)), 0.0, 1.0)
+	voice_mode = clampi(int(cfg.get_value("audio", "voice_mode", voice_mode)), 0, 2)
+	dealer_mode = clampi(int(cfg.get_value("audio", "dealer_mode", dealer_mode)), 0, 2)
 	fast_anim = bool(cfg.get_value("game", "fast_anim", fast_anim))
 	camera_shake = bool(cfg.get_value("graphics", "camera_shake", camera_shake))
 	card_preview = bool(cfg.get_value("game", "hud_cards", card_preview))
@@ -75,6 +81,9 @@ static func save_settings() -> void:
 	cfg.set_value("audio", "music", music_volume)
 	cfg.set_value("audio", "sfx", sfx_volume)
 	cfg.set_value("audio", "ambience", amb_volume)
+	cfg.set_value("audio", "voices", voice_volume)
+	cfg.set_value("audio", "voice_mode", voice_mode)
+	cfg.set_value("audio", "dealer_mode", dealer_mode)
 	cfg.set_value("game", "fast_anim", fast_anim)
 	cfg.set_value("graphics", "camera_shake", camera_shake)
 	cfg.set_value("game", "hud_cards", card_preview)
@@ -130,6 +139,13 @@ static func _apply_volume() -> void:
 	Audio.set_bus_linear(Audio.BUS_MUSIC, music_volume)
 	Audio.set_bus_linear(Audio.BUS_SFX, sfx_volume)
 	Audio.set_bus_linear(Audio.BUS_AMB, amb_volume)
+	Audio.set_bus_linear(Audio.BUS_VOICE, voice_volume)
+
+static func dealer_mode_names() -> Array:
+	return [TranslationServer.translate("Off"), TranslationServer.translate("Cards and your turn"), TranslationServer.translate("Everything (cards, actions, winner)")]
+
+static func voice_mode_names() -> Array:
+	return [TranslationServer.translate("Actions and table talk"), TranslationServer.translate("Actions only"), TranslationServer.translate("Off")]
 
 ## Factor voor de duur van tafelanimaties (snelle animaties = korter).
 static func anim_factor() -> float:

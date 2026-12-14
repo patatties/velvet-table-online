@@ -81,7 +81,7 @@ const SUB := {
 	"legal": {"to_call": "int", "call_amount": "int", "can_check": "bool", "can_call": "bool", "can_raise": "bool",
 		"kind": "str:6", "min_raise_to": "int", "max_raise_to": "int"},
 	"app": {"n": "?str:20", "md": "?int", "fr": "?int", "bd": "?int", "sk": "?int", "hs": "?int", "hc": "?int", "fh": "?int", "of": "?int",
-		"oc": "?int", "ac": "?int", "ey": "?int", "fs": "?int"},
+		"oc": "?int", "ac": "?int", "ey": "?int", "fs": "?int", "vc": "?int"},
 	"beacon": {"game": "str:20", "proto": "int", "name": "str:40", "players": "int", "max": "int", "sb": "int",
 		"bb": "int", "ver": "str:40", "port": "int", "started": "bool"},
 }
