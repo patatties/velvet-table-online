@@ -1,0 +1,38 @@
+shader_type spatial;
+render_mode diffuse_burley, cull_back;
+// Speelkaart uit de kaartatlas (13 x 5 cellen). Afgeronde hoeken via een SDF, fijne papiervezel in de normaal.
+
+uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform vec2 grid = vec2(13.0, 5.0);
+uniform float corner = 0.075;      // hoekstraal in kaartbreedtes
+uniform float aspect = 1.4;        // hoogte / breedte
+uniform float tint = 0.72;
+instance uniform vec2 cell = vec2(0.0, 0.0);
+
+float hash21(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+void fragment() {
+	vec2 p = (UV - 0.5) * vec2(1.0, aspect);
+	vec2 hs = vec2(0.5, 0.5 * aspect) - vec2(corner);
+	vec2 q = abs(p) - hs;
+	float sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - corner;
+	if (sdf > 0.0) {
+		discard;
+	}
+	vec2 auv = (cell + UV) / grid;
+	vec3 c = texture(atlas, auv).rgb * tint;
+	float edge = smoothstep(0.0, -0.012, sdf);
+	c *= mix(0.78, 1.0, edge);
+	ALBEDO = c;
+	ROUGHNESS = 0.55;
+	SPECULAR = 0.4;
+	float n = hash21(floor(UV * vec2(300.0, 420.0)));
+	NORMAL_MAP = vec3(0.5 + (n - 0.5) * 0.06, 0.5 + (hash21(floor(UV * 330.0) + 7.0) - 0.5) * 0.06, 1.0);
+	NORMAL_MAP_DEPTH = 1.0;
+	CLEARCOAT = 0.15;
+	CLEARCOAT_ROUGHNESS = 0.3;
+}

@@ -1,0 +1,45 @@
+shader_type spatial;
+render_mode diffuse_burley;
+// Pokerfiche: kleur met witte randstrepen (inlay) rondom, een ringlijn en een lichte middenschijf.
+
+uniform vec3 base_color : source_color = vec3(0.7, 0.1, 0.1);
+uniform vec3 stripe_color : source_color = vec3(0.92, 0.9, 0.84);
+uniform vec3 inlay_color : source_color = vec3(0.85, 0.8, 0.7);
+uniform float chip_radius = 0.03;
+uniform int segments = 8;
+
+varying vec3 lp;
+varying vec3 ln;
+
+void vertex() {
+	lp = VERTEX;
+	ln = NORMAL;
+}
+
+void fragment() {
+	float r = length(lp.xz) / chip_radius;
+	float ang = atan(lp.z, lp.x) / 6.28318 + 0.5;
+	float seg = fract(ang * float(segments));
+	vec3 col = base_color;
+	float rough = 0.32;
+	if (abs(ln.y) > 0.8) {
+		// bovenvlak
+		float spot = step(0.22, seg) * step(seg, 0.78) * smoothstep(0.80, 0.83, r);
+		float ring = smoothstep(0.012, 0.0, abs(r - 0.72));
+		float disc = smoothstep(0.64, 0.62, r);
+		float disc_ring = smoothstep(0.012, 0.0, abs(r - 0.54));
+		col = mix(col, stripe_color, max(spot, ring * 0.9));
+		col = mix(col, inlay_color, disc);
+		col = mix(col, base_color * 0.85, disc_ring * disc);
+		rough = mix(0.32, 0.5, disc);
+	} else {
+		// zijkant en afschuining: strepen in de lengte
+		float stripe = step(0.2, seg) * step(seg, 0.8);
+		col = mix(base_color * 0.9, stripe_color, stripe);
+	}
+	ALBEDO = col;
+	ROUGHNESS = rough;
+	SPECULAR = 0.55;
+	CLEARCOAT = 0.3;
+	CLEARCOAT_ROUGHNESS = 0.25;
+}
