@@ -22,3 +22,6 @@ static func config_file() -> String:
 
 static func logs_dir() -> String:
 	return sub_dir("logs")
+
+static func avatar_file() -> String:
+	return sub_dir("config").path_join("avatar.cfg")
