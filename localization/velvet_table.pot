@@ -1236,23 +1236,23 @@ msgstr ""
 msgid "Your turn"
 msgstr ""
 
-#: game/table_view.gd:778, game/table_view.gd:913
+#: game/table_view.gd:904, game/table_view.gd:1040
 msgid "all-in"
 msgstr ""
 
-#: game/table_view.gd:775
+#: game/table_view.gd:901
 msgid "bet"
 msgstr ""
 
-#: game/table_view.gd:770
+#: game/table_view.gd:896
 msgid "big blind"
 msgstr ""
 
-#: game/table_view.gd:774
+#: game/table_view.gd:900
 msgid "call"
 msgstr ""
 
-#: game/table_view.gd:772
+#: game/table_view.gd:898
 msgid "check"
 msgstr ""
 
@@ -1260,7 +1260,7 @@ msgstr ""
 msgid "female"
 msgstr ""
 
-#: game/table_view.gd:771
+#: game/table_view.gd:897
 msgid "fold"
 msgstr ""
 
@@ -1272,15 +1272,15 @@ msgstr ""
 msgid "none"
 msgstr ""
 
-#: game/table_view.gd:657
+#: game/table_view.gd:771
 msgid "out"
 msgstr ""
 
-#: game/table_view.gd:776
+#: game/table_view.gd:902
 msgid "raise"
 msgstr ""
 
-#: game/table_view.gd:769
+#: game/table_view.gd:895
 msgid "small blind"
 msgstr ""
 
@@ -1288,7 +1288,7 @@ msgstr ""
 msgid "strs:6"
 msgstr ""
 
-#: game/table_view.gd:1090
+#: game/table_view.gd:1268
 msgid "wins %s"
 msgstr ""
 
