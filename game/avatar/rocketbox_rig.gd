@@ -85,6 +85,8 @@ var _sg: Array = []
 var mocap := {}
 var mocap_hips := Vector3.ZERO
 var floor_y := 0.0                # hoogte van de vloer t.o.v. de wortel
+var _shrug_mouth := 0.0
+var _shrug_lip := 0.0
 var _foot_lock := {}              # "Left"/"Right" -> vergrendelde enkelpositie (wortel-ruimte)
 
 ## Bouwt de rig voor een skelet dat ergens onder `p_root` hangt. `p_face` = mesh met de gezichtsblendshapes (mag null).
@@ -438,6 +440,12 @@ func set_brows(inner: float, raise: float) -> void:
 	_set_bs("NoseSneerLeft", sneer)
 	_set_bs("NoseSneerRight", sneer)
 
+## Kaak open (0..1) en onderlip omhoog (MouthShrugLower, 0..1).
+func set_jaw(open: float, shrug_lower := 0.0) -> void:
+	_set_bs("JawOpen", open)
+	_shrug_lip = shrug_lower
+	_set_bs("MouthShrugLower", maxf(_shrug_mouth, _shrug_lip))
+
 ## smile: -1 (mondhoeken omlaag) .. 1; asym: 0..1 scheve glimlach (links sterker); press: lippen op elkaar.
 func set_mouth(smile: float, asym := 0.0, press := 0.0) -> void:
 	var sm := maxf(smile, 0.0)
@@ -452,7 +460,8 @@ func set_mouth(smile: float, asym := 0.0, press := 0.0) -> void:
 	_set_bs("MouthDimpleRight", sm * 0.25 * (1.0 - asym))
 	_set_bs("MouthFrownLeft", fr * 0.7)
 	_set_bs("MouthFrownRight", fr * 0.7)
-	_set_bs("MouthShrugLower", fr * 0.3 + press * 0.15)
+	_shrug_mouth = fr * 0.3 + press * 0.15
+	_set_bs("MouthShrugLower", maxf(_shrug_mouth, _shrug_lip))
 	_set_bs("MouthPressLeft", press * 0.55)
 	_set_bs("MouthPressRight", press * 0.55)
 

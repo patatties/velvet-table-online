@@ -94,6 +94,10 @@ func set_brows(inner: float, raise: float) -> void:
 		# fronsen: binnenkant omlaag (rotatie om z; links/rechts spiegelen)
 		b.rotation = Vector3(0, 0, sg * inner * 0.34 * -1.0)
 
+## Procedurele mond heeft geen kaak-blendshape.
+func set_jaw(_open: float, _shrug_lower := 0.0) -> void:
+	pass
+
 func set_mouth(smile: float, asym := 0.0, press := 0.0) -> void:
 	var key := "%.2f|%.2f|%.2f" % [smile, asym, press]
 	if key == _mouth_key or mouth == null or not mouth_builder.is_valid():
