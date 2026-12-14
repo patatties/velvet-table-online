@@ -11,6 +11,7 @@ static var tempo := 1.0          # 1.0 = normaal; kleiner = snellere bots
 static var test_mode := false
 static var windowed := false
 static var mute := false
+static var sound := false          # --sound: geluid aan in testmodus (standaard is testmodus stil)
 static var no_input_capture := false
 static var no_update := false      # --no-update: nooit op updates controleren
 static var autoplay := 0
@@ -54,6 +55,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--test": test_mode = true
 			"--windowed": windowed = true
 			"--mute": mute = true
+			"--sound": sound = true
 			"--no-input-capture": no_input_capture = true
 			"--no-update": no_update = true
 			"--fast": fast = true

@@ -12,6 +12,7 @@ const NetSession = preload("res://net/net_session.gd")
 const AvatarScreen = preload("res://scenes/avatar_screen.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+const Audio = preload("res://game/audio.gd")
 
 const STACKS := [500, 1000, 2000, 5000, 10000]
 const TEMPO_NAMES := ["Snel", "Normaal", "Rustig"]
@@ -40,11 +41,13 @@ func _ready() -> void:
 			if pr != null:
 				AvatarStore.override = pr
 		GameLog.info("Velvet Table %s gestart (test=%s autoplay=%d)" % [BuildInfo.version_string(), str(Session.test_mode), Session.autoplay])
+	Audio.ensure(get_tree())
 	if Session.test_mode:
-		Settings.apply_test_mode(Session.mute)
+		Settings.apply_test_mode(Session.mute or not Session.sound)
 		Settings.apply(true)
 	else:
 		Settings.apply()
+	Audio.music(true, 3.0)
 	UpdateManager.start_once(get_tree())
 	if Session.screen == "lineup":
 		get_tree().change_scene_to_file.call_deferred("res://scenes/avatar_lineup.tscn")
@@ -260,18 +263,16 @@ func _build_settings() -> void:
 	for f in Settings.FPS_CAPS:
 		fps_names.append("Ongecapt" if f == 0 else "%d fps" % f)
 	_option(v, "FPS-limiet", fps_names, Settings.fps_cap_index, func(i): Settings.fps_cap_index = i)
-	var rv := _row(v, "Volume", SET_CAP_W)
-	var vol := HSlider.new()
-	vol.min_value = 0
-	vol.max_value = 100
-	vol.step = 1
-	vol.value = Settings.volume * 100.0
-	vol.custom_minimum_size = Vector2(SET_CTRL_W, 28)
-	vol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	vol.value_changed.connect(func(x):
-		Settings.volume = x / 100.0
-		Settings.apply())
-	rv.add_child(vol)
+	_volume(v, "Volume (totaal)", Settings.volume, func(x): Settings.volume = x)
+	_volume(v, "Muziek", Settings.music_volume, func(x): Settings.music_volume = x)
+	_volume(v, "Effecten", Settings.sfx_volume, func(x):
+		Settings.sfx_volume = x
+		Audio.play("chip_stack", -4.0))
+	_volume(v, "Omgeving (zee, wind)", Settings.amb_volume, func(x): Settings.amb_volume = x)
+	v.add_child(UiTheme.label("Spel", 18, UiTheme.GOLD_DIM))
+	_check(v, "Snelle animaties", Settings.fast_anim, func(on): Settings.fast_anim = on)
+	_check(v, "Camera reageert op all-in", Settings.camera_shake, func(on): Settings.camera_shake = on)
+	_check(v, "Eigen kaarten ook in de HUD", Settings.card_preview, func(on): Settings.card_preview = on)
 	v2.add_child(UiTheme.label("Locatie en camera", 18, UiTheme.GOLD_DIM))
 	_option(v2, "Grafische kwaliteit", Settings.QUALITY_NAMES, Settings.quality_index, func(i): Settings.quality_index = i)
 	_option(v2, "Tijdsverloop (zon)", Settings.TIME_MODE_NAMES, Settings.time_mode, func(i): Settings.time_mode = i)
@@ -292,6 +293,21 @@ func _build_settings() -> void:
 
 const SET_CAP_W := 250
 const SET_CTRL_W := 230
+
+func _volume(parent: Control, caption: String, value: float, on_change: Callable) -> void:
+	var r := _row(parent, caption, SET_CAP_W)
+	var s := HSlider.new()
+	s.min_value = 0
+	s.max_value = 100
+	s.step = 1
+	s.value = value * 100.0
+	s.focus_mode = Control.FOCUS_NONE
+	s.custom_minimum_size = Vector2(SET_CTRL_W, 28)
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	s.value_changed.connect(func(x):
+		on_change.call(x / 100.0)
+		Settings._apply_volume())
+	r.add_child(s)
 
 func _check(parent: Control, caption: String, value: bool, on_change: Callable) -> void:
 	var r := _row(parent, caption, SET_CAP_W)

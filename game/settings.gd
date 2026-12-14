@@ -4,6 +4,7 @@ extends RefCounted
 const Paths = preload("paths.gd")
 const GameLog = preload("game_log.gd")
 const Session = preload("session.gd")
+const Audio = preload("audio.gd")
 
 const WINDOW_WINDOWED := 0
 const WINDOW_BORDERLESS := 1
@@ -16,7 +17,13 @@ static var window_mode := WINDOW_WINDOWED
 static var resolution_index := 0
 static var vsync_index := 0
 static var fps_cap_index := 2
-static var volume := 0.8
+static var volume := 0.8             # master
+static var music_volume := 0.45       # lounge-muziek
+static var sfx_volume := 0.8          # fiches, kaarten, interface
+static var amb_volume := 0.6          # zee, wind, meeuwen, kraken
+static var fast_anim := false         # snelle animaties (alles korter)
+static var camera_shake := true       # kleine camerabeweging bij all-in
+static var card_preview := false      # eigen kaarten ook klein in de HUD
 static var tempo_index := 1   # 0 snel, 1 normaal, 2 rustig
 static var quality_index := 2          # 0 Laag, 1 Middel, 2 Hoog, 3 Ultra
 static var ship_sway := true           # schommelen van het schip (uit tegen bewegingsziekte)
@@ -37,6 +44,12 @@ static func load_settings() -> void:
 	vsync_index = clampi(int(cfg.get_value("display", "vsync", vsync_index)), 0, VSYNC_MODES.size() - 1)
 	fps_cap_index = clampi(int(cfg.get_value("display", "fps_cap", fps_cap_index)), 0, FPS_CAPS.size() - 1)
 	volume = clampf(float(cfg.get_value("audio", "volume", volume)), 0.0, 1.0)
+	music_volume = clampf(float(cfg.get_value("audio", "music", music_volume)), 0.0, 1.0)
+	sfx_volume = clampf(float(cfg.get_value("audio", "sfx", sfx_volume)), 0.0, 1.0)
+	amb_volume = clampf(float(cfg.get_value("audio", "ambience", amb_volume)), 0.0, 1.0)
+	fast_anim = bool(cfg.get_value("game", "fast_anim", fast_anim))
+	camera_shake = bool(cfg.get_value("graphics", "camera_shake", camera_shake))
+	card_preview = bool(cfg.get_value("game", "card_preview", card_preview))
 	tempo_index = clampi(int(cfg.get_value("game", "tempo", tempo_index)), 0, 2)
 	quality_index = clampi(int(cfg.get_value("graphics", "quality", quality_index)), 0, 3)
 	ship_sway = bool(cfg.get_value("graphics", "ship_sway", ship_sway))
@@ -55,6 +68,12 @@ static func save_settings() -> void:
 	cfg.set_value("display", "vsync", vsync_index)
 	cfg.set_value("display", "fps_cap", fps_cap_index)
 	cfg.set_value("audio", "volume", volume)
+	cfg.set_value("audio", "music", music_volume)
+	cfg.set_value("audio", "sfx", sfx_volume)
+	cfg.set_value("audio", "ambience", amb_volume)
+	cfg.set_value("game", "fast_anim", fast_anim)
+	cfg.set_value("graphics", "camera_shake", camera_shake)
+	cfg.set_value("game", "card_preview", card_preview)
 	cfg.set_value("game", "tempo", tempo_index)
 	cfg.set_value("graphics", "quality", quality_index)
 	cfg.set_value("graphics", "ship_sway", ship_sway)
@@ -102,6 +121,13 @@ static func _apply_volume() -> void:
 	var bus := AudioServer.get_bus_index("Master")
 	if bus >= 0:
 		AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(volume, 0.0001)))
+	Audio.set_bus_linear(Audio.BUS_MUSIC, music_volume)
+	Audio.set_bus_linear(Audio.BUS_SFX, sfx_volume)
+	Audio.set_bus_linear(Audio.BUS_AMB, amb_volume)
+
+## Factor voor de duur van tafelanimaties (snelle animaties = korter).
+static func anim_factor() -> float:
+	return 0.55 if fast_anim else 1.0
 
 ## Testmodus: klein venster, windowed, nooit focus stelen, optioneel dempen.
 static func apply_test_mode(mute: bool) -> void:

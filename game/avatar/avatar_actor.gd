@@ -251,9 +251,25 @@ func gesture_check() -> void:
 	tw.tween_property(self, "hand_r", r + Vector3(-0.03, 0.055, -0.03), 0.18)
 	tw.parallel().tween_property(self, "pron_r", 0.6, 0.18)
 	tw.tween_property(self, "hand_r", r + Vector3(-0.03, 0.0, -0.03), 0.09).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func(): _ev("knock"))
 	tw.tween_property(self, "hand_r", r + Vector3(-0.03, 0.05, -0.03), 0.12)
 	tw.tween_property(self, "hand_r", r + Vector3(-0.03, 0.0, -0.03), 0.09).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func(): _ev("knock"))
 	_finish_to_rest(tw, 0.3)
+
+## Twijfelen: met een paar fiches van de eigen stapel spelen (optillen en laten vallen).
+func gesture_fiddle(stack_local: Vector3) -> void:
+	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.06)
+	var tw := _new_gesture()
+	tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.05, 0.0), 0.4)
+	tw.parallel().tween_property(self, "lean_add", 0.05, 0.4)
+	tw.parallel().tween_property(self, "pron_r", 0.75, 0.4)
+	for k in 2:
+		tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.012, 0.0), 0.14).set_ease(Tween.EASE_IN)
+		tw.tween_callback(func(): _ev("chip_fiddle"))
+		tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.045, 0.0), 0.18)
+	tw.tween_interval(0.15)
+	_finish_to_rest(tw, 0.45)
 
 ## Fiches binnenhalen (winnaar).
 func gesture_collect(stack_local: Vector3) -> void:

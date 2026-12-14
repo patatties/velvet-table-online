@@ -1,0 +1,555 @@
+extends SceneTree
+## Rendert alle geluiden en de muziek van Velvet Table naar assets/audio/*.wav. Volledig eigen synthese
+## (geen samples van derden). Draaien vanuit mod\:
+##   godot_console --headless --path . --script tools/make_audio.gd [-- --only naam1,naam2]
+## Daarna: godot_console --headless --path . --import
+
+const Synth = preload("res://tools/audio/synth.gd")
+const SR := 44100
+const OUT := "res://assets/audio/"
+
+var only: PackedStringArray = []
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	var oi := args.find("--only")
+	if oi >= 0 and oi + 1 < args.size():
+		only = args[oi + 1].split(",")
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
+	var t0 := Time.get_ticks_msec()
+	for v in 4:
+		_out("chip_click_%d" % v, func(): return [_chip_click(100 + v)])
+	for v in 3:
+		_out("chip_stack_%d" % v, func(): return [_chip_stack(200 + v)])
+	_out("chip_slide", func(): return [_chip_slide(300)])
+	_out("chip_collect", func(): return [_chip_collect(310)])
+	for v in 3:
+		_out("card_deal_%d" % v, func(): return [_card_deal(400 + v)])
+	for v in 2:
+		_out("card_flip_%d" % v, func(): return [_card_flip(450 + v)])
+	_out("card_slide", func(): return [_card_slide(470)])
+	_out("shuffle", func(): return [_shuffle(480)])
+	for v in 3:
+		_out("knock_%d" % v, func(): return [_knock(490 + v)])
+	_out("ui_hover", func(): return [_ui_hover()])
+	_out("ui_click", func(): return [_ui_click(510)])
+	_out("ui_turn", func(): return [_bells([880.0, 1318.5], 0.13, 1.4, 520)])
+	_out("ui_win", func(): return [_bells([698.5, 880.0, 1046.5, 1396.9], 0.085, 1.8, 530)])
+	_out("allin", func(): return [_allin(540)])
+	_out("amb_sea", func(): return _sea(600))
+	_out("amb_wind", func(): return _wind(610))
+	for v in 3:
+		_out("gull_%d" % v, func(): return [_gull(700 + v)])
+	for v in 3:
+		_out("creak_%d" % v, func(): return [_creak(800 + v)])
+	_out("lantern", func(): return [_lantern(900)])
+	_out("music_lounge", func(): return _music(1000))
+	print("klaar in %.1fs" % ((Time.get_ticks_msec() - t0) / 1000.0))
+	quit()
+
+func _out(name: String, fn: Callable) -> void:
+	if not only.is_empty() and not only.has(name):
+		return
+	var t := Time.get_ticks_msec()
+	var chans: Array = fn.call()
+	var decim := 2 if name.begins_with("amb_") or name == "lantern" else 1
+	var err := Synth.write_wav(ProjectSettings.globalize_path(OUT + name + ".wav"), chans, decim)
+	print("%-16s %5.2fs %s %dms err=%d" % [name, chans[0].size() / float(SR), "stereo" if chans.size() == 2 else "mono", Time.get_ticks_msec() - t, err])
+
+# ------------------------------------------------------------------ fiches
+
+func _click_into(s: Synth, b: PackedFloat32Array, at: int, amp: float) -> void:
+	# klei-fiches: korte heldere tik met een paar inharmonische modi
+	var detune := s.rng.randf_range(0.93, 1.07)
+	s.burst(b, at, 0.0004, amp * 0.6)
+	var freqs := [2650.0, 4120.0, 5870.0, 7650.0, 1480.0]
+	var decs := [0.011, 0.008, 0.006, 0.004, 0.006]
+	for k in freqs.size():
+		Synth.mode(b, at, freqs[k] * detune * s.rng.randf_range(0.98, 1.02), decs[k], amp * s.rng.randf_range(0.25, 0.55), s.rng.randf() * TAU)
+
+func _chip_click(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.16)
+	_click_into(s, b, 0, 1.0)
+	if s.rng.randf() < 0.7:
+		_click_into(s, b, int(s.rng.randf_range(0.012, 0.03) * SR), 0.45)
+	Synth.filt(b, "hp", 700.0)
+	return Synth.normalize(b, -1.0)
+
+func _felt_thud(s: Synth, b: PackedFloat32Array, at: int, amp: float) -> void:
+	var t := s.white(int(0.05 * SR))
+	Synth.filt(t, "lp", 380.0, 0.9)
+	Synth.env_ad(t, 0.002, 0.012)
+	Synth.mix_into(b, t, at, amp * 3.0)
+
+func _chip_stack(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.42)
+	_felt_thud(s, b, 0, 0.5)
+	var at := int(0.004 * SR)
+	var n := s.rng.randi_range(3, 6)
+	var amp := 1.0
+	for k in n:
+		_click_into(s, b, at, amp)
+		at += int(s.rng.randf_range(0.018, 0.05) * SR)
+		amp *= s.rng.randf_range(0.6, 0.85)
+	Synth.filt(b, "hp", 120.0)
+	return Synth.normalize(Synth.fade(b, 0.0, 0.05), -1.0)
+
+func _chip_slide(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.7)
+	var scrape := s.pink(int(0.55 * SR))
+	Synth.filt(scrape, "bp", 900.0, 0.6)
+	Synth.filt(scrape, "lp", 2600.0)
+	Synth.env_hump(scrape, 1.3, 0.35)
+	Synth.mix_into(b, scrape, 0, 1.6)
+	for k in 7:
+		_click_into(s, b, int(s.rng.randf_range(0.03, 0.5) * SR), s.rng.randf_range(0.08, 0.25))
+	_click_into(s, b, int(0.53 * SR), 0.35)
+	_click_into(s, b, int(0.56 * SR), 0.2)
+	return Synth.normalize(Synth.fade(b, 0.005, 0.08), -1.0)
+
+func _chip_collect(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(1.1)
+	var scrape := s.pink(int(0.8 * SR))
+	Synth.filt(scrape, "bp", 800.0, 0.6)
+	Synth.env_hump(scrape, 1.2, 0.3)
+	Synth.mix_into(b, scrape, 0, 1.2)
+	var at := int(0.05 * SR)
+	while at < int(0.95 * SR):
+		_click_into(s, b, at, s.rng.randf_range(0.12, 0.4) * (1.0 - float(at) / SR))
+		at += int(s.rng.randf_range(0.015, 0.07) * SR)
+	return Synth.normalize(Synth.fade(b, 0.005, 0.1), -1.0)
+
+# ------------------------------------------------------------------ kaarten
+
+func _card_deal(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.3)
+	var fly := 0.1 + s.rng.randf_range(-0.015, 0.02)
+	var sw := s.white(int(fly * SR))
+	var f0 := s.rng.randf_range(5200.0, 6800.0)
+	Synth.filt_sweep(sw, "bp", func(t): return lerpf(f0, 2400.0, t / fly), 1.1)
+	Synth.env_hump(sw, 1.6, 0.25)
+	Synth.mix_into(b, sw, 0, 1.0)
+	# landen op het vilt: een zachte klap
+	var land := int(fly * SR)
+	var slap := s.white(int(0.04 * SR))
+	Synth.filt(slap, "lp", 1700.0)
+	Synth.env_ad(slap, 0.0005, 0.006)
+	Synth.mix_into(b, slap, land, 0.9)
+	Synth.mode(b, land, 420.0, 0.012, 0.12)
+	return Synth.normalize(Synth.fade(b, 0.001, 0.04), -1.0)
+
+func _card_flip(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.22)
+	var sw := s.white(int(0.08 * SR))
+	Synth.filt(sw, "bp", 3800.0, 0.9)
+	Synth.env_hump(sw, 2.0, 0.7)
+	Synth.mix_into(b, sw, 0, 0.5)
+	var at := int(0.075 * SR)
+	s.burst(b, at, 0.0012, 0.9)
+	Synth.mode(b, at, 1850.0 * s.rng.randf_range(0.95, 1.05), 0.007, 0.35)
+	Synth.mode(b, at, 640.0, 0.01, 0.15)
+	Synth.filt(b, "hp", 250.0)
+	return Synth.normalize(Synth.fade(b, 0.001, 0.04), -1.0)
+
+func _card_slide(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := s.pink(int(0.32 * SR))
+	Synth.filt(b, "bp", 1700.0, 0.7)
+	Synth.env_hump(b, 1.4, 0.3)
+	return Synth.normalize(Synth.fade(b, 0.002, 0.03), -1.0)
+
+func _shuffle(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(1.7)
+	# riffle: ~50 kaarten die snel na elkaar langs de duim knippen
+	var t := 0.05
+	var k := 0
+	while t < 0.95:
+		var x := (t - 0.05) / 0.9
+		var at := int(t * SR)
+		s.burst(b, at, 0.0007, 0.5 + 0.3 * sin(x * PI))
+		Synth.mode(b, at, 3300.0 * s.rng.randf_range(0.9, 1.1), 0.0025, 0.25)
+		t += lerpf(0.026, 0.013, sin(x * PI)) * s.rng.randf_range(0.8, 1.2)
+		k += 1
+	var rust := s.white(int(0.95 * SR))
+	Synth.filt(rust, "bp", 4200.0, 0.8)
+	Synth.env_hump(rust, 1.0, 0.5)
+	Synth.mix_into(b, rust, int(0.04 * SR), 0.12)
+	# brug: de kaarten vallen in elkaar
+	var br := s.white(int(0.45 * SR))
+	Synth.filt_sweep(br, "bp", func(tt): return lerpf(5000.0, 2000.0, tt / 0.45), 0.9)
+	Synth.env_hump(br, 1.4, 0.2)
+	Synth.mix_into(b, br, int(1.05 * SR), 0.5)
+	var tap := int(1.52 * SR)
+	_felt_thud(s, b, tap, 0.6)
+	Synth.filt(b, "hp", 200.0)
+	return Synth.normalize(Synth.fade(b, 0.002, 0.05), -1.0)
+
+## Knokkel op de houten tafelrand (check: twee keer afspelen).
+func _knock(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.25)
+	var tune := s.rng.randf_range(0.93, 1.07)
+	for k in 1:
+		var at := 0
+		var a := 1.0
+		var th := s.white(int(0.03 * SR))
+		Synth.filt(th, "lp", 900.0)
+		Synth.env_ad(th, 0.0005, 0.004)
+		Synth.mix_into(b, th, at, a * 0.8)
+		Synth.mode(b, at, 175.0 * tune, 0.03, a * 0.8)
+		Synth.mode(b, at, 410.0 * tune, 0.022, a * 0.5)
+		Synth.mode(b, at, 730.0 * tune, 0.012, a * 0.3)
+		Synth.mode(b, at, 1260.0 * tune, 0.006, a * 0.15)
+	return Synth.normalize(Synth.fade(b, 0.0, 0.05), -1.0)
+
+# ------------------------------------------------------------------ interface
+
+func _ui_hover() -> PackedFloat32Array:
+	var b := Synth.buf(0.12)
+	Synth.mode(b, 0, 3150.0, 0.014, 0.6)
+	Synth.mode(b, 0, 4730.0, 0.007, 0.2)
+	Synth.mode(b, 0, 1580.0, 0.02, 0.15)
+	return Synth.normalize(Synth.fade(b, 0.0015, 0.03), -1.0)
+
+func _ui_click(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.18)
+	s.burst(b, 0, 0.0006, 0.4)
+	Synth.mode(b, 0, 1240.0, 0.022, 0.7)
+	Synth.mode(b, 0, 2110.0, 0.013, 0.35)
+	Synth.mode(b, 0, 430.0, 0.03, 0.45)
+	Synth.filt(b, "hp", 150.0)
+	return Synth.normalize(Synth.fade(b, 0.0, 0.04), -1.0)
+
+## Zachte glazen klokjes (FM), noten na elkaar.
+func _bells(freqs: Array, gap: float, decay: float, seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var total := gap * freqs.size() + decay * 2.6
+	var b := Synth.buf(total)
+	for k in freqs.size():
+		var f: float = freqs[k]
+		var at := int(k * gap * SR)
+		var n := b.size() - at
+		var w := TAU * f / SR
+		for i in n:
+			var t := float(i) / SR
+			var idx := 1.4 * exp(-t / 0.25) + 0.15
+			var env := minf(1.0, t / 0.002) * exp(-t / decay)
+			var v := sin(w * i + idx * sin(w * 3.5 * i)) * env
+			v += sin(w * 2.0 * i) * env * 0.08 * exp(-t / 0.3)
+			b[at + i] += v * (0.8 - 0.08 * k)
+	var wet := Synth.reverb(b.duplicate(), 0.8, 0.4)
+	for i in b.size():
+		b[i] = b[i] * 0.8 + wet[i] * 0.6
+	Synth.filt(b, "lp", 7000.0)
+	return Synth.normalize(Synth.fade(b, 0.0, 0.4), -1.0)
+
+func _allin(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(1.6)
+	var ph := 0.0
+	for i in b.size():
+		var t := float(i) / SR
+		var f := lerpf(62.0, 44.0, minf(1.0, t / 0.8))
+		ph += TAU * f / SR
+		b[i] = sin(ph) * minf(1.0, t / 0.012) * exp(-t / 0.45)
+	var n := s.white(int(0.4 * SR))
+	Synth.filt(n, "lp", 160.0)
+	Synth.env_ad(n, 0.004, 0.08)
+	Synth.mix_into(b, n, 0, 2.5)
+	# glinstering erboven
+	var sh := Synth.buf(1.6)
+	for f in [1568.0, 2093.0, 2637.0]:
+		Synth.mode(sh, int(0.05 * SR), f, 0.35, 0.08)
+	var wet := Synth.reverb(sh, 0.85, 0.3)
+	Synth.mix_into(b, wet, 0, 1.0)
+	return Synth.normalize(Synth.fade(b, 0.0, 0.3), -1.0)
+
+# ------------------------------------------------------------------ omgeving (loops)
+
+func _swell(t: float, ph: float) -> float:
+	var v := sin(TAU * t / 7.3 + ph) * 0.5 + sin(TAU * t / 11.1 + ph * 1.7) * 0.3 + sin(TAU * t / 4.9 + ph * 0.6) * 0.2
+	return 0.5 + 0.5 * v
+
+func _sea_channel(s: Synth, secs: float, ph: float) -> PackedFloat32Array:
+	var n := int(secs * SR)
+	var deep := s.brown(n)
+	Synth.filt(deep, "lp", 420.0)
+	var wash := s.pink(n)
+	Synth.filt(wash, "hp", 700.0)
+	Synth.filt(wash, "lp", 5200.0)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t := float(i) / SR
+		var sw := _swell(t, ph)
+		var foam := pow(maxf(0.0, _swell(t - 0.9, ph) - 0.35) / 0.65, 1.6)
+		out[i] = deep[i] * (0.35 + 0.65 * sw) * 2.2 + wash[i] * (0.05 + 0.5 * foam)
+	# klotsen tegen de romp: korte, lage golfslagen
+	var t2 := 0.5
+	while t2 < secs - 0.5:
+		var slap := s.white(int(0.35 * SR))
+		Synth.filt(slap, "lp", s.rng.randf_range(450.0, 800.0))
+		Synth.env_hump(slap, 1.5, 0.2)
+		Synth.mix_into(out, slap, int(t2 * SR), s.rng.randf_range(0.25, 0.6))
+		t2 += s.rng.randf_range(1.1, 3.2)
+	return out
+
+func _sea(seed_v: int) -> Array:
+	var secs := 48.0
+	var l := _sea_channel(Synth.new(seed_v), secs + 4.0, 0.0)
+	var r := _sea_channel(Synth.new(seed_v + 1), secs + 4.0, 0.9)
+	l = Synth.make_loop(l, 4.0)
+	r = Synth.make_loop(r, 4.0)
+	return _norm_pair(l, r, -3.0)
+
+func _wind(seed_v: int) -> Array:
+	var secs := 40.0
+	var chans: Array = []
+	for c in 2:
+		var s := Synth.new(seed_v + c)
+		var b := s.pink(int((secs + 4.0) * SR))
+		var p := c * 1.3
+		Synth.filt_sweep(b, "bp", func(t): return 520.0 + 260.0 * sin(TAU * t / 13.0 + p) + 120.0 * sin(TAU * t / 5.3 + p * 2.0), 0.9)
+		for i in b.size():
+			var t := float(i) / SR
+			var g := 0.55 + 0.3 * sin(TAU * t / 9.7 + p) + 0.15 * sin(TAU * t / 3.1 + p * 3.0)
+			b[i] *= g * g
+		chans.append(Synth.make_loop(b, 4.0))
+	return _norm_pair(chans[0], chans[1], -3.0)
+
+func _norm_pair(l: PackedFloat32Array, r: PackedFloat32Array, peak_db: float) -> Array:
+	var m := 0.0
+	for v in l:
+		m = maxf(m, absf(v))
+	for v in r:
+		m = maxf(m, absf(v))
+	var g := db_to_linear(peak_db) / maxf(m, 0.0001)
+	return [Synth.scale(l, g), Synth.scale(r, g)]
+
+## Verre meeuw: 2 tot 4 roepjes ("kjauw") met een dalende toon, gedempt en met galm (ver weg).
+func _gull(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(2.8)
+	var calls := s.rng.randi_range(2, 4)
+	var at := 0.05
+	var base := s.rng.randf_range(0.9, 1.1)
+	for k in calls:
+		var dur := s.rng.randf_range(0.22, 0.34)
+		var n := int(dur * SR)
+		var ph := 0.0
+		var start := int(at * SR)
+		for i in n:
+			var x := float(i) / n
+			var f := (1350.0 + 650.0 * sin(minf(x / 0.25, 1.0) * PI * 0.5) - 900.0 * maxf(0.0, x - 0.25)) * base * (1.0 - 0.05 * k)
+			f *= 1.0 + 0.012 * sin(TAU * 38.0 * i / SR)
+			ph += TAU * f / SR
+			var v := sin(ph) + 0.55 * sin(2.0 * ph + 0.3) + 0.3 * sin(3.0 * ph) + 0.12 * sin(4.0 * ph)
+			var env := pow(sin(PI * minf(x / 0.15, 1.0) * 0.5), 2.0) * pow(1.0 - x, 0.8)
+			if start + i < b.size():
+				b[start + i] += v * env * (1.0 - 0.15 * k)
+		at += dur + s.rng.randf_range(0.12, 0.3)
+	Synth.filt(b, "bp", 2100.0, 0.7)
+	Synth.onepole(b, 2600.0)
+	var wet := Synth.reverb(b.duplicate(), 0.84, 0.45)
+	for i in b.size():
+		b[i] = b[i] * 0.55 + wet[i] * 0.9
+	return Synth.normalize(Synth.fade(b, 0.0, 0.5), -1.0)
+
+## Kraken van hout: stick-slip-impulsen door een paar houtresonanties.
+func _creak(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var dur := s.rng.randf_range(0.7, 1.2)
+	var b := Synth.buf(dur + 0.3)
+	var t := 0.0
+	var f0 := s.rng.randf_range(35.0, 55.0)
+	var f1 := s.rng.randf_range(80.0, 140.0)
+	while t < dur:
+		var x := t / dur
+		var rate := lerpf(f0, f1, sin(x * PI))
+		var amp := sin(x * PI) * s.rng.randf_range(0.6, 1.0)
+		var i := int(t * SR)
+		if i < b.size():
+			b[i] += amp
+			if i + 1 < b.size():
+				b[i + 1] -= amp * 0.5
+		t += 1.0 / rate * s.rng.randf_range(0.85, 1.15)
+	var out := PackedFloat32Array()
+	out.resize(b.size())
+	var res := [[s.rng.randf_range(300.0, 380.0), 9.0, 1.0], [s.rng.randf_range(580.0, 700.0), 8.0, 0.7], [s.rng.randf_range(1050.0, 1300.0), 7.0, 0.4], [2300.0, 4.0, 0.15]]
+	for r in res:
+		var c := b.duplicate()
+		Synth.filt(c, "bp", r[0], r[1])
+		Synth.mix_into(out, c, 0, r[2])
+	Synth.filt(out, "hp", 150.0)
+	return Synth.normalize(Synth.fade(out, 0.01, 0.1), -1.0)
+
+## Lantaarn: heel zacht knisperen en een warm, laag geruis (loop).
+func _lantern(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var secs := 8.0
+	var b := s.brown(int((secs + 1.0) * SR))
+	Synth.filt(b, "lp", 220.0)
+	Synth.scale(b, 0.5)
+	var t := 0.1
+	while t < secs + 0.8:
+		var at := int(t * SR)
+		s.burst(b, at, s.rng.randf_range(0.0003, 0.0012), s.rng.randf_range(0.05, 0.35))
+		t += -log(maxf(s.rng.randf(), 0.001)) / 5.0
+	Synth.filt(b, "hp", 60.0)
+	return Synth.normalize(Synth.make_loop(b, 1.0), -1.0)
+
+# ------------------------------------------------------------------ muziek
+
+const BPM := 72.0
+const CHORDS := [
+	# [bas (midi), voicing (midi)] per maat; twee akkoorden in een maat als array van twee
+	[41, [57, 60, 64, 67]], [41, [57, 60, 64, 69]], [38, [53, 57, 60, 64]], [38, [53, 57, 60, 65]],
+	[43, [58, 62, 65, 69]], [36, [58, 62, 64, 69]], [41, [57, 60, 64, 67]], [38, [54, 57, 60, 64]],
+	[43, [58, 62, 65, 69]], [36, [58, 62, 64, 69]], [45, [55, 60, 64, 67]], [38, [54, 57, 60, 64]],
+	[46, [57, 60, 62, 65]], [39, [55, 58, 61, 65]], [43, [58, 62, 65, 69]], [36, [58, 62, 64, 69]],
+]
+
+static func _hz(m: float) -> float:
+	return 440.0 * pow(2.0, (m - 69.0) / 12.0)
+
+## Elektrische piano (FM, Rhodes-achtig) in `b` vanaf sample `at`.
+func _ep_note(b: PackedFloat32Array, at: int, midi: float, vel: float, dur: float) -> void:
+	var f := _hz(midi)
+	var w := TAU * f / SR
+	var decay := lerpf(2.6, 1.3, clampf((midi - 48.0) / 30.0, 0.0, 1.0))
+	var n := mini(b.size() - at, int((dur + 0.25) * SR))
+	var nrel := int(dur * SR)
+	for i in n:
+		var t := float(i) / SR
+		var idx := (0.9 * vel + 0.25) * exp(-t / 0.3) + 0.18
+		var env := minf(1.0, t / 0.003) * exp(-t / decay)
+		if i > nrel:
+			env *= exp(-float(i - nrel) / (0.07 * SR))
+		var v := sin(w * i + idx * sin(w * i))
+		v += sin(w * 14.0 * i) * 0.05 * vel * exp(-t / 0.025)
+		b[at + i] += v * env * vel
+
+func _bass_note(b: PackedFloat32Array, at: int, midi: float, vel: float, dur: float) -> void:
+	var f := _hz(midi)
+	var w := TAU * f / SR
+	var n := mini(b.size() - at, int((dur + 0.15) * SR))
+	var nrel := int(dur * SR)
+	for i in n:
+		var t := float(i) / SR
+		var env := minf(1.0, t / 0.006) * exp(-t / 1.1)
+		if i > nrel:
+			env *= exp(-float(i - nrel) / (0.05 * SR))
+		var v := sin(w * i) + 0.42 * sin(2.0 * w * i) * exp(-t / 0.5) + 0.16 * sin(3.0 * w * i) * exp(-t / 0.25) + 0.06 * sin(4.0 * w * i) * exp(-t / 0.12)
+		b[at + i] += v * env * vel
+
+func _music(seed_v: int) -> Array:
+	var s := Synth.new(seed_v)
+	var beat := 60.0 / BPM
+	var bars := CHORDS.size()
+	var loop_secs := bars * 4.0 * beat
+	var tail := 4.0
+	var n := int((loop_secs + tail) * SR)
+	var ep := PackedFloat32Array(); ep.resize(n)
+	var bass := PackedFloat32Array(); bass.resize(n)
+	var brush := PackedFloat32Array(); brush.resize(n)
+	var pad := PackedFloat32Array(); pad.resize(n)
+	var swing := beat * 0.66     # "en" van de tel, geswingd
+	for bar in bars:
+		var bt := bar * 4.0 * beat
+		var root: int = CHORDS[bar][0]
+		var voicing: Array = CHORDS[bar][1]
+		var next_root: int = CHORDS[(bar + 1) % bars][0]
+		# comping: rustig, met wat variatie in ritme en aanslag
+		var pattern := bar % 4
+		var hits: Array = []
+		match pattern:
+			0: hits = [[0.0, 1.6, 0.62], [2.0 + 0.66, 1.2, 0.45]]
+			1: hits = [[0.66, 2.2, 0.55], [3.0, 0.9, 0.4]]
+			2: hits = [[0.0, 3.4, 0.6]]
+			3: hits = [[0.0, 1.4, 0.55], [1.66, 1.0, 0.42], [3.0, 0.9, 0.38]]
+		for h in hits:
+			var start: float = bt + h[0] * beat + s.rng.randf_range(-0.01, 0.015)
+			for k in voicing.size():
+				var strum := k * s.rng.randf_range(0.006, 0.014)
+				_ep_note(ep, int((start + strum) * SR), voicing[k], h[2] * s.rng.randf_range(0.85, 1.05), h[1] * beat)
+		# kleine melodische frase op het eind van elke 4 maten
+		if bar % 4 == 3:
+			var top: int = voicing[voicing.size() - 1]
+			var line := [top + 3, top + 5, top + 2] if bar % 8 == 3 else [top + 7, top + 5, top + 3, top]
+			for k in line.size():
+				_ep_note(ep, int((bt + (2.0 + k * 0.66) * beat) * SR), line[k], 0.42, 0.6 * beat)
+		# bas: tweevoelig (1 en 3), soms een naderingstoon op 4
+		_bass_note(bass, int(bt * SR), root, 0.9, 1.9 * beat)
+		if s.rng.randf() < 0.5:
+			_bass_note(bass, int((bt + 2.0 * beat) * SR), root + 7 if root + 7 <= 50 else root - 5, 0.75, 0.95 * beat)
+			_bass_note(bass, int((bt + 3.0 * beat) * SR), next_root + (1 if s.rng.randf() < 0.5 else -1), 0.65, 0.9 * beat)
+		else:
+			_bass_note(bass, int((bt + 2.0 * beat) * SR), root + 7 if root + 7 <= 50 else root - 5, 0.75, 1.9 * beat)
+		# pad: zachte strijkers-achtige laag (twee iets ontstemde zaagtanden per noot)
+		for m in voicing:
+			var f := _hz(m - 12.0 if m > 62 else m)
+			var a0 := int(bt * SR)
+			var plen := int(4.0 * beat * SR)
+			var p1 := s.rng.randf()
+			var p2 := s.rng.randf()
+			for i in plen + int(0.6 * SR):
+				if a0 + i >= n:
+					break
+				var t := float(i) / SR
+				var env := minf(1.0, t / 1.2) * (1.0 if i < plen else exp(-float(i - plen) / (0.25 * SR)))
+				p1 = fmod(p1 + f * 1.003 / SR, 1.0)
+				p2 = fmod(p2 + f * 0.997 / SR, 1.0)
+				pad[a0 + i] += (p1 + p2 - 1.0) * env * 0.5
+		# brushes: veeg op 2 en 4, zachte tik op 1 en 3, met swing-achtig "en"
+		for k in 4:
+			var tb := bt + k * beat
+			var len2 := 0.22 if k % 2 == 1 else 0.08
+			var sw := s.pink(int(len2 * SR))
+			Synth.filt(sw, "bp", 4200.0 if k % 2 == 1 else 3000.0, 0.6)
+			Synth.env_hump(sw, 1.2, 0.3 if k % 2 == 1 else 0.1)
+			Synth.mix_into(brush, sw, int(tb * SR), 0.5 if k % 2 == 1 else 0.25)
+			var sw2 := s.pink(int(0.06 * SR))
+			Synth.filt(sw2, "bp", 5000.0, 0.7)
+			Synth.env_hump(sw2, 1.0, 0.2)
+			Synth.mix_into(brush, sw2, int((tb + swing) * SR), 0.18)
+	Synth.filt(pad, "lp", 850.0)
+	Synth.filt(pad, "lp", 1100.0)
+	Synth.filt(bass, "lp", 900.0)
+	Synth.filt(brush, "hp", 1500.0)
+	# mix naar stereo, met een lichte tremolo-pan op de piano en galm
+	var L := PackedFloat32Array(); L.resize(n)
+	var R := PackedFloat32Array(); R.resize(n)
+	for i in n:
+		var t := float(i) / SR
+		var pan := 0.5 + 0.12 * sin(TAU * 3.2 * t)
+		var e := tanh(ep[i] * 0.9) * 0.55
+		L[i] = e * (1.0 - pan) * 1.4 + bass[i] * 0.32 + brush[i] * 0.07 + pad[i] * 0.05
+		R[i] = e * pan * 1.4 + bass[i] * 0.32 + brush[i] * 0.09 + pad[i] * 0.05
+	var send_l := PackedFloat32Array(); send_l.resize(n)
+	var send_r := PackedFloat32Array(); send_r.resize(n)
+	for i in n:
+		send_l[i] = L[i] - bass[i] * 0.27
+		send_r[i] = R[i] - bass[i] * 0.27
+	var wl := Synth.reverb(send_l, 0.84, 0.35, 0)
+	var wr := Synth.reverb(send_r, 0.84, 0.35, 23)
+	for i in n:
+		L[i] += wl[i] * 0.55
+		R[i] += wr[i] * 0.55
+	Synth.filt(L, "lp", 9000.0)
+	Synth.filt(R, "lp", 9000.0)
+	# naadloze loop: alles wat na het einde doorklinkt, telt mee aan het begin
+	var nl := int(loop_secs * SR)
+	var outl := L.slice(0, nl)
+	var outr := R.slice(0, nl)
+	for i in n - nl:
+		outl[i] += L[nl + i]
+		outr[i] += R[nl + i]
+	return _norm_pair(outl, outr, -4.0)
