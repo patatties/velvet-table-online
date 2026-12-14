@@ -11,6 +11,9 @@ Status: prototype in ontwikkeling.
 - Besturing aan tafel: knoppen of F (fold), C (check/call), R (bet/raise), A (all-in), Tab (camera), Esc (menu).
 - Tests: `godot_console --headless --path . --script tests/run_tests.gd`
 - Testmodus (na `--`): `--test --windowed --mute --no-input-capture --autoplay N [--bots K --stack S --seed N --fast --screenshot pad]`
+  De testmodus is altijd stil; met `--sound` hoor je het geluid toch. Screenshots: `--screenshot pad --screenshot-quit` met `--view overview|close:N|pose:px,py,pz,tx,ty,tz|auto:result` (uitslag na de eerste showdown) en `--time 0..1 --freeze-time`.
+- Geluid en muziek: eigen synthese (`tools/make_audio.gd`, opnieuw maken met `godot_console --headless --path . --script tools/make_audio.gd`). Instellingen: volume totaal, muziek, effecten, omgeving (zee, wind, meeuwen, kraken); verder "Snelle animaties", "Camera reageert op all-in" en "Eigen kaarten ook in de HUD".
+- Hoofdmenu: het jachtdek bij zonsondergang als 3D-achtergrond; zwarte overgang naar de tafel.
 - Personages: realistische mensen (Microsoft Rocketbox, MIT; zie Credits). Hoofdmenu "Kies personage" (12 presets) en "Character creator" (basispersonage, naam, bril; 3D-voorvertoning, slepen om te draaien); opgeslagen in `Documenten\My Games\Velvet Table\config\avatar.cfg`. Aan tafel: toets E opent het menu met stemmingen (1-5) en emotes (6-9, 0). In LAN zien anderen je personage, stemming en emotes.
 - Instellingen en logs: `Documenten\My Games\Velvet Table\{config,logs}\`.
 
@@ -50,4 +53,6 @@ Geen eigen servers: één speler is de host en draait de tafel; de anderen verbi
 - **Opdrachtregel van de exe:** opties voor het spel staan na `--`, omdat Godot zelf ook opties kent (bv. `--test`): `"Velvet Table.exe" -- --test --windowed --mute --no-input-capture --autoplay 3 --no-update`.
 
 ## Credits
+- Lettertypes: [Cormorant Garamond](https://github.com/google/fonts/tree/main/ofl/cormorantgaramond) (Copyright 2015 the Cormorant Project Authors) en [Jost](https://github.com/google/fonts/tree/main/ofl/jost) (Copyright 2020 The Jost Project Authors), beide SIL Open Font License 1.1; zie `assets/fonts/`.
+- Geluid en muziek: eigen werk, procedureel gemaakt (geen samples van derden); zie `assets/audio/LICENSE.txt`.
 - Personages: [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), Copyright (c) 2020 Microsoft, MIT-licentie. Licentietekst en gebruikte modellen: `assets/avatars/LICENSE-Rocketbox.txt`. Omgezet met `tools/import_rocketbox.gd` (textures verkleind naar WebP, 25 ARKit-blendshapes per gezicht). De oude procedurele personages blijven als fallback (model -1, of als de modelbestanden ontbreken).
