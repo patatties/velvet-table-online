@@ -1,6 +1,6 @@
 extends RefCounted
 ## Gegevens die van het hoofdmenu (of de opdrachtregel) naar de tafelscene gaan.
-## Opdrachtregel (na `--`): --test --windowed --mute --no-input-capture --no-update --autoplay N
+## Opdrachtregel (na `--`): --test --windowed --mute --no-input-capture --no-update --foreground --autoplay N
 ##   --bots K --stack S --seed N --fast --screenshot pad --maxtime SEC
 ##   --quality 0..3 --time 0..1 --freeze-time --no-sway --no-cinematic --view seat|overview|cine --res BxH --fps-report
 ##   LAN: --host [--port P --bind IP --min-players K --table-name T] | --join ip:poort; --name spelersnaam
@@ -14,6 +14,7 @@ static var mute := false
 static var sound := false          # --sound: geluid aan in testmodus (standaard is testmodus stil)
 static var no_input_capture := false
 static var no_update := false      # --no-update: nooit op updates controleren
+static var foreground := false     # --foreground: testvenster bewust zichtbaar (standaard blijft het buiten beeld, zonder focus)
 static var autoplay := 0
 static var fast := false
 static var rng_seed := -1
@@ -71,6 +72,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--sound": sound = true
 			"--no-input-capture": no_input_capture = true
 			"--no-update": no_update = true
+			"--foreground": foreground = true
 			"--fast": fast = true
 			"--autoplay": autoplay = _int_arg(args, i); i += 1
 			"--bots": num_bots = clampi(_int_arg(args, i), 1, 5); i += 1
