@@ -99,7 +99,7 @@ $linTgz = Join-Path $relDir "VelvetTable-$ver-linux-x64.tar.gz"
 Compress-Archive -Path (Join-Path $winDir "Velvet Table.exe") -DestinationPath $winZip -CompressionLevel Optimal
 $gnuTar = "C:\Program Files\Git\usr\bin\tar.exe"
 if (Test-Path $gnuTar) {
-  & $gnuTar --mode=0755 --owner=0 --group=0 -czf $linTgz -C $linDir "Velvet Table.x86_64"
+  & $gnuTar --force-local --mode=0755 --owner=0 --group=0 -czf $linTgz -C $linDir "Velvet Table.x86_64"
 } else {
   Write-Host "  (GNU tar niet gevonden; bsdtar gebruikt, uitvoerbit niet gegarandeerd)" -ForegroundColor Yellow
   tar -czf $linTgz -C $linDir "Velvet Table.x86_64"
