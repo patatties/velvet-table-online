@@ -26,13 +26,21 @@ const Dims = preload("table_dims.gd")
 const RocketboxCatalog = preload("res://game/avatar/rocketbox_catalog.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const YachtDressing = preload("res://game/env/yacht_dressing.gd")
+const DealerScript = preload("dealer.gd")
 var A := Dims.A               # halve lengte van de tafel (x), tot de middellijn van de leren rand (per aantal spelers, zie Dims.table_size)
 var B := Dims.B               # halve diepte (z)
 const TOP_Y := Dims.TOP_Y     # bovenkant van het vilt
 const FELT_PRINT := "res://assets/brand/felt_print.png"
 const SLOT_COUNT := 6
-const DECK_POS := Vector3(0.31, TOP_Y + 0.012, -0.2)
-const POT_POS := Vector3(0.0, TOP_Y, -0.19)
+## De dealer zit midden op de lange zijde tegenover de speler (stoel 0 op theta = 0). Voor hem, vanaf de rand: de
+## fichebak, het pak kaarten (links van hem, +x), de muck (rechts van hem, -x) en de pot; dan het bord.
+## De plekken volgen de tafelmaat (zie _layout_dealer_area).
+const DEALER_THETA := PI
+var DECK_POS := Vector3(0.22, TOP_Y + 0.012, -0.34)
+var POT_POS := Vector3(0.0, TOP_Y, -0.24)
+var MUCK_POS := Vector3(-0.21, TOP_Y + 0.002, -0.33)
+var TRAY_POS := Vector3(0.0, TOP_Y, -0.43)
+const TRAY_SIZE := Vector2(0.37, 0.10)   # fichebak: breedte x diepte
 const BOARD_Z := 0.05         # iets naar de speler toe: leesbaarder vanuit de stoelcamera, pot erachter
 const BOARD_SCALE := 1.28    # bordkaarten iets groter dan echt (81 x 113 mm), voor leesbaarheid vanuit de stoel
 const BOARD_STEP := 0.072 * BOARD_SCALE   # met een vingerbreedte ertussen
@@ -68,6 +76,8 @@ var seats: Array = []          # per stoel: Dictionary met nodes en posities
 var board_cards: Array = []
 var pot_stack
 var dealer_button: Node3D
+var dealer                     # Dealer (game/dealer.gd): het personage achter de tafel, puur weergave
+var deck_node: Node3D          # het pak kaarten voor de dealer
 var _cam_tween: Tween
 var _turn_seat := -1
 var _t := 0.0
@@ -187,6 +197,13 @@ func build_backdrop(quality: int) -> void:
 		st.rotation.y = place[1]
 		ship.add_child(st)
 		st.set_amount([1840, 965, 2310, 1200, 655, 3075][k])
+	# lege dealerstoel achter de fichebak
+	var dplace := _seat_place(DEALER_THETA)
+	var droot := Node3D.new()
+	droot.position = dplace[0]
+	droot.rotation.y = dplace[1]
+	ship.add_child(droot)
+	DealerScript.build_chair(self, droot)
 	# een pot en een open flop
 	var pot := ChipStack.new(false)
 	pot.pile = true
@@ -284,6 +301,8 @@ func _on_appearance_changed(i: int) -> void:
 	d["actor"] = na
 	d["look_key"] = look.key()
 	old.queue_free()
+	if dealer != null:
+		dealer.rebuild(_seat_models())     # zit de dealer nu dubbel aan tafel: een ander personage als dealer
 	_refresh_guests()
 
 func _mat(col: Color, rough := 0.6, metal := 0.0) -> StandardMaterial3D:
@@ -308,7 +327,8 @@ func _cyl(radius: float, height: float) -> CylinderMesh:
 	return c
 
 func _build_table() -> void:
-	var wood := Mats.wood(Color(0.06, 0.025, 0.015), Color(0.20, 0.09, 0.045), 0, 50.0, 2.5)
+	_layout_dealer_area()
+	var wood :=Mats.wood(Color(0.06, 0.025, 0.015), Color(0.20, 0.09, 0.045), 0, 50.0, 2.5)
 	var wood_v := Mats.wood(Color(0.06, 0.025, 0.015), Color(0.20, 0.09, 0.045), 1, 45.0, 3.0)
 	wood_v.set_shader_parameter("clearcoat_amount", 0.5)
 	wood_v.set_shader_parameter("roughness_base", 0.5)
@@ -348,9 +368,9 @@ func _build_table() -> void:
 		felt.set_shader_parameter("print_tex", print_tex)
 		felt.set_shader_parameter("print_rect", Vector4(0.0, 0.15, half_w, half_d))
 		felt.set_shader_parameter("has_print", true)
-	# dealerstapel (52 kaarten van 63 x 88 mm)
+	# dealerstapel (52 kaarten van 63 x 88 mm), links voor de dealer
 	var deck := _add_mesh(MeshUtil.rounded_box(Vector3(Dims.CARD_SIZE.x - 0.001, 0.016, Dims.CARD_SIZE.y - 0.001), 0.003, 2), _mat(Color(0.86, 0.83, 0.76), 0.7), Vector3(DECK_POS.x, TOP_Y + 0.008, DECK_POS.z))
-	deck.rotation.y = 0.35
+	deck.rotation.y = PI - 0.25
 	deck.name = "Deck"
 	var top_card := CardNode.new()
 	top_card.set_card(-1)
@@ -358,6 +378,57 @@ func _build_table() -> void:
 	top_card.table_shadow = false
 	top_card.position = Vector3(0, 0.0085, 0)
 	deck.add_child(top_card)
+	deck_node = deck
+	_build_tray(wood_v, brass)
+
+## Plekken bij de dealer, naar de tafelmaat: fichebak net binnen de rand, pak kaarten links en muck rechts ervan
+## (gezien vanuit de dealer), de pot daarvoor en dan het bord.
+func _layout_dealer_area() -> void:
+	var edge := -B + Dims.RAIL_R            # binnenkant van de rand aan de dealerkant
+	TRAY_POS = Vector3(0.0, TOP_Y, edge + 0.012 + TRAY_SIZE.y * 0.5)
+	DECK_POS = Vector3(0.24, TOP_Y + 0.012, edge + 0.2)
+	MUCK_POS = Vector3(-0.22, TOP_Y + 0.002, edge + 0.19)
+	POT_POS = Vector3(0.0, TOP_Y, minf(edge + 0.27, BOARD_Z - 0.17))
+
+## Fichebak van de dealer: verzonken houten bak met messing rand vlak voor de dealer, met rijen liggende fiches per
+## waarde (de bovenste helft steekt boven het vilt uit, de rest zit in de tafel).
+func _build_tray(wood: Material, brass: Material) -> void:
+	var tray := Node3D.new()
+	tray.name = "ChipTray"
+	tray.position = TRAY_POS
+	ship.add_child(tray)
+	var w := TRAY_SIZE.x
+	var d := TRAY_SIZE.y
+	var rim_h := 0.011
+	# bodem (donker vilt in de vakken) en rand
+	_add_mesh(MeshUtil.rounded_box(Vector3(w - 0.01, 0.003, d - 0.01), 0.002, 1), _mat(Color(0.02, 0.05, 0.035), 0.95), Vector3(0, 0.0015, 0), Vector3.ONE, tray)
+	for sz in [-1.0, 1.0]:
+		_add_mesh(MeshUtil.rounded_box(Vector3(w + 0.012, rim_h, 0.012), 0.004, 2), wood, Vector3(0, rim_h * 0.5, sz * (d * 0.5 + 0.003)), Vector3.ONE, tray)
+	for sx in [-1.0, 1.0]:
+		_add_mesh(MeshUtil.rounded_box(Vector3(0.012, rim_h, d + 0.012), 0.004, 2), wood, Vector3(sx * (w * 0.5 + 0.003), rim_h * 0.5, 0), Vector3.ONE, tray)
+	for sz2 in [-1.0, 1.0]:      # messing strip op de lange randen
+		_add_mesh(MeshUtil.rounded_box(Vector3(w + 0.014, 0.003, 0.006), 0.0012, 1), brass, Vector3(0, rim_h + 0.001, sz2 * (d * 0.5 + 0.003)), Vector3.ONE, tray)
+	# rijen liggende fiches (as langs de diepte), per waarde een rij, van klein naar groot
+	ChipStack._ensure()
+	var denoms := [1, 5, 25, 100, 500, 1000, 5000, 25000]
+	var cols := denoms.size()
+	var pitch := (w - 0.016) / cols
+	var count := int((d - 0.012) / ChipStack.CHIP_H)
+	for k in cols:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = ChipStack._mesh
+		var n := count - (k * 7) % 9          # niet elke rij even vol
+		mm.instance_count = n
+		var x := -w * 0.5 + 0.008 + pitch * (k + 0.5)
+		for j in n:
+			var b := Basis(Vector3.RIGHT, PI * 0.5) * Basis(Vector3.UP, randf() * TAU)
+			mm.set_instance_transform(j, Transform3D(b, Vector3(x, 0.003, -d * 0.5 + 0.006 + ChipStack.CHIP_H * (j + 0.5))))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = ChipStack._mats[denoms[k]]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		tray.add_child(mi)
 
 func _seat_pos(f: float, theta: float, y := TOP_Y) -> Vector3:
 	return Vector3(A * f * sin(theta), y, B * f * cos(theta))
@@ -457,7 +528,44 @@ func _build_seats() -> void:
 	dealer_button.position = seats[0]["button_pos"] + Vector3(0, 0.004, 0)
 	dealer_button.visible = false
 	ship.add_child(dealer_button)
+	# de dealer: midden op de lange zijde tegenover stoel 0, met een personage dat niet aan tafel zit
+	var dplace := _seat_place(DEALER_THETA)
+	dealer = DealerScript.new()
+	add_child(dealer)
+	dealer.setup(self, dplace[0], dplace[1], _seat_models())
+	_place_side_tables()
 	_build_guests()
+
+## Bijzettafeltjes (yacht_dressing.add_seat_side, rechts van elke stoel) tussen de stoelen en iets naar achteren, zodat
+## ze ook bij dicht op elkaar zittende spelers niet tegen de buurstoel staan. Het tafeltje van de speler naast de
+## dealer (rechts van hem ligt de dealer) gaat schuin achter zijn eigen stoel: geen drankje naast de dealer.
+func _place_side_tables() -> void:
+	var n := seats.size()
+	if n < 3:
+		return
+	for i in n:
+		var root: Node3D = seats[i]["root"]
+		var side := root.get_node_or_null("SeatSide") as Node3D
+		if side == null:
+			continue
+		var th: float = seats[i]["theta"]
+		var j := (i + 1) % n
+		var th_j: float = seats[j]["theta"] + (TAU if j == 0 else 0.0)
+		if th < DEALER_THETA and th_j > DEALER_THETA:
+			side.position = Vector3(0.42, 0.0, 0.44)
+			continue
+		var pa: Vector3 = root.position
+		var pb: Vector3 = seats[j]["root"].position
+		var mid := (pa + pb) * 0.5
+		mid += Vector3(mid.x, 0.0, mid.z).normalized() * 0.2
+		side.position = root.transform.affine_inverse() * Vector3(mid.x, 0.0, mid.z)
+
+## Modellen (Rocketbox-index) die nu aan tafel zitten.
+func _seat_models() -> Dictionary:
+	var used := {}
+	for i in seats.size():
+		used[int(ctrl.seat_appearance(i).model)] = true
+	return used
 
 # ------------------------------------------------------------------ sfeer: gasten in de lounge
 
@@ -486,6 +594,8 @@ func _refresh_guests() -> void:
 	var used := {}
 	for i in seats.size():
 		used[int(ctrl.seat_appearance(i).model)] = true
+	if dealer != null:
+		used[dealer.model] = true
 	for g in guests:
 		if g["model"] >= 0 and not used.has(g["model"]):
 			used[g["model"]] = true
@@ -517,6 +627,8 @@ func _refresh_guests() -> void:
 		g["model"] = pick
 
 func _guest_clash(k: int) -> bool:
+	if dealer != null and dealer.model == guests[k]["model"]:
+		return true
 	for i in seats.size():
 		if int(ctrl.seat_appearance(i).model) == guests[k]["model"]:
 			return true
@@ -602,6 +714,8 @@ func _process(delta: float) -> void:
 	_t += delta
 	if director != null:
 		director.tick(delta)
+	if dealer != null:
+		dealer.tick(delta)
 	_update_holds()
 	if not _looking:
 		_look_target = _look_target.lerp(Vector2.ZERO, 1.0 - exp(-1.3 * delta))
@@ -693,16 +807,21 @@ func _make_card(c: int) -> Node3D:
 	n.set_card(c)
 	n.position = DECK_POS + Vector3(0, 0.03, 0)
 	n.rotation = Vector3(0, randf_range(-0.5, 0.5), PI)
+	n.visible = false            # pas zichtbaar als de dealer hem van het pak neemt (_fly)
 	ship.add_child(n)
 	return n
 
 func _is_human_cards(i: int) -> bool:
 	return i == 0
 
-## Kaart met vaart en een zachte boog van de dealer naar `dest`; draait onderweg een beetje.
+## Kaart met vaart en een zachte boog van de dealer naar `dest`; draait onderweg een beetje. Vertrekt uit de hand
+## van de dealer (of van het pak als de dealer geen gebaren maakt).
 func _fly(t: Tween, card: Node3D, dest: Vector3, yaw: float, dur := 0.36, height := 0.06, sound := "card_deal") -> void:
 	var y0: float = card.rotation.y
 	t.tween_callback(func():
+		if dealer != null:
+			card.position = dealer.card_origin()
+		card.visible = not card.has_meta("mucked")
 		card.set_meta("from", card.position)
 		if sound != "":
 			Audio.play_at(ship, card.position, sound, -9.0))
@@ -721,7 +840,11 @@ func _on_hand_started(hand) -> void:
 	dealer_button.visible = true
 	var tw := _tween()
 	tw.tween_property(dealer_button, "position", seats[hand.button]["button_pos"] + Vector3(0, 0.004, 0), 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	var delay := 0.1
+	# met dealergebaren: eerst het pak oppakken, dan elke kaart met een eigen polsbeweging (iets trager dan zonder)
+	var by_hand: bool = dealer != null and dealer.gestures_on()
+	var delay := 0.32 if by_hand else 0.1
+	var step := 0.16 if by_hand else 0.11
+	var aims: Array = []
 	for r in 2:
 		for k in n:
 			var i: int = (hand.button + 1 + k) % n
@@ -747,7 +870,10 @@ func _on_hand_started(hand) -> void:
 				t.parallel().tween_property(card, "rotation:y", -side * 0.07, 0.36)
 				t.parallel().tween_property(card, "scale", Vector3.ONE * HUMAN_SCALE, 0.36)
 				card.set_meta("lifted", true)
-			delay += 0.11
+			aims.append([dest, delay])
+			delay += step
+	if dealer != null:
+		dealer.deal(aims)
 	for i in n:
 		_refresh_seat(i)
 	# na het delen: de personages weten waar hun kaarten liggen (een hand erop leggen, zie AvatarActor.set_cards)
@@ -909,6 +1035,7 @@ func _drop_bet_motion(d: Dictionary) -> void:
 
 func _on_swept() -> void:
 	var any := false
+	var moves: Array = []          # [stapel, stoel]: na het reiken van de dealer naar de pot schuiven
 	for i in seats.size():
 		seats[i]["action"] = "" if not seats[i]["action"].begins_with(tr("all-in")) else seats[i]["action"]
 		var bs = seats[i]["bet"]
@@ -925,15 +1052,31 @@ func _on_swept() -> void:
 		if bs.amount > 0:
 			any = true
 			bs.mute_label()      # het bedrag gaat naar de pot (HUD): label weg zodra de fiches gaan schuiven
+			moves.append([bs, i])
+	var slide := func():
+		for mv in moves:
+			var bs2 = mv[0]
+			var si: int = mv[1]
+			if not is_instance_valid(bs2) or bs2.amount == 0:
+				continue
 			var t := _tween()
-			t.tween_property(bs, "position", POT_POS, 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+			t.tween_property(bs2, "position", POT_POS, 0.42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 			t.tween_callback(func():
-				bs.set_amount(0)
-				bs.position = seats[i]["bet_pos"]
+				bs2.set_amount(0)
+				bs2.position = seats[si]["bet_pos"]
 				pot_stack.set_amount(ctrl.disp_pot))
-	if any:
-		Audio.play_at(ship, POT_POS, "chip_slide", -7.0)
-	if ctrl.disp_pot > 0 and pot_stack.amount == 0:
+		if not moves.is_empty():
+			Audio.play_at(ship, POT_POS, "chip_slide", -7.0)
+	if any and dealer != null:
+		# de dealer reikt naar de inzetten en haalt ze met beide handen naar de pot
+		var pts: Array = []
+		for mv in moves:
+			pts.append(mv[0].position)
+		dealer.sweep(pts)
+		dealer.when("sweep_pull", slide, 0.7)
+	else:
+		slide.call()
+	if moves.is_empty() and ctrl.disp_pot > 0 and pot_stack.amount == 0:
 		pot_stack.set_amount(ctrl.disp_pot)
 	for i in seats.size():
 		_refresh_seat(i)
@@ -941,9 +1084,20 @@ func _on_swept() -> void:
 func _on_board(_phase: int, cards: Array) -> void:
 	if director != null:
 		director.on_board(_phase, cards)
-	var delay := 0.0
+	# met dealergebaren: eerst een kaart branden (dicht naar de muck), dan de bordkaarten één voor één uit de hand
+	var by_hand: bool = dealer != null and dealer.gestures_on()
+	var delay := 0.5 if by_hand else 0.0
+	var dests: Array = []
+	if by_hand:
+		var burn := _make_card(-1)
+		burn.set_meta("burn", true)
+		board_cards.append(burn)       # ruimt _clear_hand mee op (card = -1 telt niet mee in _board_ints)
+		var bt := _tween_on(burn)
+		bt.tween_interval(0.22)
+		_fly(bt, burn, MUCK_POS + Vector3(randf_range(-0.012, 0.012), 0.0007 * _muck_n, 0.0), randf_range(-0.5, 0.5), 0.22, 0.02, "card_slide")
+		_muck_n += 1
 	for c in cards:
-		var idx := board_cards.size()
+		var idx := _board_count()
 		var card := _make_card(c)
 		board_cards.append(card)
 		card.scale = Vector3.ONE * BOARD_SCALE
@@ -955,7 +1109,18 @@ func _on_board(_phase: int, cards: Array) -> void:
 		t.tween_property(card, "rotation:z", 0.0, 0.28).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		t.parallel().tween_property(card, "position:y", TOP_Y + 0.03, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		t.tween_property(card, "position:y", TOP_Y + 0.002, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-		delay += 0.18
+		dests.append([dest, delay])
+		delay += 0.24 if by_hand else 0.18
+	if by_hand:
+		dealer.board(dests)
+
+## Aantal open bordkaarten (zonder de gebrande kaarten).
+func _board_count() -> int:
+	var n := 0
+	for c in board_cards:
+		if not c.has_meta("burn"):
+			n += 1
+	return n
 
 func _on_turn_started(seat: int, is_human: bool, _secs: float) -> void:
 	if is_human and cinema.active:
@@ -1062,6 +1227,19 @@ func _on_hand_finished(result: Dictionary) -> void:
 	pot_stack.set_amount(0)
 	# pot naar de winnaar(s): even wachten zodat de winnende kaarten gezien worden, dan in een boog
 	var wait := 0.55 if showdown else 0.1
+	# de dealer legt zijn handen achter de pot en schuift hem naar de (grootste) winnaar; de fiches gaan dan mee
+	var push_lag := 0.0
+	if dealer != null and dealer.gestures_on() and not winners.is_empty():
+		push_lag = 0.28
+		var top: int = winners[0]
+		for i in winners:
+			if payouts[i] > payouts[top]:
+				top = i
+		var to_w: Vector3 = seats[top]["bet_pos"]
+		get_tree().create_timer(wait / maxf(spd(), 0.1)).timeout.connect(func():
+			if is_instance_valid(dealer):
+				dealer.push(to_w))
+	wait += push_lag
 	for i in winners:
 		var share := ChipStack.new(false)
 		share.pile = true
@@ -1095,7 +1273,9 @@ func _on_hand_finished(result: Dictionary) -> void:
 	# dealer schudt alvast voor de volgende hand
 	get_tree().create_timer((wait + 1.6) / maxf(spd(), 0.1)).timeout.connect(func():
 		if is_inside_tree():
-			Audio.play_at(ship, DECK_POS, "shuffle", -9.0))
+			Audio.play_at(ship, DECK_POS, "shuffle", -9.0)
+			if dealer != null:
+				dealer.shuffle())
 	var best := 0
 	for i in payouts.size():
 		if payouts[i] > payouts[best]:
@@ -1224,10 +1404,35 @@ func fov_for_aspect() -> float:
 	var t_max := tan(deg_to_rad(CAM_MAX_HFOV) * 0.5)
 	return rad_to_deg(2.0 * atan(minf(t, t_max / aspect)))
 
-## Hoeken (theta, zie _seat_pos) van `n` stoelen, op gelijke afstand langs de omtrek op stoelafstand van de rand
-## (niet op gelijke hoeken: dan vallen er op een ovale tafel gaten midden op de lange zijden). Stoel 0 (de speler)
-## zit midden op de lange zijde aan de kant van de camera.
+## Hoeken (theta, zie _seat_pos) van `n` stoelen, gemeten als boog langs de omtrek op stoelafstand van de rand (niet
+## op gelijke hoeken: dan vallen er op een ovale tafel gaten midden op de lange zijden). Stoel 0 (de speler) zit midden
+## op de lange zijde aan de kant van de camera, de dealer recht tegenover hem (DEALER_THETA). De andere spelers gaan
+## met de klok mee over de twee helften tussen stoel 0 en de dealer: elke helft in gelijke bogen, waarbij de dealer
+## als één plek telt. Bij een even aantal spelers zit er aan één kant één speler meer (daar iets dichter op elkaar).
 func seat_thetas(n: int) -> Array:
+	var cum := _seat_arc()
+	var steps := cum.size() - 1
+	var half: float = cum[steps] * 0.5
+	var others := maxi(n, 1) - 1
+	var k_r := (others + 1) / 2          # helft met oplopende theta (stoel 1, 2, ...)
+	var k_l := others - k_r
+	var arcs: Array = [0.0]
+	for j in range(1, k_r + 1):
+		arcs.append(half * j / (k_r + 1))
+	for j in range(1, k_l + 1):
+		arcs.append(half + half * j / (k_l + 1))
+	var out: Array = []
+	var k2 := 0
+	for sv in arcs:
+		var s: float = sv
+		while k2 < steps and cum[k2 + 1] < s:
+			k2 += 1
+		var f := 0.0 if k2 >= steps else (s - cum[k2]) / maxf(cum[k2 + 1] - cum[k2], 1e-6)
+		out.append(TAU * (k2 + f) / steps)
+	return out
+
+## Opgetelde booglengte langs de stoelellips (afstand SEAT_RIM buiten de middellijn van de rand) voor theta 0..TAU.
+func _seat_arc() -> PackedFloat32Array:
 	var steps := 720
 	var a := A + SEAT_RIM
 	var b := B + SEAT_RIM
@@ -1238,28 +1443,24 @@ func seat_thetas(n: int) -> Array:
 		var p := Vector2(a * sin(th), b * cos(th))
 		cum.append(cum[k - 1] + p.distance_to(prev))
 		prev = p
-	var total: float = cum[steps]
-	var out: Array = []
-	var k2 := 0
-	for i in maxi(n, 1):
-		var s := total * i / maxi(n, 1)
-		while k2 < steps and cum[k2 + 1] < s:
-			k2 += 1
-		var f := 0.0 if k2 >= steps else (s - cum[k2]) / maxf(cum[k2 + 1] - cum[k2], 1e-6)
-		out.append(TAU * (k2 + f) / steps)
-	return out
+	return cum
 
 # ------------------------------------------------------------------ muck
 
-const MUCK_POS := Vector3(0.17, TOP_Y + 0.002, -0.33)   # stapeltje weggegooide kaarten bij de dealer, naast de pot
 var _muck_n := 0
 
-## Gefolde kaarten: dicht, met een korte schuifbeweging over het vilt naar de muck bij de dealer; daar blijven ze als
-## een rommelig stapeltje liggen tot de volgende hand (dan ruimt _clear_hand ze op).
+## Gefolde kaarten: dicht, met een korte schuifbeweging over het vilt naar de muck rechts voor de dealer (MUCK_POS);
+## daar blijven ze als een rommelig stapeltje liggen tot de volgende hand (dan ruimt _clear_hand ze op). De dealer
+## legt ze daarna even recht.
 func _muck(cards: Array) -> void:
+	var moved := false
 	for c in cards:
-		if not is_instance_valid(c) or not c.visible:
+		if is_instance_valid(c) and not c.visible:
+			c.set_meta("mucked", true)      # nog niet gedeeld (snel gefold tijdens het delen): blijft onzichtbaar
 			continue
+		if not is_instance_valid(c):
+			continue
+		moved = true
 		var k := _muck_n
 		_muck_n += 1
 		var dest := MUCK_POS + Vector3(randf_range(-0.018, 0.018), 0.0007 * k, randf_range(-0.014, 0.014))
@@ -1285,3 +1486,7 @@ func _muck(cards: Array) -> void:
 			p.y += sin(w * PI) * 0.004
 			c.position = p
 			c.rotation.y = lerp_angle(y0, y1, e), 0.0, 1.0, 0.45)
+	if moved and dealer != null:
+		get_tree().create_timer(0.6 / maxf(spd(), 0.1)).timeout.connect(func():
+			if is_instance_valid(dealer):
+				dealer.muck())

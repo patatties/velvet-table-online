@@ -190,6 +190,17 @@ func set_style(tempo: float, lean_back: float) -> void:
 	_tempo_target = tempo
 	_lean_target = clampf(lean_back, 0.0, 1.0)
 
+## Alleen deze zit-idles en friemel-clips nog kiezen (bv. de dealer: rustig en professioneel). Lege lijst = niets.
+func restrict(bases: Array, fidgets: Array) -> void:
+	_bases = _bases.filter(func(b): return bases.has(b))
+	_fidgets = _fidgets.filter(func(f): return fidgets.has(f))
+	if not _bases.is_empty() and not _bases.has(_base):
+		var nb := _pick(_bases, "")
+		_use(_base, -1)
+		_base = nb
+		_use(_base, 1)
+		tree.set("parameters/base/transition_request", _base)
+
 ## Start een friemel-clip (of een willekeurige als `which` leeg is). Geeft false als er al een loopt.
 func play_fidget(which := "") -> bool:
 	if _fid != "" or _fidgets.is_empty():
