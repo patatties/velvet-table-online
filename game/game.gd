@@ -7,6 +7,8 @@ const Hud = preload("res://game/hud.gd")
 const Session = preload("res://game/session.gd")
 const Settings = preload("res://game/settings.gd")
 const GameLog = preload("res://game/game_log.gd")
+const NetTableController = preload("res://game/net_table_controller.gd")
+const NetSession = preload("res://net/net_session.gd")
 
 var ctrl
 var view
@@ -14,25 +16,11 @@ var hud
 var _shot_done := false
 
 func _ready() -> void:
-	ctrl = TableController.new()
-	ctrl.name = "TableController"
-	var bl := Session.blinds()
-	ctrl.small_blind = bl.x
-	ctrl.big_blind = bl.y
-	ctrl.num_bots = Session.num_bots
-	ctrl.start_stack = Session.start_stack
-	ctrl.rng_seed = Session.rng_seed
-	var tempo := Settings.tempo_factor() if Session.autoplay == 0 else 1.0
-	ctrl.think_min = 0.7 * tempo
-	ctrl.think_max = 1.8 * tempo
-	if Session.autoplay > 0:
-		ctrl.human_controlled = false
-		ctrl.max_hands = Session.autoplay
-		ctrl.hand_pause = 1.2
-	if Session.fast:
-		ctrl.speed = 25.0
-	if Session.speed_override > 0.0:
-		ctrl.speed = Session.speed_override
+	var net = NetSession.current
+	if net != null and net.client != null and net.client.started:
+		_make_net_controller(net)
+	else:
+		_make_local_controller()
 	if Session.fps_report:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		Engine.max_fps = 0
@@ -64,10 +52,46 @@ func _ready() -> void:
 			view.rig.transform = view.debug_pose
 	if Session.max_time > 0.0:
 		get_tree().create_timer(Session.max_time).timeout.connect(_on_max_time)
-	GameLog.info("tafel gestart: bots=%d stack=%d blinds=%d/%d autoplay=%d" % [Session.num_bots, Session.start_stack, bl.x, bl.y, Session.autoplay])
+	GameLog.info("tafel gestart: %s bots=%d stack=%d blinds=%d/%d autoplay=%d" % ["LAN" if ctrl.get("is_network") == true else "lokaal", Session.num_bots, Session.start_stack, ctrl.small_blind, ctrl.big_blind, Session.autoplay])
 	ctrl.start()
 
+func _make_local_controller() -> void:
+	ctrl = TableController.new()
+	ctrl.name = "TableController"
+	var bl := Session.blinds()
+	ctrl.small_blind = bl.x
+	ctrl.big_blind = bl.y
+	ctrl.num_bots = Session.num_bots
+	ctrl.start_stack = Session.start_stack
+	ctrl.rng_seed = Session.rng_seed
+	var tempo := Settings.tempo_factor() if Session.autoplay == 0 else 1.0
+	ctrl.think_min = 0.7 * tempo
+	ctrl.think_max = 1.8 * tempo
+	if Session.autoplay > 0:
+		ctrl.human_controlled = false
+		ctrl.max_hands = Session.autoplay
+		ctrl.hand_pause = 1.2
+	if Session.fast:
+		ctrl.speed = 25.0
+	if Session.speed_override > 0.0:
+		ctrl.speed = Session.speed_override
+
+## LAN-tafel: dezelfde HUD en TableView, maar de host bepaalt wat er gebeurt (zie net/).
+func _make_net_controller(net) -> void:
+	ctrl = NetTableController.new()
+	ctrl.name = "NetTableController"
+	ctrl.client = net.client
+	if Session.autoplay > 0:
+		ctrl.human_controlled = false
+		ctrl.max_hands = Session.autoplay
+	if Session.fast:
+		ctrl.speed = 25.0
+	if Session.speed_override > 0.0:
+		ctrl.speed = Session.speed_override
+
 func _to_menu() -> void:
+	if NetSession.current != null:
+		NetSession.current.shutdown()
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
 func _on_max_time() -> void:
@@ -76,8 +100,18 @@ func _on_max_time() -> void:
 
 func _on_session_finished(summary: Dictionary) -> void:
 	if Session.autoplay > 0:
+		var ok: bool = summary.get("ok", false)
+		var net = NetSession.current
+		if net != null and net.host != null:
+			# host: ook het chipbehoud van de host-autoritatieve tafel telt mee
+			summary["host"] = net.host.summary
+			ok = ok and net.host.summary.get("ok", false)
+			summary["ok"] = ok
 		GameLog.info("AUTOPLAY SAMENVATTING: %s" % JSON.stringify(summary))
-		get_tree().quit(0 if summary.get("ok", false) else 2)
+		if net != null:
+			net.shutdown()
+			await get_tree().create_timer(0.8).timeout
+		get_tree().quit(0 if ok else 2)
 
 func _maybe_screenshot(_seat: int, _is_human: bool, _secs: float) -> void:
 	if _shot_done or ctrl.hand == null or ctrl.hand.board.size() < 3 or ctrl.disp_pot + 0 < 0:

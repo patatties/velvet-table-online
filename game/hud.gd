@@ -43,6 +43,8 @@ func setup(controller) -> void:
 	_build_log()
 	_build_actions()
 	_build_end_panel()
+	if ctrl.get("is_network") == true:
+		_build_chat()
 	ctrl.hand_started.connect(_on_hand_started)
 	ctrl.action_taken.connect(func(_s, _e): _update_pot())
 	ctrl.bets_swept.connect(_update_pot)
@@ -196,6 +198,7 @@ func _build_end_panel() -> void:
 	v.add_child(end_label)
 	var b1 := Button.new()
 	b1.text = "Nieuwe sessie"
+	b1.visible = ctrl.get("is_network") != true      # netwerk: alleen de host start een nieuwe tafel
 	b1.pressed.connect(func(): restart_requested.emit())
 	v.add_child(b1)
 	var b2 := Button.new()
@@ -326,6 +329,7 @@ func _on_session_finished(summary: Dictionary) -> void:
 	match summary.get("reason", ""):
 		"winnaar": end_label.text = "Je hebt alle fiches gewonnen!"
 		"uitgeschakeld": end_label.text = "Je bent uitgeschakeld"
+		"gesloten": end_label.text = summary.get("message", "De tafel is gestopt.")
 		_: end_label.text = "Sessie afgelopen"
 	end_panel.visible = true
 
@@ -349,3 +353,22 @@ func set_cinematic(on: bool) -> void:
 		_skip_hint.visible = false
 	root.visible = not on
 	_skip_hint.visible = on
+
+# ------------------------------------------------------------------ chat (alleen netwerk)
+
+var chat_input: LineEdit
+
+func _build_chat() -> void:
+	chat_input = LineEdit.new()
+	chat_input.placeholder_text = "Chat (Enter om te versturen)"
+	chat_input.max_length = 160
+	chat_input.custom_minimum_size = Vector2(330, 30)
+	chat_input.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	chat_input.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	chat_input.position = Vector2(16, -234)
+	chat_input.add_theme_font_size_override("font_size", 14)
+	chat_input.text_submitted.connect(func(t):
+		ctrl.send_chat(t)
+		chat_input.text = ""
+		chat_input.release_focus())
+	root.add_child(chat_input)

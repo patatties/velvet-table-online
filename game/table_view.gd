@@ -365,7 +365,7 @@ func _refresh_seat(i: int) -> void:
 	var out_of_game: bool = stack == 0 and d["cards"].is_empty()
 	d["label"].modulate = Color(0.5, 0.48, 0.45) if (out_of_game or d["folded"]) else (Color(1.0, 0.82, 0.35) if i == _turn_seat else Color(0.95, 0.9, 0.78))
 	d["avatar"].visible = (i != 0 or overview) and not out_of_game
-	d["label"].visible = i != 0 or overview
+	d["label"].visible = (i != 0 or overview) and ctrl.seat_name(i) != ""      # lege netwerkstoel: geen label
 	d["root"].visible = i != 0 or overview
 
 # ------------------------------------------------------------------ signalen
@@ -497,7 +497,12 @@ func _on_showdown(hands: Dictionary) -> void:
 	if ctrl.pot_display_total() >= ctrl.big_blind * 6:
 		cinema.request_showdown()
 	for i in hands:
-		for c in seats[i]["cards"]:
+		var cards: Array = seats[i]["cards"]
+		for k in cards.size():
+			var c = cards[k]
+			# netwerk: kaarten van anderen zijn tot de showdown onbekend (-1); nu pas het echte gezicht
+			if c.card < 0 and k < hands[i].size():
+				c.set_card(hands[i][k])
 			var t := _tween()
 			t.tween_property(c, "rotation:z", 0.0, 0.4)
 
