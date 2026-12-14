@@ -55,7 +55,7 @@ func _ready() -> void:
 	if Session.screen == "lineup":
 		get_tree().change_scene_to_file.call_deferred("res://scenes/avatar_lineup.tscn")
 		return
-	if Session.autoplay > 0 and Session.net_mode == "":
+	if (Session.autoplay > 0 or Session.hud_demo) and Session.net_mode == "":
 		get_tree().change_scene_to_file.call_deferred("res://scenes/table.tscn")
 		return
 	theme = UiTheme.make()
@@ -87,7 +87,7 @@ func _ready() -> void:
 		return
 	if Session.net_mode != "":
 		_start_cmdline_net.call_deferred()
-	if Session.screenshot_path != "" and Session.autoplay == 0:
+	if Session.screenshot_path != "" and Session.autoplay == 0 and not Session.hud_demo:
 		_menu_screenshot.call_deferred()
 
 ## Achtergrond: het jachtdek bij zonsondergang met een trage filmische camera (3D), met daaroverheen een
@@ -309,6 +309,7 @@ func _build_settings() -> void:
 	_check(v2, tr("Fast animations"), Settings.fast_anim, func(on): Settings.fast_anim = on)
 	_check(v2, tr("Camera reacts to all-in"), Settings.camera_shake, func(on): Settings.camera_shake = on)
 	_check(v2, tr("Own cards in the HUD"), Settings.card_preview, func(on): Settings.card_preview = on)
+	_option(v2, tr("HUD width"), [tr("16:9 (centred)"), tr("21:9"), tr("Full screen")], Settings.hud_width, func(i): Settings.hud_width = i)
 	v2.add_child(UiTheme.label(tr("Updates"), 18, UiTheme.GOLD_DIM))
 	_check(v2, tr("Defer updates"), Settings.defer_updates, func(on): Settings.defer_updates = on)
 	var hint := UiTheme.label(tr("Turning off ship sway and camera breathing helps against motion sickness."), 14, UiTheme.GOLD_DIM)

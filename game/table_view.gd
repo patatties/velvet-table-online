@@ -81,6 +81,7 @@ var _shake := 0.0
 var _shake_t := 0.0
 var _win_cards: Array = []
 var hand_texts := {}            # stoel -> Nederlandse handnaam bij de showdown
+var lift_human_cards := true    # eigen kaarten in 3D optillen naar de camera; uit als de HUD ze groot toont (hud.gd)
 
 func spd() -> float:
 	return (ctrl.speed if ctrl != null else 1.0) / Settings.anim_factor()
@@ -722,7 +723,7 @@ func _on_hand_started(hand) -> void:
 			var t := _tween_on(card)
 			t.tween_interval(delay)
 			_fly(t, card, dest, d["yaw"] + (0.06 if r == 0 else -0.06))
-			if _is_human_cards(i):
+			if _is_human_cards(i) and lift_human_cards:
 				# eigen kaarten: optillen naar de speler en omdraaien, groter en goed leesbaar
 				var side := -1.0 if r == 0 else 1.0
 				var lift := SEAT_CAM_POS + HUMAN_LIFT + Vector3(side * 0.033, 0.003 * r, 0.0)

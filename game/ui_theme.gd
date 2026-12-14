@@ -2,6 +2,15 @@ extends RefCounted
 ## Huisstijl: donker, goud-accent. Koppen in Cormorant Garamond, interface in Jost (beide OFL, assets/fonts).
 
 const Mats = preload("materials.gd")
+const Settings = preload("settings.gd")
+
+const HUD_RATIOS := [16.0 / 9.0, 21.0 / 9.0, 100.0]
+
+## Veilig vlak voor de HUD: gecentreerd, op ultrawide niet breder dan 16:9 (of 21:9 / alles, instelling hud_width).
+static func safe_rect(vp: Vector2) -> Rect2:
+	var ratio: float = HUD_RATIOS[clampi(Settings.hud_width, 0, HUD_RATIOS.size() - 1)]
+	var w := minf(vp.x, vp.y * ratio)
+	return Rect2(Vector2((vp.x - w) * 0.5, 0.0), Vector2(w, vp.y))
 
 const GOLD := Color(0.86, 0.68, 0.30)
 const GOLD_DIM := Color(0.55, 0.43, 0.2)

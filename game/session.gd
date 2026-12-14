@@ -53,6 +53,8 @@ static var gesture_demo := ""     # testmodus: gebaar met fiches bij het screens
 static var no_guests := false     # geen gasten in de lounge (sfeer) bouwen
 static var angle_deg := 0.0
 static var mood_demo := -1
+static var hud_demo := false      # --hud-demo: tafel met menselijke stoel (geen autoplay), preflop vanzelf "Call any"
+static var shot_turn := ""        # --shot-turn human|other: screenshot alleen als de mens / een ander aan de beurt is
 
 static func parse_args(args: PackedStringArray) -> void:
 	var i := 0
@@ -103,6 +105,8 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--no-guests": no_guests = true
 			"--angle": angle_deg = float(_str_arg(args, i)); i += 1
 			"--mood": mood_demo = _int_arg(args, i); i += 1
+			"--hud-demo": hud_demo = true
+			"--shot-turn": shot_turn = _str_arg(args, i); i += 1
 			"--res":
 				var parts := (args[i + 1] if i + 1 < args.size() else "").split("x")
 				if parts.size() == 2:

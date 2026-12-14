@@ -34,3 +34,7 @@ renderer/rendering_method="forward_plus"
 
 locale/fallback="en"
 locale/test="en"
+
+[gui]
+
+timers/tooltip_delay_sec=0.85

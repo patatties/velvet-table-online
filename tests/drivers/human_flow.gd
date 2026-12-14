@@ -10,6 +10,9 @@ var _ctrl
 var _hud
 var _hands_target := 8
 var _done := false
+var _pre_set := 0
+var _pre_fired := 0
+var _bot_turns := 0
 
 func _initialize() -> void:
 	Session.fast = true
@@ -33,6 +36,17 @@ func _initialize() -> void:
 
 func _on_turn(_seat: int, is_human: bool, _secs: float) -> void:
 	if not is_human:
+		# af en toe een voor-actie kiezen via de echte knoppen terwijl een bot aan de beurt is
+		_bot_turns += 1
+		if _bot_turns % 3 == 0 and _hud.pre_panel.visible and _hud.pre.mode == 0:
+			var modes: Array = _hud.pre_buttons.keys()
+			var b: Button = _hud.pre_buttons[modes[(_bot_turns / 3) % modes.size()]]
+			if b.visible:
+				b.pressed.emit()
+				_pre_set += 1
+		return
+	if _hud.pre.mode != 0 and not _hud.pre.decide(_hud._lg).is_empty():
+		_pre_fired += 1      # de HUD verstuurt de voor-actie zelf (normale actie via submit_human)
 		return
 	await process_frame
 	_n += 1
@@ -50,5 +64,6 @@ func _on_turn(_seat: int, is_human: bool, _secs: float) -> void:
 func _on_finished(summary: Dictionary) -> void:
 	_done = true
 	var ok: bool = summary["ok"] and summary["hands"] >= 1
-	print("HUMANFLOW %s beurten=%d samenvatting=%s" % ["OK" if ok else "FOUT", _n, JSON.stringify(summary)])
+	ok = ok and _pre_fired > 0
+	print("HUMANFLOW %s beurten=%d voor-acties gekozen=%d uitgevoerd=%d samenvatting=%s" % ["OK" if ok else "FOUT", _n, _pre_set, _pre_fired, JSON.stringify(summary)])
 	quit(0 if ok else 2)

@@ -1,0 +1,110 @@
+extends RefCounted
+## Teksten en opmaak voor de HUD: knopteksten ("Raise to 1,234"), het actielog (kleur per soort regel,
+## kaartsymbolen in kleur). Los van de HUD zodat het te testen is.
+
+const ChipStack = preload("chip_stack.gd")
+const LogText = preload("log_text.gd")
+
+const SUIT_SYMBOLS := {"c": "♣", "d": "♦", "h": "♥", "s": "♠"}
+const RED_SUIT := "e8656b"
+const BLACK_SUIT := "dfe3ea"
+const KIND_COLORS := {
+	"fold": "8f8a84", "check": "efe8d6", "call": "efe8d6", "blind": "b7ab92",
+	"bet": "e7c06a", "raise": "e7c06a", "allin": "ffd27a", "win": "8fd694", "show": "efe8d6",
+	"board": "efe8d6", "header": "8c7444", "info": "b7ab92", "chat": "c9d6e8",
+}
+
+static func _t(s: String) -> String:
+	return TranslationServer.translate(s)
+
+## Raise-knop: [bijschrift, bedrag]. kind "bet" = er staat nog niets in deze ronde.
+static func raise_parts(kind: String, to: int, max_to: int) -> Array:
+	if to >= max_to:
+		return [String(TranslationServer.translate("All-in")), ChipStack.format_amount(max_to)]
+	if kind == "bet":
+		return [String(TranslationServer.translate("Bet")), ChipStack.format_amount(to)]
+	return [String(TranslationServer.translate("Raise to")), ChipStack.format_amount(to)]
+
+static func raise_text(kind: String, to: int, max_to: int) -> String:
+	var p := raise_parts(kind, to, max_to)
+	return "%s %s" % p
+
+## Call-knop: [bijschrift, bedrag]; bedrag leeg bij checken.
+static func call_parts(lg: Dictionary) -> Array:
+	if lg.get("can_check", false):
+		return [String(TranslationServer.translate("Check")), ""]
+	return [String(TranslationServer.translate("Call")), ChipStack.format_amount(lg.get("call_amount", 0))]
+
+# ------------------------------------------------------------------ actielog
+
+static var _patterns: Array = []
+static var _patterns_locale := ""
+
+## Soort regel: fold, check, call, bet, raise, allin, blind, show, win, board, header, info, chat.
+static func classify(text: String) -> String:
+	if text.begins_with("---"):
+		return "header"
+	if text.begins_with("! "):
+		return "info"
+	for street in ["Flop", "Turn", "River", "Board"]:
+		if text.begins_with(_t(street) + ": "):
+			return "board"
+	_ensure_patterns()
+	for p in _patterns:
+		if (p[1] as RegEx).search(text) != null:
+			return p[0]
+	return "chat" if text.contains(": ") else "info"
+
+static func _ensure_patterns() -> void:
+	var loc := TranslationServer.get_locale()
+	if not _patterns.is_empty() and _patterns_locale == loc:
+		return
+	_patterns_locale = loc
+	_patterns = []
+	for k in LogText.templates():
+		var re := RegEx.create_from_string("^" + _to_regex(_t(k[1])) + "$")
+		if re != null and re.is_valid():
+			_patterns.append([k[0], re])
+
+static func _to_regex(tpl: String) -> String:
+	var out := ""
+	var i := 0
+	while i < tpl.length():
+		var ch := tpl[i]
+		if ch == "%" and i + 1 < tpl.length() and (tpl[i + 1] == "s" or tpl[i + 1] == "d"):
+			out += "(.*?)" if tpl[i + 1] == "s" else "(\\d+)"
+			i += 2
+			continue
+		if "\\^$.|?*+()[]{}".contains(ch):
+			out += "\\"
+		out += ch
+		i += 1
+	return out
+
+## Kaarten als "Ah" of "Td" worden "A♥" / "10♦" met de kleur van de soort (BBCode).
+static func card_symbols(text: String) -> String:
+	var re := RegEx.create_from_string("\\b([2-9TJQKA])([cdhs])\\b")
+	var out := ""
+	var last := 0
+	for m in re.search_all(text):
+		out += text.substr(last, m.get_start() - last)
+		var r := m.get_string(1)
+		var s := m.get_string(2)
+		var col := RED_SUIT if (s == "h" or s == "d") else BLACK_SUIT
+		out += "[color=#%s]%s%s[/color]" % [col, "10" if r == "T" else r, SUIT_SYMBOLS[s]]
+		last = m.get_end()
+	return out + text.substr(last)
+
+## Eén logregel als BBCode: kleur per soort; kaartsymbolen bij bord, showdown en winst.
+static func log_bbcode(text: String, kind := "") -> String:
+	if kind == "":
+		kind = classify(text)
+	var safe := text.replace("[", "[lb]")
+	if kind in ["board", "show", "win"]:
+		safe = card_symbols(safe)
+	var col: String = KIND_COLORS.get(kind, "efe8d6")
+	if kind == "header":
+		return "[font_size=11][color=#%s]%s[/color][/font_size]" % [col, safe.trim_prefix("--- ").trim_suffix(" ---").to_upper()]
+	if kind == "win":
+		return "[b][color=#%s]%s[/color][/b]" % [col, safe]
+	return "[color=#%s]%s[/color]" % [col, safe]
