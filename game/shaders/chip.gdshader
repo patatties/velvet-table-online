@@ -26,7 +26,7 @@ void fragment() {
 	float rough = 0.5;     // klei is mat: te glad en het bovenvlak spiegelt de lucht (leek een gat)
 	if (abs(ln.y) > 0.8) {
 		// bovenvlak
-		float spot = step(0.22, seg) * step(seg, 0.78) * smoothstep(0.80, 0.83, r);
+		float spot = step(0.30, seg) * step(seg, 0.70) * smoothstep(0.80, 0.83, r);
 		float ring = smoothstep(0.012, 0.0, abs(r - 0.72));
 		float disc = smoothstep(0.64, 0.62, r);
 		float disc_ring = smoothstep(0.012, 0.0, abs(r - 0.54));
@@ -42,7 +42,8 @@ void fragment() {
 		}
 	} else {
 		// zijkant en afschuining: strepen in de lengte
-		float stripe = step(0.2, seg) * step(seg, 0.8);
+		// randinlegstukjes (edge spots): ~40% van de rand, de kleur van de waarde blijft overheersen
+		float stripe = step(0.30, seg) * step(seg, 0.70);
 		col = mix(base_color * 0.9, stripe_color, stripe);
 	}
 	ALBEDO = col;

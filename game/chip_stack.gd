@@ -33,10 +33,13 @@ func _init(p_label := true) -> void:
 	_label = Label3D.new()
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_label.no_depth_test = true
-	_label.pixel_size = 0.0011
+	# inzetbedrag: altijd even groot op het scherm (fixed_size), vet met een donkere rand, leesbaar vanuit elke camera
+	_label.fixed_size = true
+	_label.pixel_size = 0.00075
 	_label.font = Mats.serif_bold()
-	_label.font_size = 56
-	_label.outline_size = 14
+	_label.font_size = 44
+	_label.outline_size = 16
+	_label.outline_modulate = Color(0.06, 0.03, 0.02, 0.92)
 	_label.modulate = Color(1.0, 0.9, 0.62)
 	_label.position = Vector3(0, 0.1, 0)
 	_label.visible = false
@@ -101,7 +104,7 @@ func set_amount(value: int) -> void:
 	cols = cols.slice(0, MAX_COLUMNS)
 	var n := cols.size()
 	# kolommen in rijen van PER_ROW naast elkaar, volgende rij ervoor (-z = naar het midden van de tafel)
-	var per_row := mini(n, PER_ROW) if not pile else mini(n, 3)
+	var per_row := mini(n, PER_ROW)
 	var xf_by_denom := {}
 	for k in n:
 		var row := k / per_row
@@ -110,9 +113,9 @@ func set_amount(value: int) -> void:
 		var x := (col_in_row - (in_this_row - 1) / 2.0) * (CHIP_R * 2.08)
 		var z := -row * (CHIP_R * 2.06)
 		if pile:
-			# pot: losse stapels, iets rommelig door elkaar (zoals de dealer ze bij elkaar schuift)
-			x += _jit(k, 31) * CHIP_R * 0.9
-			z += _jit(k, 47) * CHIP_R * 0.9 + (n / per_row) * CHIP_R
+			# pot: nette kolommen per waarde, net niet in het gelid (zoals de dealer ze bij elkaar schuift)
+			x += _jit(k, 31) * CHIP_R * 0.25
+			z += _jit(k, 47) * CHIP_R * 0.25 + (n / per_row) * CHIP_R
 		var denom: int = cols[k][0]
 		var height: int = cols[k][1]
 		_height = maxf(_height, CHIP_H * height)
@@ -136,28 +139,64 @@ func set_amount(value: int) -> void:
 		_holder.add_child(mmi)
 	_update_label()
 
-## Aantallen per denominatie zoals een echte stapel eruitziet: zoveel mogelijk fiches van een kleine waarde
-## (kolommen van 20, maximaal MAX_COLUMNS kolommen), in plaats van zo weinig mogelijk fiches (breakdown()).
+## Aantallen per denominatie zoals een echte stapel eruitziet. Begint bij zo weinig mogelijk fiches (breakdown()) en wisselt
+## dan steeds een fiche van de grootste waarde om in kleinere (zoals een speler kleingeld heeft), tot het aantal fiches
+## past bij het bedrag: het aantal groeit zichtbaar mee (logaritmisch: 35 ~ 19 fiches, 1.000 ~ 34, 20.000 ~ 47) en de
+## stapel bestaat uit een paar kleuren. Hoogstens MAX_COLUMNS kolommen van MAX_COLUMN.
 static func display_breakdown(value: int) -> Array:
 	if value <= 0:
 		return []
-	var asc: Array = DENOMS.duplicate()
-	asc.reverse()
-	for top in asc:
-		var out: Array = []
-		var rest := value
-		var cols := 0
+	var counts := {}
+	for pair in breakdown(value):
+		counts[pair[0]] = pair[1]
+	var target := clampi(int(round(4.0 + 10.0 * log(float(value)) / log(10.0))), 1, MAX_COLUMN * MAX_COLUMNS)
+	for _guard in 400:
+		var total := 0
+		for d in counts:
+			total += counts[d]
+		var big := -1
 		for d in DENOMS:
-			if d > top:
-				continue
-			var n: int = rest / d
-			if n > 0:
-				out.append([d, n])
-				rest -= n * d
-				cols += ceili(n / float(MAX_COLUMN))
-		if cols <= MAX_COLUMNS:
-			return out
-	return breakdown(value)
+			if d > DENOMS[-1] and counts.get(d, 0) > 0:
+				big = d
+				break
+		if big < 0:
+			break
+		var change := breakdown_below(big)
+		var add := 0
+		for pair in change:
+			add += pair[1]
+		if total - 1 + add > target:
+			break
+		var trial := counts.duplicate()
+		trial[big] -= 1
+		if trial[big] == 0:
+			trial.erase(big)
+		for pair in change:
+			trial[pair[0]] = trial.get(pair[0], 0) + pair[1]
+		var cols := 0
+		for d in trial:
+			cols += ceili(trial[d] / float(MAX_COLUMN))
+		if cols > MAX_COLUMNS:
+			break
+		counts = trial
+	var out: Array = []
+	for d in DENOMS:
+		if counts.get(d, 0) > 0:
+			out.append([d, counts[d]])
+	return out
+
+## Wisselgeld voor één fiche van waarde `d` in de eerstvolgende kleinere waarden (bv. 25 -> 5 x 5, 1000 -> 2 x 500).
+static func breakdown_below(d: int) -> Array:
+	var out: Array = []
+	var rest := d
+	for e in DENOMS:
+		if e >= d:
+			continue
+		var n: int = rest / e
+		if n > 0:
+			out.append([e, n])
+			rest -= n * e
+	return out
 
 func _jit(a: int, b: int) -> float:
 	return fposmod(sin(a * 12.9898 + b * 78.233) * 43758.5453, 1.0) - 0.5
