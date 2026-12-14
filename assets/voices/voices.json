@@ -208,110 +208,110 @@
   "win_big_0",
   "win_big_1"
  ],
- "sample_rate": 22050,
- "source": "Piper TTS, model en-us-libritts-high (LibriTTS, CC BY 4.0)",
+ "sample_rate": 44100,
+ "source": "ElevenLabs (eleven_v4), eigen ontworpen stemmen (Voice Design); zie tools/voices/cast.json",
  "voices": {
   "dealer": {
    "dealer": true,
+   "elevenlabs_voice": "5PAtW9YVgM7D7SFShqWc",
    "gender": "d",
-   "label": "Dealer",
-   "speaker": 60
+   "label": "Dealer"
   },
   "f1": {
    "dealer": false,
+   "elevenlabs_voice": "leS2GJoLDrVALDxRIxWp",
    "gender": "f",
-   "label": "Low and husky",
-   "speaker": 507
+   "label": "Low and husky"
   },
   "f2": {
    "dealer": false,
+   "elevenlabs_voice": "QhaBjqNszPkNAV2QIW9A",
    "gender": "f",
-   "label": "Clear",
-   "speaker": 192
+   "label": "Clear"
   },
   "f3": {
    "dealer": false,
+   "elevenlabs_voice": "qz6zksoXqGm8ubhLBXne",
    "gender": "f",
-   "label": "Calm alto",
-   "speaker": 240
+   "label": "Calm alto"
   },
   "f4": {
    "dealer": false,
+   "elevenlabs_voice": "1wJa2v4O41vFcs1ng6QB",
    "gender": "f",
-   "label": "Lively",
-   "speaker": 564
+   "label": "Lively"
   },
   "f5": {
    "dealer": false,
+   "elevenlabs_voice": "Lesolpiz4ct8I4Y4sns0",
    "gender": "f",
-   "label": "Bright",
-   "speaker": 267
+   "label": "Bright"
   },
   "f6": {
    "dealer": false,
+   "elevenlabs_voice": "wZ2V6eqO8Z6CPWfzOdKB",
    "gender": "f",
-   "label": "Soft",
-   "speaker": 39
+   "label": "Soft"
   },
   "f7": {
    "dealer": false,
+   "elevenlabs_voice": "355nvBw6AvnAALfqZmzC",
    "gender": "f",
-   "label": "Warm",
-   "speaker": 33
+   "label": "Warm"
   },
   "f8": {
    "dealer": false,
+   "elevenlabs_voice": "XSJbWRpRS3CV2GucBtV1",
    "gender": "f",
-   "label": "Light",
-   "speaker": 129
+   "label": "Light"
   },
   "m1": {
    "dealer": false,
+   "elevenlabs_voice": "azfREmT4GLmEfO6oFWph",
    "gender": "m",
-   "label": "Smooth baritone",
-   "speaker": 531
+   "label": "Smooth baritone"
   },
   "m2": {
    "dealer": false,
+   "elevenlabs_voice": "He5iAvOgUmmFpIl5rl9X",
    "gender": "m",
-   "label": "Deep",
-   "speaker": 27
+   "label": "Deep"
   },
   "m3": {
    "dealer": false,
+   "elevenlabs_voice": "Epowt0j5YjUONu7WrgWJ",
    "gender": "m",
-   "label": "Light",
-   "speaker": 222
+   "label": "Light"
   },
   "m4": {
    "dealer": false,
+   "elevenlabs_voice": "EZbEIqtycnq9thaECBq4",
    "gender": "m",
-   "label": "Bright",
-   "speaker": 504
+   "label": "Bright"
   },
   "m5": {
    "dealer": false,
+   "elevenlabs_voice": "7NqDjy6VCHzlG50DUXNR",
    "gender": "m",
-   "label": "Warm",
-   "speaker": 405
+   "label": "Warm"
   },
   "m6": {
    "dealer": false,
+   "elevenlabs_voice": "hUavRntVYhX0970QDqQl",
    "gender": "m",
-   "label": "Low and measured",
-   "speaker": 288
+   "label": "Low and measured"
   },
   "m7": {
    "dealer": false,
+   "elevenlabs_voice": "ZnT23sF6fru0qVtPMqGk",
    "gender": "m",
-   "label": "Easy-going",
-   "speaker": 183
+   "label": "Easy-going"
   },
   "m8": {
    "dealer": false,
+   "elevenlabs_voice": "t4VrPBMXHUv5rQ8DU0UD",
    "gender": "m",
-   "label": "Crisp tenor",
-   "speaker": 102
+   "label": "Crisp tenor"
   }
  }
 }
