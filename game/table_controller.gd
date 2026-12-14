@@ -1,0 +1,322 @@
+extends Node
+## Stuurt PokerTable/PokerHand aan: bots met denkpauze, wachten op de mens, en signalen voor de presentatie.
+## Alle tijden lopen via timers (niet per frame). `speed` versnelt pauzes (tests/autoplay).
+## De presentatie leest de "disp_*"-toestand: die loopt per actie gelijk met wat het scherm toont,
+## ook als het model (hand) al verder is.
+
+const PokerTable = preload("res://core/poker_table.gd")
+const Bot = preload("res://core/bot.gd")
+const CryptoRng = preload("res://core/crypto_rng.gd")
+const Evaluator = preload("res://core/hand_evaluator.gd")
+const Card = preload("res://core/card.gd")
+const GameLog = preload("game_log.gd")
+
+const BOT_NAMES := ["Marlène", "Victor", "Isa", "Bruno", "Dolores", "Casper"]
+
+signal hand_started(hand)
+signal action_taken(seat: int, entry: Dictionary)     # blinds, fold/check/call/bet/raise/allin
+signal bets_swept                                      # inzetten gaan naar de pot
+signal board_dealt(phase: int, cards: Array)
+signal turn_started(seat: int, is_human: bool, seconds: float)
+signal turn_ended(seat: int)
+signal showdown(hands: Dictionary)                     # stoel -> kaarten
+signal hand_finished(result: Dictionary)
+signal session_finished(summary: Dictionary)
+signal log_line(text: String)
+signal invalid_action(message: String)
+signal human_decided(choice: Dictionary)
+
+var table
+var hand
+var bots := {}                 # stoel -> Bot
+var human_seat := 0            # de stoel van de speler (altijd stoel 0)
+var human_controlled := true   # false bij autoplay: de menselijke stoel wordt door een bot gespeeld
+var num_bots := 3
+var start_stack := 1000
+var small_blind := 5
+var big_blind := 10
+var think_min := 0.7
+var think_max := 1.8
+var hand_pause := 3.0
+var turn_time := 30.0
+var speed := 1.0
+var max_hands := 0             # 0 = tot er een winnaar is
+var rng_seed := -1
+var hold := false              # presentatie (screenshot) kan de flow even vasthouden
+
+var hands_played := 0
+var expected_total := 0
+var chip_violations := 0
+var disp_stack: Array = []
+var disp_bet: Array = []
+var disp_pot := 0
+var finished := false
+var summary: Dictionary = {}
+
+var _log_idx := 0
+var _awaiting_human := false
+var _turn_token := 0
+var _ui_rng := RandomNumberGenerator.new()
+
+func setup() -> void:
+	var rng
+	if rng_seed >= 0:
+		rng = RandomNumberGenerator.new()
+		rng.seed = rng_seed
+		_ui_rng.seed = rng_seed + 1
+	else:
+		rng = CryptoRng.new()
+		_ui_rng.randomize()
+	table = PokerTable.new(rng, small_blind, big_blind)
+	table.add_seat("Jij", start_stack)
+	var names := BOT_NAMES.duplicate()
+	names.shuffle()
+	for i in num_bots:
+		var s: int = table.add_seat(names[i], start_stack)
+		bots[s] = Bot.new(i % 3, _bot_rng(i))
+	if not human_controlled:
+		bots[0] = Bot.new(0, _bot_rng(99))
+	expected_total = table.total_chips()
+	disp_stack = []
+	disp_bet = []
+	for s in table.seats:
+		disp_stack.append(s.stack)
+		disp_bet.append(0)
+
+func _bot_rng(i: int):
+	if rng_seed >= 0:
+		var r := RandomNumberGenerator.new()
+		r.seed = rng_seed * 31 + i
+		return r
+	var r2 := RandomNumberGenerator.new()
+	r2.randomize()
+	return r2
+
+func start() -> void:
+	_run()
+
+func seat_name(i: int) -> String:
+	return table.seats[i].name
+
+func is_human(i: int) -> bool:
+	return human_controlled and i == human_seat
+
+func _delay(sec: float) -> void:
+	await get_tree().create_timer(sec / maxf(speed, 0.01)).timeout
+
+func _run() -> void:
+	await get_tree().process_frame
+	while is_inside_tree():
+		if max_hands > 0 and hands_played >= max_hands:
+			break
+		if table.players_with_chips() < 2:
+			break
+		if human_controlled and table.seats[human_seat].stack == 0:
+			break
+		await _play_one_hand()
+	if is_inside_tree():
+		_finish()
+
+func _finish() -> void:
+	finished = true
+	var stacks: Array = []
+	var total := 0
+	for s in table.seats:
+		stacks.append({"name": s.name, "stack": s.stack})
+		total += s.stack
+	var reason := "klaar"
+	if human_controlled and table.seats[human_seat].stack == 0:
+		reason = "uitgeschakeld"
+	elif table.players_with_chips() < 2:
+		reason = "winnaar" if table.seats[human_seat].stack > 0 else "uitgeschakeld"
+	summary = {"hands": hands_played, "total": total, "expected": expected_total,
+		"violations": chip_violations, "stacks": stacks, "reason": reason,
+		"ok": total == expected_total and chip_violations == 0}
+	var parts: PackedStringArray = []
+	for e in stacks:
+		parts.append("%s=%d" % [e["name"], e["stack"]])
+	GameLog.info("SESSIE KLAAR: handen=%d fiches=%d verwacht=%d schendingen=%d reden=%s stacks: %s" % [
+		hands_played, total, expected_total, chip_violations, reason, ", ".join(parts)])
+	session_finished.emit(summary)
+
+# ------------------------------------------------------------------ een hand
+
+func _play_one_hand() -> void:
+	hand = table.begin_hand()
+	if hand == null:
+		hands_played = max_hands if max_hands > 0 else hands_played + 1
+		return
+	hands_played += 1
+	_log_idx = 0
+	for i in table.seats.size():
+		disp_stack[i] = hand.start_stacks[i]
+		disp_bet[i] = 0
+	disp_pot = 0
+	log_line.emit("--- Hand %d, knop: %s ---" % [hands_played, seat_name(hand.button)])
+	GameLog.info("hand %d: knop=%s stacks=%s" % [hands_played, seat_name(hand.button), str(hand.start_stacks)])
+	hand_started.emit(hand)
+	await _delay(0.9)
+	await _flush_log()
+	var guard := 0
+	while not hand.is_over():
+		guard += 1
+		if guard > 500:
+			GameLog.error("hand loopt vast")
+			break
+		var i: int = hand.current
+		var choice: Dictionary
+		if is_human(i):
+			choice = await _human_turn(i)
+		else:
+			turn_started.emit(i, false, 0.0)
+			await _delay(_ui_rng.randf_range(think_min, think_max))
+			while hold:
+				await get_tree().process_frame
+			choice = bots[i].decide(hand, i)
+			if not _legal(i, choice):
+				choice = {"action": "check" if hand.legal_actions(i)["can_check"] else "fold"}
+		turn_ended.emit(i)
+		if not hand.act(i, choice.get("action", "fold"), choice.get("amount", 0)):
+			GameLog.warn("ongeldige actie van %s: %s (%s)" % [seat_name(i), str(choice), hand.last_error])
+			if not hand.act(i, "check"):
+				hand.act(i, "fold")
+		await _flush_log()
+	await _finish_hand()
+
+func _flush_log() -> void:
+	while _log_idx < hand.action_log.size():
+		var e: Dictionary = hand.action_log[_log_idx]
+		_log_idx += 1
+		match e["t"]:
+			"post_sb", "post_bb", "fold", "check", "call", "bet", "raise", "allin":
+				_apply_entry(e)
+				action_taken.emit(e["seat"], e)
+				log_line.emit(_describe(e))
+				await _delay(0.45)
+			"street":
+				_sweep()
+				await _delay(0.5)
+				board_dealt.emit(e["phase"], e["cards"])
+				log_line.emit("%s: %s" % [_street_name(e["phase"]), _board_text(e["phase"])])
+				await _delay(1.0 if e["cards"].size() == 3 else 0.8)
+
+func _board_text(phase: int) -> String:
+	var n := 3 if phase == 2 else (4 if phase == 3 else 5)
+	return Card.list_to_str(hand.board.slice(0, n))
+
+func _street_name(phase: int) -> String:
+	match phase:
+		2: return "Flop"
+		3: return "Turn"
+		4: return "River"
+	return "Bord"
+
+func _apply_entry(e: Dictionary) -> void:
+	if e.has("amount") and e["t"] != "result":
+		var s: int = e["seat"]
+		disp_stack[s] -= e["amount"]
+		disp_bet[s] += e["amount"]
+
+func _sweep() -> void:
+	var any := false
+	for i in disp_bet.size():
+		if disp_bet[i] > 0:
+			disp_pot += disp_bet[i]
+			disp_bet[i] = 0
+			any = true
+	if any:
+		bets_swept.emit()
+
+func _describe(e: Dictionary) -> String:
+	var n := seat_name(e["seat"])
+	match e["t"]:
+		"post_sb": return "%s zet small blind %d" % [n, e["amount"]]
+		"post_bb": return "%s zet big blind %d" % [n, e["amount"]]
+		"fold": return "%s past (fold)" % n
+		"check": return "%s checkt" % n
+		"call": return "%s callt %d" % [n, e["amount"]]
+		"bet": return "%s bet %d" % [n, e["to"]]
+		"raise": return "%s raise naar %d" % [n, e["to"]]
+		"allin": return "%s gaat all-in (%d)" % [n, e["amount"]]
+	return ""
+
+func pot_display_total() -> int:
+	var t := disp_pot
+	for b in disp_bet:
+		t += b
+	return t
+
+func _finish_hand() -> void:
+	_sweep()
+	await _delay(0.5)
+	var res: Dictionary = hand.result
+	if res.get("showdown", false):
+		var hands := {}
+		for i in table.seats.size():
+			if table.seats[i].active():
+				hands[i] = table.seats[i].hole.duplicate()
+		showdown.emit(hands)
+		for i in hands:
+			log_line.emit("%s toont %s (%s)" % [seat_name(i), Card.list_to_str(hands[i]), res["descriptions"].get(i, "")])
+		await _delay(1.6)
+	var payouts: Array = res["payouts"]
+	for i in payouts.size():
+		if payouts[i] > 0:
+			var how := ""
+			if res.get("showdown", false):
+				how = " met %s" % res["descriptions"].get(i, "")
+			log_line.emit("%s wint %d%s" % [seat_name(i), payouts[i], how])
+	for i in payouts.size():
+		disp_stack[i] += payouts[i]
+	disp_pot = 0
+	hand_finished.emit(res)
+	if table.total_chips() != expected_total:
+		chip_violations += 1
+		GameLog.error("fiches kloppen niet: %d, verwacht %d" % [table.total_chips(), expected_total])
+	GameLog.info("hand %d klaar: payouts=%s stacks=%s" % [hands_played, str(payouts), str(_stacks())])
+	await _delay(hand_pause)
+
+func _stacks() -> Array:
+	var out: Array = []
+	for s in table.seats:
+		out.append(s.stack)
+	return out
+
+# ------------------------------------------------------------------ de mens
+
+func _human_turn(i: int) -> Dictionary:
+	_awaiting_human = true
+	_turn_token += 1
+	var token := _turn_token
+	turn_started.emit(i, true, turn_time)
+	var timer := get_tree().create_timer(turn_time)
+	timer.timeout.connect(func():
+		if _awaiting_human and token == _turn_token:
+			var can_check: bool = hand.legal_actions(i)["can_check"]
+			log_line.emit("Tijd om: automatisch %s" % ("check" if can_check else "fold"))
+			human_decided.emit({"action": "check" if can_check else "fold"}))
+	var choice: Dictionary = await human_decided
+	_awaiting_human = false
+	return choice
+
+## Door de UI aangeroepen. Ongeldige keuzes geven invalid_action en de beurt blijft staan.
+func submit_human(choice: Dictionary) -> void:
+	if not _awaiting_human or hand == null or hand.current != human_seat:
+		return
+	if not _legal(human_seat, choice):
+		invalid_action.emit("Die actie kan nu niet")
+		return
+	human_decided.emit(choice)
+
+func _legal(i: int, choice: Dictionary) -> bool:
+	var lg: Dictionary = hand.legal_actions(i)
+	var amount: int = choice.get("amount", 0)
+	match choice.get("action", ""):
+		"fold": return true
+		"check": return lg["can_check"]
+		"call": return lg["can_call"]
+		"allin": return lg["can_raise"] or lg["can_call"]
+		"bet", "raise":
+			return lg["can_raise"] and choice["action"] == lg["kind"] \
+				and amount >= lg["min_raise_to"] and amount <= lg["max_raise_to"]
+	return false
