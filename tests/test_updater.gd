@@ -70,7 +70,7 @@ func test_platformsleutel() -> void:
 func test_versielabel() -> void:
 	assert_eq(BuildInfo.format_version("0.1.0", true, "abc1234"), "v0.1.0")
 	assert_eq(BuildInfo.format_version("0.1.0", false, "abc1234"), "v0.1.0-dev+abc1234")
-	assert_eq(BuildInfo.version(), "0.2.0", "versie komt uit project.godot")
+	assert_eq(BuildInfo.version(), "0.2.1", "versie komt uit project.godot")
 
 # ------------------------------------------------------------------ hulp voor end-to-end
 
