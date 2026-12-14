@@ -9,6 +9,7 @@ const NetClient = preload("net_client.gd")
 const Enet = preload("enet_transport.gd")
 const GameLog = preload("res://game/game_log.gd")
 const BuildInfo = preload("res://game/build_info.gd")
+const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 
 signal changed
 
@@ -68,13 +69,14 @@ static func host_table(tree: SceneTree, cfg: Dictionary) -> String:
 	s.host = h
 	var c := NetClient.new()
 	c.player_name = str(cfg.get("player_name", "Host"))
+	c.appearance = cfg.get("appearance", AvatarStore.load_current().to_wire())
 	c.autoplay = bool(cfg.get("autoplay", false))
 	s._wire_client(c)
 	c.connect_local(h)
 	return ""
 
 ## Verbind met een tafel ("ip:poort"). Geeft "" als het verbinden gestart is, anders een foutmelding.
-static func join_table(tree: SceneTree, address: String, player_name: String, autoplay := false) -> String:
+static func join_table(tree: SceneTree, address: String, player_name: String, autoplay := false, appearance := {}) -> String:
 	var s = _make(tree)
 	var addr := Protocol.parse_address(address)
 	if addr.is_empty():
@@ -83,6 +85,7 @@ static func join_table(tree: SceneTree, address: String, player_name: String, au
 	var c := NetClient.new()
 	c.player_name = player_name
 	c.autoplay = autoplay
+	c.appearance = appearance if not appearance.is_empty() else AvatarStore.load_current().to_wire()
 	s._wire_client(c)
 	var err: Error = c.connect_remote("%s:%d" % [addr[0], addr[1]], s._transport_factory())
 	if err != OK:

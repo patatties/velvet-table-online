@@ -9,6 +9,8 @@ const Protocol = preload("protocol.gd")
 const PokerTable = preload("res://core/poker_table.gd")
 const Bot = preload("res://core/bot.gd")
 const CryptoRng = preload("res://core/crypto_rng.gd")
+const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 
 signal log_line(text: String)
 signal lobby_changed
@@ -17,7 +19,9 @@ signal session_finished(summary: Dictionary)
 enum State { LOBBY, PLAYING, FINISHED, CLOSED }
 
 const LOCAL_PEER := 1
-const BOT_NAMES := ["Marlène", "Victor", "Isa", "Bruno", "Dolores", "Casper"]
+const BOT_NAMES := ["Marlène", "Victor", "Isa", "Bruno", "Dolores", "Casper", "Yara", "Kenji"]   # = namen van de personage-presets
+const EMOTE_MIN := 1.0        # seconden tussen twee emotes van dezelfde speler
+const MOOD_MIN := 1.5
 const HELLO_TIMEOUT := 5.0
 const RATE_WINDOW := 1.0
 const RATE_MAX := 30          # berichten per seconde per peer; daarboven: verbinding verbroken
@@ -93,7 +97,7 @@ func open(p_transport) -> String:
 	return ""
 
 func _empty_meta() -> Dictionary:
-	return {"kind": "empty", "name": "", "peer": 0, "token": "", "conn": false, "dc_at": 0.0, "last_seq": 0, "leaving": false}
+	return {"kind": "empty", "name": "", "peer": 0, "token": "", "conn": false, "dc_at": 0.0, "last_seq": 0, "leaving": false, "app": {}, "last_emote": -99.0, "last_mood": -99.0}
 
 ## Koppelt de speler op deze pc (NetClient) zonder netwerk.
 func attach_local(client) -> void:
@@ -155,6 +159,9 @@ func start_game() -> bool:
 		rng = CryptoRng.new()
 	table = PokerTable.new(rng, small_blind, big_blind)
 	var names := BOT_NAMES.duplicate()
+	for m in meta:
+		if m["kind"] == "human" and m["app"].has("n") and names.has(m["app"]["n"]) and names.size() > 3:
+			names.erase(m["app"]["n"])      # een mens die een preset koos: die look niet nog eens aan een bot geven
 	if rng_seed < 0:
 		names.shuffle()
 	var bots_left := mini(num_bots, max_players - human_count())
@@ -164,6 +171,7 @@ func start_game() -> bool:
 			bots_left -= 1
 			m["kind"] = "bot"
 			m["name"] = _unique_name(names[bots.size() % names.size()])
+			m["app"] = _bot_look(m["name"])
 			m["conn"] = true
 			var r := RandomNumberGenerator.new()
 			r.seed = (rng_seed * 31 + i) if rng_seed >= 0 else randi()
@@ -179,6 +187,13 @@ func start_game() -> bool:
 	_broadcast_lobby()
 	_log("spel gestart: %d spelers, blinds %d/%d, stack %d" % [table.players_with_chips(), small_blind, big_blind, start_stack])
 	return true
+
+func _bot_look(bot_name: String) -> Dictionary:
+	var p = AvatarAppearance.preset_by_name(bot_name)
+	if p == null:
+		p = AvatarAppearance.presets()[0]
+		p.name = bot_name
+	return p.to_wire()
 
 func _unique_name(want: String) -> String:
 	var name := want
@@ -278,6 +293,8 @@ func _on_message(p: int, raw: Dictionary) -> void:
 		"hello": _on_hello(p, msg)
 		"action": _on_action(p, msg)
 		"chat": _on_chat(p, msg)
+		"mood": _on_social(p, msg)
+		"emote": _on_social(p, msg)
 		"bye": _on_bye(p)
 
 func _rate_ok(p: int) -> bool:
@@ -344,6 +361,11 @@ func _on_hello(p: int, msg: Dictionary) -> void:
 			table.seats[seat].stack = start_stack
 			expected_total += start_stack
 	var mm: Dictionary = meta[seat]
+	if msg.has("app"):
+		mm["app"] = msg["app"]
+	elif mm["app"].is_empty():
+		var dp = AvatarAppearance.presets()[seat % 8]
+		mm["app"] = dp.to_wire()
 	_pending.erase(p)
 	_peer_seat[p] = seat
 	mm["peer"] = p
@@ -375,6 +397,23 @@ func _on_chat(p: int, msg: Dictionary) -> void:
 		return
 	var seat: int = _peer_seat[p]
 	_to_all({"t": "chat", "s": seat, "name": meta[seat]["name"], "text": text})
+
+## Stemming of emote van een speler: gevalideerd, per speler gelimiteerd (te snel = stilzwijgend genegeerd) en doorgestuurd.
+func _on_social(p: int, msg: Dictionary) -> void:
+	if not _peer_seat.has(p) or state != State.PLAYING:
+		return
+	var seat: int = _peer_seat[p]
+	var m: Dictionary = meta[seat]
+	if msg["t"] == "mood":
+		if not AvatarSocial.mood_ok(msg["m"]) or clock - m["last_mood"] < MOOD_MIN:
+			return
+		m["last_mood"] = clock
+		_to_all({"t": "mood", "s": seat, "m": msg["m"]})
+	else:
+		if not AvatarSocial.emote_ok(msg["e"]) or clock - m["last_emote"] < EMOTE_MIN:
+			return
+		m["last_emote"] = clock
+		_to_all({"t": "emote", "s": seat, "e": msg["e"]})
 
 func _on_action(p: int, msg: Dictionary) -> void:
 	if not _peer_seat.has(p):
@@ -583,7 +622,7 @@ func _state_for(seat: int) -> Dictionary:
 		var s = table.seats[i]
 		ps.append({"name": s.name, "kind": meta[i]["kind"], "conn": meta[i]["conn"], "stack": s.stack,
 			"bet": s.bet if active else 0, "total": s.total if active else 0, "in_hand": active and s.in_hand,
-			"folded": active and s.folded, "all_in": active and s.all_in})
+			"folded": active and s.folded, "all_in": active and s.all_in}.merged(_app_field(i)))
 	var hole: Array = []
 	if active and seat >= 0 and table.seats[seat].in_hand:
 		hole = table.seats[seat].hole.duplicate()
@@ -620,6 +659,10 @@ func _lobby_info() -> Dictionary:
 	return {"name": table_name, "game": Protocol.GAME_ID, "proto": Protocol.PROTO, "max_players": max_players,
 		"players": players, "sb": small_blind, "bb": big_blind, "ver": version, "started": state != State.LOBBY}
 
+func _app_field(i: int) -> Dictionary:
+	var a: Dictionary = meta[i]["app"]
+	return {"app": a} if not a.is_empty() else {}
+
 func lobby_msg() -> Dictionary:
 	var players: Array = []
 	for i in meta.size():
@@ -627,7 +670,7 @@ func lobby_msg() -> Dictionary:
 		if m["kind"] == "empty":
 			continue
 		var st: int = table.seats[i].stack if table != null else start_stack
-		players.append({"seat": i, "name": m["name"], "kind": m["kind"], "conn": m["conn"], "stack": st})
+		players.append({"seat": i, "name": m["name"], "kind": m["kind"], "conn": m["conn"], "stack": st}.merged(_app_field(i)))
 	return {"t": "lobby", "name": table_name, "max": max_players, "sb": small_blind, "bb": big_blind,
 		"stack": start_stack, "bots": num_bots, "started": state != State.LOBBY, "players": players}
 

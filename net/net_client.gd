@@ -8,18 +8,21 @@ extends RefCounted
 const Protocol = preload("protocol.gd")
 const TableMirror = preload("table_mirror.gd")
 const Bot = preload("res://core/bot.gd")
+const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 
 signal status_changed(status: String)        # connecting, waiting, playing, reconnecting, closed
 signal welcomed(seat: int)
 signal lobby_updated(lobby: Dictionary)
 signal game_message(msg: Dictionary)
 signal closed(reason: String)
+signal social(msg: Dictionary)          # stemming of emote van een stoel (direct, niet in de wachtrij)
 
 const GAME_TYPES := ["state", "hand", "act", "board", "turn", "show", "result", "nack", "chat", "info", "end"]
 
 var transport = null
 var host_link = null
 var player_name := "Speler"
+var appearance: Dictionary = {}      # eigen personage in wire-vorm (AvatarAppearance.to_wire()); leeg = host kiest
 var token := ""
 var seat := -1
 var address := ""
@@ -45,6 +48,8 @@ var _nack_retry := false
 var _dc_at := -1.0
 var _retry_t := 0.0
 var _transport_factory: Callable
+var _last_mood_at := -99.0
+var _last_emote_at := -99.0
 
 func _init() -> void:
 	model = TableMirror.new()
@@ -101,6 +106,8 @@ func _hello() -> void:
 	var msg := {"t": "hello", "proto": Protocol.PROTO, "game": Protocol.GAME_ID, "name": Protocol.clean_name(player_name)}
 	if token != "":
 		msg["token"] = token
+	if not appearance.is_empty():
+		msg["app"] = appearance
 	_send(msg)
 
 func _send(msg: Dictionary) -> void:
@@ -118,6 +125,19 @@ func send_action(choice: Dictionary) -> int:
 		msg["n"] = int(choice["amount"])
 	_send(msg)
 	return seq
+
+## Stemming/emote doorgeven (client-kant beperkt tot dezelfde snelheid als de host toestaat).
+func send_mood(m: int) -> void:
+	if not AvatarSocial.mood_ok(m) or clock - _last_mood_at < 1.5:
+		return
+	_last_mood_at = clock
+	_send({"t": "mood", "m": m})
+
+func send_emote(e: int) -> void:
+	if not AvatarSocial.emote_ok(e) or clock - _last_emote_at < 1.0:
+		return
+	_last_emote_at = clock
+	_send({"t": "emote", "e": e})
 
 func send_chat(text: String) -> void:
 	text = Protocol.clean_text(text, Protocol.MAX_CHAT)
@@ -199,6 +219,9 @@ func _on_message(_from: int, raw: Dictionary) -> void:
 		"lobby":
 			lobby = msg
 			lobby_updated.emit(msg)
+		"mood", "emote":
+			if started:
+				social.emit(msg)
 		_:
 			if not GAME_TYPES.has(msg["t"]):
 				return

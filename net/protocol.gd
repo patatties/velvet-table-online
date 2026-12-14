@@ -5,7 +5,10 @@ extends RefCounted
 ## tegen een schema per type: onbekende types en velden vallen weg, verkeerde types of te grote
 ## waarden maken het bericht ongeldig. Zie work\notes\net.md voor de beschrijving.
 
-const PROTO := 1
+const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
+
+const PROTO := 2
 const GAME_ID := "velvet-table"
 const DEFAULT_PORT := 47610
 const DISCOVERY_PORT := 47611
@@ -35,11 +38,15 @@ const SEAT_KINDS := ["empty", "human", "bot"]
 ## Schema-notatie per veld:
 ##   "int" | "bool" | "str:N" | "ints:N" (array van ints, max N) | "strs:N" (array van strings <= 40)
 ##   "list:N:sub" (array van max N dicts volgens SUB[sub]) | "dict:sub"
+##   "app" = personage (AvatarAppearance, wire-vorm): alleen bekende sleutels, ints in bereik, naam <= 20; een ongeldig
+##   personage laat het veld weg (het bericht blijft geldig). Moeten minstens "n" (naam) bevatten.
 ##   Een "?" vooraan betekent optioneel.
 const FROM_CLIENT := {
-	"hello": {"proto": "int", "game": "str:20", "name": "str:40", "token": "?str:64"},
+	"hello": {"proto": "int", "game": "str:20", "name": "str:40", "token": "?str:64", "app": "?app"},
 	"action": {"seq": "int", "a": "str:8", "n": "?int"},
 	"chat": {"text": "str:400"},
+	"mood": {"m": "int"},
+	"emote": {"e": "int"},
 	"bye": {},
 }
 
@@ -59,18 +66,22 @@ const FROM_HOST := {
 	"result": {"payouts": "ints:6", "stacks": "ints:6", "board": "ints:5", "showdown": "bool", "desc": "strs:6"},
 	"nack": {"seq": "int", "reason": "str:120"},
 	"chat": {"s": "int", "name": "str:40", "text": "str:400"},
+	"mood": {"s": "int", "m": "int"},
+	"emote": {"s": "int", "e": "int"},
 	"info": {"text": "str:200"},
 	"end": {"reason": "str:40", "hands": "int", "stacks": "ints:6"},
 	"closed": {"reason": "str:200"},
 }
 
 const SUB := {
-	"player": {"seat": "int", "name": "str:40", "kind": "str:8", "conn": "bool", "stack": "int"},
+	"player": {"seat": "int", "name": "str:40", "kind": "str:8", "conn": "bool", "stack": "int", "app": "?app"},
 	"pseat": {"name": "str:40", "kind": "str:8", "conn": "bool", "stack": "int", "bet": "int", "total": "int",
-		"in_hand": "bool", "folded": "bool", "all_in": "bool"},
+		"in_hand": "bool", "folded": "bool", "all_in": "bool", "app": "?app"},
 	"shown": {"s": "int", "c": "ints:2", "d": "str:40"},
 	"legal": {"to_call": "int", "call_amount": "int", "can_check": "bool", "can_call": "bool", "can_raise": "bool",
 		"kind": "str:6", "min_raise_to": "int", "max_raise_to": "int"},
+	"app": {"n": "?str:20", "fr": "?int", "bd": "?int", "sk": "?int", "hs": "?int", "hc": "?int", "fh": "?int", "of": "?int",
+		"oc": "?int", "ac": "?int", "ey": "?int", "fs": "?int"},
 	"beacon": {"game": "str:20", "proto": "int", "name": "str:40", "players": "int", "max": "int", "sb": "int",
 		"bb": "int", "ver": "str:40", "port": "int", "started": "bool"},
 }
@@ -127,6 +138,15 @@ static func _check(d: Dictionary, schema: Dictionary) -> Dictionary:
 		var optional := spec.begins_with("?")
 		if optional:
 			spec = spec.substr(1)
+		if spec == "app":
+			# personage: lenient (ongeldig -> veld weglaten), daarna gladgestreken door AvatarAppearance
+			if d.has(key) and typeof(d[key]) == TYPE_DICTIONARY:
+				var ac := _check_loose(d[key], SUB["app"])
+				if not ac.is_empty():
+					var clean := AvatarAppearance.sanitize_wire(ac)
+					if not clean.is_empty():
+						out[key] = clean
+			continue
 		if not d.has(key):
 			if optional:
 				continue
@@ -138,6 +158,21 @@ static func _check(d: Dictionary, schema: Dictionary) -> Dictionary:
 		out[key] = v
 	if out.is_empty() and not schema.is_empty():
 		return {}
+	return out
+
+## Zoals _check, maar alle velden zijn optioneel en een fout veld wordt genegeerd (geen fout voor het hele object).
+static func _check_loose(d: Dictionary, schema: Dictionary) -> Dictionary:
+	var out := {}
+	for key in schema:
+		if not d.has(key):
+			continue
+		var spec: String = schema[key]
+		if spec.begins_with("?"):
+			spec = spec.substr(1)
+		var ok := [true]
+		var v = _value(d[key], spec, ok)
+		if ok[0]:
+			out[key] = v
 	return out
 
 static func _value(v, spec: String, ok: Array):

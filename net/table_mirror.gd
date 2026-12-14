@@ -27,6 +27,7 @@ var kinds: Array = []
 var conn: Array = []
 var desyncs := 0           # afwijkingen t.o.v. de stacks/het bord die de host meestuurt in "result"
 var last_result := {}
+var apps: Array = []          # per weergave-index: personage in wire-vorm ({} = onbekend)
 
 ## echte stoel -> weergave-index
 func d(real: int) -> int:
@@ -43,10 +44,12 @@ func _resize(count: int) -> void:
 	seats = []
 	kinds = []
 	conn = []
+	apps = []
 	for i in n:
 		seats.append(Seat.new(i, "", 0))
 		kinds.append("empty")
 		conn.append(true)
+		apps.append({})
 
 func _rotate_from(real_list: Array) -> Array:
 	var out: Array = []
@@ -55,6 +58,20 @@ func _rotate_from(real_list: Array) -> Array:
 	for i in mini(real_list.size(), n):
 		out[d(i)] = real_list[i]
 	return out
+
+## Personages uit een lobby-bericht (echte stoelindex -> weergave-index). Geeft true als er iets veranderde.
+func apply_lobby_apps(lobby: Dictionary) -> bool:
+	var changed := false
+	if n == 0:
+		return false
+	for pl in lobby.get("players", []):
+		var real: int = pl["seat"]
+		if real < 0 or real >= n or not pl.has("app"):
+			continue
+		if apps[d(real)] != pl["app"]:
+			apps[d(real)] = pl["app"]
+			changed = true
+	return changed
 
 func apply(msg: Dictionary) -> void:
 	match msg.get("t", ""):
@@ -117,6 +134,7 @@ func _apply_state(msg: Dictionary) -> void:
 		if s.in_hand:
 			s.hole = msg["hole"].duplicate() if real == my_seat and msg["hole"].size() == 2 else [-1, -1]
 		kinds[d(real)] = ps["kind"]
+		apps[d(real)] = ps.get("app", {})
 		conn[d(real)] = ps["conn"]
 
 func _apply_hand(msg: Dictionary) -> void:
