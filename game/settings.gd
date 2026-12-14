@@ -23,7 +23,9 @@ static var sfx_volume := 0.8          # fiches, kaarten, interface
 static var amb_volume := 0.6          # zee, wind, meeuwen, kraken
 static var fast_anim := false         # snelle animaties (alles korter)
 static var camera_shake := true       # kleine camerabeweging bij all-in
-static var card_preview := false      # eigen kaarten ook klein in de HUD
+static var card_preview := true       # eigen kaarten ook groot in de HUD
+static var hud_width := 0              # HUD-vlak: 0 = 16:9 rond het midden, 1 = 21:9, 2 = hele scherm
+static var log_collapsed := false      # actielog ingeklapt
 static var tempo_index := 1   # 0 snel, 1 normaal, 2 rustig
 static var quality_index := 2          # 0 Laag, 1 Middel, 2 Hoog, 3 Ultra
 static var ship_sway := true           # schommelen van het schip (uit tegen bewegingsziekte)
@@ -49,7 +51,9 @@ static func load_settings() -> void:
 	amb_volume = clampf(float(cfg.get_value("audio", "ambience", amb_volume)), 0.0, 1.0)
 	fast_anim = bool(cfg.get_value("game", "fast_anim", fast_anim))
 	camera_shake = bool(cfg.get_value("graphics", "camera_shake", camera_shake))
-	card_preview = bool(cfg.get_value("game", "card_preview", card_preview))
+	card_preview = bool(cfg.get_value("game", "hud_cards", card_preview))
+	hud_width = clampi(int(cfg.get_value("game", "hud_width", hud_width)), 0, 2)
+	log_collapsed = bool(cfg.get_value("game", "log_collapsed", log_collapsed))
 	tempo_index = clampi(int(cfg.get_value("game", "tempo", tempo_index)), 0, 2)
 	quality_index = clampi(int(cfg.get_value("graphics", "quality", quality_index)), 0, 3)
 	ship_sway = bool(cfg.get_value("graphics", "ship_sway", ship_sway))
@@ -73,7 +77,9 @@ static func save_settings() -> void:
 	cfg.set_value("audio", "ambience", amb_volume)
 	cfg.set_value("game", "fast_anim", fast_anim)
 	cfg.set_value("graphics", "camera_shake", camera_shake)
-	cfg.set_value("game", "card_preview", card_preview)
+	cfg.set_value("game", "hud_cards", card_preview)
+	cfg.set_value("game", "hud_width", hud_width)
+	cfg.set_value("game", "log_collapsed", log_collapsed)
 	cfg.set_value("game", "tempo", tempo_index)
 	cfg.set_value("graphics", "quality", quality_index)
 	cfg.set_value("graphics", "ship_sway", ship_sway)
