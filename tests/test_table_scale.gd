@@ -66,16 +66,27 @@ func test_tafel_en_stoelen_per_aantal_spelers() -> void:
 		v.B = sz.y
 		var th: Array = v.seat_thetas(n)
 		assert_eq(th.size(), n, "%d stoelen" % n)
-		assert_true(absf(th[0]) < 0.001, "stoel 0 midden op de lange zijde")
-		# gelijke afstanden tussen buren (geen gaten): gelijke boog langs de omtrek; de koorden (rechte afstanden) verschillen hooguit 25%
+		assert_true(absf(th[0]) < 0.001, "stoel 0 (de speler) midden op de lange zijde, tegenover de dealer")
+		# rondgang: spelers en de dealer (op DEALER_THETA, tegenover stoel 0) als één rij plekken langs de omtrek
+		var ring: Array = th.duplicate()
+		ring.append(v.DEALER_THETA)
+		ring.sort()
+		var pos := func(t: float) -> Vector3:
+			return Vector3((v.A + Dims.SEAT_RIM) * sin(t), 0, (v.B + Dims.SEAT_RIM) * cos(t))
 		var dmin := 99.0
 		var dmax := 0.0
-		for i in n:
-			var pa := Vector3((v.A + Dims.SEAT_RIM) * sin(th[i]), 0, (v.B + Dims.SEAT_RIM) * cos(th[i]))
-			var pb := Vector3((v.A + Dims.SEAT_RIM) * sin(th[(i + 1) % n]), 0, (v.B + Dims.SEAT_RIM) * cos(th[(i + 1) % n]))
-			var d := pa.distance_to(pb)
+		var dealer_gap := 99.0
+		for i in ring.size():
+			var ta: float = ring[i]
+			var tb: float = ring[(i + 1) % ring.size()]
+			var d: float = pos.call(ta).distance_to(pos.call(tb))
 			dmin = minf(dmin, d)
 			dmax = maxf(dmax, d)
-		if n >= 3:
-			assert_true(dmax <= dmin * 1.25, "%d spelers: stoelen gelijk verdeeld (%.2f - %.2f m)" % [n, dmin, dmax])
+			if is_equal_approx(ta, v.DEALER_THETA) or is_equal_approx(tb, v.DEALER_THETA):
+				dealer_gap = minf(dealer_gap, d)
+		for t in th:
+			assert_true(absf(angle_difference(t, v.DEALER_THETA)) > 0.3, "%d spelers: geen stoel op de plek van de dealer" % n)
+		# geen gaten en geen gedrang: de afstanden tussen buren (dealer meegeteld) verschillen hooguit 60%
+		assert_true(dmax <= dmin * 1.6, "%d spelers: stoelen + dealer gelijk verdeeld (%.2f - %.2f m)" % [n, dmin, dmax])
+		assert_true(dealer_gap >= 0.6, "%d spelers: ruimte naast de dealer (%.2f m)" % [n, dealer_gap])
 		v.free()
