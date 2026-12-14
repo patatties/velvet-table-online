@@ -5,6 +5,7 @@ extends RefCounted
 
 const Deck = preload("deck.gd")
 const Evaluator = preload("hand_evaluator.gd")
+const HandNames = preload("hand_names.gd")
 
 enum Phase { NOT_STARTED, PREFLOP, FLOP, TURN, RIVER, DONE }
 
@@ -367,7 +368,7 @@ func _conclude(payouts: Array, pots: Array, showdown: bool, scores: Dictionary =
 	current = -1
 	var descr := {}
 	for i in scores:
-		descr[i] = Evaluator.category_name(scores[i])
+		descr[i] = HandNames.describe(seats[i].hole + board)
 	result = {"payouts": payouts, "net": net, "pots": pots, "showdown": showdown,
 		"winners": winners, "scores": scores, "descriptions": descr, "board": board.duplicate()}
 	action_log.append({"t": "result", "payouts": payouts, "showdown": showdown})

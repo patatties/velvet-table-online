@@ -34,6 +34,7 @@ func _ready() -> void:
 	hud = Hud.new()
 	hud.name = "Hud"
 	add_child(hud)
+	hud.view = view
 	hud.setup(ctrl)
 	hud.menu_requested.connect(_to_menu)
 	hud.restart_requested.connect(func(): get_tree().reload_current_scene())
@@ -43,7 +44,9 @@ func _ready() -> void:
 	hud.emote_requested.connect(ctrl.human_emote)
 	view.cinema.state_changed.connect(hud.set_cinematic)
 	ctrl.session_finished.connect(_on_session_finished)
-	if Session.screenshot_path != "" and Session.view_mode.begins_with("auto:"):
+	if Session.screenshot_path != "" and Session.view_mode == "auto:result":
+		ctrl.hand_finished.connect(_on_result_shot)
+	elif Session.screenshot_path != "" and Session.view_mode.begins_with("auto:"):
 		view.cinema.state_changed.connect(_on_cine_state)
 	elif Session.screenshot_path != "":
 		ctrl.turn_started.connect(_maybe_screenshot)
@@ -178,6 +181,22 @@ func _process(dt: float) -> void:
 		GameLog.info("FPS_REPORT kwaliteit=%d resolutie=%s 3D-schaal=%.2f gemiddeld=%.1f traagste_frame=%.1fms (%.0f fps) frames=%d" % [
 			view.yacht_quality(), str(get_window().size), get_viewport().scaling_3d_scale, n / secs, _fps_max_dt * 1000.0, 1.0 / maxf(_fps_max_dt, 0.0001), n])
 		get_tree().quit(0)
+
+## --view auto:result : screenshot kort na de eerste showdown (winnende kaarten, handnaam, winst-melding).
+func _on_result_shot(result: Dictionary) -> void:
+	if _shot_done or not result.get("showdown", false):
+		return
+	_shot_done = true
+	ctrl.hold = true
+	if view.cinema.active:
+		view.cinema.abort(true)
+	await get_tree().create_timer(1.6).timeout
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	DirAccess.make_dir_recursive_absolute(Session.screenshot_path.get_base_dir())
+	img.save_png(Session.screenshot_path)
+	GameLog.info("screenshot (resultaat) %s %dx%d" % [Session.screenshot_path, img.get_width(), img.get_height()])
+	get_tree().quit(0)
 
 ## --view auto:allin|showdown|win : screenshot midden in het eerste echte filmische shot van dat soort.
 func _on_cine_state(active: bool) -> void:

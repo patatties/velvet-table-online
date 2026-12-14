@@ -11,6 +11,8 @@ uniform float corner = 0.075;      // hoekstraal in kaartbreedtes
 uniform float aspect = 1.4;        // hoogte / breedte
 uniform float tint = 0.72;
 instance uniform vec2 cell = vec2(0.0, 0.0);
+instance uniform float glow = 0.0;     // winnende kaart: warme gloed en gouden rand
+instance uniform float dim = 0.0;      // niet-winnende kaart bij de showdown: iets donkerder
 
 float hash21(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -39,7 +41,11 @@ void fragment() {
 	}
 	float edge = smoothstep(0.0, -0.012, sdf);
 	c *= mix(0.78, 1.0, edge);
+	c *= 1.0 - dim * 0.55;
+	float rim = smoothstep(-0.07, -0.004, sdf) * glow;
+	c = mix(c, vec3(0.95, 0.75, 0.35), rim * 0.85);
 	ALBEDO = c;
+	EMISSION = (vec3(1.0, 0.82, 0.5) * 0.16 + vec3(1.0, 0.7, 0.3) * rim * 2.6) * glow;
 	ROUGHNESS = mix(0.55, 0.32, foil);
 	METALLIC = foil * 0.75;
 	SPECULAR = 0.4;

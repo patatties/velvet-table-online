@@ -16,6 +16,10 @@ const AvatarActor = preload("res://game/avatar/avatar_actor.gd")
 const AvatarBuilder = preload("res://game/avatar/rocketbox_avatar_builder.gd")
 const AvatarDirector = preload("res://game/avatar/avatar_director.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
+const Audio = preload("audio.gd")
+const Ambience = preload("ambience.gd")
+const NamePlates = preload("name_plates.gd")
+const HandNames = preload("res://core/hand_names.gd")
 
 const A := 2.55          # halve breedte van de tafel (x)
 const B := 1.40          # halve diepte (z)
@@ -52,12 +56,24 @@ var _look_target := Vector2.ZERO
 var _looking := false
 var builder
 var director
+var ambience
+var plates
+var _shake := 0.0
+var _shake_t := 0.0
+var _win_cards: Array = []
+var hand_texts := {}            # stoel -> Nederlandse handnaam bij de showdown
 
 func spd() -> float:
-	return ctrl.speed if ctrl != null else 1.0
+	return (ctrl.speed if ctrl != null else 1.0) / Settings.anim_factor()
 
 func _tween() -> Tween:
 	var t := create_tween()
+	t.set_speed_scale(spd())
+	return t
+
+## Tween die aan `node` vastzit: stopt vanzelf als het knooppunt verdwijnt (bv. kaarten bij een nieuwe hand).
+func _tween_on(node: Node) -> Tween:
+	var t := node.create_tween()
 	t.set_speed_scale(spd())
 	return t
 
@@ -85,6 +101,14 @@ func setup(controller) -> void:
 	pot_stack = ChipStack.new(true)
 	pot_stack.position = POT_POS
 	ship.add_child(pot_stack)
+	ambience = Ambience.new()
+	ambience.name = "Ambience"
+	yacht.world.add_child(ambience)
+	ambience.setup(yacht)
+	plates = NamePlates.new()
+	plates.name = "NamePlates"
+	add_child(plates)
+	plates.setup(self)
 	ctrl.hand_started.connect(_on_hand_started)
 	ctrl.action_taken.connect(_on_action)
 	ctrl.bets_swept.connect(_on_swept)
@@ -251,19 +275,6 @@ func _build_seats() -> void:
 		d["avatar"] = actor
 		d["actor"] = actor
 		d["look_key"] = look.key()
-		# naam + stack
-		var lbl := Label3D.new()
-		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		lbl.no_depth_test = true
-		lbl.font = Mats.serif_bold()
-		lbl.pixel_size = 0.0034
-		lbl.font_size = 40
-		lbl.outline_size = 8
-		lbl.outline_modulate = Color(0.02, 0.01, 0.01, 0.85)
-		lbl.modulate = Color(0.95, 0.9, 0.78)
-		lbl.position = Vector3(0, 1.75, 0)
-		root.add_child(lbl)
-		d["label"] = lbl
 		# fiches
 		var st := ChipStack.new(false)
 		st.position = d["stack_pos"]
@@ -378,6 +389,18 @@ func _process(delta: float) -> void:
 	var amp := calm * breathe * (0.35 if overview else 1.0)
 	var off := Vector3(sin(_t * 0.83) * 0.004, sin(_t * 1.21 + 0.8) * 0.005 + sin(_t * 0.37) * 0.003, sin(_t * 0.61 + 2.0) * 0.004) * amp
 	var rot := Vector3(sin(_t * 0.67 + 1.0) * 0.0013 * amp + _look.y * calm, sin(_t * 0.49) * 0.0017 * amp + _look.x * calm, sin(_t * 0.41) * 0.0009 * amp)
+	# all-in: korte, zachte schok en een kleine zoom (uit te zetten in de instellingen)
+	if _shake > 0.001:
+		_shake *= exp(-2.4 * delta)
+		_shake_t += delta
+		var s := _shake * _shake
+		off += Vector3(sin(_shake_t * 31.0) * 0.006, sin(_shake_t * 23.0 + 1.0) * 0.005, 0.0) * s
+		rot.z += sin(_shake_t * 17.0) * 0.004 * s
+		camera.fov = 58.0 - 3.0 * sin(minf(_shake_t / 1.2, 1.0) * PI) * (1.0 if _shake_t < 1.2 else 0.0)
+	else:
+		_shake = 0.0
+		_shake_t = 0.0
+		camera.fov = 58.0
 	camera.transform = Transform3D(Basis.from_euler(rot), off)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -396,20 +419,29 @@ func _unhandled_input(event: InputEvent) -> void:
 func _refresh_seat(i: int) -> void:
 	var d: Dictionary = seats[i]
 	var stack: int = ctrl.disp_stack[i]
-	var txt: String = "%s\n%s" % [ctrl.seat_name(i), ChipStack.format_amount(stack)]
-	if d["action"] != "":
-		txt += "\n" + d["action"]
-	elif stack == 0 and ctrl.hand == null:
-		txt += "\n"
-	d["label"].text = txt
 	d["stack"].set_amount(stack)
 	var out_of_game: bool = stack == 0 and d["cards"].is_empty()
-	d["label"].modulate = Color(0.5, 0.48, 0.45) if (out_of_game or d["folded"]) else (Color(1.0, 0.82, 0.35) if i == _turn_seat else Color(0.95, 0.9, 0.78))
+	var state := "normal"
+	if d.get("won", false):
+		state = "win"
+	elif out_of_game:
+		state = "out"
+	elif d["folded"]:
+		state = "folded"
+	elif i == _turn_seat:
+		state = "turn"
+	var stack_txt := ChipStack.format_amount(stack) if not (out_of_game and ctrl.hand != null) else "uit"
+	if plates != null:
+		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or overview) and ctrl.seat_name(i) != "")
 	d["avatar"].visible = (i != 0 or overview) and not out_of_game
-	d["label"].visible = (i != 0 or overview) and ctrl.seat_name(i) != ""      # lege netwerkstoel: geen label
 	d["root"].visible = i != 0 or overview
 
 # ------------------------------------------------------------------ signalen
+
+const HUMAN_LIFT_Z := 1.43       # eigen kaarten: boven de rand, naar de speler toe getild
+const HUMAN_LIFT_Y := 0.16
+const HUMAN_TILT := 0.95
+const HUMAN_SCALE := 1.32
 
 func _clear_hand() -> void:
 	for d in seats:
@@ -418,10 +450,13 @@ func _clear_hand() -> void:
 		d["cards"] = []
 		d["action"] = ""
 		d["folded"] = false
+		d["won"] = false
 		d["bet"].set_amount(0)
 	for c in board_cards:
 		c.queue_free()
 	board_cards = []
+	hand_texts = {}
+	_win_cards = []
 	pot_stack.set_amount(0)
 
 func _make_card(c: int) -> Node3D:
@@ -431,6 +466,24 @@ func _make_card(c: int) -> Node3D:
 	n.rotation = Vector3(0, randf_range(-0.5, 0.5), PI)
 	ship.add_child(n)
 	return n
+
+func _is_human_cards(i: int) -> bool:
+	return i == 0
+
+## Kaart met vaart en een zachte boog van de dealer naar `dest`; draait onderweg een beetje.
+func _fly(t: Tween, card: Node3D, dest: Vector3, yaw: float, dur := 0.36, height := 0.06, sound := "card_deal") -> void:
+	var y0: float = card.rotation.y
+	t.tween_callback(func():
+		card.set_meta("from", card.position)
+		if sound != "":
+			Audio.play_at(ship, card.position, sound, -9.0))
+	t.tween_method(func(w: float):
+		var f: Vector3 = card.get_meta("from", card.position)
+		var e := 1.0 - pow(1.0 - w, 3.0)
+		var p := f.lerp(dest, e)
+		p.y += sin(w * PI) * height
+		card.position = p
+		card.rotation.y = lerp_angle(y0, yaw, e) + sin(w * PI) * 0.35, 0.0, 1.0, dur)
 
 func _on_hand_started(hand) -> void:
 	_clear_hand()
@@ -450,18 +503,29 @@ func _on_hand_started(hand) -> void:
 			var card := _make_card(s.hole[r])
 			d["cards"].append(card)
 			var dest: Vector3 = d["card_pos"][r] + Vector3(0, 0.002 * r, 0)
-			var t := _tween()
+			var t := _tween_on(card)
 			t.tween_interval(delay)
-			t.tween_property(card, "position", dest, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			t.parallel().tween_property(card, "rotation:y", d["yaw"] + (0.06 if r == 0 else -0.06), 0.35)
-			if i == 0:
-				t.tween_interval(0.15)
-				t.tween_property(card, "rotation:z", 0.0, 0.3)
-			delay += 0.12
+			_fly(t, card, dest, d["yaw"] + (0.06 if r == 0 else -0.06))
+			if _is_human_cards(i):
+				# eigen kaarten: optillen naar de speler en omdraaien, groter en goed leesbaar
+				var side := -1.0 if r == 0 else 1.0
+				var lift := Vector3(side * 0.088, TOP_Y + HUMAN_LIFT_Y + 0.003 * r, HUMAN_LIFT_Z)
+				t.tween_interval(0.12)
+				t.tween_callback(func(): Audio.play_at(ship, lift, "card_flip", -8.0))
+				t.tween_property(card, "rotation:z", 0.0, 0.32).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+				t.parallel().tween_property(card, "position", lift, 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+				t.parallel().tween_property(card, "rotation:x", HUMAN_TILT, 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+				t.parallel().tween_property(card, "rotation:y", -side * 0.07, 0.36)
+				t.parallel().tween_property(card, "scale", Vector3.ONE * HUMAN_SCALE, 0.36)
+				card.set_meta("lifted", true)
+			delay += 0.11
 	for i in n:
 		_refresh_seat(i)
 	if director != null:
 		director.on_hand_started(hand)
+
+func _knock(seat: int) -> void:
+	Audio.play_at(ship, _seat_pos(1.0, seats[seat]["theta"], TOP_Y + 0.08), "knock", -6.0)
 
 func _on_action(seat: int, entry: Dictionary) -> void:
 	var d: Dictionary = seats[seat]
@@ -470,19 +534,29 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 		"post_bb": d["action"] = "big blind"
 		"fold": d["action"] = "fold"
 		"check": d["action"] = "check"
-		"call": d["action"] = "call %d" % entry["amount"]
-		"bet": d["action"] = "bet %d" % entry["to"]
-		"raise": d["action"] = "raise %d" % entry["to"]
+		"call": d["action"] = "call %s" % ChipStack.format_amount(entry["amount"])
+		"bet": d["action"] = "bet %s" % ChipStack.format_amount(entry["to"])
+		"raise": d["action"] = "raise %s" % ChipStack.format_amount(entry["to"])
 		"allin":
-			d["action"] = "ALL-IN"
+			d["action"] = "all-in %s" % ChipStack.format_amount(ctrl.disp_bet[seat]) if ctrl.disp_bet[seat] > 0 else "all-in"
 			cinema.request_allin(seat)
+			Audio.play("allin", -9.0, 0.0)
+			if Settings.camera_shake and not Session.no_sway and not cinema.active:
+				_shake = 1.0
 	var gesture: bool = director != null and director.gestures_on() and d["avatar"].visible
+	if entry["t"] == "check" and not gesture:
+		_knock(seat)
+		get_tree().create_timer(0.2 / maxf(spd(), 0.1)).timeout.connect(func(): _knock(seat))
 	if entry["t"] == "fold":
 		d["folded"] = true
 		var cards_away := func():
+			if not d["cards"].is_empty():
+				Audio.play_at(ship, d["cards"][0].position, "card_slide", -10.0)
 			for c in d["cards"]:
-				var t := _tween()
+				var t := _tween_on(c)
 				t.tween_property(c, "position", DECK_POS + Vector3(0, 0.03, 0), 0.4).set_trans(Tween.TRANS_QUAD)
+				t.parallel().tween_property(c, "rotation:x", 0.0, 0.3)
+				t.parallel().tween_property(c, "scale", Vector3.ONE, 0.3)
 				t.tween_callback(func(): c.visible = false)
 		_defer(seat, "fold_push", cards_away, gesture)
 	var bet: int = ctrl.disp_bet[seat]
@@ -494,6 +568,7 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 			if gesture:
 				t2.tween_interval(0.12)
 			t2.tween_property(d["bet"], "position", d["bet_pos"], 0.38 if gesture else 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			t2.tween_callback(func(): Audio.play_at(ship, d["bet_pos"], "chip_stack", -4.0))
 		_defer(seat, "chips_grab", chips_move, gesture)
 	_refresh_seat(seat)
 	if director != null:
@@ -518,28 +593,37 @@ func _on_gesture_event(seat: int, kind: String) -> void:
 		var fn: Callable = d[key]
 		d.erase(key)
 		fn.call()
-	if kind == "peek_lift" and not d["cards"].is_empty() and not d["folded"]:
+	if kind == "knock":
+		_knock(seat)
+	elif kind == "chip_fiddle":
+		Audio.play_at(ship, d["stack_pos"], "chip_click", -9.0)
+	var own_lifted: bool = not d["cards"].is_empty() and d["cards"][0].has_meta("lifted")
+	if kind == "peek_lift" and not d["cards"].is_empty() and not d["folded"] and not own_lifted:
 		var c = d["cards"][0]
 		var t := create_tween().set_parallel(true)
 		t.tween_property(c, "rotation:x", -0.5, 0.35).set_trans(Tween.TRANS_SINE)
 		t.tween_property(c, "position:y", c.position.y + 0.012, 0.35)
-	elif kind == "peek_drop" and not d["cards"].is_empty() and not d["folded"]:
+	elif kind == "peek_drop" and not d["cards"].is_empty() and not d["folded"] and not own_lifted:
 		var c2 = d["cards"][0]
 		var t3 := create_tween().set_parallel(true)
 		t3.tween_property(c2, "rotation:x", 0.0, 0.3).set_trans(Tween.TRANS_SINE)
 		t3.tween_property(c2, "position:y", TOP_Y + 0.002, 0.3)
 
 func _on_swept() -> void:
+	var any := false
 	for i in seats.size():
-		seats[i]["action"] = ""
+		seats[i]["action"] = "" if not seats[i]["action"].begins_with("all-in") else seats[i]["action"]
 		var bs = seats[i]["bet"]
 		if bs.amount > 0:
+			any = true
 			var t := _tween()
 			t.tween_property(bs, "position", POT_POS, 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 			t.tween_callback(func():
 				bs.set_amount(0)
 				bs.position = seats[i]["bet_pos"]
 				pot_stack.set_amount(ctrl.disp_pot))
+	if any:
+		Audio.play_at(ship, POT_POS, "chip_slide", -7.0)
 	if ctrl.disp_pot > 0 and pot_stack.amount == 0:
 		pot_stack.set_amount(ctrl.disp_pot)
 	for i in seats.size():
@@ -554,20 +638,30 @@ func _on_board(_phase: int, cards: Array) -> void:
 		var card := _make_card(c)
 		board_cards.append(card)
 		var dest := Vector3((idx - 2) * 0.2, TOP_Y + 0.002, BOARD_Z)
-		var t := _tween()
+		var t := _tween_on(card)
 		t.tween_interval(delay)
-		t.tween_property(card, "position", dest, 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		t.parallel().tween_property(card, "rotation:y", 0.0, 0.4)
-		t.tween_property(card, "rotation:z", 0.0, 0.3)
-		delay += 0.2
+		_fly(t, card, dest, 0.0, 0.4, 0.05)
+		t.tween_callback(func(): Audio.play_at(ship, dest, "card_flip", -9.0))
+		t.tween_property(card, "rotation:z", 0.0, 0.28).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		t.parallel().tween_property(card, "position:y", TOP_Y + 0.03, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		t.tween_property(card, "position:y", TOP_Y + 0.002, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		delay += 0.18
 
 func _on_turn_started(seat: int, is_human: bool, _secs: float) -> void:
 	if is_human and cinema.active:
 		cinema.abort(true)
 	_turn_seat = seat
 	_refresh_seat(seat)
+	if is_human and ctrl.human_controlled:
+		Audio.play("ui_turn", -13.0, 0.0)
 	if director != null:
 		director.on_turn_started(seat, is_human)
+		# bots twijfelen af en toe even en spelen met hun fiches
+		var d: Dictionary = seats[seat]
+		if not is_human and is_bot_seat(seat) and director.gestures_on() and d["avatar"].visible and randf() < 0.3:
+			get_tree().create_timer(0.2 / maxf(spd(), 0.1)).timeout.connect(func():
+				if _turn_seat == seat and is_instance_valid(d["actor"]):
+					d["actor"].gesture_fiddle(d["root"].to_local(ship.to_global(d["stack_pos"]))))
 
 func _on_turn_ended(seat: int) -> void:
 	_turn_seat = -1
@@ -575,44 +669,116 @@ func _on_turn_ended(seat: int) -> void:
 		director.on_turn_ended(seat)
 	_refresh_seat(seat)
 
+func _board_ints() -> Array:
+	var out: Array = []
+	for c in board_cards:
+		if c.card >= 0:
+			out.append(c.card)
+	return out
+
 func _on_showdown(hands: Dictionary) -> void:
 	if director != null:
 		director.on_showdown(hands)
 	if ctrl.pot_display_total() >= ctrl.big_blind * 6:
 		cinema.request_showdown()
+	var board := _board_ints()
+	var k := 0
 	for i in hands:
 		var cards: Array = seats[i]["cards"]
-		for k in cards.size():
-			var c = cards[k]
+		for j in cards.size():
+			var c = cards[j]
 			# netwerk: kaarten van anderen zijn tot de showdown onbekend (-1); nu pas het echte gezicht
-			if c.card < 0 and k < hands[i].size():
-				c.set_card(hands[i][k])
-			var t := _tween()
-			t.tween_property(c, "rotation:z", 0.0, 0.4)
+			if c.card < 0 and j < hands[i].size():
+				c.set_card(hands[i][j])
+			if c.has_meta("lifted"):
+				continue
+			var t := _tween_on(c)
+			t.tween_interval(k * 0.12)
+			t.tween_callback(func(): Audio.play_at(ship, c.position, "card_flip", -10.0))
+			t.tween_property(c, "rotation:z", 0.0, 0.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			t.parallel().tween_property(c, "position:y", TOP_Y + 0.03, 0.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			t.tween_property(c, "position:y", TOP_Y + 0.002 + 0.002 * j, 0.2)
+		k += 1
+		if board.size() >= 3:
+			hand_texts[i] = HandNames.describe(hands[i] + board)
+			seats[i]["action"] = hand_texts[i]
+		_refresh_seat(i)
+
+## Winnende vijf kaarten (van alle winnaars bij de showdown) laten oplichten; de rest iets dimmen.
+func _highlight_winners(winners: Array) -> void:
+	var board := _board_ints()
+	var win_set := {}
+	for i in winners:
+		var hole: Array = []
+		for c in seats[i]["cards"]:
+			hole.append(c.card)
+		for c in HandNames.best_five(hole + board):
+			win_set["%d:%d" % [i, c]] = true
+			win_set["b:%d" % c] = true
+	var lit: Array = []
+	for c in board_cards:
+		lit.append([c, win_set.has("b:%d" % c.card)])
+	for i in seats.size():
+		if seats[i]["folded"]:
+			continue
+		for c in seats[i]["cards"]:
+			if c.visible and c.is_open():
+				lit.append([c, win_set.has("%d:%d" % [i, c.card])])
+	for pair in lit:
+		var c = pair[0]
+		var on: bool = pair[1]
+		var t := _tween_on(c)
+		if on:
+			_win_cards.append(c)
+			t.tween_method(func(g: float): c.set_glow(g), 0.0, 1.0, 0.5).set_trans(Tween.TRANS_SINE)
+			if not c.has_meta("lifted"):
+				t.parallel().tween_property(c, "position:y", c.position.y + 0.02, 0.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+				if board_cards.has(c):
+					t.parallel().tween_property(c, "position:z", c.position.z + 0.05, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		else:
+			t.tween_method(func(g: float): c.set_dim(g), 0.0, 1.0, 0.5)
 
 func _on_hand_finished(result: Dictionary) -> void:
 	if director != null:
 		director.on_hand_finished(result)
 	var payouts: Array = result["payouts"]
-	var total := 0
-	for p in payouts:
-		total += p
-	pot_stack.set_amount(0)
+	var showdown: bool = result.get("showdown", false)
+	var winners: Array = []
 	for i in payouts.size():
-		if payouts[i] <= 0:
-			continue
-		var chips := ChipStack.new(true)
-		chips.set_amount(payouts[i])
-		chips.position = POT_POS
-		ship.add_child(chips)
-		var t := _tween()
-		t.tween_property(chips, "position", seats[i]["stack_pos"], 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
-		t.tween_callback(chips.queue_free)
-		seats[i]["action"] = "wint %d" % payouts[i]
+		if payouts[i] > 0:
+			winners.append(i)
+	if showdown:
+		_highlight_winners(winners)
+	pot_stack.set_amount(0)
+	# pot naar de winnaar(s): even wachten zodat de winnende kaarten gezien worden, dan in een boog
+	var wait := 0.55 if showdown else 0.1
+	for i in winners:
+		var share := ChipStack.new(true)
+		share.set_amount(payouts[i])
+		share.position = POT_POS
+		ship.add_child(share)
+		var from := POT_POS
+		var to: Vector3 = seats[i]["stack_pos"]
+		var t := _tween_on(share)
+		t.tween_interval(wait)
+		t.tween_callback(func(): Audio.play_at(ship, POT_POS, "chip_collect", -5.0))
+		t.tween_method(func(w: float):
+			var e := w * w * (3.0 - 2.0 * w)
+			var p := from.lerp(to, e)
+			p.y += sin(w * PI) * 0.06
+			share.position = p, 0.0, 1.0, 0.95)
+		t.tween_callback(func(): Audio.play_at(ship, to, "chip_stack", -6.0))
+		t.tween_callback(share.queue_free)
+		seats[i]["won"] = true
+		seats[i]["action"] = "wint %s" % ChipStack.format_amount(payouts[i])
 	for i in seats.size():
 		_refresh_seat(i)
-		if payouts[i] > 0:
-			seats[i]["label"].modulate = Color(1.0, 0.85, 0.3)
+	if ctrl.human_controlled and payouts.size() > ctrl.human_seat and payouts[ctrl.human_seat] > 0:
+		get_tree().create_timer(wait / maxf(spd(), 0.1)).timeout.connect(func(): Audio.play("ui_win", -11.0, 0.0))
+	# dealer schudt alvast voor de volgende hand
+	get_tree().create_timer((wait + 1.6) / maxf(spd(), 0.1)).timeout.connect(func():
+		if is_inside_tree():
+			Audio.play_at(ship, DECK_POS, "shuffle", -9.0))
 	var best := 0
 	for i in payouts.size():
 		if payouts[i] > payouts[best]:
@@ -623,7 +789,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 func _cam_flags(is_overview: bool) -> void:
 	seats[0]["root"].visible = is_overview
 	seats[0]["avatar"].visible = is_overview
-	seats[0]["label"].visible = is_overview
+	_refresh_seat(0)
 
 func yacht_quality() -> int:
 	return Graphics.current

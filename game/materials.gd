@@ -28,25 +28,57 @@ static func noise_tex(key: String, freq: float, normal: bool, size := 256, fract
 	_noises[k] = t
 	return t
 
+const HEADING_FONT := "res://assets/fonts/CormorantGaramond-VF.ttf"
+const UI_FONT := "res://assets/fonts/Jost-VF.ttf"
+
+## Lettertype met een vaste dikte uit een variabel font (OFL, zie assets/fonts). Valt terug op een systeemfont.
+static func font_weight(path: String, weight: int, fallback_names: PackedStringArray) -> Font:
+	var key := "%s@%d" % [path, weight]
+	if _cache.has(key):
+		return _cache[key]
+	_hook_cleanup()
+	var f: Font
+	if ResourceLoader.exists(path):
+		var base: FontFile = load(path)
+		var fv := FontVariation.new()
+		fv.base_font = base
+		fv.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): weight}
+		fv.opentype_features = {TextServerManager.get_primary_interface().name_to_tag("lnum"): 1}
+		f = fv
+	else:
+		var sf := SystemFont.new()
+		sf.font_names = fallback_names
+		sf.font_weight = weight
+		f = sf
+	_cache[key] = f
+	return f
+
+## Koppen: Cormorant Garamond (elegante serif).
+static func heading(weight := 600) -> Font:
+	return font_weight(HEADING_FONT, weight, PackedStringArray(["Georgia", "Palatino Linotype", "serif"]))
+
+## Interface: Jost (rustige, geometrische sans).
+static func ui(weight := 400) -> Font:
+	return font_weight(UI_FONT, weight, PackedStringArray(["Segoe UI", "Arial", "sans-serif"]))
+
 static func serif() -> Font:
-	if not _cache.has("serif"):
-		var f := SystemFont.new()
-		f.font_names = PackedStringArray(["Georgia", "Palatino Linotype", "Book Antiqua", "Cambria", "Times New Roman", "serif"])
-		f.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-		f.hinting = TextServer.HINTING_NONE
-		f.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
-		_cache["serif"] = f
-	return _cache["serif"]
+	return heading(600)
 
 static func serif_bold() -> Font:
-	if not _cache.has("serif_bold"):
-		var f := SystemFont.new()
-		f.font_names = PackedStringArray(["Georgia", "Palatino Linotype", "Book Antiqua", "Cambria", "Times New Roman", "serif"])
-		f.font_weight = 700
-		f.hinting = TextServer.HINTING_NONE
-		f.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
-		_cache["serif_bold"] = f
-	return _cache["serif_bold"]
+	return heading(700)
+
+## Gedeelde caches leegmaken als het spel stopt (anders meldt Godot "resources still in use").
+static var _hooked := false
+static func _hook_cleanup() -> void:
+	if _hooked:
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null and tree.root != null:
+		_hooked = true
+		tree.root.tree_exiting.connect(func():
+			_cache.clear()
+			_noises.clear()
+			_hooked = false, CONNECT_ONE_SHOT)
 
 static func std(col: Color, rough := 0.6, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()

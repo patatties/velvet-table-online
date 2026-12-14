@@ -48,3 +48,10 @@ func set_open(open: bool) -> void:
 
 func is_open() -> bool:
 	return absf(rotation.z) < 0.01
+
+## Showdown: winnende kaart licht op (0..1), andere kaarten worden iets donkerder.
+func set_glow(g: float) -> void:
+	_front.set_instance_shader_parameter("glow", g)
+
+func set_dim(d: float) -> void:
+	_front.set_instance_shader_parameter("dim", d)

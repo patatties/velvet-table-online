@@ -307,6 +307,8 @@ func _finish_hand() -> void:
 		GameLog.error("fiches kloppen niet: %d, verwacht %d" % [table.total_chips(), expected_total])
 	GameLog.info("hand %d klaar: payouts=%s stacks=%s" % [hands_played, str(payouts), str(_stacks())])
 	await _delay(hand_pause)
+	while hold:
+		await get_tree().process_frame
 
 func _stacks() -> Array:
 	var out: Array = []

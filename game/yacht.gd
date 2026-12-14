@@ -119,19 +119,20 @@ func _build_sky_and_env() -> void:
 	env.ambient_light_sky_contribution = 1.0
 	env.ambient_light_energy = 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.0
-	env.tonemap_white = 6.0
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.08
+	env.tonemap_white = 10.0
 	env.glow_enabled = true
-	env.glow_intensity = 0.55
-	env.glow_strength = 1.0
+	env.glow_intensity = 0.32
+	env.glow_strength = 0.9
 	env.glow_bloom = 0.0
-	env.glow_hdr_threshold = 1.3
-	env.glow_hdr_scale = 1.5
+	env.glow_hdr_threshold = 2.4
+	env.glow_hdr_scale = 1.0
+	env.glow_hdr_luminance_cap = 6.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 1.02
+	env.adjustment_contrast = 1.1
+	env.adjustment_saturation = 1.12
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_density = 0.0011
@@ -140,10 +141,10 @@ func _build_sky_and_env() -> void:
 	env.fog_light_color = Color(0.85, 0.6, 0.45)
 	env.fog_light_energy = 1.0
 	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.006
+	env.volumetric_fog_density = 0.004
 	env.volumetric_fog_albedo = Color(1.0, 0.86, 0.7)
 	env.volumetric_fog_length = 40.0
-	env.volumetric_fog_anisotropy = 0.7
+	env.volumetric_fog_anisotropy = 0.35
 	env.volumetric_fog_ambient_inject = 0.4
 	env.ssao_enabled = true
 	env.ssao_radius = 0.7
@@ -504,7 +505,7 @@ func apply_tod(t: float) -> void:
 	moon.light_energy = lerpf(0.0, 0.5, dusk)
 	moon.light_color = Color(0.55, 0.6, 0.95).lerp(Color(0.4, 0.5, 0.95), dusk)
 	env.ambient_light_energy = lerpf(1.0, 1.9, dusk)
-	env.tonemap_exposure = lerpf(1.0, 1.35, dusk)
+	env.tonemap_exposure = lerpf(1.08, 1.4, dusk)
 	var haze := Color(1.0, 0.78, 0.55).lerp(Color(0.9, 0.45, 0.30), clampf(1.0 - e / 8.0, 0.0, 1.0))
 	haze = haze.lerp(Color(0.18, 0.2, 0.38), clampf((-e) / 12.0, 0.0, 1.0))
 	env.fog_light_color = haze
@@ -517,7 +518,7 @@ func apply_tod(t: float) -> void:
 	table_spot.light_energy = lerpf(5.0, 6.5, dusk)
 
 func _set_lanterns(k: float) -> void:
-	lantern_glass.emission_energy_multiplier = 0.05 + k * 2.2
+	lantern_glass.emission_energy_multiplier = 0.05 + k * 1.1
 	lantern_glass.albedo_color.a = lerpf(0.55, 0.8, k)
 	if lantern_flame != null:
 		lantern_flame.emission_energy_multiplier = 0.1 + k * 6.0

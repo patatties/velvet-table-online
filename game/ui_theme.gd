@@ -1,11 +1,14 @@
 extends RefCounted
-## Huisstijl: donker, goud-accent. Gebruikt het standaardfont van Godot (zie work\notes\licenses.md).
+## Huisstijl: donker, goud-accent. Koppen in Cormorant Garamond, interface in Jost (beide OFL, assets/fonts).
+
+const Mats = preload("materials.gd")
 
 const GOLD := Color(0.86, 0.68, 0.30)
 const GOLD_DIM := Color(0.55, 0.43, 0.2)
+const GOLD_BRIGHT := Color(1.0, 0.86, 0.5)
 const CREAM := Color(0.95, 0.91, 0.80)
 const INK := Color(0.06, 0.045, 0.05)
-const PANEL := Color(0.075, 0.055, 0.06, 0.9)
+const PANEL := Color(0.06, 0.045, 0.05, 0.86)
 const WINE := Color(0.32, 0.06, 0.11)
 
 static func box(bg: Color, border: Color, bw := 1, radius := 6, pad := 10) -> StyleBoxFlat:
@@ -18,31 +21,55 @@ static func box(bg: Color, border: Color, bw := 1, radius := 6, pad := 10) -> St
 	s.content_margin_right = pad
 	s.content_margin_top = pad * 0.6
 	s.content_margin_bottom = pad * 0.6
+	s.anti_aliasing = true
 	return s
+
+## Paneel/knop met zachte schaduw of gloed eromheen.
+static func glow_box(bg: Color, border: Color, glow: Color, glow_size: int, bw := 1, radius := 6, pad := 10) -> StyleBoxFlat:
+	var s := box(bg, border, bw, radius, pad)
+	s.shadow_color = glow
+	s.shadow_size = glow_size
+	return s
+
+static func heading_font(weight := 600) -> Font:
+	return Mats.heading(weight)
+
+static func ui_font(weight := 400) -> Font:
+	return Mats.ui(weight)
 
 static func make() -> Theme:
 	var t := Theme.new()
+	t.default_font = Mats.ui(400)
 	t.default_font_size = 20
+	t.set_font("font", "Button", Mats.ui(500))
+	t.set_font("font", "OptionButton", Mats.ui(450))
 	t.set_color("font_color", "Label", CREAM)
 	t.set_color("font_color", "Button", CREAM)
-	t.set_color("font_hover_color", "Button", Color(1, 0.95, 0.75))
-	t.set_color("font_pressed_color", "Button", GOLD)
-	t.set_color("font_disabled_color", "Button", Color(0.5, 0.46, 0.42))
+	t.set_color("font_hover_color", "Button", Color(1, 0.95, 0.78))
+	t.set_color("font_pressed_color", "Button", GOLD_BRIGHT)
+	t.set_color("font_hover_pressed_color", "Button", GOLD_BRIGHT)
+	t.set_color("font_disabled_color", "Button", Color(0.55, 0.5, 0.45, 0.7))
 	t.set_color("font_focus_color", "Button", CREAM)
-	t.set_stylebox("normal", "Button", box(Color(0.12, 0.09, 0.09, 0.95), GOLD_DIM, 1, 6, 16))
-	t.set_stylebox("hover", "Button", box(Color(0.20, 0.13, 0.12, 0.98), GOLD, 2, 6, 16))
-	t.set_stylebox("pressed", "Button", box(Color(0.30, 0.08, 0.12, 1.0), GOLD, 2, 6, 16))
-	t.set_stylebox("disabled", "Button", box(Color(0.08, 0.07, 0.07, 0.8), Color(0.25, 0.22, 0.2), 1, 6, 16))
-	t.set_stylebox("focus", "Button", box(Color(0, 0, 0, 0), GOLD, 2, 6, 16))
-	t.set_stylebox("panel", "PanelContainer", box(PANEL, GOLD_DIM, 1, 10, 14))
-	t.set_stylebox("normal", "OptionButton", box(Color(0.12, 0.09, 0.09, 0.95), GOLD_DIM, 1, 6, 12))
-	t.set_stylebox("hover", "OptionButton", box(Color(0.20, 0.13, 0.12, 0.98), GOLD, 1, 6, 12))
-	t.set_stylebox("pressed", "OptionButton", box(Color(0.30, 0.08, 0.12, 1.0), GOLD, 1, 6, 12))
-	t.set_stylebox("focus", "OptionButton", box(Color(0, 0, 0, 0), GOLD, 2, 6, 12))
+	t.set_stylebox("normal", "Button", glow_box(Color(0.10, 0.075, 0.075, 0.93), GOLD_DIM, Color(0, 0, 0, 0.35), 4, 1, 7, 16))
+	t.set_stylebox("hover", "Button", glow_box(Color(0.18, 0.12, 0.11, 0.97), GOLD, Color(0.95, 0.72, 0.3, 0.22), 9, 1, 7, 16))
+	t.set_stylebox("pressed", "Button", glow_box(Color(0.30, 0.07, 0.11, 1.0), GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.3), 6, 1, 7, 16))
+	t.set_stylebox("hover_pressed", "Button", glow_box(Color(0.30, 0.07, 0.11, 1.0), GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.3), 6, 1, 7, 16))
+	t.set_stylebox("disabled", "Button", box(Color(0.07, 0.06, 0.06, 0.7), Color(0.28, 0.24, 0.2, 0.7), 1, 7, 16))
+	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	t.set_stylebox("panel", "PanelContainer", glow_box(PANEL, Color(GOLD_DIM, 0.85), Color(0, 0, 0, 0.4), 10, 1, 10, 14))
+	t.set_stylebox("normal", "OptionButton", glow_box(Color(0.10, 0.075, 0.075, 0.93), GOLD_DIM, Color(0, 0, 0, 0.3), 3, 1, 6, 12))
+	t.set_stylebox("hover", "OptionButton", glow_box(Color(0.18, 0.12, 0.11, 0.97), GOLD, Color(0.95, 0.72, 0.3, 0.18), 7, 1, 6, 12))
+	t.set_stylebox("pressed", "OptionButton", box(Color(0.30, 0.07, 0.11, 1.0), GOLD, 1, 6, 12))
+	t.set_stylebox("focus", "OptionButton", StyleBoxEmpty.new())
 	t.set_color("font_color", "OptionButton", CREAM)
-	t.set_stylebox("panel", "PopupMenu", box(Color(0.08, 0.06, 0.07, 0.98), GOLD_DIM, 1, 4, 6))
+	t.set_stylebox("panel", "PopupMenu", box(Color(0.07, 0.055, 0.06, 0.98), GOLD_DIM, 1, 4, 6))
 	t.set_stylebox("hover", "PopupMenu", box(Color(0.3, 0.1, 0.14), GOLD_DIM, 0, 3, 6))
 	t.set_color("font_color", "PopupMenu", CREAM)
+	t.set_font("font", "PopupMenu", Mats.ui(400))
+	t.set_font("font", "TooltipLabel", Mats.ui(400))
+	t.set_font_size("font_size", "TooltipLabel", 15)
+	t.set_color("font_color", "TooltipLabel", CREAM)
+	t.set_stylebox("panel", "TooltipPanel", glow_box(Color(0.06, 0.045, 0.05, 0.96), GOLD_DIM, Color(0, 0, 0, 0.5), 6, 1, 5, 9))
 	# schuifbalk
 	t.set_stylebox("slider", "HSlider", _track(Color(0.16, 0.12, 0.12), GOLD_DIM))
 	t.set_stylebox("grabber_area", "HSlider", _track(GOLD_DIM, GOLD_DIM))
@@ -57,6 +84,7 @@ static func make() -> Theme:
 	t.set_color("font_color", "ProgressBar", Color(0, 0, 0, 0))
 	t.set_stylebox("normal", "LineEdit", box(Color(0.1, 0.08, 0.08), GOLD_DIM, 1, 4, 8))
 	t.set_color("default_color", "RichTextLabel", CREAM)
+	t.set_font("normal_font", "RichTextLabel", Mats.ui(400))
 	return t
 
 static func _dot(col: Color, size: int) -> ImageTexture:
@@ -76,6 +104,12 @@ static func label(text: String, size := 20, col := CREAM) -> Label:
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", col)
+	return l
+
+## Kop in de serif van de huisstijl.
+static func heading(text: String, size := 28, col := GOLD, weight := 600) -> Label:
+	var l := label(text, size, col)
+	l.add_theme_font_override("font", Mats.heading(weight))
 	return l
 
 static func _track(bg: Color, border: Color) -> StyleBoxFlat:
