@@ -7,15 +7,15 @@ const COLORS := {
 	100: Color(0.07, 0.07, 0.09), 500: Color(0.36, 0.16, 0.50), 1000: Color(0.80, 0.64, 0.22),
 	5000: Color(0.10, 0.26, 0.62), 25000: Color(0.85, 0.40, 0.15), 100000: Color(0.75, 0.75, 0.80),
 }
+const MeshUtil = preload("mesh_util.gd")
+const Mats = preload("materials.gd")
 const CHIP_R := 0.03
 const CHIP_H := 0.0075
 const MAX_COLUMN := 14
 const MAX_COLUMNS := 8
 
-static var _mesh: CylinderMesh = null
-static var _inlay_mesh: CylinderMesh = null
+static var _mesh: ArrayMesh = null
 static var _mats := {}
-static var _inlay_mats := {}
 
 var amount := 0
 var show_label := true
@@ -30,6 +30,7 @@ func _init(p_label := true) -> void:
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_label.no_depth_test = true
 	_label.pixel_size = 0.0022
+	_label.font = Mats.serif_bold()
 	_label.font_size = 56
 	_label.outline_size = 14
 	_label.modulate = Color(1.0, 0.9, 0.62)
@@ -40,28 +41,24 @@ func _init(p_label := true) -> void:
 static func _ensure() -> void:
 	if _mesh != null:
 		return
-	_mesh = CylinderMesh.new()
-	_mesh.top_radius = CHIP_R
-	_mesh.bottom_radius = CHIP_R
-	_mesh.height = CHIP_H
-	_mesh.radial_segments = 20
-	_mesh.rings = 1
-	_inlay_mesh = CylinderMesh.new()
-	_inlay_mesh.top_radius = CHIP_R * 0.62
-	_inlay_mesh.bottom_radius = CHIP_R * 0.62
-	_inlay_mesh.height = CHIP_H * 1.04
-	_inlay_mesh.radial_segments = 20
-	_inlay_mesh.rings = 1
+	var R := CHIP_R
+	var H := CHIP_H
+	var b := H * 0.28
+	var prof := PackedVector2Array([
+		Vector2(0, H * 0.5), Vector2(R - b, H * 0.5), Vector2(R - b, H * 0.5), Vector2(R, H * 0.5 - b),
+		Vector2(R, H * 0.5 - b), Vector2(R, -H * 0.5 + b), Vector2(R, -H * 0.5 + b), Vector2(R - b, -H * 0.5),
+		Vector2(R - b, -H * 0.5), Vector2(0, -H * 0.5)])
+	prof.reverse()   # profielen lopen tegen de klok in (onderzijde, buitenrand, bovenzijde)
+	_mesh = MeshUtil.lathe(prof, 40)
 	for d in DENOMS:
-		var m := StandardMaterial3D.new()
-		m.albedo_color = COLORS[d]
-		m.roughness = 0.35
-		m.metallic = 0.05
+		var m := ShaderMaterial.new()
+		m.shader = load("res://game/shaders/chip.gdshader")
+		var base: Color = COLORS[d]
+		m.set_shader_parameter("base_color", base)
+		m.set_shader_parameter("stripe_color", Color(0.93, 0.91, 0.85) if base.get_luminance() < 0.7 else Color(0.2, 0.18, 0.2))
+		m.set_shader_parameter("inlay_color", base.lerp(Color(0.95, 0.92, 0.85), 0.72))
+		m.set_shader_parameter("chip_radius", CHIP_R)
 		_mats[d] = m
-		var im := StandardMaterial3D.new()
-		im.albedo_color = COLORS[d].lerp(Color(0.95, 0.92, 0.85), 0.7)
-		im.roughness = 0.4
-		_inlay_mats[d] = im
 
 static func breakdown(value: int) -> Array:
 	var out: Array = []
@@ -105,12 +102,8 @@ func set_amount(value: int) -> void:
 			mi.mesh = _mesh
 			mi.material_override = _mats[denom]
 			mi.position = Vector3(x + _jit(k, j) * 0.0018, CHIP_H * (j + 0.5), z + _jit(k, j + 7) * 0.0018)
+			mi.rotation.y = _jit(k + 3, j + 11) * TAU
 			_holder.add_child(mi)
-			if j == height - 1:
-				var inlay := MeshInstance3D.new()
-				inlay.mesh = _inlay_mesh
-				inlay.material_override = _inlay_mats[denom]
-				mi.add_child(inlay)
 	_update_label()
 
 func _jit(a: int, b: int) -> float:
