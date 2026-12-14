@@ -1,0 +1,44 @@
+// Gedeeld door rocketbox_skin(.lite).gdshader: huid en kleding van de realistische personages (Rocketbox-texturen).
+// albedo + normal map + specular map (grijswaarde) -> PBR: ruwheid en specular per pixel, subsurface scattering alleen op huid.
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic;
+uniform sampler2D spec_tex : hint_default_white, filter_linear_mipmap;
+uniform float normal_depth = 1.0;
+uniform float skin_rough = 0.62;      // ruwheid van huid bij spec = 0
+uniform float skin_rough_spec = 0.4;  // ruwheid van huid bij spec = 1
+uniform float cloth_rough = 0.86;     // niet-huid (kleding; op het hoofd: haar, ogen, tanden) bij spec = 0
+uniform float cloth_rough_spec = 0.42;
+uniform float skin_min_bright = 0.12; // donkerder dan dit is geen huid (haar op de hoofdtextuur)
+uniform float skin_sss = 0.5;
+uniform float albedo_gain = 1.0;
+uniform vec3 tint : source_color = vec3(1.0);   // tint van kleding (niet op huid)
+uniform float glow = 0.0;             // gloed als de speler aan de beurt is
+uniform vec3 glow_color : source_color = vec3(0.55, 0.40, 0.12);
+
+// Huidmasker uit de kleur: warme tinten (r > g > b) met matige verzadiging.
+float skin_mask(vec3 c) {
+	float mx = max(c.r, max(c.g, c.b));
+	float mn = min(c.r, min(c.g, c.b));
+	float sat = (mx - mn) / max(mx, 0.0001);
+	float rg = c.r - c.g;
+	float gb = c.g - c.b;
+	// huid: rood boven groen minstens zoveel als groen boven blauw (blond haar is geler), matige verzadiging
+	float hue = smoothstep(-0.01, 0.03, rg - gb * 0.8) * smoothstep(0.0, 0.03, rg) * smoothstep(-0.03, 0.01, gb);
+	return hue * smoothstep(0.1, 0.2, sat) * (1.0 - smoothstep(0.68, 0.8, sat)) * smoothstep(skin_min_bright, skin_min_bright + 0.08, mx);
+}
+
+void fragment() {
+	vec3 c = texture(albedo_tex, UV).rgb * albedo_gain;
+	float sk = skin_mask(c);
+	ALBEDO = mix(c * tint, c, sk);
+	float s = texture(spec_tex, UV).r;
+#ifndef LITE
+	NORMAL_MAP = texture(normal_tex, UV).rgb;
+	NORMAL_MAP_DEPTH = normal_depth;
+	SSS_STRENGTH = skin_sss * sk;
+#endif
+	ROUGHNESS = mix(mix(cloth_rough, cloth_rough_spec, s), mix(skin_rough, skin_rough_spec, s), sk);
+	SPECULAR = mix(0.28 + 0.4 * s, 0.3 + 0.16 * s, sk);
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	EMISSION = glow_color * glow * rim * (1.0 - sk);
+}

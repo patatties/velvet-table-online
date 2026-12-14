@@ -109,7 +109,7 @@ func rest_target(side: String) -> Vector3:
 		return Vector3(sg * 0.215, table_y, -clampf(reach - 0.09, 0.3, 0.62))
 	# staand: armen langs het lichaam
 	var sy: float = rig.dims["hips_standing"] + rig.dims["shoulder_y"]
-	return Vector3(sg * (rig.dims["shoulder"] + 0.035), sy - 0.5, 0.025)
+	return Vector3(sg * (rig.dims["shoulder"] + rig.dims.get("stand_out", 0.035)), sy - rig.dims.get("stand_drop", 0.5), rig.dims.get("stand_z", 0.025))
 
 func _apply_rest() -> void:
 	if _g_tween != null:

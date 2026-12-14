@@ -1,0 +1,459 @@
+extends RefCounted
+## RocketboxRig: dezelfde methoden als AvatarRig (avatar_rig.gd), maar voor een geriggd Rocketbox-personage
+## (Skeleton3D met Bip01-botten, gezicht met ARKit-blendshapes).
+##
+## Werkwijze: een onzichtbare proxy-hierarchie van Node3D's met de humanoid-namen van de procedurele rig (Hips, Spine,
+## Neck, Head, LeftUpperArm, ...), in dezelfde conventie: rustpose rechtop, armen en benen recht naar beneden
+## (ledematen langs -Y, handpalm naar binnen), kijkt naar -Z. AvatarActor beweegt die proxy precies zoals de procedurele
+## rig. sync() zet daarna elk frame de proxy-houding om naar botrotaties:
+##     wereldrotatie van een bot = proxy-wereldrotatie * rotatie van dat bot in de proxy-rustpose.
+## De proxy-gewrichten liggen op exact dezelfde plek als de botten, dus IK-doelen (handen op de tafelrand, fiches)
+## kloppen ook voor het echte skelet. Botten die de actor niet kent (vingers, gezicht) krijgen eigen houdingen.
+
+const HAND_POSES := ["relaxed", "open", "fist_thumb"]
+const SEAT_TOP := 0.50            # hoogte van de zitting van de stoelen aan tafel (zie table_view.gd)
+const SEAT_PELVIS := 0.09         # bekkengewricht boven de zitting
+const FOOT_FORWARD := 0.36        # voeten zoveel voor de heupen (zittend)
+const SEAT_FORWARD := -0.1         # zittend iets naar voren op de zitting (dichter bij de tafel)
+
+## proxy-naam, Rocketbox-bot, ouder-proxy (leeg = wortel)
+const PROXIES := [
+	["Hips", "Bip01 Pelvis", ""],
+	["SpineLow", "Bip01 Spine", "Hips"],
+	["SpineMid", "Bip01 Spine1", "SpineLow"],
+	["Spine", "Bip01 Spine2", "SpineMid"],
+	["Neck", "Bip01 Neck", "Spine"],
+	["Head", "Bip01 Head", "Neck"],
+	["LeftShoulder", "Bip01 L Clavicle", "Spine"],
+	["LeftUpperArm", "Bip01 L UpperArm", "LeftShoulder"],
+	["LeftLowerArm", "Bip01 L Forearm", "LeftUpperArm"],
+	["LeftHand", "Bip01 L Hand", "LeftLowerArm"],
+	["RightShoulder", "Bip01 R Clavicle", "Spine"],
+	["RightUpperArm", "Bip01 R UpperArm", "RightShoulder"],
+	["RightLowerArm", "Bip01 R Forearm", "RightUpperArm"],
+	["RightHand", "Bip01 R Hand", "RightLowerArm"],
+	["LeftUpperLeg", "Bip01 L Thigh", "Hips"],
+	["LeftLowerLeg", "Bip01 L Calf", "LeftUpperLeg"],
+	["LeftFoot", "Bip01 L Foot", "LeftLowerLeg"],
+	["RightUpperLeg", "Bip01 R Thigh", "Hips"],
+	["RightLowerLeg", "Bip01 R Calf", "RightUpperLeg"],
+	["RightFoot", "Bip01 R Foot", "RightLowerLeg"],
+]
+const SPINE_W := [0.36, 0.34, 0.30]   # verdeling van de romprotatie over Spine, Spine1, Spine2
+
+## Vingerkromming per kootje (radialen, opgeteld langs de vinger): wijsvinger .. pink; duim apart.
+const CURL := {
+	"relaxed": [0.32, 0.42, 0.3],
+	"open": [0.06, 0.05, 0.04],
+	"fist_thumb": [1.5, 1.6, 1.05],
+}
+const THUMB := {"relaxed": 0.15, "open": 0.0, "fist_thumb": -0.1}
+const FINGER_SPREAD := [1.0, 1.06, 1.14, 1.24]
+
+var root: Node3D
+var skel: Skeleton3D
+var face: MeshInstance3D
+var bones := {}                  # proxy-naam -> Node3D
+var head_holder: Node3D          # midden tussen de ogen (in de Head-proxy)
+var eyes: Array = []             # [links, rechts] oog-proxy's
+var lids: Array = []             # leeg: oogleden lopen via blendshapes
+var brows: Array = []
+var mouth = null
+var hand_meshes := {}
+var stand_only: Array = []
+var seat_only: Array = []
+var cloth_mats: Array = []       # ShaderMaterials met "glow"
+var dims := {}
+var seated := true
+
+var _root_to_sk := Transform3D.IDENTITY
+var _proxy_order: Array = []     # Node3D's, ouder eerst
+var _proxy_parent := {}          # Node3D -> Node3D of null
+var _map := {}                   # bot-index -> {"proxy", "g0", "pos", ...}
+var _bone_parent := PackedInt32Array()
+var _bs := {}                    # blendshape-naam (bv. "EyeBlinkLeft") -> index
+var _bs_val := {}
+var _hand_pose := {"L": "relaxed", "R": "relaxed"}
+var _curl_now := {"L": [0.32, 0.42, 0.3, 0.15], "R": [0.32, 0.42, 0.3, 0.15]}
+var _eye_pitch := 0.0
+var _lid_open := 0.82
+var _glow := -1.0
+var _sg: Array = []
+
+## Bouwt de rig voor een skelet dat ergens onder `p_root` hangt. `p_face` = mesh met de gezichtsblendshapes (mag null).
+static func create(p_root: Node3D, p_skel: Skeleton3D, p_face: MeshInstance3D):
+	var r = load("res://game/avatar/rocketbox_rig.gd").new()
+	r._setup(p_root, p_skel, p_face)
+	return r
+
+func _setup(p_root: Node3D, p_skel: Skeleton3D, p_face: MeshInstance3D) -> void:
+	root = p_root
+	skel = p_skel
+	face = p_face
+	# skelet-ruimte -> wortel-ruimte (zonder SceneTree)
+	var sk_to_root := Transform3D.IDENTITY
+	var cur: Node = skel
+	while cur != null and cur != root:
+		sk_to_root = (cur as Node3D).transform * sk_to_root
+		cur = cur.get_parent()
+	_root_to_sk = sk_to_root.affine_inverse()
+	var n := skel.get_bone_count()
+	_bone_parent.resize(n)
+	var R: Array = []
+	R.resize(n)
+	var kids: Array = []
+	kids.resize(n)
+	for i in n:
+		kids[i] = []
+	for i in n:
+		var p := skel.get_bone_parent(i)
+		_bone_parent[i] = p
+		var g: Transform3D = skel.get_bone_rest(i)
+		if p >= 0:
+			g = R[p] * g
+			kids[p].append(i)
+		R[i] = g
+	for i in n:
+		R[i] = sk_to_root * R[i]
+	# proxy-rustpose: armen, handen en benen recht naar beneden zwaaien (kortste rotatie, dus handpalm naar binnen)
+	for s in ["L", "R"]:
+		var b := "Bip01 %s " % s
+		_swing(R, kids, _bi(b + "UpperArm"), _bi(b + "Forearm"))
+		_swing(R, kids, _bi(b + "Forearm"), _bi(b + "Hand"))
+		_swing(R, kids, _bi(b + "Hand"), _bi(b + "Finger2"))
+		_swing(R, kids, _bi(b + "Thigh"), _bi(b + "Calf"))
+		_swing(R, kids, _bi(b + "Calf"), _bi(b + "Foot"))
+	# proxy-knopen
+	var made := {}
+	for pr in PROXIES:
+		var bi := _bi(pr[1])
+		var node := Node3D.new()
+		node.name = pr[0]
+		var parent: Node3D = made.get(pr[2], null)
+		var ppos: Vector3 = Vector3.ZERO
+		if parent != null:
+			ppos = R[_bi(PROXIES_BONE(pr[2]))].origin
+		node.position = R[bi].origin - ppos
+		(parent if parent != null else root).add_child(node)
+		made[pr[0]] = node
+		bones[pr[0]] = node
+		_proxy_order.append(node)
+		_proxy_parent[node] = parent
+		_map[bi] = {"proxy": node, "g0": R[bi].basis.orthonormalized(), "pos": pr[0] == "Hips"}
+	# ogen: proxy's onder het midden tussen de ogen
+	var el := _bi("Bip01 LEye")
+	var er := _bi("Bip01 REye")
+	var head_pos: Vector3 = R[_bi("Bip01 Head")].origin
+	var mid: Vector3 = (R[el].origin + R[er].origin) * 0.5 if el >= 0 and er >= 0 else head_pos + Vector3(0, 0.09, -0.08)
+	head_holder = Node3D.new()
+	head_holder.name = "HeadHolder"
+	head_holder.position = mid - head_pos
+	bones["Head"].add_child(head_holder)
+	_proxy_order.append(head_holder)
+	_proxy_parent[head_holder] = bones["Head"]
+	for pair in [["EyeL", el], ["EyeR", er]]:
+		if pair[1] < 0:
+			continue
+		var e := Node3D.new()
+		e.name = pair[0]
+		e.position = R[pair[1]].origin - mid
+		head_holder.add_child(e)
+		eyes.append(e)
+		_proxy_order.append(e)
+		_proxy_parent[e] = head_holder
+		_map[pair[1]] = {"proxy": e, "g0": R[pair[1]].basis.orthonormalized(), "pos": false}
+	# schouders ophalen: de actor verschuift UpperArm; dat wordt een kleine rotatie van het sleutelbeen
+	for s in ["Left", "Right"]:
+		var cl := _bi("Bip01 %s Clavicle" % s.left(1))
+		_map[cl]["shrug"] = bones[s + "UpperArm"]
+		_map[cl]["base"] = bones[s + "UpperArm"].position
+	# vingers: kromming in de handruimte van de proxy
+	for s in ["L", "R"]:
+		var hand: Node3D = bones[("Left" if s == "L" else "Right") + "Hand"]
+		for f in 5:
+			for k in 3:
+				var nm := "Bip01 %s Finger%d%s" % [s, f, "" if k == 0 else str(k)]
+				var fi := _bi(nm)
+				if fi < 0:
+					continue
+				_map[fi] = {"proxy": hand, "g0": R[fi].basis.orthonormalized(), "pos": false, "finger": f, "seg": k, "side": s}
+	# maten voor de actor (zelfde sleutels als de procedurele rig)
+	var b := "Bip01 R "
+	var pel: Vector3 = R[_bi("Bip01 Pelvis")].origin
+	var ua: Vector3 = R[_bi(b + "UpperArm")].origin
+	dims["upper_len"] = ua.distance_to(R[_bi(b + "Forearm")].origin)
+	dims["fore_len"] = R[_bi(b + "Forearm")].origin.distance_to(R[_bi(b + "Hand")].origin)
+	dims["thigh_len"] = R[_bi(b + "Thigh")].origin.distance_to(R[_bi(b + "Calf")].origin)
+	dims["shin_len"] = R[_bi(b + "Calf")].origin.distance_to(R[_bi(b + "Foot")].origin)
+	dims["ankle_h"] = R[_bi(b + "Foot")].origin.y
+	dims["shoulder"] = absf(ua.x)
+	dims["shoulder_y"] = ua.y - pel.y
+	dims["hips_standing"] = pel.y
+	dims["hips_seated"] = SEAT_TOP + SEAT_PELVIS
+	dims["stand_drop"] = (dims["upper_len"] + dims["fore_len"]) * 0.975
+	dims["stand_out"] = 0.03
+	dims["stand_z"] = -0.01
+	dims["height"] = R[_bi("Bip01 Head")].origin.y + 0.12
+	# blendshapes
+	if face != null and face.mesh != null:
+		for i in face.mesh.get_blend_shape_count():
+			# namen als "01_BrowDownLeft" (ARKit-volgnummer van Rocketbox) -> "BrowDownLeft"
+			var bn := String(face.mesh.get_blend_shape_name(i))
+			var us := bn.find("_")
+			if us > 0 and bn.left(us).is_valid_int():
+				bn = bn.substr(us + 1)
+			_bs[bn] = i
+	_sg.resize(n)
+	set_stance(true)
+
+## Proxy-naam -> botnaam (voor de ouderpositie).
+static func PROXIES_BONE(proxy: String) -> String:
+	for pr in PROXIES:
+		if pr[0] == proxy:
+			return pr[1]
+	return ""
+
+func _bi(n: String) -> int:
+	return skel.find_bone(n)
+
+static func _desc(kids: Array, i: int, out: Array) -> void:
+	out.append(i)
+	for c in kids[i]:
+		_desc(kids, c, out)
+
+## Draait bot i (en alles eronder) om zijn gewricht zodat de richting naar `child` recht naar beneden wijst.
+func _swing(R: Array, kids: Array, i: int, child: int) -> void:
+	if i < 0 or child < 0:
+		return
+	var pivot: Vector3 = R[i].origin
+	var d: Vector3 = R[child].origin - pivot
+	if d.length() < 0.0001:
+		return
+	var q := Quaternion(d.normalized(), Vector3.DOWN)
+	var all: Array = []
+	_desc(kids, i, all)
+	var qb := Basis(q)
+	for k in all:
+		var t: Transform3D = R[k]
+		R[k] = Transform3D(qb * t.basis, pivot + qb * (t.origin - pivot))
+
+# ------------------------------------------------------------------ AvatarRig-methoden
+
+func bone(n: String) -> Node3D:
+	return bones.get(n)
+
+func set_hips(y: float, z := 0.0) -> void:
+	bones["Hips"].position = Vector3(0, y, z + (SEAT_FORWARD if seated else 0.0))
+	if seated:
+		_solve_legs()
+
+func set_stance(sit: bool) -> void:
+	seated = sit
+	for s in ["Left", "Right"]:
+		bones[s + "UpperLeg"].basis = Basis.IDENTITY
+		bones[s + "LowerLeg"].basis = Basis.IDENTITY
+		bones[s + "Foot"].basis = Basis.IDENTITY
+	set_hips(dims["hips_seated"] if sit else dims["hips_standing"])
+
+## Zittend: twee-botten-IK per been zodat de voeten plat op de vloer staan, iets voor de knieen.
+func _solve_legs() -> void:
+	var hips: Vector3 = bones["Hips"].position
+	var l1: float = dims["thigh_len"]
+	var l2: float = dims["shin_len"]
+	for s in ["Left", "Right"]:
+		var sg := -1.0 if s == "Left" else 1.0
+		var h: Vector3 = hips + bones[s + "UpperLeg"].position
+		# in het yz-vlak: (z, y)
+		var a := Vector2(h.z - FOOT_FORWARD, dims["ankle_h"])
+		var hv := Vector2(h.z, h.y)
+		var v := a - hv
+		var dist := clampf(v.length(), 0.1, l1 + l2 - 0.002)
+		var dir_ang := atan2(-v.x, -v.y)               # 0 = recht omlaag, positief = naar voren (-z)
+		var c := clampf((l1 * l1 + dist * dist - l2 * l2) / (2.0 * l1 * dist), -1.0, 1.0)
+		var a1 := dir_ang + acos(c)                    # dijbeen: knie naar voren/boven
+		var knee := hv + Vector2(-sin(a1), -cos(a1)) * l1
+		var foot := hv + v.normalized() * dist
+		var w := foot - knee
+		var a2 := atan2(-w.x, -w.y)
+		bones[s + "UpperLeg"].basis = Basis.from_euler(Vector3(a1, sg * 0.05, sg * 0.07))
+		bones[s + "LowerLeg"].basis = Basis.from_euler(Vector3(a2 - a1, 0, -sg * 0.07))
+		bones[s + "Foot"].basis = Basis.from_euler(Vector3(-a2, -sg * 0.12, 0))
+
+func set_spine(pitch: float, roll := 0.0, yaw := 0.0) -> void:
+	var e := Vector3(pitch, yaw, roll)
+	bones["SpineLow"].basis = Basis.from_euler(e * SPINE_W[0])
+	bones["SpineMid"].basis = Basis.from_euler(e * SPINE_W[1])
+	bones["Spine"].basis = Basis.from_euler(e * SPINE_W[2])
+
+## Ademhaling zit al in de rompbeweging van de actor; schalen van de borst zou hoofd en armen meeschalen.
+func set_chest_scale(_s: float) -> void:
+	pass
+
+func set_arm(side: String, upper: Basis, lower: Basis, hand: Basis) -> void:
+	var pre := "Left" if side == "L" else "Right"
+	bones[pre + "UpperArm"].basis = upper
+	bones[pre + "LowerArm"].basis = lower
+	bones[pre + "Hand"].basis = hand
+
+func set_neck_head(neck: Basis, head: Basis) -> void:
+	bones["Neck"].basis = neck
+	bones["Head"].basis = head
+
+func set_hand_pose(side: String, pose: String) -> void:
+	if CURL.has(pose):
+		_hand_pose[side] = pose
+
+func get_hand_pose(side: String) -> String:
+	return _hand_pose[side]
+
+func set_eye_dir(yaw: float, pitch: float) -> void:
+	_eye_pitch = pitch
+	for e in eyes:
+		e.rotation = Vector3(pitch, yaw, 0)
+	_apply_lids()
+
+## open: 0 dicht .. 1 wijd open (0.82 = normaal).
+func set_lids(open: float) -> void:
+	_lid_open = open
+	_apply_lids()
+
+func _apply_lids() -> void:
+	var blink := clampf((0.86 - _lid_open) / 0.86, 0.0, 1.0)
+	# oogleden volgen de blik omlaag een beetje
+	blink += (1.0 - blink) * clampf(-_eye_pitch * 0.9, 0.0, 0.3)
+	var wide := clampf((_lid_open - 0.88) / 0.12, 0.0, 1.0) * 0.6
+	_set_bs("EyeBlinkLeft", blink)
+	_set_bs("EyeBlinkRight", blink)
+	_set_bs("EyeWideLeft", wide)
+	_set_bs("EyeWideRight", wide)
+
+## inner: -1 fronsen .. +1 verdrietig (binnenkant omhoog); raise: -1 laag .. 1 hoog.
+func set_brows(inner: float, raise: float) -> void:
+	var down := maxf(-inner, 0.0) * 0.75 + maxf(-raise, 0.0) * 0.35
+	_set_bs("BrowDownLeft", down)
+	_set_bs("BrowDownRight", down)
+	_set_bs("BrowInnerUp", maxf(inner, 0.0) * 0.85 + maxf(raise, 0.0) * 0.25)
+	_set_bs("BrowOuterUpLeft", maxf(raise, 0.0) * 0.6)
+	_set_bs("BrowOuterUpRight", maxf(raise, 0.0) * 0.6)
+	var sneer := clampf((-inner - 0.5) * 0.5, 0.0, 0.3)
+	_set_bs("NoseSneerLeft", sneer)
+	_set_bs("NoseSneerRight", sneer)
+
+## smile: -1 (mondhoeken omlaag) .. 1; asym: 0..1 scheve glimlach (links sterker); press: lippen op elkaar.
+func set_mouth(smile: float, asym := 0.0, press := 0.0) -> void:
+	var sm := maxf(smile, 0.0)
+	var fr := maxf(-smile, 0.0)
+	_set_bs("MouthSmileLeft", sm * 0.6)
+	_set_bs("MouthSmileRight", sm * 0.6 * (1.0 - asym * 0.75))
+	_set_bs("CheekSquintLeft", sm * 0.35)
+	_set_bs("CheekSquintRight", sm * 0.35 * (1.0 - asym * 0.6))
+	_set_bs("EyeSquintLeft", sm * 0.22)
+	_set_bs("EyeSquintRight", sm * 0.22)
+	_set_bs("MouthDimpleLeft", sm * 0.25)
+	_set_bs("MouthDimpleRight", sm * 0.25 * (1.0 - asym))
+	_set_bs("MouthFrownLeft", fr * 0.7)
+	_set_bs("MouthFrownRight", fr * 0.7)
+	_set_bs("MouthShrugLower", fr * 0.3 + press * 0.15)
+	_set_bs("MouthPressLeft", press * 0.55)
+	_set_bs("MouthPressRight", press * 0.55)
+
+func set_glow(g: float) -> void:
+	if absf(g - _glow) < 0.004:
+		return
+	_glow = g
+	for m in cloth_mats:
+		m.set_shader_parameter("glow", g)
+
+func finalize_rest() -> void:
+	pass
+
+func eye_center_world() -> Vector3:
+	return head_holder.global_position
+
+func _set_bs(n: String, v: float) -> void:
+	var i: int = _bs.get(n, -1)
+	if i < 0:
+		return
+	v = clampf(v, 0.0, 1.0)
+	if absf(_bs_val.get(i, -1.0) - v) < 0.002:
+		return
+	_bs_val[i] = v
+	face.set_blend_shape_value(i, v)
+
+## Blendshape-gewicht (voor tests).
+func blend_value(n: String) -> float:
+	var i: int = _bs.get(n, -1)
+	return face.get_blend_shape_value(i) if i >= 0 else 0.0
+
+func has_face_shapes() -> bool:
+	return _bs.has("EyeBlinkLeft")
+
+# ------------------------------------------------------------------ proxy -> skelet
+
+## Zet de proxy-houding om naar botrotaties. Wordt elk frame aangeroepen (Sync-knoop onder het personage).
+func sync(dt := 1.0 / 60.0) -> void:
+	var k := 1.0 - exp(-14.0 * dt)
+	for s in ["L", "R"]:
+		var want: Array = CURL[_hand_pose[s]]
+		var cur: Array = _curl_now[s]
+		for j in 3:
+			cur[j] = lerpf(cur[j], want[j], k)
+		cur[3] = lerpf(cur[3], THUMB[_hand_pose[s]], k)
+	var pg := {}
+	for p in _proxy_order:
+		var par = _proxy_parent[p]
+		pg[p] = (pg[par] if par != null else Transform3D.IDENTITY) * p.transform
+	var n := skel.get_bone_count()
+	for i in n:
+		var par := _bone_parent[i]
+		var pgt: Transform3D = _sg[par] if par >= 0 else Transform3D.IDENTITY
+		var m = _map.get(i)
+		if m == null:
+			_sg[i] = pgt * skel.get_bone_pose(i)
+			continue
+		var P: Transform3D = pg[m["proxy"]]
+		var basis: Basis = P.basis
+		if m.has("finger"):
+			var side: String = m["side"]
+			var cur: Array = _curl_now[side]
+			var sg := -1.0 if side == "R" else 1.0
+			var f: int = m["finger"]
+			if f == 0:
+				basis = basis * Basis(Vector3.UP, sg * -cur[3] * (m["seg"] + 1) * 0.5)
+			else:
+				var ang := 0.0
+				for j in int(m["seg"]) + 1:
+					ang += cur[j]
+				basis = basis * Basis(Vector3.BACK, sg * ang * FINGER_SPREAD[f - 1])
+		elif m.has("shrug"):
+			var base: Vector3 = m["base"]
+			var now: Vector3 = m["shrug"].position
+			if not now.is_equal_approx(base):
+				basis = basis * Basis(Quaternion(base.normalized(), now.normalized()))
+		basis = basis * m["g0"]
+		var tgt: Transform3D = _root_to_sk * Transform3D(basis, P.origin)
+		var loc: Transform3D = pgt.affine_inverse() * tgt
+		var q := loc.basis.get_rotation_quaternion()
+		skel.set_bone_pose_rotation(i, q)
+		var pos: Vector3
+		if m["pos"]:
+			pos = loc.origin
+			skel.set_bone_pose_position(i, pos)
+		else:
+			pos = skel.get_bone_pose_position(i)
+		_sg[i] = pgt * Transform3D(Basis(q).scaled(skel.get_bone_pose_scale(i)), pos)
+
+## Wereldpositie (wortel-ruimte) van een bot na de laatste sync (voor tests).
+func bone_root_pos(bone_name: String) -> Vector3:
+	var i := _bi(bone_name)
+	return (_root_to_sk.affine_inverse() * _sg[i]).origin if i >= 0 else Vector3.ZERO
+
+## Kind-knoop van het personage die elk frame sync() aanroept, na de AvatarActor.
+class Sync extends Node:
+	var rig
+	func _init() -> void:
+		name = "RigSync"
+		process_priority = 100
+	func _process(dt: float) -> void:
+		if rig != null and get_parent() != null and get_parent().is_visible_in_tree():
+			rig.sync(dt)

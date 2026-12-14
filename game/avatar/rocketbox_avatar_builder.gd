@@ -1,0 +1,174 @@
+extends "avatar_builder.gd"
+## RocketboxAvatarBuilder: bouwt een realistisch personage (Microsoft Rocketbox, MIT) uit een AvatarAppearance.
+## Laadt assets/avatars/rocketbox/<id>/<id>.scn (skelet + meshes, gemaakt door tools/import_rocketbox.gd), draait het
+## model naar -Z, maakt PBR-materialen (huid met subsurface scattering, haar met alpha-to-coverage) en een RocketboxRig.
+## Zonder model (AvatarAppearance.model = -1) of zonder assets valt hij terug op de procedurele builder.
+
+const Catalog = preload("rocketbox_catalog.gd")
+const RbRig = preload("rocketbox_rig.gd")
+const Fallback = preload("procedural_avatar_builder.gd")
+const Graphics = preload("res://game/graphics.gd")
+
+const SKIN_SHADER := "res://game/shaders/rocketbox_skin.gdshader"
+const SKIN_LITE_SHADER := "res://game/shaders/rocketbox_skin_lite.gdshader"
+const HAIR_SHADER := "res://game/shaders/rocketbox_hair.gdshader"
+
+static var _scenes := {}          # id -> PackedScene
+static var _mats := {}            # id|lite -> {"body", "head", "hair"}
+
+## Kwaliteit: -1 = volg Graphics.current (0 = Laag: lichte shader en lagere LOD).
+var quality := -1
+
+func build(app) -> Node3D:
+	var idx: int = app.model if app != null and "model" in app else -1
+	if not Catalog.available(idx):
+		return Fallback.new().build(app)
+	var e: Dictionary = Catalog.entry(idx)
+	var ps: PackedScene = _scene(idx)
+	if ps == null:
+		return Fallback.new().build(app)
+	var root := Node3D.new()
+	root.name = "Avatar_" + str(app.name)
+	var model := Node3D.new()
+	model.name = "Model"
+	model.rotation.y = PI                 # Rocketbox kijkt naar +Z, het spel verwacht -Z
+	root.add_child(model)
+	var inst: Node3D = ps.instantiate()
+	model.add_child(inst)
+	var skel: Skeleton3D = inst.get_node("Skeleton3D")
+	var body: MeshInstance3D = skel.get_node("Body")
+	var head: MeshInstance3D = skel.get_node("Head")
+	var q := quality if quality >= 0 else Graphics.current
+	var lite := q <= 0
+	var mats := _materials(idx, lite)
+	var body_mat: ShaderMaterial = mats["body"].duplicate()     # eigen kopie: de gloed is per speler
+	body.set_surface_override_material(0, body_mat)
+	head.set_surface_override_material(0, mats["head"])
+	for s in range(1, head.mesh.get_surface_count()):
+		# oppervlakken op naam: "hair" (haar en wimpers) en "glasses" (bril van het model zelf)
+		var sn: String = (head.mesh as ArrayMesh).surface_get_name(s) if head.mesh is ArrayMesh else "hair"
+		head.set_surface_override_material(s, mats["glasses"] if sn == "glasses" else mats["hair"])
+	for mi in [body, head]:
+		mi.lod_bias = 0.6 if lite else 1.0
+	var rig = RbRig.create(root, skel, head)
+	rig.cloth_mats.append(body_mat)
+	root.set_meta("rig", rig)
+	root.set_meta("model_id", e["id"])
+	if app.has_accessory("bril") and not e.get("glasses", false):
+		add_glasses(rig)
+	var sync = RbRig.Sync.new()
+	sync.rig = rig
+	root.add_child(sync)
+	rig.set_stance(true)
+	rig.set_lids(0.82)
+	rig.set_brows(0.0, 0.0)
+	rig.set_mouth(0.15, 0.0, 0.0)
+	rig.sync()
+	return root
+
+static func _scene(idx: int) -> PackedScene:
+	var id: String = Catalog.entry(idx)["id"]
+	if not _scenes.has(id):
+		_scenes[id] = load(Catalog.scene_path(idx))
+	return _scenes[id]
+
+static func _tex(dir: String, n: String) -> Texture2D:
+	var p := dir + n + ".webp"
+	return load(p) if ResourceLoader.exists(p) else null
+
+## Materialen per personage (gedeeld tussen exemplaren, behalve de kledingkopie voor de gloed).
+static func _materials(idx: int, lite: bool) -> Dictionary:
+	var e: Dictionary = Catalog.entry(idx)
+	var key: String = e["id"] + ("|lite" if lite else "")
+	if _mats.has(key):
+		return _mats[key]
+	var dir := Catalog.dir_of(idx)
+	var skin_sh: Shader = load(SKIN_LITE_SHADER if lite else SKIN_SHADER)
+	var body := ShaderMaterial.new()
+	body.shader = skin_sh
+	body.set_shader_parameter("albedo_tex", _tex(dir, "body_color"))
+	body.set_shader_parameter("normal_tex", _tex(dir, "body_normal"))
+	body.set_shader_parameter("spec_tex", _tex(dir, "body_spec"))
+	body.set_shader_parameter("skin_sss", 0.35)
+	var head := ShaderMaterial.new()
+	head.shader = skin_sh
+	head.set_shader_parameter("albedo_tex", _tex(dir, "head_color"))
+	head.set_shader_parameter("normal_tex", _tex(dir, "head_normal"))
+	head.set_shader_parameter("spec_tex", _tex(dir, "head_spec"))
+	head.set_shader_parameter("skin_min_bright", 0.2)
+	head.set_shader_parameter("cloth_rough", 0.62)
+	head.set_shader_parameter("cloth_rough_spec", 0.1)
+	head.set_shader_parameter("skin_sss", 0.5)
+	var hair := ShaderMaterial.new()
+	hair.shader = load(HAIR_SHADER)
+	hair.set_shader_parameter("albedo_tex", _tex(dir, "hair"))
+	# bril die bij het model hoort (eigen oppervlak + textuur): montuur ondoorzichtig, glazen half doorzichtig
+	var glasses := StandardMaterial3D.new()
+	if ResourceLoader.exists(dir + "glasses.webp"):
+		glasses.albedo_texture = _tex(dir, "glasses")
+	glasses.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+	glasses.cull_mode = BaseMaterial3D.CULL_DISABLED
+	glasses.roughness = 0.18
+	glasses.metallic_specular = 0.7
+	var d := {"body": body, "head": head, "hair": hair, "glasses": glasses}
+	_mats[key] = d
+	return d
+
+## Cache legen (bv. na het wisselen van grafische kwaliteit).
+static func clear_cache() -> void:
+	_mats.clear()
+
+# ------------------------------------------------------------------ accessoires
+
+const MeshKit = preload("mesh_kit.gd")
+
+## Dun metalen montuur met glazen, op maat van de ogen van het model (in de HeadHolder: midden tussen de ogen,
+## kijkt naar -Z), zodat het meebeweegt met hoofd en nek.
+static func add_glasses(rig) -> MeshInstance3D:
+	if rig.eyes.size() < 2:
+		return null
+	var half: float = absf(rig.eyes[0].position.x - rig.eyes[1].position.x) * 0.5
+	var ey: float = (rig.eyes[0].position.y + rig.eyes[1].position.y) * 0.5
+	var zf := -0.027                       # glazen ~1,5 cm voor het hoornvlies
+	var lw := 0.0235                       # halve breedte glas
+	var lh := 0.0175                       # halve hoogte glas
+	var cx := half + 0.003
+	var acc := MeshKit.Acc.new()
+	for sg in [-1.0, 1.0]:
+		var pts: Array = []
+		var rad: Array = []
+		var steps := 32
+		for k in steps + 1:
+			var t := TAU * k / steps
+			# iets rechthoekig (superellips), bovenkant rechter dan onderkant
+			var c := cos(t)
+			var s := sin(t)
+			var px := signf(c) * pow(absf(c), 0.72) * lw
+			var py := signf(s) * pow(absf(s), 0.8 if s > 0.0 else 0.62) * lh
+			pts.append(Vector3(sg * cx + px, ey + py, zf + absf(px) * 0.12))
+			rad.append(0.001 if s < 0.0 else 0.0013)
+		acc.add("frame", MeshKit.tube(pts, rad, 6, false))
+		acc.add("lens", MeshKit.sphere(Vector3(sg * cx, ey, zf + 0.0012), Vector3(lw * 0.97, lh * 0.95, 0.0008), 24, 6))
+		# poot: van de buitenkant van het glas langs de slaap naar het oor
+		var x0: float = sg * (cx + lw)
+		var arm: Array = [Vector3(x0, ey + 0.009, zf + 0.004), Vector3(sg * (cx + lw + 0.012), ey + 0.009, zf + 0.03),
+			Vector3(sg * (cx + lw + 0.016), ey + 0.006, zf + 0.085), Vector3(sg * (cx + lw + 0.012), ey - 0.012, zf + 0.11)]
+		acc.add("frame", MeshKit.tube(arm, [0.0013, 0.0012, 0.0012, 0.0012], 6, true))
+	var bridge: Array = [Vector3(-cx + lw * 0.62, ey + 0.011, zf + 0.002), Vector3(0, ey + 0.0135, zf - 0.002), Vector3(cx - lw * 0.62, ey + 0.011, zf + 0.002)]
+	acc.add("frame", MeshKit.tube(bridge, [0.0013, 0.0013, 0.0013], 6, true))
+	var frame := StandardMaterial3D.new()
+	frame.albedo_color = Color(0.09, 0.08, 0.075)
+	frame.metallic = 0.9
+	frame.roughness = 0.28
+	var lens := StandardMaterial3D.new()
+	lens.albedo_color = Color(0.55, 0.6, 0.62, 0.1)
+	lens.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	lens.roughness = 0.03
+	lens.metallic_specular = 1.0
+	lens.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mi := MeshInstance3D.new()
+	mi.name = "Glasses"
+	mi.mesh = acc.commit({"frame": frame, "lens": lens})
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rig.head_holder.add_child(mi)
+	return mi

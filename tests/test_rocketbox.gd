@@ -1,0 +1,194 @@
+extends "case_base.gd"
+## Tests voor de realistische personages (Microsoft Rocketbox): catalogus en assets, builder, de proxy -> skelet-
+## koppeling (handen en voeten van het echte skelet komen waar de actor ze wil hebben), gezicht via blendshapes,
+## handhoudingen en de procedurele fallback.
+
+const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
+const Builder = preload("res://game/avatar/rocketbox_avatar_builder.gd")
+const Actor = preload("res://game/avatar/avatar_actor.gd")
+const Social = preload("res://game/avatar/avatar_social.gd")
+
+func _tree_root() -> Node:
+	return (Engine.get_main_loop() as SceneTree).root
+
+func _actor(model: int, sit := true):
+	var app = AvatarAppearance.preset_for_model(model)
+	var a := Actor.new()
+	_tree_root().add_child(a)
+	a.setup(Builder.new().build(app), sit, 7)
+	return a
+
+func _cleanup(a: Node) -> void:
+	_tree_root().remove_child(a)
+	a.free()
+
+func _step(a, n: int, dt := 0.05) -> void:
+	for i in n:
+		a._update(dt)
+		a.rig.sync(dt)
+
+# ------------------------------------------------------------------ catalogus
+
+func test_catalogus_compleet_en_assets_aanwezig() -> void:
+	assert_true(Catalog.count() >= 8 and Catalog.count() <= 12, "8 tot 12 personages: %d" % Catalog.count())
+	var ids := {}
+	var frames := {}
+	for i in Catalog.count():
+		var e: Dictionary = Catalog.entry(i)
+		ids[e["id"]] = true
+		frames[e["frame"]] = frames.get(e["frame"], 0) + 1
+		assert_true(Catalog.available(i), "assets van %s aanwezig" % e["id"])
+		for t in ["head_color", "head_normal", "head_spec", "body_color", "body_normal", "body_spec"]:
+			assert_true(ResourceLoader.exists(Catalog.dir_of(i) + t + ".webp"), "%s/%s" % [e["id"], t])
+		assert_true(AvatarAppearance.preset_for_model(i) != null, "elk model heeft een preset (%s)" % e["id"])
+	assert_eq(ids.size(), Catalog.count(), "unieke id's")
+	assert_true(frames.get("f", 0) >= 4 and frames.get("m", 0) >= 4, "mannen en vrouwen")
+	assert_true(not Catalog.valid(-1) and not Catalog.valid(Catalog.count()) and not Catalog.valid("bf01"))
+	assert_true(FileAccess.file_exists("res://assets/avatars/LICENSE-Rocketbox.txt"), "MIT-licentie en naamsvermelding meegeleverd")
+
+func test_presets_zijn_realistisch_en_uniek() -> void:
+	var ps := AvatarAppearance.presets()
+	var models := {}
+	for p in ps:
+		assert_true(p.is_realistic(), "%s is een realistisch personage" % p.name)
+		models[p.model] = true
+		assert_eq(AvatarAppearance.from_wire(p.to_wire()).to_dict(), p.to_dict(), "wire-rondreis %s" % p.name)
+	assert_eq(models.size(), ps.size(), "elk preset een ander model")
+
+# ------------------------------------------------------------------ builder
+
+func test_builder_bouwt_alle_modellen_met_skelet_en_gezicht() -> void:
+	var b := Builder.new()
+	for i in Catalog.count():
+		var av: Node3D = b.build(AvatarAppearance.preset_for_model(i))
+		var rig = av.get_meta("rig")
+		assert_true(rig != null and rig.skel != null, "rig met skelet (%d)" % i)
+		assert_eq(av.get_meta("model_id", ""), Catalog.entry(i)["id"])
+		for bone in ["Hips", "Spine", "Neck", "Head", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm",
+				"RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot"]:
+			assert_true(rig.bone(bone) != null, "proxy %s" % bone)
+		assert_true(rig.has_face_shapes(), "blendshapes voor knipperen/gezicht (%d)" % i)
+		assert_eq(rig.eyes.size(), 2)
+		var tris := 0
+		for mi in rig.skel.get_children():
+			if mi is MeshInstance3D:
+				for s in mi.mesh.get_surface_count():
+					tris += mi.mesh.surface_get_array_index_len(s) / 3
+		assert_true(tris > 5000 and tris < 20000, "driehoeken %d: %d" % [i, tris])
+		var h: float = rig.dims["height"]
+		assert_true(h > 1.5 and h < 2.0, "lengte %.2f m" % h)
+		av.free()
+
+func test_fallback_procedureel() -> void:
+	var a = AvatarAppearance.presets()[0]
+	a.model = -1
+	var av: Node3D = Builder.new().build(a)
+	var rig = av.get_meta("rig")
+	assert_true(rig.mouth != null, "model -1 -> procedurele builder")
+	av.free()
+
+# ------------------------------------------------------------------ koppeling proxy -> skelet
+
+func test_skelet_volgt_de_ik_handen_op_doel() -> void:
+	for model in [0, 6, 10]:
+		var a = _actor(model, true)
+		a.set_reach(0.5)
+		_step(a, 6)
+		for side in ["R", "L"]:
+			var pre := "Right" if side == "R" else "Left"
+			var want: Vector3 = a.rest_target(side)
+			var proxy: Vector3 = a.local_xf(a.rig.bone(pre + "Hand")).origin
+			var real: Vector3 = a.rig.bone_root_pos("Bip01 %s Hand" % side)
+			assert_true(proxy.distance_to(want) < 0.02, "proxy-pols %s op doel (%.3f)" % [side, proxy.distance_to(want)])
+			assert_true(real.distance_to(proxy) < 0.01, "skelet-pols %s volgt proxy (%.3f m, model %d)" % [side, real.distance_to(proxy), model])
+		# tijdens een gebaar en met opgehaalde schouders (geirriteerd)
+		a.set_mood(Social.IRRITATED)
+		var c := Vector3(0.1, 0.9, -0.7)
+		a.gesture_bet(c, c + Vector3(0, 0, -0.2))
+		for i in 12:
+			a._update(0.05)
+			a.rig.sync(0.05)
+			var p: Vector3 = a.local_xf(a.rig.bone("RightHand")).origin
+			assert_true(a.rig.bone_root_pos("Bip01 R Hand").distance_to(p) < 0.012, "gebaar: skelet volgt (%d)" % i)
+		var head_p: Vector3 = a.local_xf(a.rig.bone("Head")).origin
+		assert_true(a.rig.bone_root_pos("Bip01 Head").distance_to(head_p) < 0.01, "hoofd volgt")
+		_cleanup(a)
+
+func test_zittend_voeten_op_de_vloer_en_niet_door_de_zitting() -> void:
+	for model in range(Catalog.count()):
+		var a = _actor(model, true)
+		_step(a, 3)
+		for s in ["L", "R"]:
+			var foot: Vector3 = a.rig.bone_root_pos("Bip01 %s Foot" % s)
+			var toe: Vector3 = a.rig.bone_root_pos("Bip01 %s Toe0" % s)
+			var knee: Vector3 = a.rig.bone_root_pos("Bip01 %s Calf" % s)
+			assert_true(absf(foot.y - a.rig.dims["ankle_h"]) < 0.03, "enkel op hoogte (%.3f, model %d)" % [foot.y, model])
+			assert_true(toe.y > -0.02 and toe.y < 0.06, "tenen op de vloer (%.3f, model %d)" % [toe.y, model])
+			assert_true(knee.z < foot.z + 0.15 and knee.y > 0.4, "knie gebogen boven de voet")
+		var pel: Vector3 = a.rig.bone_root_pos("Bip01 Pelvis")
+		assert_true(pel.y > a.rig.SEAT_TOP + 0.04, "bekken boven de zitting (%.3f)" % pel.y)
+		_cleanup(a)
+
+func test_staand_geen_t_pose() -> void:
+	var a = _actor(2, false)
+	_step(a, 5)
+	for s in ["L", "R"]:
+		var sh: Vector3 = a.rig.bone_root_pos("Bip01 %s UpperArm" % s)
+		var hand: Vector3 = a.rig.bone_root_pos("Bip01 %s Hand" % s)
+		assert_true(sh.y - hand.y > 0.45, "arm hangt omlaag (%.2f)" % (sh.y - hand.y))
+		assert_true(absf(hand.x) < absf(sh.x) + 0.12, "hand langs het lichaam")
+	_cleanup(a)
+
+# ------------------------------------------------------------------ gezicht en handen
+
+func test_knipperen_en_stemmingen_via_blendshapes() -> void:
+	var a = _actor(4, true)
+	var blink := []
+	for i in 300:
+		a._update(0.02)
+		blink.append(a.rig.blend_value("EyeBlinkLeft"))
+	assert_true(blink.max() > 0.8, "knippert (max %.2f)" % blink.max())
+	assert_true(blink.min() < 0.2, "ogen meestal open (min %.2f)" % blink.min())
+	a.set_mood(Social.CONFIDENT)
+	for i in 120:
+		a._update(0.03)
+	assert_true(a.rig.blend_value("MouthSmileLeft") > a.rig.blend_value("MouthSmileRight") + 0.05, "scheve glimlach (zelfverzekerd)")
+	a.set_mood(Social.DISAPPOINTED)
+	for i in 200:
+		a._update(0.03)
+	assert_true(a.rig.blend_value("MouthFrownLeft") > 0.2, "teleurgesteld: mondhoeken omlaag")
+	assert_true(a.rig.blend_value("BrowInnerUp") > 0.3, "teleurgesteld: wenkbrauwen binnen omhoog")
+	assert_eq(a.rig.blend_value("MouthSmileLeft"), 0.0)
+	a.set_mood(Social.IRRITATED)
+	for i in 200:
+		a._update(0.03)
+	assert_true(a.rig.blend_value("BrowDownLeft") > 0.3, "geirriteerd: fronsen")
+	_cleanup(a)
+
+func test_vuist_met_duim_kromt_de_vingers() -> void:
+	var a = _actor(7, true)
+	_step(a, 4)
+	var hand: Vector3 = a.rig.bone_root_pos("Bip01 R Hand")
+	var tip_open: float = a.rig.bone_root_pos("Bip01 R Finger12").distance_to(hand)
+	a.rig.set_hand_pose("R", "fist_thumb")
+	_step(a, 20)
+	hand = a.rig.bone_root_pos("Bip01 R Hand")
+	var tip_fist: float = a.rig.bone_root_pos("Bip01 R Finger12").distance_to(hand)
+	assert_true(tip_fist < tip_open - 0.025, "vingertop dichter bij de pols in een vuist (%.3f -> %.3f)" % [tip_open, tip_fist])
+	_cleanup(a)
+
+func test_emotes_en_gebaren_zonder_fouten() -> void:
+	var a = _actor(9, true)
+	var c := Vector3(0.0, 0.9, -0.7)
+	a.gesture_peek(c)
+	_step(a, 30)
+	for e in Social.EMOTE_COUNT:
+		a.play_emote(e)
+		_step(a, 25)
+	a.gesture_allin(c, c + Vector3(0, 0, -0.2))
+	_step(a, 40)
+	a.look_at_point(Vector3(0, 1.4, 6.0), 3.0)
+	_step(a, 40)
+	assert_true(a.rig.bone_root_pos("Bip01 Head").y > 1.0, "hoofd nog op zijn plek")
+	_cleanup(a)
