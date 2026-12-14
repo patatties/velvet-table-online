@@ -35,6 +35,15 @@ static var net_bind := "*"
 static var player_name := ""       # leeg = uit instellingen
 static var min_players := 2        # host met --host: start vanzelf zodra zoveel mensen aan tafel zitten
 static var table_name := ""
+# Personages: --screen lineup|creator|presets, --preset N, --pose seated|standing, --frame full|bust|portrait, --avatar NAAM, --emote soort, --angle graden
+static var screen := ""
+static var preset_index := -1
+static var pose := "standing"
+static var frame_mode := "full"
+static var avatar_name := ""
+static var emote_demo := ""
+static var angle_deg := 0.0
+static var mood_demo := -1
 
 static func parse_args(args: PackedStringArray) -> void:
 	var i := 0
@@ -68,6 +77,14 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--bind": net_bind = _str_arg(args, i); i += 1
 			"--min-players": min_players = clampi(_int_arg(args, i), 1, 6); i += 1
 			"--table-name": table_name = _str_arg(args, i); i += 1
+			"--screen": screen = _str_arg(args, i); i += 1
+			"--preset": preset_index = _int_arg(args, i); i += 1
+			"--pose": pose = _str_arg(args, i); i += 1
+			"--frame": frame_mode = _str_arg(args, i); i += 1
+			"--avatar": avatar_name = _str_arg(args, i); i += 1
+			"--emote": emote_demo = _str_arg(args, i); i += 1
+			"--angle": angle_deg = float(_str_arg(args, i)); i += 1
+			"--mood": mood_demo = _int_arg(args, i); i += 1
 			"--res":
 				var parts := (args[i + 1] if i + 1 < args.size() else "").split("x")
 				if parts.size() == 2:

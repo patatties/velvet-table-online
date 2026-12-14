@@ -8,6 +8,9 @@ const Session = preload("res://game/session.gd")
 const GameLog = preload("res://game/game_log.gd")
 const LanMenu = preload("res://scenes/lan_menu.gd")
 const NetSession = preload("res://net/net_session.gd")
+const AvatarScreen = preload("res://scenes/avatar_screen.gd")
+const AvatarStore = preload("res://game/avatar/avatar_store.gd")
+const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 
 const STACKS := [500, 1000, 2000, 5000, 10000]
 const TEMPO_NAMES := ["Snel", "Normaal", "Rustig"]
@@ -21,6 +24,7 @@ var _bots_label: Label
 var _bots_slider: HSlider
 var _stack_option: OptionButton
 var _lan: Control
+var _avatar: Control
 
 func _ready() -> void:
 	$VersionLabel.text = BuildInfo.version_string()
@@ -28,12 +32,19 @@ func _ready() -> void:
 	if not _args_done:
 		_args_done = true
 		Session.parse_args(OS.get_cmdline_user_args())
+		if Session.avatar_name != "":
+			var pr = AvatarAppearance.preset_by_name(Session.avatar_name)
+			if pr != null:
+				AvatarStore.override = pr
 		GameLog.info("Velvet Table %s gestart (test=%s autoplay=%d)" % [BuildInfo.version_string(), str(Session.test_mode), Session.autoplay])
 	if Session.test_mode:
 		Settings.apply_test_mode(Session.mute)
 		Settings.apply(true)
 	else:
 		Settings.apply()
+	if Session.screen == "lineup":
+		get_tree().change_scene_to_file.call_deferred("res://scenes/avatar_lineup.tscn")
+		return
 	if Session.autoplay > 0 and Session.net_mode == "":
 		get_tree().change_scene_to_file.call_deferred("res://scenes/table.tscn")
 		return
@@ -45,7 +56,17 @@ func _ready() -> void:
 	_lan = LanMenu.new()
 	add_child(_lan)
 	_lan.back.connect(func(): _show(_menu_box))
+	_avatar = AvatarScreen.new()
+	add_child(_avatar)
+	_avatar.back.connect(func(): _show(_menu_box))
 	_show(_settings_box if Session.view_mode == "settings" else _menu_box)
+	if Session.screen == "creator" or Session.screen == "presets":
+		_open_avatar(AvatarScreen.MODE_CREATOR if Session.screen == "creator" else AvatarScreen.MODE_PRESETS)
+		if Session.preset_index >= 0:
+			_avatar._pick_preset(Session.preset_index % 8)
+		if Session.screenshot_path != "":
+			_avatar.screenshot_and_quit(Session.screenshot_path)
+		return
 	if Session.net_mode != "":
 		_start_cmdline_net.call_deferred()
 	if Session.screenshot_path != "" and Session.autoplay == 0:
@@ -95,7 +116,7 @@ func _btn(parent: Control, text: String, cb: Callable) -> Button:
 	return b
 
 func _show(box: Control) -> void:
-	for b in [_menu_box, _setup_box, _settings_box, _lan]:
+	for b in [_menu_box, _setup_box, _settings_box, _lan, _avatar]:
 		b.visible = (b == box)
 
 func _build_menu() -> void:
@@ -109,11 +130,17 @@ func _build_menu() -> void:
 	_menu_box.add_child(gap)
 	_btn(_menu_box, "Speel tegen bots", func(): _show(_setup_box))
 	_btn(_menu_box, "Speel op LAN", func(): _show(_lan))
+	_btn(_menu_box, "Kies personage", func(): _open_avatar(AvatarScreen.MODE_PRESETS))
+	_btn(_menu_box, "Character creator", func(): _open_avatar(AvatarScreen.MODE_CREATOR))
 	_btn(_menu_box, "Instellingen", func(): _show(_settings_box))
 	_btn(_menu_box, "Afsluiten", func(): get_tree().quit())
 	for c in _menu_box.get_children():
 		if c is Button:
 			c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+func _open_avatar(m: int) -> void:
+	_show(_avatar)
+	_avatar.open(m)
 
 func _row(parent: Control, caption: String, cap_w := 300) -> HBoxContainer:
 	var h := HBoxContainer.new()
