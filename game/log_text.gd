@@ -24,3 +24,16 @@ static func shows(who: String, you: bool, cards: String, hand_name: String) -> S
 static func wins(who: String, you: bool, amount: int, hand_name: String) -> String:
 	var how := (_t(" with %s") % hand_name) if hand_name != "" else ""
 	return (_t("You win %d%s") % [amount, how]) if you else (_t("%s wins %d%s") % [who, amount, how])
+
+## Alle sjablonen met hun soort (voor het kleuren van het actielog, zie hud_text.gd). Zelfde teksten als hierboven.
+static func templates() -> Array:
+	return [
+		["blind", "You post the small blind (%d)"], ["blind", "%s posts the small blind (%d)"],
+		["blind", "You post the big blind (%d)"], ["blind", "%s posts the big blind (%d)"],
+		["fold", "You fold"], ["fold", "%s folds"], ["check", "You check"], ["check", "%s checks"],
+		["call", "You call %d"], ["call", "%s calls %d"], ["bet", "You bet %d"], ["bet", "%s bets %d"],
+		["raise", "You raise to %d"], ["raise", "%s raises to %d"],
+		["allin", "You are all-in (%d)"], ["allin", "%s is all-in (%d)"],
+		["show", "You show %s (%s)"], ["show", "%s shows %s (%s)"],
+		["win", "You win %d%s"], ["win", "%s wins %d%s"],
+	]
