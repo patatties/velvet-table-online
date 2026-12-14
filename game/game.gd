@@ -117,6 +117,8 @@ func _make_local_controller() -> void:
 	ctrl.num_bots = Session.num_bots
 	ctrl.start_stack = Session.start_stack
 	ctrl.rng_seed = Session.rng_seed
+	if Session.turn_time > 0.0:
+		ctrl.turn_time = Session.turn_time
 	var tempo := Settings.tempo_factor() if Session.autoplay == 0 else 1.0
 	ctrl.think_min = 0.7 * tempo
 	ctrl.think_max = 1.8 * tempo

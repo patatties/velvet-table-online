@@ -56,6 +56,8 @@ static var angle_deg := 0.0
 static var mood_demo := -1
 static var hud_demo := false      # --hud-demo: tafel met menselijke stoel (geen autoplay), preflop vanzelf "Call any"
 static var voice_test := false    # --voice-test: stemmen ook headless "afspelen" en loggen (tests)
+static var turn_time := 0.0          # --turn-time SEC: beurttijd van de mens (testmodus; 0 = standaard 30 s). In --hud-demo speelt de mens dan niet vanzelf
+static var spot_demo := -2          # --spot N: testmodus, spot vast op stoel N bij het screenshot (-1 = spot uit), om te vergelijken
 static var shot_turn := ""        # --shot-turn human|other: screenshot alleen als de mens / een ander aan de beurt is
 
 static func parse_args(args: PackedStringArray) -> void:
@@ -111,6 +113,8 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--mood": mood_demo = _int_arg(args, i); i += 1
 			"--hud-demo": hud_demo = true
 			"--shot-turn": shot_turn = _str_arg(args, i); i += 1
+			"--turn-time": turn_time = clampf(float(_str_arg(args, i)), 0.0, 600.0); i += 1
+			"--spot": spot_demo = _int_arg(args, i); i += 1
 			"--res":
 				var parts := (args[i + 1] if i + 1 < args.size() else "").split("x")
 				if parts.size() == 2:

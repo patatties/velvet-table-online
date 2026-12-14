@@ -319,6 +319,7 @@ func _human_turn(i: int) -> Dictionary:
 	timer.timeout.connect(func():
 		if _awaiting_human and token == _turn_token:
 			var can_check: bool = hand.legal_actions(i)["can_check"]
+			GameLog.info("tijd om voor %s: automatisch %s (fase %d)" % [seat_name(i), "check" if can_check else "fold", hand.phase])
 			log_line.emit(tr("Time is up: automatic check") if can_check else tr("Time is up: automatic fold"))
 			human_decided.emit({"action": "check" if can_check else "fold"}))
 	var choice: Dictionary = await human_decided

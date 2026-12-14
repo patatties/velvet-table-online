@@ -71,6 +71,7 @@ var _lg: Dictionary = {}
 var _shown: Dictionary = {}
 var pre := PreAction.new()
 var _me_in := false            # eigen stoel speelt nog mee in deze hand (niet gefold, niet all-in)
+var _folded := false           # eigen stoel heeft gefold (zelf, voor-actie of tijdsoverschrijding): kaarten gedimd, geen handhint
 var _hole: Array = []
 var _board: Array = []
 var _hand_on := false
@@ -614,7 +615,7 @@ func _set_preview(cards: Array) -> void:
 	create_tween().tween_property(preview, "modulate:a", 1.0, 0.4)
 
 func _update_hint() -> void:
-	if _hole.size() < 2 or _hole[0] < 0:
+	if _folded or _hole.size() < 2 or _hole[0] < 0:
 		hint_label.text = ""
 		draw_label.visible = false
 		return
@@ -697,6 +698,7 @@ func _on_hand_started(hand) -> void:
 	_shown = {}
 	_board = []
 	_hand_on = true
+	_folded = false
 	pre.new_hand()
 	var hs = hand.seats[ctrl.human_seat] if hand != null and hand.seats.size() > ctrl.human_seat else null
 	_me_in = hs != null and hs.in_hand and ctrl.human_controlled
@@ -711,8 +713,23 @@ func _on_hand_started(hand) -> void:
 
 ## Testmodus (--hud-demo): preflop vanzelf "Call any", zodat screenshots een hand met eigen kaarten op de flop tonen.
 func _demo_pre() -> void:
-	if Session.hud_demo and _board.is_empty() and _me_in:
+	if Session.hud_demo and Session.turn_time <= 0.0 and _board.is_empty() and _me_in:
 		pre.mode = PreAction.CALL_ANY
+
+const FOLD_DIM := Color(0.42, 0.42, 0.42, 0.55)
+
+## Eigen fold, op welke manier ook (knop, sneltoets, voor-actie of "Time is up"): kaarten duidelijk gedimd, geen
+## handnaam of trekkans meer (ook niet als er daarna nog bordkaarten komen).
+func mark_folded() -> void:
+	_folded = true
+	_me_in = false
+	for c in _preview_cards:
+		c.modulate = FOLD_DIM
+	_update_hint()
+	_refresh_pre()
+
+func is_folded() -> bool:
+	return _folded
 
 func _on_action(seat: int, entry: Dictionary) -> void:
 	_update_pot()
@@ -722,9 +739,7 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 			_me_in = false
 			pre.new_hand()
 			if t == "fold":
-				for c in _preview_cards:
-					c.modulate = Color(0.55, 0.55, 0.55, 0.6)
-				draw_label.visible = false
+				mark_folded()
 	elif pre.on_bet_changed(_display_to_call()):
 		pass
 	_refresh_pre()
@@ -753,6 +768,8 @@ func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
 	me_ring.start(seconds)
 	_lg = ctrl.hand.legal_actions(seat)
 	var auto := pre.decide(_lg)
+	if auto.is_empty():
+		auto = PreAction.demo_auto(_lg, _board.size(), Session.hud_demo and Session.turn_time <= 0.0, Session.shot_turn)
 	if not auto.is_empty():
 		# voor-actie: kort tonen, dan de normale actie versturen (lokaal en LAN gelijk)
 		_refresh_pre()

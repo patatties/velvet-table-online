@@ -49,3 +49,15 @@ func after_turn() -> void:
 
 func new_hand() -> void:
 	mode = NONE
+
+## Testmodus (--hud-demo): de mens mag nooit op tijd uitlopen (30 s per beurt maakt screenshots traag en de
+## uitslag onvoorspelbaar). Los van de voor-actieknoppen: preflop altijd "Call any", daarna "Check/Fold". Alleen
+## bij --shot-turn human blijft de mens na de flop zelf aan zet (dan wordt juist het actiepaneel gefotografeerd).
+static func demo_auto(lg: Dictionary, board_n: int, demo: bool, shot_turn: String) -> Dictionary:
+	if not demo or lg.is_empty():
+		return {}
+	if board_n == 0:
+		return resolve(CALL_ANY, lg)
+	if shot_turn == "human":
+		return {}
+	return resolve(CHECK_FOLD, lg)

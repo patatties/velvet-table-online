@@ -66,3 +66,13 @@ func test_actie_altijd_legaal() -> void:
 				continue
 			var ok: bool = c["action"] == "fold" or (c["action"] == "check" and lg["can_check"]) or (c["action"] == "call" and lg["can_call"])
 			assert_true(ok, "modus %d, to_call %d: %s" % [m, tc, str(c)])
+
+func test_hud_demo_loopt_nooit_uit() -> void:
+	# --hud-demo: preflop altijd callen/checken, ook als de voor-actie al vervallen is (geen tijdsoverschrijding)
+	assert_eq(PreAction.demo_auto(_lg(40), 0, true, ""), {"action": "call"})
+	assert_eq(PreAction.demo_auto(_lg(0), 0, true, "human"), {"action": "check"})
+	# na de flop: check/fold, behalve als het actiepaneel van de mens gefotografeerd wordt
+	assert_eq(PreAction.demo_auto(_lg(0), 3, true, ""), {"action": "check"})
+	assert_eq(PreAction.demo_auto(_lg(60), 4, true, ""), {"action": "fold"})
+	assert_eq(PreAction.demo_auto(_lg(60), 3, true, "human"), {})
+	assert_eq(PreAction.demo_auto(_lg(40), 0, false, ""), {}, "buiten de demo nooit automatisch")
