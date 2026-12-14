@@ -1,6 +1,6 @@
 extends RefCounted
 ## Stemmen: welke stem bij welk personage hoort, bedragen als woordgroepen, en het laden van de clips.
-## De clips zijn eigen TTS-opnamen (tools/voices/make_voices.py, Piper met LibriTTS, CC BY 4.0), zie
+## De clips zijn eigen TTS-opnamen (ElevenLabs, eigen ontworpen stemmen; tools/voices/build_voices.py), zie
 ## assets/voices/LICENSE.txt. Ze staan als .vox (Ogg Vorbis) in assets/voices/<stem>/, zodat Godot ze niet
 ## importeert; we laden de bytes zelf. Het afspelen aan tafel doet TableVoices (table_voices.gd).
 
