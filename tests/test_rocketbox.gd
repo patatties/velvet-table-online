@@ -94,7 +94,7 @@ func test_skelet_volgt_de_ik_handen_op_doel() -> void:
 	for model in [0, 6, 10]:
 		var a = _actor(model, true)
 		a.disable_mocap()     # rustdoel = procedurele houding (mocap: zie test_mocap_*)
-		a.set_reach(0.5)
+		a.set_reach(preload("res://game/table_dims.gd").SEAT_RIM)
 		_step(a, 6)
 		for side in ["R", "L"]:
 			var pre := "Right" if side == "R" else "Left"
@@ -105,7 +105,7 @@ func test_skelet_volgt_de_ik_handen_op_doel() -> void:
 			assert_true(real.distance_to(proxy) < 0.01, "skelet-pols %s volgt proxy (%.3f m, model %d)" % [side, real.distance_to(proxy), model])
 		# tijdens een gebaar en met opgehaalde schouders (geirriteerd)
 		a.set_mood(Social.IRRITATED)
-		var c := Vector3(0.1, 0.9, -0.7)
+		var c := Vector3(0.1, 0.79, -0.42)
 		a.gesture_bet(c, c + Vector3(0, 0, -0.2))
 		for i in 12:
 			a._update(0.05)
@@ -202,7 +202,7 @@ const MocapLayer = preload("res://game/avatar/mocap_layer.gd")
 func _rim() -> PackedFloat32Array:
 	var r := PackedFloat32Array()
 	for k in 13:
-		r.append(0.41 + absf(k - 6) * 0.004)
+		r.append(preload("res://game/table_dims.gd").SEAT_RIM + absf(k - 6) * 0.004)
 	return r
 
 func test_mocap_bibliotheek_compleet_en_gecomprimeerd() -> void:
@@ -275,7 +275,7 @@ func test_mocap_gebaar_neemt_arm_over_en_geeft_terug() -> void:
 	a.set_rim(_rim())
 	_step(a, 10)
 	var rest_r: Vector3 = a._eff["R"]
-	var c := Vector3(0.1, 0.9, -0.75)
+	var c := Vector3(0.1, 0.79, -0.45)
 	a.gesture_bet(c, c + Vector3(0, 0, -0.2))
 	assert_true(a.mocap.suspended, "geen friemel-clips tijdens een gebaar")
 	assert_true(a.hand_r.distance_to(rest_r) < 0.001, "gebaar begint waar de hand echt is")
@@ -283,7 +283,7 @@ func test_mocap_gebaar_neemt_arm_over_en_geeft_terug() -> void:
 	a._g_tween.kill()
 	a._w_tween.kill()
 	a.gw_r = 1.0
-	a.hand_r = Vector3(0.16, 1.02, -0.45)
+	a.hand_r = Vector3(0.16, 0.86, -0.4)
 	_step(a, 40)
 	var got: Vector3 = a.local_xf(a.rig.bone("RightHand")).origin
 	assert_true(got.distance_to(a.hand_r) < 0.02, "pols op het gebaardoel (%s -> %s, schouder %s)" % [a.hand_r, got, a.local_xf(a.rig.bone("RightUpperArm")).origin])

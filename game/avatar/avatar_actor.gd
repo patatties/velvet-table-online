@@ -9,11 +9,12 @@ const ChipStack = preload("res://game/chip_stack.gd")
 const MocapLayer = preload("mocap_layer.gd")
 
 ## Tafelmaten (avatar-ruimte = stoelruimte, vloer op y=0): leren rand (buis rond de middellijn, zie table_view.gd)
-const RAIL_Y := 0.9
-const RAIL_R := 0.1
-const RAIL_FLAT := 0.85
-const FELT_TOP := 0.902
-const TABLE_UNDER := 0.77
+const Dims = preload("res://game/table_dims.gd")
+const RAIL_Y := Dims.RAIL_Y
+const RAIL_R := Dims.RAIL_R
+const RAIL_FLAT := Dims.RAIL_FLAT
+const FELT_TOP := Dims.TOP_Y
+const TABLE_UNDER := Dims.TABLE_UNDER
 const WRIST_CLEAR := 0.032       # pols boven het oppervlak als de hand plat ligt
 const REST_WRIST_H := 0.2         # polshoogte boven het bekken bij handen op tafel in de mocap-opname (gemeten)
 const SETTLE_H := 0.11            # handen tot zo hoog boven de rand zakken er zacht op (contact)
@@ -31,6 +32,10 @@ const MOODS := [
 ]
 
 const SEAT_BASE_LEAN := 0.13
+## Mocap aan de pokertafel: polsen zoveel voorbij de middellijn van de rand, en de romp iets voorover (radialen,
+## per geslacht: de vrouwelijke opnames houden de handen dichter bij het lichaam).
+const TABLE_REACH := 0.05
+const TABLE_LEAN := {"m": 0.04, "f": 0.1}
 const SEAT_HIPS_Z := 0.075       # heupen t.o.v. het midden van de stoel (+ RocketboxRig.SEAT_FORWARD)
 ## Per stemming: tempo van de mocap-idles en hoeveel iemand achterover leunt (0..1, blend met een leun-idle).
 const MOOD_TEMPO := [1.0, 0.85, 0.92, 1.3, 0.72]
@@ -41,8 +46,8 @@ var avatar: Node3D
 var seated := true
 var mood := 0
 var reach := 0.5                 # afstand van de stoel tot de tafelrand (voor de rustpositie van de handen)
-var table_y := 1.018             # hoogte van de handpols op de rand van de tafel
-var felt_y := 0.94               # idem boven het vilt
+var table_y := Dims.RAIL_Y + Dims.RAIL_FLAT * Dims.RAIL_R + WRIST_CLEAR   # hoogte van de handpols op de rand van de tafel
+var felt_y := Dims.TOP_Y + 0.038     # idem boven het vilt
 var rng := RandomNumberGenerator.new()
 
 # armdoelen in avatar-lokale ruimte (de handpols), gebaren verplaatsen deze met tweens
@@ -113,7 +118,7 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	rng.seed = seed_value if seed_value != 0 else randi()
 	_phase = rng.randf() * 10.0
 	_tempo_bias = rng.randf_range(0.88, 1.12)
-	_back_bias = rng.randf_range(-0.1, 0.25)
+	_back_bias = rng.randf_range(-0.1, 0.15)
 	seated = p_seated
 	rig.set_stance(seated)
 	for s in ["Left", "Right"]:
@@ -166,12 +171,14 @@ func table_surface(x: float, d: float) -> float:
 		return RAIL_Y + RAIL_FLAT * sqrt(maxf(RAIL_R * RAIL_R - u * u, 0.0))
 	return FELT_TOP
 
-## Verschuiving voor een mocap-arm ("tafelruimte"): de mocap is opgenomen aan een lagere tafel die dichter bij het
-## lichaam stond (polsen ~0,21 m boven het bekken, ~0,3 m ervoor). Hier ligt de leren rand ~0,32 m boven het bekken
-## en ~0,4 m ervoor. Armen die in de opname op of boven het tafelblad bewogen (onderarmen op tafel, handen
-## gevouwen, friemelen) schuiven daarom als geheel (pols en elleboog) omhoog en naar voren, zodat ze op de rand
-## rusten. Handen op schoot, aan het gezicht of in het haar blijven zoals de mocap ze wil. Niet verder dan de arm
-## reikt: dan schuift de arm minder ver (geen gestrekte "zombie-armen").
+## Verschuiving voor een mocap-arm ("tafelruimte"): de mocap is opgenomen met de onderarmen plat op een tafel die
+## tegen het lichaam stond (polsen ~0,21 m boven het bekken en ~0,34 m ervoor, ellebogen ~0,13 m ervoor; vrouwen
+## dichter bij het lichaam). Aan de pokertafel zit de speler ~20 cm van de rand; de bovenkant van de rand ligt
+## ~0,22 m boven het bekken (dezelfde hoogte als in de opname) maar verder naar voren. Armen die in de opname op of
+## boven het tafelblad bewogen (onderarmen op tafel, handen gevouwen, friemelen) schuiven daarom als geheel (pols en
+## elleboog) naar voren tot de polsen net over de rand liggen: onderarmen op de rand, handen op het vilt.
+## Handen op schoot, aan het gezicht of in het haar blijven zoals de mocap ze wil. Niet verder dan de arm
+## reikt: dan schuift de arm minder ver (geen gestrekte "zombie-armen"); de romp leunt dan iets voorover (TABLE_LEAN).
 func arm_offset(wrist: Vector3, elbow: Vector3, shoulder: Vector3) -> Vector3:
 	var pel: Vector3 = rig.bone("Hips").position
 	var hy := wrist.y - pel.y
@@ -181,7 +188,7 @@ func arm_offset(wrist: Vector3, elbow: Vector3, shoulder: Vector3) -> Vector3:
 	var rail_top := RAIL_Y + RAIL_FLAT * RAIL_R
 	var lift := maxf(rail_top + WRIST_CLEAR - pel.y - REST_WRIST_H, 0.0)
 	var edge := rim_at(wrist.x) - RAIL_R
-	var want_d := edge + 0.05                       # pols net op de rand (stoelruimte, langs -Z)
+	var want_d := edge + RAIL_R + TABLE_REACH       # pols net over de bovenkant van de rand (stoelruimte, langs -Z)
 	var fwd := maxf(want_d - (-wrist.z), 0.0) * (1.0 - smoothstep(0.3, 0.45, hy))
 	lift *= 1.0 - smoothstep(0.3, 0.46, hy)
 	var o := Vector3(0.0, lift, -fwd) * w
@@ -230,7 +237,8 @@ func set_reach(dist: float) -> void:
 func rest_target(side: String) -> Vector3:
 	var sg := -1.0 if side == "L" else 1.0
 	if seated:
-		return Vector3(sg * 0.215, table_y, -clampf(rim_at(sg * 0.215) - 0.115, 0.3, 0.62))
+		var d := clampf(rim_at(sg * 0.19) + 0.03, 0.2, 0.6)
+		return Vector3(sg * 0.19, table_surface(sg * 0.19, d) + WRIST_CLEAR, -d)
 	# staand: armen langs het lichaam
 	var sy: float = rig.dims["hips_standing"] + rig.dims["shoulder_y"]
 	return Vector3(sg * (rig.dims["shoulder"] + rig.dims.get("stand_out", 0.035)), sy - rig.dims.get("stand_drop", 0.5), rig.dims.get("stand_z", 0.025))
@@ -669,7 +677,7 @@ func _update(dt: float) -> void:
 	var tt := _t + _phase
 	# motion capture: basishouding van romp, benen en armen (de procedurele lagen komen erbovenop)
 	if mocap != null:
-		mocap.set_style(MOOD_TEMPO[mood] * _tempo_bias, clampf(MOOD_BACK[mood] + _back_bias, 0.0, 1.0) * (1.0 - maxf(gw_r, gw_l)))
+		mocap.set_style(MOOD_TEMPO[mood] * _tempo_bias, clampf(MOOD_BACK[mood] + _back_bias, 0.0, 0.45) * (1.0 - maxf(gw_r, gw_l)))
 		mocap.advance(dt)
 		mocap.pose(_pose)
 		rig.mocap = _pose
@@ -680,7 +688,7 @@ func _update(dt: float) -> void:
 	var breath: float = _p["amp"] * br
 	rig.set_chest_scale(0.0048 * breath)
 	# romp
-	var lean_base := (0.0 if mocap != null else SEAT_BASE_LEAN) if seated else 0.02
+	var lean_base: float = (TABLE_LEAN.get(mocap.sex, 0.05) * (1.0 - _lean_back()) if mocap != null else SEAT_BASE_LEAN) if seated else 0.02
 	var sway := sin(tt * 0.37) * 0.012 + sin(tt * 0.91) * 0.005
 	var gaze_yaw_body := 0.0
 	# kijken
@@ -797,3 +805,9 @@ func _update(dt: float) -> void:
 		_solve_arm("R", hand_r + off_r, pron_r, flex_r, arm_w_r)
 		_solve_arm("L", hand_l + off_l, pron_l, flex_l, arm_w_l)
 	_update_chip(dt)
+
+## Hoe ver iemand nu achterover zit (0..1), zoals de mocap-laag het mengt.
+func _lean_back() -> float:
+	if mocap == null:
+		return 0.0
+	return clampf(MOOD_BACK[mood] + _back_bias, 0.0, 0.45) * (1.0 - maxf(gw_r, gw_l))

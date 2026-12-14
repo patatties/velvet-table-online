@@ -11,7 +11,7 @@ extends RefCounted
 ## kloppen ook voor het echte skelet. Botten die de actor niet kent (vingers, gezicht) krijgen eigen houdingen.
 
 const HAND_POSES := ["relaxed", "open", "fist_thumb"]
-const SEAT_TOP := 0.58            # hoogte van de zitting van de stoelen aan tafel (zie table_view.gd, CHAIR_LIFT)
+const SEAT_TOP := 0.48            # hoogte van de zitting van de stoelen aan tafel (zie table_dims.gd)
 const SEAT_PELVIS := 0.09         # bekkengewricht boven de zitting
 const FOOT_FORWARD := 0.36        # voeten zoveel voor de heupen (zittend)
 const SEAT_FORWARD := 0.0          # Rocketbox: bekken ~0,22 m voor de rugleuning (zittend met mocap)

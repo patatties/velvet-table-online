@@ -17,7 +17,7 @@ const RbRig = preload("rocketbox_rig.gd")
 const LIB_PATH := "res://assets/animations/seated.res"
 
 const BASES := ["breathe", "neutral1", "neutral2", "relaxed", "waiting", "nervous"]
-const FIDGETS := ["look", "rollhead", "touchface", "scratch", "touchhair", "thoughtful", "shrug", "stretch"]
+const FIDGETS := ["look", "rollhead", "touchface", "scratch", "touchhair", "thoughtful", "shrug"]   # geen "stretch": armen omhoog past niet aan een volle tafel
 const LEAN := "chair_relaxed"
 
 static var _lib: AnimationLibrary = null

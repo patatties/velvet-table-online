@@ -188,7 +188,7 @@ func _cleanup(a: Node) -> void:
 
 func test_actor_ik_raakt_het_handdoel() -> void:
 	var a = _make_actor(1, true)
-	a.set_reach(0.5)
+	a.set_reach(preload("res://game/table_dims.gd").SEAT_RIM)
 	for i in 5:
 		a._update(0.05)
 	for side in ["R", "L"]:
