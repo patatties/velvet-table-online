@@ -687,6 +687,19 @@ func _rest_target(side: String) -> Array:
 		r[0].y = maxf(r[0].y, felt_y - 0.004)
 		r.append("flat")
 		return r
+	if kind == "lap":
+		# handen op de bovenbenen (gasten zonder tafel): pols halverwege de dij, vingers naar de knie en iets naar binnen
+		var hip: Vector3 = rig.bone_root_pos("Bip01 %s Thigh" % side)
+		var knee: Vector3 = rig.bone_root_pos("Bip01 %s Calf" % side)
+		if knee == Vector3.ZERO:
+			knee = hip + Vector3(0, 0, -0.42)
+		var along := (knee - hip).normalized()
+		var wl2 := hip.lerp(knee, 0.42 + _rest_width * 0.3) + Vector3(-sg * 0.015, 0.085, 0.0)
+		var fdir := (along + Vector3(-sg * (0.35 + _rest_turn * 0.5), 0, 0)).normalized()
+		fdir = (fdir + Vector3.DOWN * 0.35).normalized()
+		var palm2 := (Vector3.DOWN + Vector3(sg * 0.25, 0, 0)).normalized()
+		palm2 = (palm2 - fdir * palm2.dot(fdir)).normalized()
+		return [wl2, hand_basis(side, fdir, palm2), "rest"]
 	if kind == "fold":
 		# handen gevouwen op het vilt: links plat en naar binnen gedraaid, rechts er losjes overheen
 		var rim0 := rim_at(0.0)

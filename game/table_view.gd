@@ -22,6 +22,9 @@ const NamePlates = preload("name_plates.gd")
 const HandNames = preload("res://core/hand_names.gd")
 
 const Dims = preload("table_dims.gd")
+const RocketboxCatalog = preload("res://game/avatar/rocketbox_catalog.gd")
+const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+const YachtDressing = preload("res://game/env/yacht_dressing.gd")
 const A := Dims.A             # halve lengte van de tafel (x), tot de middellijn van de leren rand
 const B := Dims.B             # halve diepte (z)
 const TOP_Y := Dims.TOP_Y     # bovenkant van het vilt
@@ -264,6 +267,7 @@ func _on_appearance_changed(i: int) -> void:
 	d["actor"] = na
 	d["look_key"] = look.key()
 	old.queue_free()
+	_refresh_guests()
 
 func _mat(col: Color, rough := 0.6, metal := 0.0) -> StandardMaterial3D:
 	return Mats.std(col, rough, metal)
@@ -435,6 +439,70 @@ func _build_seats() -> void:
 	dealer_button.position = seats[0]["button_pos"] + Vector3(0, 0.004, 0)
 	dealer_button.visible = false
 	ship.add_child(dealer_button)
+	_build_guests()
+
+# ------------------------------------------------------------------ sfeer: gasten in de lounge
+
+var guests: Array = []
+
+## Twee gasten op de loungebank aan stuurboord die naar het spel kijken (personages die niet aan tafel zitten,
+## met hun eigen zit-idles en de handen op schoot). Alleen bij kwaliteit Middel en hoger.
+func _build_guests() -> void:
+	if Session.no_guests or Graphics.current < 1:
+		return
+	# plekken op de bank (scheepsruimte): naar de tafel gedraaid, iets naar elkaar toe
+	var spots := [[Vector3(YachtDressing.DECK_X - 0.55, 0.0, -2.66), 78.0, "f"], [Vector3(YachtDressing.DECK_X - 0.55, 0.0, -1.98), 98.0, "m"]]
+	for k in spots.size():
+		var root := Node3D.new()
+		root.name = "Guest%d" % k
+		root.position = spots[k][0]
+		root.rotation_degrees.y = spots[k][1]
+		ship.add_child(root)
+		guests.append({"root": root, "frame": spots[k][2], "model": -1, "actor": null})
+	_refresh_guests()
+
+## Kiest voor elke gast een personage dat niet aan tafel zit (opnieuw na elke wissel van uiterlijk aan tafel).
+func _refresh_guests() -> void:
+	if guests.is_empty():
+		return
+	var used := {}
+	for i in seats.size():
+		used[int(ctrl.seat_appearance(i).model)] = true
+	for g in guests:
+		if g["model"] >= 0 and not used.has(g["model"]):
+			used[g["model"]] = true
+	for k in guests.size():
+		var g: Dictionary = guests[k]
+		if g["model"] >= 0 and g["actor"] != null and not _guest_clash(k):
+			continue
+		var pick := -1
+		for m in RocketboxCatalog.count():
+			if not used.has(m) and RocketboxCatalog.entry(m)["frame"] == g["frame"] and AvatarAppearance.preset_for_model(m) != null:
+				pick = m
+				break
+		if pick < 0:
+			if g["actor"] != null:
+				g["actor"].queue_free()
+				g["actor"] = null
+			g["model"] = -1
+			continue
+		used[pick] = true
+		if g["actor"] != null:
+			g["actor"].queue_free()
+		var a := AvatarActor.new()
+		a.name = "Actor"
+		g["root"].add_child(a)
+		a.setup(builder.build(AvatarAppearance.preset_for_model(pick)), true, 3000 + k * 31)
+		a.rest_kind = "lap"
+		a._rest_next = 1.0e9
+		g["actor"] = a
+		g["model"] = pick
+
+func _guest_clash(k: int) -> bool:
+	for i in seats.size():
+		if int(ctrl.seat_appearance(i).model) == guests[k]["model"]:
+			return true
+	return false
 
 func _sphere(r: float, yscale: float) -> SphereMesh:
 	var s := SphereMesh.new()

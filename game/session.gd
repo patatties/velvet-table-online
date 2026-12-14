@@ -50,6 +50,7 @@ static var avatar_name := ""
 static var emote_demo := ""
 static var rest_demo := ""        # testmodus: vaste rusthouding van de handen (rail, fold, cards, mocap)
 static var gesture_demo := ""     # testmodus: gebaar met fiches bij het screenshot (bet, allin, rake)
+static var no_guests := false     # geen gasten in de lounge (sfeer) bouwen
 static var angle_deg := 0.0
 static var mood_demo := -1
 
@@ -99,6 +100,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--emote": emote_demo = _str_arg(args, i); i += 1
 			"--rest": rest_demo = _str_arg(args, i); i += 1
 			"--gesture": gesture_demo = _str_arg(args, i); i += 1
+			"--no-guests": no_guests = true
 			"--angle": angle_deg = float(_str_arg(args, i)); i += 1
 			"--mood": mood_demo = _int_arg(args, i); i += 1
 			"--res":
