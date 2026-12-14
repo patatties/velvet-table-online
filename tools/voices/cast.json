@@ -1,0 +1,22 @@
+{
+ "_note": "Stemmen van Velvet Table: Piper en-us-libritts-high, spreker = LibriTTS-sprekerindex in het model. Gekozen op toonhoogte (f0) en tempo; zie make_voices.py. m1..m6 en f1..f6 horen bij de presets (game/voice.gd PRESET_VOICES).",
+ "voices": [
+  {"id": "m1", "gender": "m", "label": "Smooth baritone", "speaker": 531},
+  {"id": "m2", "gender": "m", "label": "Deep", "speaker": 27, "length_scale": 1.04},
+  {"id": "m3", "gender": "m", "label": "Light", "speaker": 222},
+  {"id": "m4", "gender": "m", "label": "Bright", "speaker": 504},
+  {"id": "m5", "gender": "m", "label": "Warm", "speaker": 405},
+  {"id": "m6", "gender": "m", "label": "Low and measured", "speaker": 288, "length_scale": 1.08, "pitch": 0.97},
+  {"id": "m7", "gender": "m", "label": "Easy-going", "speaker": 183},
+  {"id": "m8", "gender": "m", "label": "Crisp tenor", "speaker": 102},
+  {"id": "f1", "gender": "f", "label": "Low and husky", "speaker": 507, "length_scale": 1.04},
+  {"id": "f2", "gender": "f", "label": "Clear", "speaker": 192},
+  {"id": "f3", "gender": "f", "label": "Calm alto", "speaker": 240},
+  {"id": "f4", "gender": "f", "label": "Lively", "speaker": 564},
+  {"id": "f5", "gender": "f", "label": "Bright", "speaker": 267},
+  {"id": "f6", "gender": "f", "label": "Soft", "speaker": 39},
+  {"id": "f7", "gender": "f", "label": "Warm", "speaker": 33},
+  {"id": "f8", "gender": "f", "label": "Light", "speaker": 129},
+  {"id": "dealer", "gender": "d", "label": "Dealer", "speaker": 60, "dealer": true, "length_scale": 1.02}
+ ]
+}

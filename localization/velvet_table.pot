@@ -20,11 +20,11 @@ msgstr ""
 msgid "  (disconnected)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:266
+#: scenes/avatar_screen.gd:268
 msgid "  (saved)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:266
+#: scenes/avatar_screen.gd:268
 msgid "  (unsaved)"
 msgstr ""
 
@@ -46,6 +46,10 @@ msgstr ""
 
 #: scenes/main.gd:293
 msgid "%d fps"
+msgstr ""
+
+#: scenes/voice_panel.gd:172
+msgid "%d of %d lines recorded"
 msgstr ""
 
 #: scenes/lan_menu.gd:273
@@ -92,7 +96,7 @@ msgstr ""
 msgid "%s wins"
 msgstr ""
 
-#: scenes/lan_menu.gd:211, scenes/main.gd:381
+#: scenes/lan_menu.gd:211, scenes/main.gd:384
 msgid "%s's Table"
 msgstr ""
 
@@ -112,15 +116,15 @@ msgstr ""
 msgid "--- Hand %d, button: %s ---"
 msgstr ""
 
-#: scenes/main.gd:312
+#: scenes/main.gd:315
 msgid "16:9 (centred)"
 msgstr ""
 
-#: scenes/main.gd:312
+#: scenes/main.gd:315
 msgid "21:9"
 msgstr ""
 
-#: scenes/avatar_screen.gd:400
+#: scenes/avatar_screen.gd:402
 msgid "Accessories"
 msgstr ""
 
@@ -130,6 +134,14 @@ msgstr ""
 
 #: core/hand_names.gd:38
 msgid "Aces"
+msgstr ""
+
+#: game/settings.gd:148
+msgid "Actions and table talk"
+msgstr ""
+
+#: game/settings.gd:148
+msgid "Actions only"
 msgstr ""
 
 #: scenes/main.gd:290
@@ -156,11 +168,15 @@ msgstr ""
 msgid "At least 2 players (or bots) are needed."
 msgstr ""
 
+#: scenes/voice_panel.gd:63
+msgid "Automatic (%s)"
+msgstr ""
+
 #: game/hud.gd:320
 msgid "BET"
 msgstr ""
 
-#: scenes/avatar_screen.gd:209, scenes/lan_menu.gd:149, scenes/lan_menu.gd:207
+#: scenes/avatar_screen.gd:211, scenes/lan_menu.gd:149, scenes/lan_menu.gd:207
 msgid "Back"
 msgstr ""
 
@@ -192,7 +208,7 @@ msgstr ""
 msgid "Blinds %d/%d, starting stack %d"
 msgstr ""
 
-#: game/settings.gd:157
+#: game/settings.gd:173
 msgid "Blue hour"
 msgstr ""
 
@@ -228,11 +244,11 @@ msgstr ""
 msgid "Call any (%s+)"
 msgstr ""
 
-#: scenes/main.gd:307
+#: scenes/main.gd:310
 msgid "Camera breathing (subtle)"
 msgstr ""
 
-#: scenes/main.gd:310
+#: scenes/main.gd:313
 msgid "Camera reacts to all-in"
 msgstr ""
 
@@ -248,15 +264,23 @@ msgstr ""
 msgid "Cannot listen for LAN tables on port %d (error %d)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:370
+#: game/settings.gd:145
+msgid "Cards and your turn"
+msgstr ""
+
+#: scenes/avatar_screen.gd:372
 msgid "Character"
 msgstr ""
 
-#: scenes/avatar_screen.gd:189, scenes/main.gd:188
+#: scenes/avatar_screen.gd:191, scenes/main.gd:188
 msgid "Character Creator"
 msgstr ""
 
-#: scenes/avatar_screen.gd:183
+#: scenes/main.gd:302
+msgid "Character voices"
+msgstr ""
+
+#: scenes/avatar_screen.gd:185
 msgid "Characters"
 msgstr ""
 
@@ -292,7 +316,7 @@ msgstr ""
 msgid "Choose Character"
 msgstr ""
 
-#: scenes/avatar_screen.gd:284
+#: scenes/avatar_screen.gd:286
 msgid "Choose a character. You can customize it afterwards."
 msgstr ""
 
@@ -300,7 +324,7 @@ msgstr ""
 msgid "Choose your bet (the mouse wheel works too)"
 msgstr ""
 
-#: scenes/main.gd:306
+#: scenes/main.gd:309
 msgid "Cinematic camera shots"
 msgstr ""
 
@@ -356,12 +380,20 @@ msgstr ""
 msgid "Could not open the table"
 msgstr ""
 
-#: scenes/avatar_screen.gd:306
+#: scenes/avatar_screen.gd:308
 msgid "Customize This Character"
 msgstr ""
 
-#: scenes/main.gd:314
+#: scenes/main.gd:303
+msgid "Dealer announces"
+msgstr ""
+
+#: scenes/main.gd:317
 msgid "Defer updates"
+msgstr ""
+
+#: scenes/voice_panel.gd:155
+msgid "Delete this recording"
 msgstr ""
 
 #: core/hand_names.gd:44
@@ -376,7 +408,7 @@ msgstr ""
 msgid "Disappointed"
 msgstr ""
 
-#: game/settings.gd:157
+#: game/settings.gd:173
 msgid "Early evening"
 msgstr ""
 
@@ -392,7 +424,7 @@ msgstr ""
 msgid "Eights"
 msgstr ""
 
-#: game/hud.gd:525, scenes/avatar_screen.gd:242
+#: game/hud.gd:525, scenes/avatar_screen.gd:244
 msgid "Emotes"
 msgstr ""
 
@@ -404,6 +436,10 @@ msgstr ""
 msgid "Everyone folded"
 msgstr ""
 
+#: game/settings.gd:145
+msgid "Everything (cards, actions, winner)"
+msgstr ""
+
 #: game/hud.gd:733
 msgid "FLOP"
 msgstr ""
@@ -412,12 +448,16 @@ msgstr ""
 msgid "Fast"
 msgstr ""
 
-#: scenes/main.gd:309
+#: scenes/main.gd:312
 msgid "Fast animations"
 msgstr ""
 
-#: game/settings.gd:155
+#: game/settings.gd:171
 msgid "Faster (about 10 min)"
+msgstr ""
+
+#: scenes/voice_panel.gd:74
+msgid "Female"
 msgstr ""
 
 #: scenes/lan_menu.gd:134
@@ -484,7 +524,7 @@ msgstr ""
 msgid "Frame rate limit"
 msgstr ""
 
-#: game/settings.gd:155
+#: game/settings.gd:171
 msgid "Frozen"
 msgstr ""
 
@@ -492,7 +532,7 @@ msgstr ""
 msgid "Full House, %s full of %s"
 msgstr ""
 
-#: scenes/main.gd:312
+#: scenes/main.gd:315
 msgid "Full screen"
 msgstr ""
 
@@ -504,7 +544,7 @@ msgstr ""
 msgid "G: close menu"
 msgstr ""
 
-#: scenes/main.gd:308
+#: scenes/main.gd:311
 msgid "Game"
 msgstr ""
 
@@ -512,11 +552,11 @@ msgstr ""
 msgid "Glasses"
 msgstr ""
 
-#: game/settings.gd:157
+#: game/settings.gd:173
 msgid "Golden hour"
 msgstr ""
 
-#: scenes/main.gd:302
+#: scenes/main.gd:305
 msgid "Graphics quality"
 msgstr ""
 
@@ -524,7 +564,7 @@ msgstr ""
 msgid "Gutshot Straight Draw"
 msgstr ""
 
-#: scenes/main.gd:312
+#: scenes/main.gd:315
 msgid "HUD width"
 msgstr ""
 
@@ -544,7 +584,7 @@ msgstr ""
 msgid "Hearts"
 msgstr ""
 
-#: game/settings.gd:153
+#: game/settings.gd:169
 msgid "High"
 msgstr ""
 
@@ -600,7 +640,11 @@ msgstr ""
 msgid "Leave"
 msgstr ""
 
-#: game/settings.gd:153
+#: scenes/voice_panel.gd:50
+msgid "Listen"
+msgstr ""
+
+#: game/settings.gd:169
 msgid "Low"
 msgstr ""
 
@@ -612,6 +656,10 @@ msgstr ""
 msgid "Main menu (Esc)"
 msgstr ""
 
+#: scenes/voice_panel.gd:74
+msgid "Male"
+msgstr ""
+
 #: scenes/main.gd:295
 msgid "Master volume"
 msgstr ""
@@ -620,11 +668,15 @@ msgstr ""
 msgid "Max"
 msgstr ""
 
-#: game/settings.gd:153
+#: game/settings.gd:169
 msgid "Medium"
 msgstr ""
 
-#: game/hud.gd:514, scenes/avatar_screen.gd:230
+#: scenes/voice_panel.gd:170
+msgid "Microphone input is not available."
+msgstr ""
+
+#: game/hud.gd:514, scenes/avatar_screen.gd:232
 msgid "Mood"
 msgstr ""
 
@@ -636,7 +688,11 @@ msgstr ""
 msgid "Music"
 msgstr ""
 
-#: scenes/avatar_screen.gd:361
+#: scenes/voice_panel.gd:68
+msgid "My own voice (recorded)"
+msgstr ""
+
+#: scenes/avatar_screen.gd:363
 msgid "Name"
 msgstr ""
 
@@ -684,7 +740,7 @@ msgstr ""
 msgid "Number of seats"
 msgstr ""
 
-#: scenes/main.gd:290
+#: game/settings.gd:145, game/settings.gd:148, scenes/main.gd:290
 msgid "Off"
 msgstr ""
 
@@ -708,7 +764,7 @@ msgstr ""
 msgid "Others connect with: %s:%d  (or via 'Find Tables')"
 msgstr ""
 
-#: scenes/main.gd:311
+#: scenes/main.gd:314
 msgid "Own cards in the HUD"
 msgstr ""
 
@@ -728,12 +784,16 @@ msgstr ""
 msgid "Pair of %s"
 msgstr ""
 
-#: scenes/avatar_screen.gd:371
+#: scenes/avatar_screen.gd:373
 msgid "Pick a base character. Face, hair and clothing come with the model."
 msgstr ""
 
 #: game/avatar/rocketbox_catalog.gd:19
 msgid "Pink blazer, light blue blouse"
+msgstr ""
+
+#: scenes/voice_panel.gd:144
+msgid "Play"
 msgstr ""
 
 #: scenes/lan_menu.gd:2, scenes/lan_menu.gd:122, scenes/main.gd:186
@@ -748,7 +808,7 @@ msgstr ""
 msgid "Play-money poker. No real money."
 msgstr ""
 
-#: scenes/lan_menu.gd:128, scenes/main.gd:378
+#: scenes/lan_menu.gd:128, scenes/main.gd:381
 msgid "Player"
 msgstr ""
 
@@ -768,7 +828,7 @@ msgstr ""
 msgid "Printed evening dress, earrings"
 msgstr ""
 
-#: scenes/avatar_screen.gd:468
+#: scenes/avatar_screen.gd:476
 msgid "Procedural character (legacy style)"
 msgstr ""
 
@@ -796,12 +856,24 @@ msgstr ""
 msgid "Raise to"
 msgstr ""
 
-#: scenes/avatar_screen.gd:419
+#: scenes/avatar_screen.gd:426
 msgid "Randomize"
 msgstr ""
 
 #: scenes/lan_menu.gd:378
 msgid "Ready to start."
+msgstr ""
+
+#: scenes/voice_panel.gd:139, scenes/voice_panel.gd:177
+msgid "Record"
+msgstr ""
+
+#: scenes/voice_panel.gd:177
+msgid "Record again"
+msgstr ""
+
+#: scenes/voice_panel.gd:127
+msgid "Record each line with your microphone (max. 4 seconds). Amounts and lines you skip are spoken by your automatic voice. Other players hear your automatic voice for now."
 msgstr ""
 
 #: game/avatar/avatar_social.gd:5, scenes/main.gd:21
@@ -828,15 +900,15 @@ msgstr ""
 msgid "STACK"
 msgstr ""
 
-#: scenes/avatar_screen.gd:214
+#: scenes/avatar_screen.gd:216
 msgid "Save"
 msgstr ""
 
-#: scenes/main.gd:320
+#: scenes/main.gd:323
 msgid "Save and Back"
 msgstr ""
 
-#: scenes/main.gd:301
+#: scenes/main.gd:304
 msgid "Scene and Camera"
 msgstr ""
 
@@ -872,7 +944,7 @@ msgstr ""
 msgid "Sevens"
 msgstr ""
 
-#: scenes/main.gd:305
+#: scenes/main.gd:308
 msgid "Ship sway"
 msgstr ""
 
@@ -888,7 +960,7 @@ msgstr ""
 msgid "Sixes"
 msgstr ""
 
-#: game/settings.gd:155
+#: game/settings.gd:171
 msgid "Slow (about 45 min)"
 msgstr ""
 
@@ -904,12 +976,16 @@ msgstr ""
 msgid "Start"
 msgstr ""
 
-#: scenes/main.gd:304
+#: scenes/main.gd:307
 msgid "Start time"
 msgstr ""
 
 #: scenes/lan_menu.gd:188, scenes/lan_menu.gd:300, scenes/main.gd:231
 msgid "Starting stack"
+msgstr ""
+
+#: scenes/voice_panel.gd:177
+msgid "Stop"
 msgstr ""
 
 #: core/hand_names.gd:125
@@ -920,7 +996,7 @@ msgstr ""
 msgid "Straight, %s high"
 msgstr ""
 
-#: game/settings.gd:157
+#: game/settings.gd:173
 msgid "Sunset"
 msgstr ""
 
@@ -1036,7 +1112,7 @@ msgstr ""
 msgid "Time is up: automatic fold"
 msgstr ""
 
-#: scenes/main.gd:303
+#: scenes/main.gd:306
 msgid "Time of day"
 msgstr ""
 
@@ -1044,7 +1120,7 @@ msgstr ""
 msgid "Turn"
 msgstr ""
 
-#: scenes/main.gd:315
+#: scenes/main.gd:318
 msgid "Turning off ship sway and camera breathing helps against motion sickness."
 msgstr ""
 
@@ -1064,7 +1140,7 @@ msgstr ""
 msgid "Twos"
 msgstr ""
 
-#: game/settings.gd:153
+#: game/settings.gd:169
 msgid "Ultra"
 msgstr ""
 
@@ -1076,7 +1152,7 @@ msgstr ""
 msgid "Update installed (v%s). Restart the game to use the new version."
 msgstr ""
 
-#: scenes/main.gd:313
+#: scenes/main.gd:316
 msgid "Updates"
 msgstr ""
 
@@ -1086,6 +1162,14 @@ msgstr ""
 
 #: scenes/main.gd:284
 msgid "Video and Audio"
+msgstr ""
+
+#: scenes/avatar_screen.gd:421
+msgid "Voice"
+msgstr ""
+
+#: scenes/main.gd:301
+msgid "Voices"
 msgstr ""
 
 #: game/avatar/rocketbox_catalog.gd:23
@@ -1140,6 +1224,10 @@ msgstr ""
 msgid "You won all the chips!"
 msgstr ""
 
+#: scenes/voice_panel.gd:38
+msgid "Your character says its actions out loud at the table."
+msgstr ""
+
 #: scenes/lan_menu.gd:124
 msgid "Your name"
 msgstr ""
@@ -1148,47 +1236,51 @@ msgstr ""
 msgid "Your turn"
 msgstr ""
 
-#: game/table_view.gd:769, game/table_view.gd:895
+#: game/table_view.gd:775, game/table_view.gd:901
 msgid "all-in"
 msgstr ""
 
-#: game/table_view.gd:766
+#: game/table_view.gd:772
 msgid "bet"
 msgstr ""
 
-#: game/table_view.gd:761
+#: game/table_view.gd:767
 msgid "big blind"
 msgstr ""
 
-#: game/table_view.gd:765
+#: game/table_view.gd:771
 msgid "call"
 msgstr ""
 
-#: game/table_view.gd:763
+#: game/table_view.gd:769
 msgid "check"
 msgstr ""
 
-#: scenes/avatar_screen.gd:432
+#: scenes/avatar_screen.gd:439
 msgid "female"
 msgstr ""
 
-#: game/table_view.gd:762
+#: game/table_view.gd:768
 msgid "fold"
 msgstr ""
 
-#: scenes/avatar_screen.gd:432
+#: scenes/avatar_screen.gd:439
 msgid "male"
 msgstr ""
 
-#: game/table_view.gd:651
+#: scenes/voice_panel.gd:73
+msgid "none"
+msgstr ""
+
+#: game/table_view.gd:657
 msgid "out"
 msgstr ""
 
-#: game/table_view.gd:767
+#: game/table_view.gd:773
 msgid "raise"
 msgstr ""
 
-#: game/table_view.gd:760
+#: game/table_view.gd:766
 msgid "small blind"
 msgstr ""
 
@@ -1196,7 +1288,7 @@ msgstr ""
 msgid "strs:6"
 msgstr ""
 
-#: game/table_view.gd:1061
+#: game/table_view.gd:1067
 msgid "wins %s"
 msgstr ""
 

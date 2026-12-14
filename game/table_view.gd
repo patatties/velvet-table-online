@@ -18,6 +18,7 @@ const AvatarDirector = preload("res://game/avatar/avatar_director.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Audio = preload("audio.gd")
 const Ambience = preload("ambience.gd")
+const TableVoices = preload("table_voices.gd")
 const NamePlates = preload("name_plates.gd")
 const HandNames = preload("res://core/hand_names.gd")
 
@@ -75,6 +76,7 @@ var _look_target := Vector2.ZERO
 var _looking := false
 var builder
 var director
+var voices                     # TableVoices: personages spreken hun handelingen uit
 var ambience
 var plates
 var _shake := 0.0
@@ -136,6 +138,10 @@ func setup(controller) -> void:
 	plates.setup(self)
 	ctrl.hand_started.connect(_on_hand_started)
 	ctrl.action_taken.connect(_on_action)
+	voices = TableVoices.new()
+	voices.name = "Voices"
+	add_child(voices)
+	voices.setup(self)
 	ctrl.bets_swept.connect(_on_swept)
 	ctrl.board_dealt.connect(_on_board)
 	ctrl.turn_started.connect(_on_turn_started)

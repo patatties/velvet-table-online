@@ -298,6 +298,9 @@ func _build_settings() -> void:
 		Settings.sfx_volume = x
 		Audio.play("chip_stack", -4.0))
 	_volume(v, tr("Ambience (sea, wind)"), Settings.amb_volume, func(x): Settings.amb_volume = x)
+	_volume(v, tr("Voices"), Settings.voice_volume, func(x): Settings.voice_volume = x)
+	_option(v, tr("Character voices"), Settings.voice_mode_names(), Settings.voice_mode, func(i): Settings.voice_mode = i)
+	_option(v, tr("Dealer announces"), Settings.dealer_mode_names(), Settings.dealer_mode, func(i): Settings.dealer_mode = i)
 	v2.add_child(UiTheme.label(tr("Scene and Camera"), 18, UiTheme.GOLD_DIM))
 	_option(v2, tr("Graphics quality"), Settings.quality_names(), Settings.quality_index, func(i): Settings.quality_index = i)
 	_option(v2, tr("Time of day"), Settings.time_mode_names(), Settings.time_mode, func(i): Settings.time_mode = i)

@@ -1,0 +1,121 @@
+extends "case_base.gd"
+
+const Voice = preload("res://game/voice.gd")
+const Audio = preload("res://game/audio.gd")
+const Settings = preload("res://game/settings.gd")
+const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+
+func test_bedragen_als_woorden() -> void:
+	assert_eq(Voice.number_keys(0), [], "0: niets")
+	assert_eq(Voice.number_keys(7), ["n7"], "7")
+	assert_eq(Voice.number_keys(40), ["n40"], "40")
+	assert_eq(Voice.number_keys(100), ["n1", "hundred"], "100")
+	assert_eq(Voice.number_keys(450), ["n4", "hundred", "n50"], "450")
+	assert_eq(Voice.number_keys(1000), ["n1", "thousand"], "1000")
+	assert_eq(Voice.number_keys(1500), ["n15", "hundred"], "1500 = fifteen hundred")
+	assert_eq(Voice.number_keys(2450), ["n24", "hundred", "n50"], "2450")
+	assert_eq(Voice.number_keys(2000), ["n2", "thousand"], "2000")
+	assert_eq(Voice.number_keys(2005), ["n2", "thousand", "n5"], "2005")
+	assert_eq(Voice.number_keys(12500), ["n12", "thousand", "n5", "hundred"], "12500")
+	assert_eq(Voice.number_keys(250000), ["n2", "hundred", "n50", "thousand"], "250000")
+
+func test_stemmen_aanwezig() -> void:
+	assert_true(Voice.available(), "voices.json met stemmen")
+	assert_true(Voice.pool("m").size() >= 6, "minstens 6 mannenstemmen")
+	assert_true(Voice.pool("f").size() >= 6, "minstens 6 vrouwenstemmen")
+	var lines: Array = Voice.index()["lines"]
+	for v in Voice.pool("m") + Voice.pool("f"):
+		for l in lines:
+			assert_true(Voice.stream(v, l) != null, "clip %s/%s laadt" % [v, l])
+	Voice.clear_cache()
+
+func test_elke_handeling_heeft_een_zin() -> void:
+	for t in ["check", "call", "fold", "bet", "raise", "allin"]:
+		var lines := Voice.action_lines({"t": t, "amount": 40, "to": 80}, true)
+		assert_true(not lines.is_empty(), "%s heeft tekst" % t)
+		for l in lines:
+			assert_true(l in Voice.index()["lines"], "%s: regel %s bestaat" % [t, l])
+	assert_eq(Voice.action_lines({"t": "raise", "to": 450}, false).slice(1), ["n4", "hundred", "n50"], "raise to 450")
+	assert_eq(Voice.action_lines({"t": "post_sb", "amount": 5}, true), [], "blinds blijven stil")
+	for k in ["greet", "win", "win_big", "nice_hand", "unlucky", "split", "fold_chat"]:
+		assert_true(Voice.variant(k) != "", "tafelpraat %s" % k)
+
+func test_presets_eigen_stem_en_geslacht() -> void:
+	var looks: Array = AvatarAppearance.presets()
+	var ids := Voice.assign(looks)
+	var seen := {}
+	for i in looks.size():
+		assert_true(ids[i] != "", "%s heeft een stem" % looks[i].name)
+		assert_true(str(ids[i]).begins_with(looks[i].frame), "%s: stem past bij het model" % looks[i].name)
+		assert_true(not seen.has(ids[i]), "%s: stem niet dubbel" % looks[i].name)
+		seen[ids[i]] = true
+
+func test_geen_dubbele_stem_aan_tafel() -> void:
+	# zes eigen personages met (mogelijk) dezelfde hash: toch allemaal verschillend
+	var looks: Array = []
+	for i in 6:
+		looks.append(AvatarAppearance.from_dict({"name": "Gast", "frame": "m"}))
+	var ids := Voice.assign(looks)
+	var seen := {}
+	for id in ids:
+		assert_true(not seen.has(id), "stem %s maar één keer" % id)
+		seen[id] = true
+	assert_eq(Voice.preferred(looks[0]), Voice.preferred(looks[1]), "zelfde naam = zelfde voorkeur (ook in LAN)")
+
+func test_stembus_en_instellingen() -> void:
+	Audio.ensure_buses()
+	assert_true(AudioServer.get_bus_index(Audio.BUS_VOICE) >= 0, "stembus bestaat")
+	var old := Settings.voice_volume
+	Settings.voice_volume = 0.3
+	Settings._apply_volume()
+	assert_true(absf(Audio.bus_linear(Audio.BUS_VOICE) - 0.3) < 0.001, "stemvolume uit instellingen")
+	Settings.voice_volume = old
+	Settings._apply_volume()
+	assert_eq(Settings.voice_mode_names().size(), 3, "drie standen voor stemmen")
+
+func test_dealer() -> void:
+	assert_true(Voice.has_dealer(), "dealerstem aanwezig")
+	assert_true(not Voice.pool("m").has(Voice.DEALER) and not Voice.pool("f").has(Voice.DEALER), "dealer niet in de personage-stemmen")
+	for c in 52:
+		assert_true(Voice.stream(Voice.DEALER, Voice.card_line(c)) != null, "kaart %d" % c)
+	assert_eq(Voice.card_line(51), "c_As", "laatste kaart = schoppen aas")
+	for l in ["d_flop", "d_turn", "d_river", "d_your_turn", "d_seat", "d_wins", "d_win_you", "d_split"]:
+		assert_true(Voice.stream(Voice.DEALER, l) != null, "dealer %s" % l)
+	var lines := Voice.dealer_action_lines(2, {"t": "raise", "to": 300})
+	assert_eq(lines.slice(0, 2), ["d_seat", "n3"], "stoel 2 heet 'seat three'")
+	assert_eq(Voice.dealer_action_lines(0, {"t": "check"}).size(), 1, "eigen stoel zonder nummer")
+	Voice.clear_cache()
+
+func test_stem_kiezen_en_wire() -> void:
+	var a = AvatarAppearance.presets()[1].duplicate_app()
+	assert_eq(a.voice, "", "standaard automatisch")
+	a.voice = "f3"
+	assert_eq(Voice.preferred(a), "f3", "gekozen stem wint (ook een andere dan het model)")
+	var b = AvatarAppearance.from_wire(a.to_wire())
+	assert_eq(b.voice, "f3", "stem gaat mee over het netwerk")
+	a.voice = "own"
+	assert_eq(AvatarAppearance.from_wire(a.to_wire()).voice, "own", "eigen stem over het netwerk")
+	assert_eq(Voice.preferred(a), Voice.automatic(a), "eigen stem: TTS-terugval is de automatische")
+	assert_eq(AvatarAppearance.clean_voice("rommel"), "", "onbekende stem = automatisch")
+	assert_eq(AvatarAppearance.from_dict(a.to_dict()).voice, "own", "stem in to_dict")
+	# gekozen stem wordt niet door een ander ingepikt
+	var looks: Array = AvatarAppearance.presets().slice(0, 4)
+	var me = looks[1].duplicate_app()
+	me.voice = Voice.preferred(looks[3])
+	looks[1] = me
+	var ids := Voice.assign(looks)
+	assert_eq(ids[1], me.voice, "eigen keuze blijft")
+	assert_true(ids[3] != me.voice, "de ander krijgt een andere stem")
+	assert_eq(Voice.base_line("raise_to_1"), "raise_to", "variant naar basisregel")
+
+func test_aan_tafel_spreken_zonder_fouten() -> void:
+	# volledige game headless met --voice-test: de stemmen "spelen" naar de dummy-driver en worden gelogd
+	var out: Array = []
+	var code := OS.execute(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--",
+		"--test", "--windowed", "--mute", "--no-input-capture", "--autoplay", "3", "--fast", "--seed", "42", "--bots", "4",
+		"--maxtime", "90", "--voice-test"], out, true)
+	var text := "\n".join(out)
+	assert_eq(code, 0, "exitcode")
+	assert_true(text.contains("INFO STEM "), "personages spreken")
+	assert_true(text.contains("INFO DEALER: d_flop"), "dealer meldt de flop")
+	assert_true(not text.contains("SCRIPT ERROR"), "geen scriptfouten: " + text.right(400))

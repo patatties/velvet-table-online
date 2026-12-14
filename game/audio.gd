@@ -7,6 +7,7 @@ const DIR := "res://assets/audio/"
 const BUS_MUSIC := "Muziek"
 const BUS_SFX := "Effecten"
 const BUS_AMB := "Omgeving"
+const BUS_VOICE := "Stemmen"   # personages die hun handelingen uitspreken (table_voices.gd)
 const LOOPS := ["amb_sea", "amb_wind", "lantern", "music_lounge"]
 const POOL := 12
 
@@ -37,7 +38,7 @@ static func ensure(tree: SceneTree) -> Node:
 	return n
 
 static func ensure_buses() -> void:
-	for b in [BUS_MUSIC, BUS_SFX, BUS_AMB]:
+	for b in [BUS_MUSIC, BUS_SFX, BUS_AMB, BUS_VOICE]:
 		if AudioServer.get_bus_index(b) < 0:
 			AudioServer.add_bus()
 			var i := AudioServer.bus_count - 1

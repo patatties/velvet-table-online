@@ -13,6 +13,7 @@ const Builder = preload("res://game/avatar/rocketbox_avatar_builder.gd")
 const Actor = preload("res://game/avatar/avatar_actor.gd")
 const Social = preload("res://game/avatar/avatar_social.gd")
 const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
+const VoicePanel = preload("res://scenes/voice_panel.gd")
 
 signal back
 
@@ -35,6 +36,7 @@ var _portraits: Array = []
 var _status: Label
 var _name_edit: LineEdit
 var _controls := {}              # veld -> Control (voor synchroniseren na willekeurig/preset)
+var _voice_panel                 # VoicePanel: stem kiezen of zelf inspreken
 var _dragging := false
 var _auto_spin := true
 var _frame := 0                  # 0 hele figuur, 1 buste
@@ -415,6 +417,11 @@ func _build_creator() -> Control:
 			_rebuild_actor())
 		v.add_child(c)
 		_controls["acc_" + aid] = c
+	# stem: automatisch, een TTS-stem, of zelf ingesproken
+	v.add_child(_cap(tr("Voice")))
+	_voice_panel = VoicePanel.new()
+	v.add_child(_voice_panel)
+	_voice_panel.changed.connect(_status_update)
 	var rnd := Button.new()
 	rnd.text = tr("Randomize")
 	rnd.pressed.connect(func():
@@ -441,6 +448,7 @@ func _set_model(m: int) -> void:
 	var d: Dictionary = p.to_dict() if p != null else current.to_dict()
 	d["name"] = current.name
 	d["model"] = m
+	d["voice"] = current.voice
 	var acc: Array = []
 	for a in current.accessories:
 		if AvatarAppearance.REAL_ACCESSORIES.has(a):
@@ -478,6 +486,8 @@ func _sync_controls() -> void:
 			pk = i
 	for k in _preset_buttons.size():
 		_preset_buttons[k].set_pressed_no_signal(k == pk)
+	if _voice_panel != null:
+		_voice_panel.set_look(current)
 	_status_update()
 
 # ------------------------------------------------------------------ testmodus

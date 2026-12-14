@@ -54,6 +54,7 @@ static var no_guests := false     # geen gasten in de lounge (sfeer) bouwen
 static var angle_deg := 0.0
 static var mood_demo := -1
 static var hud_demo := false      # --hud-demo: tafel met menselijke stoel (geen autoplay), preflop vanzelf "Call any"
+static var voice_test := false    # --voice-test: stemmen ook headless "afspelen" en loggen (tests)
 static var shot_turn := ""        # --shot-turn human|other: screenshot alleen als de mens / een ander aan de beurt is
 
 static func parse_args(args: PackedStringArray) -> void:
@@ -65,6 +66,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--windowed": windowed = true
 			"--mute": mute = true
 			"--sound": sound = true
+			"--voice-test": voice_test = true
 			"--no-input-capture": no_input_capture = true
 			"--no-update": no_update = true
 			"--fast": fast = true
