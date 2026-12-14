@@ -1,0 +1,46 @@
+Velvet Table - omgeving (assets/environment)
+===========================================
+
+Alle bestanden in deze map komen van Poly Haven (https://polyhaven.com) en vallen onder
+CC0 1.0 Universal (Public Domain Dedication): https://creativecommons.org/publicdomain/zero/1.0/
+Vrij te gebruiken, aan te passen en te verspreiden, ook commercieel, zonder naamsvermelding.
+Uit beleefdheid noemen we de makers hieronder en in de credits.
+
+Gedownload op 14-12-2026 via de officiele API (api.polyhaven.com / dl.polyhaven.org).
+Bewerking: HDRI's uitgesneden tot de bovenste halve bol (tools/prepare_hdri.gd) en opgeslagen als EXR;
+modellen en textures ongewijzigd (glTF, 1k/2k JPG), alleen geimporteerd met VRAM-compressie.
+
+Lucht (HDRI, sky/)
+  kloppenheim_06_puresky   Kloppenheim 06 (Pure Sky)    Greg Zaal, Jarod Guest           https://polyhaven.com/a/kloppenheim_06_puresky
+  belfast_sunset_puresky   Belfast Sunset (Pure Sky)    Greg Zaal, Dimitrios Savva, Jarod Guest  https://polyhaven.com/a/belfast_sunset_puresky
+  qwantani_dusk_2_puresky  Qwantani Dusk 2 (Pure Sky)   Greg Zaal, Jarod Guest           https://polyhaven.com/a/qwantani_dusk_2_puresky
+
+Materialen (textures/, 2k)
+  teak_veneer              Teak Veneer                  Jenelle van Heerden              https://polyhaven.com/a/teak_veneer
+  lacquered_cherry_wood    Lacquered Cherry Wood        Jenelle van Heerden, Rico Cilliers  https://polyhaven.com/a/lacquered_cherry_wood
+  leather_white            Leather White                Rob Tuytel                       https://polyhaven.com/a/leather_white
+  rough_linen              Rough Linen                  colormass, Rico Cilliers         https://polyhaven.com/a/rough_linen
+  velour_velvet            Velour Velvet                colormass, Rico Cilliers         https://polyhaven.com/a/velour_velvet
+
+Modellen (models/)
+  Ottoman_01               Ottoman 01                   Caspian Fortune                  https://polyhaven.com/a/Ottoman_01
+  binoculars               Binoculars                   Derek Wight                      https://polyhaven.com/a/binoculars
+  ceramic_vase_01          Ceramic Vase 01              James Ray Cock                   https://polyhaven.com/a/ceramic_vase_01
+  cigarette_case           Cigarette Case               Michal Wisniewski                https://polyhaven.com/a/cigarette_case
+  lambis_shell             Lambis Shell                 Kuutti Siitonen                  https://polyhaven.com/a/lambis_shell
+  lateral_sea_marker       Lateral Sea Marker           James Ray Cock, Kuutti Siitonen  https://polyhaven.com/a/lateral_sea_marker
+  lifebuoy                 Lifebuoy                     Hank Kaamura                     https://polyhaven.com/a/lifebuoy
+  mid_century_lounge_chair Mid Century Lounge Chair     Kuutti Siitonen                  https://polyhaven.com/a/mid_century_lounge_chair
+  ocean_buoy               Ocean Buoy                   Mateusz Sadek                    https://polyhaven.com/a/ocean_buoy
+  pachira_aquatica_01      Pachira Aquatica 01          Rob Tuytel, Rico Cilliers        https://polyhaven.com/a/pachira_aquatica_01
+  potted_plant_02          Potted Plant 02              Rico Cilliers                    https://polyhaven.com/a/potted_plant_02
+  potted_plant_04          Potted Plant 04              James Ray Cock                   https://polyhaven.com/a/potted_plant_04
+  seadogs_compass          Seadogs Compass              Benny Weimer                     https://polyhaven.com/a/seadogs_compass
+  throw_pillows_01         Throw Pillows 01             Serhii Khromov                   https://polyhaven.com/a/throw_pillows_01
+  vintage_lighter          Vintage Lighter              Slinc                            https://polyhaven.com/a/vintage_lighter
+  wine_bottles_01          Wine Bottles 01              Rico Cilliers, Jurita Burger     https://polyhaven.com/a/wine_bottles_01
+  wooden_lantern_01        Wooden Lantern 01            James Ray Cock                   https://polyhaven.com/a/wooden_lantern_01
+
+Al het overige van de omgeving (romp, salon, opbouw, banken, glazen, karaffen, ijsemmer, sigarendoos, asbak,
+barwagen, kikkers, trossen, lichtsnoeren, vlag, eilanden, boten, meeuwen, zee en kielzog) is eigen procedureel
+werk in game/env/, game/yacht.gd en game/shaders/ en valt onder de licentie van het project.

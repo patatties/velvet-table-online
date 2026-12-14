@@ -150,6 +150,7 @@ func build_backdrop(quality: int) -> void:
 		root.rotation.y = atan2(out.x, out.z) + randf_range(-0.12, 0.12)
 		ship.add_child(root)
 		_build_chair(root, cm[0], cm[1])
+		yacht.dressing.add_seat_side(root, k)
 		var right := Vector3(out.z, 0, -out.x)
 		var st := ChipStack.new(false)
 		st.position = _seat_pos(0.8, theta) + right * 0.42
@@ -348,6 +349,7 @@ func _build_seats() -> void:
 		ship.add_child(root)
 		d["root"] = root
 		_build_chair(root, chair_mat, post_mat)
+		yacht.dressing.add_seat_side(root, slots[i])
 		# speler: personage (AvatarBuilder) met eigen leven (AvatarActor)
 		var actor := AvatarActor.new()
 		actor.name = "Actor"

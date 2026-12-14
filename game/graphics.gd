@@ -7,25 +7,25 @@ const PRESETS := [
 		"sun_shadow": DirectionalLight3D.SHADOW_ORTHOGONAL, "sun_atlas": 2048, "soft": RenderingServer.SHADOW_QUALITY_HARD,
 		"spot_shadow": false, "ssao": -1, "ssr": 0, "vol_fog": false, "vol_size": 32, "vol_depth": 32, "glow": false,
 		"scale": 0.67, "scale_mode": Viewport.SCALING_3D_MODE_FSR, "msaa": Viewport.MSAA_DISABLED, "fxaa": true,
-		"aniso": 2, "sea_detail": 0.5, "sky_radiance": Sky.RADIANCE_SIZE_64, "dof": false, "pos_atlas": 1024, "dir_max": 18.0,
+		"aniso": 2, "sea_detail": 0.5, "sky_radiance": Sky.RADIANCE_SIZE_64, "dof": false, "pos_atlas": 1024, "dir_max": 18.0, "ssil": -1, "sdfgi": false,
 	},
 	{ # Middel
 		"sun_shadow": DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "sun_atlas": 2048, "soft": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
 		"spot_shadow": true, "ssao": RenderingServer.ENV_SSAO_QUALITY_LOW, "ssr": 0, "vol_fog": false, "vol_size": 48, "vol_depth": 48, "glow": true,
 		"scale": 0.77, "scale_mode": Viewport.SCALING_3D_MODE_FSR2, "msaa": Viewport.MSAA_DISABLED, "fxaa": false,
-		"aniso": 4, "sea_detail": 0.8, "sky_radiance": Sky.RADIANCE_SIZE_128, "dof": true, "pos_atlas": 2048, "dir_max": 22.0,
+		"aniso": 4, "sea_detail": 0.8, "sky_radiance": Sky.RADIANCE_SIZE_128, "dof": true, "pos_atlas": 2048, "dir_max": 22.0, "ssil": -1, "sdfgi": false,
 	},
 	{ # Hoog (standaard)
 		"sun_shadow": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, "sun_atlas": 4096, "soft": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
 		"spot_shadow": true, "ssao": RenderingServer.ENV_SSAO_QUALITY_MEDIUM, "ssr": 32, "vol_fog": true, "vol_size": 64, "vol_depth": 48, "glow": true,
 		"scale": 1.0, "scale_mode": Viewport.SCALING_3D_MODE_BILINEAR, "msaa": Viewport.MSAA_2X, "fxaa": false,
-		"aniso": 8, "sea_detail": 1.0, "sky_radiance": Sky.RADIANCE_SIZE_256, "dof": true, "pos_atlas": 4096, "dir_max": 26.0,
+		"aniso": 8, "sea_detail": 1.0, "sky_radiance": Sky.RADIANCE_SIZE_256, "dof": true, "pos_atlas": 4096, "dir_max": 26.0, "ssil": RenderingServer.ENV_SSIL_QUALITY_LOW, "sdfgi": false,
 	},
 	{ # Ultra
 		"sun_shadow": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, "sun_atlas": 8192, "soft": RenderingServer.SHADOW_QUALITY_SOFT_HIGH,
 		"spot_shadow": true, "ssao": RenderingServer.ENV_SSAO_QUALITY_HIGH, "ssr": 64, "vol_fog": true, "vol_size": 128, "vol_depth": 96, "glow": true,
 		"scale": 1.0, "scale_mode": Viewport.SCALING_3D_MODE_BILINEAR, "msaa": Viewport.MSAA_4X, "fxaa": false,
-		"aniso": 16, "sea_detail": 1.25, "sky_radiance": Sky.RADIANCE_SIZE_256, "dof": true, "pos_atlas": 4096, "dir_max": 30.0,
+		"aniso": 16, "sea_detail": 1.25, "sky_radiance": Sky.RADIANCE_SIZE_256, "dof": true, "pos_atlas": 4096, "dir_max": 30.0, "ssil": RenderingServer.ENV_SSIL_QUALITY_MEDIUM, "sdfgi": true,
 	},
 ]
 
@@ -48,6 +48,8 @@ static func apply(quality: int, yacht, viewport: Viewport) -> void:
 	RenderingServer.environment_set_volumetric_fog_filter_active(p["vol_fog"] and current >= 2)
 	if p["ssao"] >= 0:
 		RenderingServer.environment_set_ssao_quality(p["ssao"], current < 2, 0.5, 2, 50.0, 300.0)
+	if p["ssil"] >= 0:
+		RenderingServer.environment_set_ssil_quality(p["ssil"], true, 0.5, 4, 50.0, 300.0)
 	viewport.positional_shadow_atlas_size = p["pos_atlas"]
 	viewport.scaling_3d_mode = p["scale_mode"]
 	viewport.scaling_3d_scale = p["scale"]
@@ -62,6 +64,16 @@ static func _apply_resources(p: Dictionary, yacht) -> void:
 	var env: Environment = yacht.env
 	env.ssao_enabled = p["ssao"] >= 0
 	env.ssr_enabled = p["ssr"] > 0
+	env.ssil_enabled = p["ssil"] >= 0
+	env.ssil_radius = 3.0
+	env.ssil_intensity = 0.8
+	env.sdfgi_enabled = p["sdfgi"]
+	env.sdfgi_use_occlusion = true
+	env.sdfgi_cascades = 4
+	env.sdfgi_min_cell_size = 0.1
+	env.sdfgi_energy = 0.8
+	if yacht.get("dressing") != null:
+		yacht.dressing.set_quality(current)
 	if p["ssr"] > 0:
 		env.ssr_max_steps = p["ssr"]
 	env.volumetric_fog_enabled = p["vol_fog"]
