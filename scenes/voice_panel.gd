@@ -8,6 +8,8 @@ const UiTheme = preload("res://game/ui_theme.gd")
 const Voice = preload("res://game/voice.gd")
 const Audio = preload("res://game/audio.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+const Session = preload("res://game/session.gd")
+const GameLog = preload("res://game/game_log.gd")
 
 const REC_BUS := "Opname"
 const MAX_REC := 4.0
@@ -166,7 +168,7 @@ func _build_own() -> void:
 func _update_own_status() -> void:
 	if _own_status == null:
 		return
-	if not ProjectSettings.get_setting("audio/driver/enable_input", false):
+	if not mic_allowed():
 		_own_status.text = tr("Microphone input is not available.")
 	else:
 		_own_status.text = tr("%d of %d lines recorded") % [Voice.own_count(), Voice.OWN_LINES.size()]
@@ -175,6 +177,11 @@ func _update_own_status() -> void:
 		_rec_buttons[line][1].disabled = not has
 		_rec_buttons[line][2].disabled = not has
 		_rec_buttons[line][0].text = tr("Stop") if _rec_line == line else (tr("Record again") if has else tr("Record"))
+
+## Mag de microfoon open? Alleen in een gewone (niet-test, niet-gedempte, niet-headless) sessie met invoer aan.
+static func mic_allowed() -> bool:
+	return not Audio.silent() and not Session.test_mode and not Session.mute \
+		and bool(ProjectSettings.get_setting("audio/driver/enable_input", false))
 
 func _ensure_mic() -> bool:
 	if _rec != null:
@@ -204,11 +211,13 @@ func _toggle_record(line: String) -> void:
 		return
 	if _rec_line != "":
 		_stop_record()
-	if Audio.silent() or not _ensure_mic():
+	# De microfoon gaat alleen open als de speler zelf op Record drukt; nooit headless, in testmodus of met --mute.
+	if not mic_allowed() or not _ensure_mic():
 		return
 	_player.stop()
 	_rec_line = line
 	_rec_time = 0.0
+	GameLog.info("Microfoon geopend (opname '%s')" % line)
 	_mic.play()
 	_rec.set_recording_active(true)
 	set_process(true)
@@ -223,6 +232,7 @@ func _stop_record() -> void:
 	_rec.set_recording_active(false)
 	var wav: AudioStreamWAV = _rec.get_recording()
 	_mic.stop()
+	GameLog.info("Microfoon gesloten")
 	if wav != null and wav.get_length() > 0.15:
 		wav.save_to_wav(Voice.own_path(line))
 		Voice.forget_own(line)

@@ -192,16 +192,32 @@ static func voice_to_wire(v: String) -> int:
 			return n + (100 if v[0] == "f" else 0)
 	return 0
 
+## Alleen bekende waarden: een stem die niet in assets/voices/voices.json staat wordt "" (automatisch).
 static func voice_from_wire(w) -> String:
 	if typeof(w) != TYPE_INT:
 		return ""
 	if w == 900:
 		return "own"
+	var v := ""
 	if w >= 1 and w <= 99:
-		return "m%d" % w
-	if w >= 101 and w <= 199:
-		return "f%d" % (w - 100)
-	return ""
+		v = "m%d" % w
+	elif w >= 101 and w <= 199:
+		v = "f%d" % (w - 100)
+	if v == "" or not _known_voices().has(v):
+		return ""
+	return v
+
+static var _voice_ids: Dictionary = {}
+
+static func _known_voices() -> Dictionary:
+	if _voice_ids.is_empty():
+		var txt := FileAccess.get_file_as_string("res://assets/voices/voices.json")
+		var d = JSON.parse_string(txt) if txt != "" else null
+		if d is Dictionary and d.get("voices") is Dictionary:
+			for id in d["voices"]:
+				if str(id) != "dealer":
+					_voice_ids[str(id)] = true
+	return _voice_ids
 
 static func clean_voice(v) -> String:
 	return voice_from_wire(voice_to_wire(str(v)))

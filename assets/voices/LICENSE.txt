@@ -6,7 +6,8 @@ using tools/voices/make_voices.py. They are synthetic voices; no recordings of r
 directly, and no voice is an imitation of any person, game or product.
 
 TTS engine: Piper (https://github.com/rhasspy/piper), used offline as a tool only; it is not part of the game.
-Voice model: "en-us-libritts-high" (Piper, MIT license), trained on the LibriTTS corpus.
+Voice model: "en-us-libritts-high" (Piper voices, licensed CC BY 4.0), trained on the LibriTTS corpus.
+Piper itself is MIT-licensed.
 
 LibriTTS corpus: Heiga Zen, Viet Dang, Rob Clark, Yu Zhang, Ron J. Weiss, Ye Jia, Zhifeng Chen and Yonghui Wu,
 "LibriTTS: A Corpus Derived from LibriSpeech for Text-to-Speech", Interspeech 2019.

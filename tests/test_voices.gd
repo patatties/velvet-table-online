@@ -1,4 +1,4 @@
-extends "case_base.gd"
+﻿extends "case_base.gd"
 
 const Voice = preload("res://game/voice.gd")
 const Audio = preload("res://game/audio.gd")
@@ -58,7 +58,7 @@ func test_geen_dubbele_stem_aan_tafel() -> void:
 	var ids := Voice.assign(looks)
 	var seen := {}
 	for id in ids:
-		assert_true(not seen.has(id), "stem %s maar één keer" % id)
+		assert_true(not seen.has(id), "stem %s maar Ã©Ã©n keer" % id)
 		seen[id] = true
 	assert_eq(Voice.preferred(looks[0]), Voice.preferred(looks[1]), "zelfde naam = zelfde voorkeur (ook in LAN)")
 
@@ -97,6 +97,13 @@ func test_stem_kiezen_en_wire() -> void:
 	assert_eq(AvatarAppearance.from_wire(a.to_wire()).voice, "own", "eigen stem over het netwerk")
 	assert_eq(Voice.preferred(a), Voice.automatic(a), "eigen stem: TTS-terugval is de automatische")
 	assert_eq(AvatarAppearance.clean_voice("rommel"), "", "onbekende stem = automatisch")
+	assert_eq(AvatarAppearance.voice_from_wire(99), "", "niet-bestaande stem m99 over het netwerk = automatisch")
+	assert_eq(AvatarAppearance.voice_from_wire(5000), "", "waarde buiten bereik = automatisch")
+	assert_eq(AvatarAppearance.voice_from_wire("f1"), "", "geen int = automatisch")
+	var w: Dictionary = a.to_wire()
+	w.erase("vc")
+	assert_eq(AvatarAppearance.from_wire(w).voice, "", "v0.2.0-client zonder vc: automatische stem")
+	assert_true(not preload("res://scenes/voice_panel.gd").mic_allowed(), "geen microfoon headless/in testmodus")
 	assert_eq(AvatarAppearance.from_dict(a.to_dict()).voice, "own", "stem in to_dict")
 	# gekozen stem wordt niet door een ander ingepikt
 	var looks: Array = AvatarAppearance.presets().slice(0, 4)

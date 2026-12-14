@@ -50,6 +50,11 @@ func _ready() -> void:
 		Settings.apply(true)
 	else:
 		Settings.apply()
+		if Session.mute:
+			# --mute geldt ook buiten de testmodus: muziek, effecten en stemmen blijven stil
+			var master := AudioServer.get_bus_index("Master")
+			if master >= 0:
+				AudioServer.set_bus_mute(master, true)
 	Audio.music(true, 3.0)
 	UpdateManager.start_once(get_tree())
 	if Session.screen == "lineup":
