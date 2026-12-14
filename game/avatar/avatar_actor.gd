@@ -6,6 +6,17 @@ extends Node3D
 
 const Social = preload("avatar_social.gd")
 const ChipStack = preload("res://game/chip_stack.gd")
+const MocapLayer = preload("mocap_layer.gd")
+
+## Tafelmaten (avatar-ruimte = stoelruimte, vloer op y=0): leren rand (buis rond de middellijn, zie table_view.gd)
+const RAIL_Y := 0.9
+const RAIL_R := 0.1
+const RAIL_FLAT := 0.85
+const FELT_TOP := 0.902
+const TABLE_UNDER := 0.77
+const WRIST_CLEAR := 0.032       # pols boven het oppervlak als de hand plat ligt
+const REST_WRIST_H := 0.2         # polshoogte boven het bekken bij handen op tafel in de mocap-opname (gemeten)
+const SETTLE_H := 0.11            # handen tot zo hoog boven de rand zakken er zacht op (contact)
 
 signal gesture_event(kind: String)      # "chips_grab", "chips_release", "peek_lift", "peek_drop", "fold_push", ...
 
@@ -20,6 +31,10 @@ const MOODS := [
 ]
 
 const SEAT_BASE_LEAN := 0.13
+const SEAT_HIPS_Z := 0.075       # heupen t.o.v. het midden van de stoel (+ RocketboxRig.SEAT_FORWARD)
+## Per stemming: tempo van de mocap-idles en hoeveel iemand achterover leunt (0..1, blend met een leun-idle).
+const MOOD_TEMPO := [1.0, 0.85, 0.92, 1.3, 0.72]
+const MOOD_BACK := [0.2, 0.0, 0.75, 0.0, 0.5]
 
 var rig
 var avatar: Node3D
@@ -71,6 +86,17 @@ var _chip: MeshInstance3D = null
 var _chip_t := -1.0
 var _shoulder_base := {}
 var _last_mouth_q := Vector3(99, 99, 99)
+# motion capture (alleen Rocketbox-personages met de animatiebibliotheek)
+var mocap: MocapLayer = null
+var use_mocap := true            # uit te zetten voor tests van de zuiver procedurele houding
+var rim := PackedFloat32Array()  # afstand tot de middellijn van de tafelrand langs -Z, voor x = -0.6 .. 0.6 (stap 0.1)
+var gw_r := 0.0                  # gewicht van het gebaar per arm (0 = mocap, 1 = gebaardoel hand_r/hand_l)
+var gw_l := 0.0
+var _pose := {}
+var _tempo_bias := 1.0           # persoonlijk tempo (niet iedereen even snel)
+var _back_bias := 0.0            # persoonlijke neiging om achterover te zitten
+var _reach_lean := 0.0           # extra voorover buigen om een gebaardoel te bereiken
+var _eff :={"R": Vector3.ZERO, "L": Vector3.ZERO}   # waar de polsen nu echt zijn (voor de start van een gebaar)
 
 func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	avatar = p_avatar
@@ -78,6 +104,8 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	rig = avatar.get_meta("rig")
 	rng.seed = seed_value if seed_value != 0 else randi()
 	_phase = rng.randf() * 10.0
+	_tempo_bias = rng.randf_range(0.88, 1.12)
+	_back_bias = rng.randf_range(-0.1, 0.25)
 	seated = p_seated
 	rig.set_stance(seated)
 	for s in ["Left", "Right"]:
@@ -86,16 +114,104 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	for k in MOODS[0]:
 		_p[k] = MOODS[0][k]
 	_blink_next = rng.randf_range(1.5, 4.5)
+	if seated and use_mocap and rig.has_method("has_mocap") and MocapLayer.available():
+		mocap = MocapLayer.new()
+		if mocap.setup(String(avatar.get_meta("frame", "m")), rng.randi()):
+			add_child(mocap)
+		else:
+			mocap.free()
+			mocap = null
 	_apply_rest()
 	if seated:
-		rig.set_hips(rig.dims["hips_seated"], 0.075)
+		rig.set_hips(rig.dims["hips_seated"], SEAT_HIPS_Z)
 	_update(0.0)
+
+## Zuiver procedureel (zonder mocap), bv. voor tests.
+func disable_mocap() -> void:
+	if mocap != null:
+		mocap.queue_free()
+		remove_child(mocap)
+		mocap = null
+	rig.mocap = {}
+	_apply_rest()
+
+## Tafelrand per stoel: afstanden langs -Z voor x = -0.6 .. 0.6 (13 waarden), zie table_view.gd.
+func set_rim(samples: PackedFloat32Array) -> void:
+	rim = samples
+	if samples.size() > 6:
+		reach = samples[6]
+	_apply_rest()
+
+func rim_at(x: float) -> float:
+	if rim.size() < 2:
+		return reach
+	var f := clampf((x + 0.6) / 0.1, 0.0, rim.size() - 1.001)
+	var i := int(f)
+	return lerpf(rim[i], rim[i + 1], f - i)
+
+## Hoogte van het tafeloppervlak (rand of vilt) op afstand d recht voor de stoel; -1 = buiten de tafel.
+func table_surface(x: float, d: float) -> float:
+	var u := d - rim_at(x)
+	if u < -RAIL_R:
+		return -1.0
+	if u <= RAIL_R:
+		return RAIL_Y + RAIL_FLAT * sqrt(maxf(RAIL_R * RAIL_R - u * u, 0.0))
+	return FELT_TOP
+
+## Verschuiving voor een mocap-arm ("tafelruimte"): de mocap is opgenomen aan een lagere tafel die dichter bij het
+## lichaam stond (polsen ~0,21 m boven het bekken, ~0,3 m ervoor). Hier ligt de leren rand ~0,32 m boven het bekken
+## en ~0,4 m ervoor. Armen die in de opname op of boven het tafelblad bewogen (onderarmen op tafel, handen
+## gevouwen, friemelen) schuiven daarom als geheel (pols en elleboog) omhoog en naar voren, zodat ze op de rand
+## rusten. Handen op schoot, aan het gezicht of in het haar blijven zoals de mocap ze wil. Niet verder dan de arm
+## reikt: dan schuift de arm minder ver (geen gestrekte "zombie-armen").
+func arm_offset(wrist: Vector3, elbow: Vector3, shoulder: Vector3) -> Vector3:
+	var pel: Vector3 = rig.bone("Hips").position
+	var hy := wrist.y - pel.y
+	var w := smoothstep(0.05, 0.12, hy) * (1.0 - smoothstep(0.40, 0.52, hy)) * smoothstep(0.02, 0.12, pel.z - wrist.z)
+	if w <= 0.001:
+		return Vector3.ZERO
+	var rail_top := RAIL_Y + RAIL_FLAT * RAIL_R
+	var lift := maxf(rail_top + WRIST_CLEAR - pel.y - REST_WRIST_H, 0.0)
+	var edge := rim_at(wrist.x) - RAIL_R
+	var want_d := edge + 0.05                       # pols net op de rand (stoelruimte, langs -Z)
+	var fwd := maxf(want_d - (-wrist.z), 0.0) * (1.0 - smoothstep(0.3, 0.45, hy))
+	lift *= 1.0 - smoothstep(0.3, 0.46, hy)
+	var o := Vector3(0.0, lift, -fwd) * w
+	# bereik: niet verder dan ~92% van de armlengte
+	var arm: float = rig.dims["upper_len"] + rig.dims["fore_len"]
+	var lim := arm * 0.92
+	var d0 := shoulder.distance_to(wrist)
+	var d1 := shoulder.distance_to(wrist + o)
+	if d1 > lim and d1 > d0:
+		o *= clampf((lim - d0) / maxf(d1 - d0, 0.001), 0.0, 1.0)
+	return o
+
+## Houdt een polsdoel uit de tafel: op de rand/het vilt leggen, of (hand op schoot) naar het lichaam halen.
+## settle: een hand die net boven het oppervlak zweeft, komt erop te liggen (contact; voor rustende mocap-handen).
+func table_safe(p: Vector3, settle := false) -> Vector3:
+	var d := -p.z
+	var u := d - rim_at(p.x)
+	if u < -RAIL_R - 0.035:
+		return p
+	var surf := table_surface(p.x, maxf(d, rim_at(p.x) - RAIL_R))
+	var need := surf + WRIST_CLEAR
+	if p.y >= need:
+		if settle and u > -RAIL_R + 0.01:
+			var dy := p.y - need
+			if dy < SETTLE_H:
+				return Vector3(p.x, need + dy * dy / SETTLE_H, p.z)
+		return p
+	if p.y < TABLE_UNDER + 0.02:
+		# hand onder tafelhoogte (schoot): niet onder de tafel door, maar voor de rand blijven
+		return Vector3(p.x, p.y, -(rim_at(p.x) - RAIL_R - 0.04))
+	# zacht optillen: tot de pols net boven het oppervlak ligt
+	return Vector3(p.x, need, p.z)
 
 func set_stance(sit: bool) -> void:
 	seated = sit
 	rig.set_stance(sit)
 	if sit:
-		rig.set_hips(rig.dims["hips_seated"], 0.075)
+		rig.set_hips(rig.dims["hips_seated"], SEAT_HIPS_Z)
 	_apply_rest()
 
 ## Stoelpositie: afstand tot de tafelrand bepaalt waar de handen rusten.
@@ -106,7 +222,7 @@ func set_reach(dist: float) -> void:
 func rest_target(side: String) -> Vector3:
 	var sg := -1.0 if side == "L" else 1.0
 	if seated:
-		return Vector3(sg * 0.215, table_y, -clampf(reach - 0.115, 0.3, 0.62))
+		return Vector3(sg * 0.215, table_y, -clampf(rim_at(sg * 0.215) - 0.115, 0.3, 0.62))
 	# staand: armen langs het lichaam
 	var sy: float = rig.dims["hips_standing"] + rig.dims["shoulder_y"]
 	return Vector3(sg * (rig.dims["shoulder"] + rig.dims.get("stand_out", 0.035)), sy - rig.dims.get("stand_drop", 0.5), rig.dims.get("stand_z", 0.025))
@@ -165,9 +281,27 @@ func set_active(on: bool) -> void:
 
 # ------------------------------------------------------------------ gebaren (tweens op de handdoelen)
 
-func _new_gesture() -> Tween:
+var _w_tween: Tween
+
+## Nieuw gebaar. `arms`: welke armen het gebaar overneemt van de mocap ("R", "L" of "RL").
+func _new_gesture(arms := "R") -> Tween:
 	if _g_tween != null and _g_tween.is_valid():
 		_g_tween.kill()
+	if mocap != null:
+		mocap.suspended = true
+		mocap.stop_fidget()
+		# het gebaar begint waar de hand nu echt is en neemt de arm zacht over
+		if _w_tween != null and _w_tween.is_valid():
+			_w_tween.kill()
+		_w_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		if arms.contains("R"):
+			if gw_r < 0.05:
+				hand_r = _eff["R"]
+			_w_tween.tween_property(self, "gw_r", 1.0, 0.28)
+		if arms.contains("L"):
+			if gw_l < 0.05:
+				hand_l = _eff["L"]
+			_w_tween.parallel().tween_property(self, "gw_l", 1.0, 0.28)
 	_g_tween = create_tween()
 	_g_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	return _g_tween
@@ -177,8 +311,14 @@ func _ev(kind: String) -> void:
 
 func _finish_to_rest(tw: Tween, dur := 0.4) -> void:
 	tw.tween_callback(func(): rig.set_hand_pose("R", "relaxed"); rig.set_hand_pose("L", "relaxed"); _remove_chip())
-	tw.tween_property(self, "hand_r", rest_target("R"), dur)
-	tw.parallel().tween_property(self, "hand_l", rest_target("L"), dur)
+	if mocap != null:
+		# terug naar de mocap-houding: het gebaargewicht zakt weg, de hand glijdt naar waar de mocap hem wil
+		dur *= 1.5
+		tw.tween_property(self, "gw_r", 0.0, dur)
+		tw.parallel().tween_property(self, "gw_l", 0.0, dur)
+	else:
+		tw.tween_property(self, "hand_r", rest_target("R"), dur)
+		tw.parallel().tween_property(self, "hand_l", rest_target("L"), dur)
 	tw.parallel().tween_property(self, "pron_r", 0.92 if seated else 0.1, dur)
 	tw.parallel().tween_property(self, "pron_l", 0.92 if seated else 0.1, dur)
 	tw.parallel().tween_property(self, "lean_add", 0.0, dur)
@@ -186,6 +326,9 @@ func _finish_to_rest(tw: Tween, dur := 0.4) -> void:
 	tw.parallel().tween_property(self, "head_shake", 0.0, dur)
 	tw.parallel().tween_property(self, "smile_add", 0.0, dur)
 	tw.parallel().tween_property(self, "flex_r", 0.0, dur)
+	tw.parallel().tween_property(self, "flex_l", 0.0, dur)
+	if mocap != null:
+		tw.tween_callback(func(): mocap.suspended = false)
 
 ## Kaarten bekijken: hoek optillen. card_local = positie van de kaarten in avatar-ruimte.
 func gesture_peek(card_local: Vector3) -> void:
@@ -231,7 +374,7 @@ func gesture_bet(stack_local: Vector3, bet_local: Vector3) -> void:
 func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.08)
 	var b := Vector3(bet_local.x, felt_y, bet_local.z + 0.05)
-	var tw := _new_gesture()
+	var tw := _new_gesture("RL")
 	tw.tween_property(self, "hand_r", s + Vector3(0.07, 0.035, 0.0), 0.35)
 	tw.parallel().tween_property(self, "hand_l", s + Vector3(-0.07, 0.035, 0.0), 0.35)
 	tw.parallel().tween_property(self, "lean_add", 0.12, 0.35)
@@ -286,7 +429,7 @@ func gesture_collect(stack_local: Vector3) -> void:
 func play_emote(e: int) -> void:
 	if not Social.emote_ok(e):
 		return
-	var tw := _new_gesture()
+	var tw := _new_gesture("RL" if e == Social.APPLAUD else ("" if e == Social.NOD or e == Social.SHAKE else "R"))
 	match e:
 		Social.NOD:
 			tw.tween_property(self, "smile_add", 0.25, 0.2)
@@ -424,6 +567,36 @@ func _solve_arm(side: String, target_local: Vector3, pron: float, flex: float, w
 		pass
 	rig.set_arm(side, up_local, low_local, hand_rel)
 
+## Arm met mocap als basis: de mocap-pols (uit de tafel gehouden) en de mocap-elleboogrichting, overvloeiend naar
+## het gebaardoel met gewicht `w`. De handstand komt uit de mocap, of (gebaar) uit pron/flex.
+func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: float, w: float) -> void:
+	var pre := "Left" if side == "L" else "Right"
+	var up: Node3D = rig.bone(pre + "UpperArm")
+	var low: Node3D = rig.bone(pre + "LowerArm")
+	var hand: Node3D = rig.bone(pre + "Hand")
+	var sg := -1.0 if side == "L" else 1.0
+	up.basis = rig.mocap.get(pre + "UpperArm", Basis.IDENTITY)
+	low.basis = rig.mocap.get(pre + "LowerArm", Basis.IDENTITY)
+	hand.basis = rig.mocap.get(pre + "Hand", Basis.IDENTITY)
+	var ux := local_xf(up)
+	var lx := ux * low.transform
+	var hx := lx * hand.transform
+	var off := arm_offset(hx.origin, lx.origin, ux.origin)
+	var wrist := table_safe(hx.origin + off, true)
+	w = clampf(w, 0.0, 1.0)
+	var ws := smoothstep(0.0, 1.0, w)
+	var tgt := wrist.lerp(gesture_target, ws)
+	if ws > 0.0:
+		tgt = table_safe(tgt) if tgt.y < gesture_target.y else tgt
+	var pole_m: Vector3 = (lx.origin + off * 0.9) - (ux.origin + wrist) * 0.5
+	var pole_g := Vector3(sg * 0.6, -0.8, 0.4)
+	var pole := pole_m.normalized().lerp(pole_g.normalized(), ws)
+	var bl: Basis = rig.solve_chain(up, low, hand, tgt, pole, ux.basis, lx.basis)
+	var hm: Quaternion = (bl.inverse() * hx.basis).orthonormalized().get_rotation_quaternion()
+	var hg: Quaternion = (Basis(Vector3.UP, sg * pron * PI * 0.5) * Basis(Vector3.RIGHT, flex)).get_rotation_quaternion()
+	hand.basis = Basis(hm.slerp(hg, ws))
+	_eff[side] = tgt
+
 func _update(dt: float) -> void:
 	_t += dt
 	var m: Dictionary = MOODS[mood]
@@ -435,12 +608,20 @@ func _update(dt: float) -> void:
 	for key in m:
 		_p[key] = lerpf(_p[key], m[key], k)
 	var tt := _t + _phase
+	# motion capture: basishouding van romp, benen en armen (de procedurele lagen komen erbovenop)
+	if mocap != null:
+		mocap.set_style(MOOD_TEMPO[mood] * _tempo_bias, clampf(MOOD_BACK[mood] + _back_bias, 0.0, 1.0) * (1.0 - maxf(gw_r, gw_l)))
+		mocap.advance(dt)
+		mocap.pose(_pose)
+		rig.mocap = _pose
+		rig.mocap_hips = _pose["_hips"]
+		rig.set_hips(rig.dims["hips_seated"], SEAT_HIPS_Z)
 	# ademhaling
 	var br := sin(tt * TAU * _p["rate"])
 	var breath: float = _p["amp"] * br
 	rig.set_chest_scale(0.0048 * breath)
 	# romp
-	var lean_base := SEAT_BASE_LEAN if seated else 0.02
+	var lean_base := (0.0 if mocap != null else SEAT_BASE_LEAN) if seated else 0.02
 	var sway := sin(tt * 0.37) * 0.012 + sin(tt * 0.91) * 0.005
 	var gaze_yaw_body := 0.0
 	# kijken
@@ -474,7 +655,19 @@ func _update(dt: float) -> void:
 	if _t >= _sacc_next:
 		_sacc_next = _t + rng.randf_range(0.7, 2.6)
 		_sacc = Vector2(rng.randf_range(-0.05, 0.05), rng.randf_range(-0.03, 0.03))
-	var spine_pitch: float = lean_base + _p["lean"] + lean_add + 0.0075 * br * _p["amp"]
+	# reiken: ligt een gebaardoel buiten bereik, dan buigt de romp naar voren (niet met gestrekte armen graaien)
+	var need := -1.0
+	if mocap != null:
+		var arm: float = rig.dims["upper_len"] + rig.dims["fore_len"]
+		for sd in [["Right", hand_r, gw_r], ["Left", hand_l, gw_l]]:
+			if sd[2] > 0.01:
+				var sh: Vector3 = local_xf(rig.bone(sd[0] + "UpperArm")).origin
+				need = maxf(need, (sh.distance_to(sd[1]) - arm * 0.9) * sd[2])
+	if maxf(gw_r, gw_l) > 0.01:
+		_reach_lean = clampf(_reach_lean + clampf(need, -0.05, 0.2) * 6.0 * dt, 0.0, 0.6)
+	else:
+		_reach_lean = lerpf(_reach_lean, 0.0, 1.0 - exp(-3.0 * dt))
+	var spine_pitch: float = lean_base + _p["lean"] + lean_add + _reach_lean + 0.0075 * br * _p["amp"]
 	rig.set_spine(-spine_pitch, sin(tt * 0.5) * 0.006, gaze_yaw_body + spine_yaw_add + sway * 0.4)
 	# schouders
 	for s in ["Left", "Right"]:
@@ -517,6 +710,10 @@ func _update(dt: float) -> void:
 		tap = fid * 0.007 * maxf(0.0, sin(tt * 9.0)) * (1.0 if sin(tt * 0.9) > -0.2 else 0.0)
 	var off_r := Vector3(sin(tt * 0.8) * 0.002, tap + 0.002 * br, sin(tt * 0.6) * 0.002)
 	var off_l := Vector3(sin(tt * 0.7 + 2.0) * 0.002, 0.002 * br, sin(tt * 0.5) * 0.002)
-	_solve_arm("R", hand_r + off_r, pron_r, flex_r, arm_w_r)
-	_solve_arm("L", hand_l + off_l, pron_l, flex_l, arm_w_l)
+	if mocap != null:
+		_solve_arm_mocap("R", hand_r + off_r, pron_r, flex_r, gw_r)
+		_solve_arm_mocap("L", hand_l + off_l, pron_l, flex_l, gw_l)
+	else:
+		_solve_arm("R", hand_r + off_r, pron_r, flex_r, arm_w_r)
+		_solve_arm("L", hand_l + off_l, pron_l, flex_l, arm_w_l)
 	_update_chip(dt)

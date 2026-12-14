@@ -55,6 +55,7 @@ func build(app) -> Node3D:
 	rig.cloth_mats.append(body_mat)
 	root.set_meta("rig", rig)
 	root.set_meta("model_id", e["id"])
+	root.set_meta("frame", e.get("frame", "m"))
 	if app.has_accessory("bril") and not e.get("glasses", false):
 		add_glasses(rig)
 	var sync = RbRig.Sync.new()
