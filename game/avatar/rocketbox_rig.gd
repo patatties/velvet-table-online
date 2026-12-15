@@ -10,7 +10,7 @@ extends RefCounted
 ## De proxy-gewrichten liggen op exact dezelfde plek als de botten, dus IK-doelen (handen op de tafelrand, fiches)
 ## kloppen ook voor het echte skelet. Botten die de actor niet kent (vingers, gezicht) krijgen eigen houdingen.
 
-const HAND_POSES := ["relaxed", "open", "fist_thumb", "rest", "flat", "cup", "fist", "grip", "rake"]
+const HAND_POSES := ["relaxed", "open", "fist_thumb", "rest", "flat", "cup", "fist", "grip", "rake", "point", "soft", "pinch"]
 const SEAT_TOP := 0.48            # hoogte van de zitting van de stoelen aan tafel (zie table_dims.gd)
 const SEAT_PELVIS := 0.09         # bekkengewricht boven de zitting
 const FOOT_FORWARD := 0.36        # voeten zoveel voor de heupen (zittend)
@@ -61,6 +61,12 @@ const POSES := {
 	"grip": {"c": [[0.7, 0.8, 0.4], [0.75, 0.85, 0.42], [0.9, 0.95, 0.5], [1.0, 1.0, 0.55]], "sp": 0.0, "t": 0.5},
 	# harken: vingers licht gebogen en gespreid
 	"rake": {"c": [[0.3, 0.3, 0.12], [0.3, 0.3, 0.12], [0.34, 0.34, 0.14], [0.38, 0.36, 0.16]], "sp": 0.1, "t": 0.1},
+	# wijzen (ook: vinger op de lippen): wijsvinger recht, de rest in de hand
+	"point": {"c": [[0.06, 0.1, 0.06], [1.35, 1.5, 0.9], [1.4, 1.5, 0.9], [1.45, 1.5, 0.9]], "sp": 0.0, "t": 0.6},
+	# vingers bij elkaar, licht gebogen: hand voor het gezicht, tikje aan het voorhoofd, hand op de borst
+	"soft": {"c": [[0.12, 0.2, 0.12], [0.14, 0.22, 0.13], [0.17, 0.24, 0.14], [0.2, 0.26, 0.15]], "sp": -0.03, "t": 0.12},
+	# rand van een hoed tussen duim en vingers
+	"pinch": {"c": [[0.85, 0.5, 0.2], [0.9, 0.55, 0.2], [1.05, 0.75, 0.35], [1.2, 0.9, 0.45]], "sp": 0.0, "t": 0.75},
 }
 const SPREAD_DIR := [1.0, 0.15, -0.55, -1.25]   # per vinger: richting en sterkte van de spreiding
 

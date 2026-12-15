@@ -23,7 +23,7 @@ const LeaveGuard = preload("leave_guard.gd")
 const PacingRef = preload("res://core/pacing.gd")
 const TurnRing = preload("turn_ring.gd")
 const IconButton = preload("icon_button.gd")
-const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
+const EmoteWheel = preload("emote_wheel.gd")
 
 signal menu_requested
 signal restart_requested
@@ -69,7 +69,7 @@ var hint_label: Label
 var draw_label: Label
 var end_panel: PanelContainer
 var end_label: Label
-var emote_panel: PanelContainer
+var emote_panel: EmoteWheel
 var banner: PanelContainer
 var banner_title: Label
 var banner_sub: Label
@@ -605,55 +605,19 @@ func _build_end_panel() -> void:
 	b2.pressed.connect(func(): menu_requested.emit())
 	v.add_child(b2)
 
-## Emote-menu (G of E): stemming kiezen of een emote afspelen. Het personage reageert aan tafel; in LAN zien anderen het ook.
-## Compact in twee kolommen (stemmingen | emotes), rechtsboven onder de iconen: nooit over de bedieningsknoppen en
-## de slider rechtsonder, en de naamplaatjes wijken ervoor (groep "plate_avoid").
+## Emotewiel (G of E): emote of stemming kiezen, zie emote_wheel.gd. Rechtsboven onder de iconen: nooit over de
+## bedieningsknoppen en de slider rechtsonder, en de naamplaatjes wijken ervoor (groep "plate_avoid").
 func _build_emote_menu() -> void:
-	emote_panel = PanelContainer.new()
-	emote_panel.name = "EmotePanel"
+	emote_panel = EmoteWheel.new()
 	emote_panel.add_to_group("plate_avoid")
-	emote_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	emote_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	emote_panel.grow_vertical = Control.GROW_DIRECTION_END
-	emote_panel.position = Vector2(-12, 60)
-	emote_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA))
-	emote_panel.visible = false
+	emote_panel.others = func() -> Array:
+		return range(ctrl.table.seats.size()).filter(func(i): return i != ctrl.human_seat and ctrl.table.seats[i].name != "").map(func(i): return ctrl.table.seats[i].name)
+	emote_panel.emote_chosen.connect(func(e): emote_requested.emit(e))
+	emote_panel.mood_chosen.connect(func(m): mood_requested.emit(m))
 	safe.add_child(emote_panel)
-	var outer := VBoxContainer.new()
-	outer.add_theme_constant_override("separation", 4)
-	emote_panel.add_child(outer)
-	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 12)
-	outer.add_child(cols)
-	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 3)
-	cols.add_child(left)
-	var right := VBoxContainer.new()
-	right.add_theme_constant_override("separation", 3)
-	cols.add_child(right)
-	left.add_child(UiTheme.heading(tr("Mood"), 16, UiTheme.GOLD))
-	for m in AvatarSocial.MOOD_COUNT:
-		var b := _emote_button("%d   %s" % [m + 1, AvatarSocial.mood_names()[m]])
-		var mm: int = m
-		b.pressed.connect(func(): mood_requested.emit(mm))
-		left.add_child(b)
-	right.add_child(UiTheme.heading(tr("Emotes"), 16, UiTheme.GOLD))
-	var keys := ["6", "7", "8", "9", "0"]
-	for e in AvatarSocial.EMOTE_COUNT:
-		var b2 := _emote_button("%s   %s" % [keys[e], AvatarSocial.emote_names()[e]])
-		var ee: int = e
-		b2.pressed.connect(func(): emote_requested.emit(ee))
-		right.add_child(b2)
-	outer.add_child(UiTheme.label(tr("G: close menu"), MIN_LABEL, UiTheme.GOLD_DIM))
-
-func _emote_button(text: String) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(150, 28)
-	b.add_theme_font_size_override("font_size", 14)
-	return b
+	ctrl.emote_played.connect(func(s, e, _lv):
+		if s == ctrl.human_seat:
+			emote_panel.cool(e))
 
 func _toggle_emotes() -> void:
 	emote_panel.visible = not emote_panel.visible
@@ -882,21 +846,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_N: if ff_panel.visible and btn_skip.visible: _press(btn_skip, _on_skip)
 		KEY_R: if _human_turn and not btn_raise.disabled: _press(btn_raise, _on_raise)
 		KEY_A: if _human_turn and not btn_allin.disabled: _press(btn_allin, _on_allin)
-		KEY_G, KEY_E: _toggle_emotes()
 		KEY_L: _toggle_log()
-		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
-			if not emote_panel.visible:
+		_:
+			if not emote_panel.key(event.keycode):
 				return
-			mood_requested.emit(event.keycode - KEY_1)
-		KEY_6, KEY_7, KEY_8, KEY_9:
-			if not emote_panel.visible:
-				return
-			emote_requested.emit(event.keycode - KEY_6)
-		KEY_0:
-			if not emote_panel.visible:
-				return
-			emote_requested.emit(4)
-		_: return
 	get_viewport().set_input_as_handled()
 
 ## Sneltoets: dezelfde klik-animatie en hetzelfde geluid als met de muis.
@@ -1064,6 +1017,7 @@ func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
 		_set_buttons_enabled(false)
 		return
 	_human_turn = true
+	emote_panel.close()
 	me_ring.start(seconds)
 	_lg = ctrl.hand.legal_actions(seat)
 	var my_stack: int = ctrl.hand.seats[seat].stack

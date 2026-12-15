@@ -135,6 +135,8 @@ func _on_social(msg: Dictionary) -> void:
 	if msg["t"] == "mood":
 		mood_changed.emit(i, msg["m"])
 	else:
+		if i == human_seat:
+			_unechoed = -1
 		emote_played.emit(i, msg["e"], AvatarSocial.clean_level(msg.get("lv", 1)))
 
 ## Stemming/emote van de eigen speler: naar de host; die stuurt het terug naar iedereen (ook naar ons).
@@ -145,6 +147,14 @@ func human_emote(e: int) -> void:
 	var level: int = Profile.current().emote_level(e)      # 0 = onbekend of niet van de speler
 	if level > 0 and client.send_emote(e, level):
 		Profile.current().count_emote(e)
+		# een oudere host kent de nieuwe nummers niet en stuurt niets terug: dan zien we hem in elk geval zelf
+		_unechoed = e
+		await get_tree().create_timer(1.2).timeout
+		if _unechoed == e and is_inside_tree():
+			_unechoed = -1
+			emote_played.emit(human_seat, e, level)
+
+var _unechoed := -1
 
 func is_human(i: int) -> bool:
 	return human_controlled and i == human_seat

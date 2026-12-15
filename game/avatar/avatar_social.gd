@@ -25,6 +25,7 @@ const Tricks = preload("emotes/tricks.gd")
 const SocialEmotes = preload("emotes/social.gd")
 const Celebrations = preload("emotes/celebrations.gd")
 const Props = preload("emotes/props.gd")
+const Poser = preload("emotes/poser.gd")
 
 const BASE := [
 	{"e": 0, "key": "nod", "name": "Nod", "kind": "emote", "secs": 1.4, "arms": ""},
@@ -100,5 +101,7 @@ static func stop(actor) -> void:
 ## Spullen weg en niet meer bezig. Ook bij elk nieuw gebaar (AvatarActor._new_gesture).
 static func ended(actor) -> void:
 	Props.clear(actor)
+	SocialEmotes.drop_hat(actor)
+	Poser.release(actor)
 	if actor.has_meta(META):
 		actor.remove_meta(META)
