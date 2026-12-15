@@ -14,6 +14,7 @@ extends SceneTree
 ##   <id>.scn   Node3D > Skeleton3D (lichaamsskelet + FACIAL_L_Eye/FACIAL_R_Eye) > Body, Head (52 ARKit-blendshapes),
 ##              Eyes (oogbollen), en eventuele extra's; kijkt naar -Z, in meters
 ##   *.webp     texturen (verkleind, lossy WebP; Godot importeert ze VRAM-gecomprimeerd)
+##   *.res      alpha-kaarten (haar, helm, wenkbrauwen, wimpers): eigen mipmaps die de dekking behouden, zie _coverage_texture
 ##
 ## Het gezicht: alle gezichtsbotten (RigLogic, ~500-700 stuks) worden weggebakken. Per ARKit-pose rekenen we de
 ## geskinde vertexposities uit (linear blend skinning op de CPU) en slaan het verschil met de "Default"-pose op als
@@ -44,12 +45,14 @@ const TEX := [
 	["body_color", "body_color", 2048, 0.88, false, false],
 	["body_normal", "body_normal", 1024, 0.92, true, false],
 	["body_srmf", "body_srmf", 1024, 0.84, false, false],
+	["skin_micro_normal", "skin_micro_normal", 512, 0.94, true, false],
 	["eye_color", "eye_color", 512, 0.9, false, false],
 	["teeth_color", "teeth_color", 512, 0.88, false, false],
 	["eyelashes", "eyelashes", 512, 0.92, false, true],
-	["hair", "hair", 1024, 0.92, false, true],
+	["hair", "hair", 2048, 0.92, false, true],
 	["hair_normal", "hair_normal", 1024, 0.9, true, false],
-	["brows", "brows", 512, 0.92, false, true],
+	["brows", "brows", 1024, 0.92, false, true],
+	["hair_helmet", "hair_helmet", 512, 0.92, false, true],
 	["outfit_color", "outfit_color", 2048, 0.86, false, false],
 	["outfit_normal", "outfit_normal", 1024, 0.9, true, false],
 	["outfit_srm", "outfit_srm", 1024, 0.84, false, false],
@@ -781,10 +784,74 @@ func _textures(out: String) -> void:
 			img.resize(mini(size, img.get_width()), mini(size, img.get_height()), Image.INTERPOLATE_LANCZOS)
 		if alpha:
 			img.fix_alpha_edges()
+			var res: String = out + t[1] + ".res"
+			ResourceSaver.save(_coverage_texture(img, ALPHA_SCISSOR), res)
+			if FileAccess.file_exists(out + t[1] + ".webp"):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(out + t[1] + ".webp"))
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(out + t[1] + ".webp.import"))
+			_p("  %s %dx%d %d KB (dekking-mipmaps)" % [res.get_file(), img.get_width(), img.get_height(), FileAccess.get_file_as_bytes(res).size() / 1024])
+			continue
 		var dst: String = out + t[1] + ".webp"
 		img.save_webp(ProjectSettings.globalize_path(dst), true, t[3])
 		_write_import(dst, t[4], alpha)
 		_p("  %s %dx%d %d KB" % [dst.get_file(), img.get_width(), img.get_height(), FileAccess.get_file_as_bytes(dst).size() / 1024])
+
+## Drempel van de alpha-scissor in de haar-/wimpermaterialen (metahuman_avatar_builder._alpha_card).
+const ALPHA_SCISSOR := 0.35
+
+## Alpha-kaarten met gewone mipmaps "verdunnen" op afstand: dunne haren middelen weg tot onder de scissor-drempel en
+## het kapsel wordt kaal. Hier per mipniveau de alpha opschalen zodat het deel boven de drempel gelijk blijft aan
+## niveau 0 (coverage-preserving mipmaps). Opslag als PortableCompressedTexture2D (lossless, mipmaps blijven behouden).
+static func _coverage_texture(src: Image, thr: float) -> PortableCompressedTexture2D:
+	var img := src.duplicate() as Image
+	img.convert(Image.FORMAT_RGBA8)
+	var w := img.get_width()
+	var h := img.get_height()
+	var target := _coverage(img.get_data(), thr)
+	var data := img.get_data()
+	var cur := img
+	while w > 1 or h > 1:
+		w = maxi(1, w / 2)
+		h = maxi(1, h / 2)
+		var m := cur.duplicate() as Image
+		m.resize(w, h, Image.INTERPOLATE_BILINEAR)
+		var b := m.get_data()
+		_scale_alpha(b, target, thr)
+		data.append_array(b)
+		cur = Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, b)
+	var full := Image.create_from_data(img.get_width(), img.get_height(), true, Image.FORMAT_RGBA8, data)
+	PortableCompressedTexture2D.set_keep_all_compressed_buffers(true)   # anders slaat ResourceSaver een lege textuur op
+	var t := PortableCompressedTexture2D.new()
+	t.create_from_image(full, PortableCompressedTexture2D.COMPRESSION_MODE_LOSSLESS)
+	return t
+
+static func _coverage(b: PackedByteArray, thr: float) -> float:
+	var n := 0
+	var lim := int(thr * 255.0)
+	for i in range(3, b.size(), 4):
+		if b[i] > lim:
+			n += 1
+	return float(n) / maxf(1.0, b.size() / 4.0)
+
+## Schaal de alpha in b (RGBA8) zodat het deel boven thr ongeveer target is.
+static func _scale_alpha(b: PackedByteArray, target: float, thr: float) -> void:
+	var hist := PackedInt32Array()
+	hist.resize(256)
+	var n := b.size() / 4
+	for i in range(3, b.size(), 4):
+		hist[b[i]] += 1
+	# kleinste alpha-waarde a zodat het deel met alpha >= a het doel haalt
+	var want := int(target * n)
+	var acc := 0
+	var a := 255
+	while a > 1 and acc + hist[a] <= want:
+		acc += hist[a]
+		a -= 1
+	var s := clampf((thr * 255.0 + 1.0) / maxf(1.0, float(a)), 1.0, 8.0)   # +1: a * s moet de drempel echt halen
+	if s <= 1.001:
+		return
+	for i in range(3, b.size(), 4):
+		b[i] = mini(255, int(b[i] * s))
 
 func _write_import(res_path: String, normal_map: bool, alpha: bool) -> void:
 	var s := "[remap]\n\nimporter=\"texture\"\ntype=\"CompressedTexture2D\"\n\n[deps]\n\nsource_file=\"%s\"\n\n[params]\n\n" % res_path

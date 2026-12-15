@@ -79,3 +79,25 @@ func test_hybrid_if_present() -> void:
 	assert_true(head.y < 1.5, "hoofd zittend niet staand")
 	root.remove_child(a)
 	a.free()
+
+func test_coverage_mipmaps_houden_dunne_haren() -> void:
+	# 64x64 met verticale lijnen van 1 texel (dekking 1/8): gewone mipmaps middelen ze weg onder de scissor-drempel
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for x in range(0, 64, 8):
+		for y in 64:
+			img.set_pixel(x, y, Color(0.1, 0.07, 0.05, 1.0))
+	var Imp = load("res://tools/import_metahuman.gd")
+	var thr := 0.35
+	var t: PortableCompressedTexture2D = Imp._coverage_texture(img, thr)
+	assert_eq(t.get_size(), Vector2(64, 64))
+	var full: Image = t.get_image()
+	assert_true(full.has_mipmaps(), "eigen mipmaps bewaard")
+	var naive := img.duplicate() as Image
+	naive.generate_mipmaps()
+	var lvl := 3                                   # 8x8: elke texel middelt één haar over 8 kolommen
+	var ofs := full.get_mipmap_offset(lvl)
+	var b := full.get_data().slice(ofs, ofs + 8 * 8 * 4)
+	var nb := naive.get_data().slice(naive.get_mipmap_offset(lvl), naive.get_mipmap_offset(lvl) + 8 * 8 * 4)
+	assert_gt(Imp._coverage(b, thr), Imp._coverage(nb, thr), "dekking blijft beter staan dan met gewone mipmaps")
+	assert_gt(Imp._coverage(b, thr), 0.05, "haren niet verdwenen op mip 3")

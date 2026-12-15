@@ -85,12 +85,15 @@ static func _apply(mi: MeshInstance3D, mats: Dictionary) -> void:
 		if mats.has(key):
 			mi.set_surface_override_material(s, mats[key])
 
-## Haarhelm iets naar binnen (om het midden van de helm), zodat de haarkaarten erover liggen en hem bedekken.
-const HELMET_SHRINK := 0.93
+## Haarhelm een fractie naar binnen (om het midden van de helm), zodat de haarkaarten er altijd boven liggen.
+const HELMET_SHRINK := 0.975
+## Haarhelm tonen (standaard). VT_MH_HELMET=0 verbergt hem: alleen voor vergelijkingsscreenshots.
+static var USE_HELMET := OS.get_environment("VT_MH_HELMET") != "0"
 
 static func _shrink_helmet(mi: MeshInstance3D) -> void:
 	if mi.mesh == null or not String(mi.name).to_lower().contains("helmet"):
 		return
+	mi.visible = USE_HELMET
 	var c := mi.mesh.get_aabb().get_center()
 	mi.transform = mi.transform * Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * HELMET_SHRINK), c - c * HELMET_SHRINK)
 
@@ -117,8 +120,12 @@ static func _surface_key(node: String, surf: String) -> String:
 	return "body"
 
 static func _tex(dir: String, n: String) -> Texture2D:
-	var p := dir + n + ".webp"
-	return load(p) if ResourceLoader.exists(p) else null
+	# alpha-kaarten staan als .res (eigen dekking-mipmaps, zie tools/import_metahuman.gd), de rest als .webp
+	for ext in [".res", ".webp"]:
+		var p: String = dir + n + ext
+		if ResourceLoader.exists(p):
+			return load(p)
+	return null
 
 static func _skin(dir: String, part: String, lite: bool) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -136,7 +143,7 @@ static func _skin(dir: String, part: String, lite: bool) -> StandardMaterial3D:
 	if srmf != null:
 		m.roughness_texture = srmf
 		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
-		m.roughness = 1.0
+		m.roughness = 0.82 if part == "head" else 1.0   # iets meer glans (UE: dubbele specular-lob); anders oogt het gezicht vlak
 	else:
 		m.roughness = 0.55
 	m.metallic_specular = 0.45
@@ -147,7 +154,37 @@ static func _skin(dir: String, part: String, lite: bool) -> StandardMaterial3D:
 		var sc := _tex(dir, part + "_scatter")
 		if sc != null:
 			m.subsurf_scatter_texture = sc
+		# doorschijnend rood bij dunne delen (oren, neusvleugels) als er licht achter zit
+		m.subsurf_scatter_transmittance_enabled = true
+		m.subsurf_scatter_transmittance_color = Color(0.85, 0.3, 0.2)
+		m.subsurf_scatter_transmittance_depth = 0.08
+		m.subsurf_scatter_transmittance_boost = 0.15
+		# micro-detail (UE T_MicroDetail001_N): poriën/fijne rimpels die van dichtbij de "plastic" gladheid breken.
+		# Triplanar in objectruimte (geen extra UV-set nodig); detail.a = mengfactor met de normal map van het gezicht.
+		var micro := _tex(dir, "skin_micro_normal")
+		if micro != null:
+			m.detail_enabled = true
+			m.detail_normal = micro
+			m.detail_albedo = _detail_mix()
+			m.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+			m.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+			m.uv2_triplanar = true
+			m.uv2_scale = Vector3.ONE * MICRO_TILING
 	return m
+
+## Herhaling van de micro-normal per meter (objectruimte): ~6 mm per tegel.
+const MICRO_TILING := 160.0
+## Hoe sterk de micro-normal meeweegt (0..1) tegen de normal map van het gezicht.
+const MICRO_MIX := 0.3
+static var _detail_tex: Texture2D
+
+## Witte 4x4-textuur met alpha = MICRO_MIX: laat de huidkleur ongemoeid (MUL met wit) en stuurt alleen de normal-menging.
+static func _detail_mix() -> Texture2D:
+	if _detail_tex == null:
+		var im := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+		im.fill(Color(1, 1, 1, MICRO_MIX))
+		_detail_tex = ImageTexture.create_from_image(im)
+	return _detail_tex
 
 static func _alpha_card(tex: Texture2D, col: Color, aniso: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -210,15 +247,26 @@ static func _materials(id: String, lite: bool) -> Dictionary:
 		lashes.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		lashes.albedo_color = Color(0.05, 0.035, 0.03, 0.0)   # zonder textuur onzichtbaar (UE verbergt ze ook)
 	d["eyelashes"] = lashes
-	d["hair"] = _alpha_card(_tex(dir, "hair"), Color(1, 1, 1), 0.65)
+	# haar: gedempte, brede glans (UE M_hair_v4: Roughness ~0.6, Spec ~0.45); hoge anisotropie oogt als plastic
+	d["hair"] = _alpha_card(_tex(dir, "hair"), Color(1, 1, 1), 0.3)
+	d["hair"].roughness = 0.62
+	d["hair"].metallic_specular = 0.3
 	if _tex(dir, "hair_normal") != null:
 		d["hair"].normal_enabled = true
 		d["hair"].normal_texture = _tex(dir, "hair_normal")
 	d["brows"] = _alpha_card(_tex(dir, "brows"), Color(1, 1, 1), 0.4)
 	# haarhelm (UE: verre LOD van het kapsel): dichte, matte laag onder de haarkaarten, zodat de hoofdhuid niet doorschijnt
-	var helmet := StandardMaterial3D.new()
-	helmet.albedo_color = Catalog.entry(id).get("hair_color", Color(0.05, 0.037, 0.028))
-	helmet.roughness = 0.9
+	var htex := _tex(dir, "hair_helmet")
+	var helmet: StandardMaterial3D
+	if htex != null:
+		# UE-helmtextuur: dekking met rafelige haarlijn, dus geen harde rand op het voorhoofd
+		helmet = _alpha_card(htex, Color(1, 1, 1), 0.0)
+	else:
+		helmet = StandardMaterial3D.new()
+		helmet.albedo_color = Catalog.entry(id).get("hair_color", Color(0.05, 0.037, 0.028))
+	helmet.roughness = 0.85
+	helmet.metallic_specular = 0.2
+	helmet.render_priority = -1
 	d["helmet"] = helmet
 	var outfit := StandardMaterial3D.new()
 	var ot := _tex(dir, "outfit_color")
