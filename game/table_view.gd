@@ -89,6 +89,8 @@ var builder
 var director
 var voices                     # TableVoices: personages spreken hun handelingen uit
 var ambience
+var _clock_token := 0           # verhoogt bij elke beurt/handeling: oude tijdwaarschuwingen vervallen
+const CLOCK_WARN_LEAD := 5.0    # seconden voor het einde van jouw beurttijd: zachte waarschuwing
 var plates
 var _shake := 0.0
 var _shake_t := 0.0
@@ -845,7 +847,7 @@ func _is_human_cards(i: int) -> bool:
 
 ## Kaart met vaart en een zachte boog van de dealer naar `dest`; draait onderweg een beetje. Vertrekt uit de hand
 ## van de dealer (of van het pak als de dealer geen gebaren maakt).
-func _fly(t: Tween, card: Node3D, dest: Vector3, yaw: float, dur := 0.36, height := 0.06, sound := "card_deal") -> void:
+func _fly(t: Tween, card: Node3D, dest: Vector3, yaw: float, dur := 0.36, height := 0.06, sound := "deal") -> void:
 	var y0: float = card.rotation.y
 	t.tween_callback(func():
 		if dealer != null:
@@ -853,7 +855,7 @@ func _fly(t: Tween, card: Node3D, dest: Vector3, yaw: float, dur := 0.36, height
 		card.visible = not card.has_meta("mucked")
 		card.set_meta("from", card.position)
 		if sound != "":
-			Audio.play_at(ship, card.position, sound, -9.0))
+			Audio.event_at(ship, card.position, sound))
 	t.tween_method(func(w: float):
 		var f: Vector3 = card.get_meta("from", card.position)
 		var e := 1.0 - pow(1.0 - w, 3.0)
@@ -896,7 +898,7 @@ func _on_hand_started(hand) -> void:
 				var side := -1.0 if r == 0 else 1.0
 				var lift := SEAT_CAM_POS + HUMAN_LIFT + Vector3(side * 0.033, 0.003 * r, 0.0)
 				t.tween_interval(0.12)
-				t.tween_callback(func(): Audio.play_at(ship, lift, "card_flip", -8.0))
+				t.tween_callback(func(): Audio.event_at(ship, lift, "card_flip", 1.0))
 				t.tween_property(card, "rotation:z", 0.0, 0.32).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 				t.parallel().tween_property(card, "position", lift, 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 				t.parallel().tween_property(card, "rotation:x", HUMAN_TILT, 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -920,9 +922,10 @@ func _on_hand_started(hand) -> void:
 		director.on_hand_started(hand)
 
 func _knock(seat: int) -> void:
-	Audio.play_at(ship, _seat_pos(1.0, seats[seat]["theta"], TOP_Y + 0.08), "knock", -6.0)
+	Audio.event_at(ship, _seat_pos(1.0, seats[seat]["theta"], TOP_Y + 0.08), "knock")
 
 func _on_action(seat: int, entry: Dictionary) -> void:
+	_clock_token += 1
 	var d: Dictionary = seats[seat]
 	# actielabel bij de speler: "Call 20", "Raise to 80", "Fold" ... (blijft staan tot de inzetten naar de pot gaan)
 	d["action"] = LogText.label(entry["t"], int(entry.get("amount", 0)), int(entry.get("to", 0)))
@@ -935,7 +938,7 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 		"allin":
 			_hand_allin = true
 			cinema.request_allin(seat)
-			Audio.play("allin", -9.0, 0.0)
+			Audio.event("allin_sting")
 			if Settings.camera_shake and not Session.no_sway and not cinema.active:
 				_shake = 1.0
 	var gesture: bool = director != null and director.gestures_on() and d["avatar"].visible
@@ -948,9 +951,10 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 			if is_instance_valid(d["actor"]):
 				d["actor"].set_cards(null)
 			if not d["cards"].is_empty():
-				Audio.play_at(ship, d["cards"][0].position, "card_slide", -10.0)
+				Audio.event_at(ship, d["cards"][0].position, "card_muck")
 			_muck(d["cards"])
 		_defer(seat, "fold_push", cards_away, gesture)
+	var bet_ev := "chip_call" if entry["t"] == "call" else ("chip_allin" if entry["t"] == "allin" else "chip_bet")
 	var bet: int = ctrl.disp_bet[seat]
 	d["bet_want"] = bet
 	if bet != d["bet"].amount:
@@ -964,11 +968,11 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 				_hold(seat, d["bet"], "RL" if entry["t"] == "allin" else "R", "chips_release", func():
 					var t3 := _tween()
 					t3.tween_property(d["bet"], "position", d["bet_pos"], 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-					t3.tween_callback(func(): Audio.play_at(ship, d["bet_pos"], "chip_stack", -4.0)))
+					t3.tween_callback(func(): Audio.event_at(ship, d["bet_pos"], bet_ev)))
 				return
 			var t2 := _tween()
 			t2.tween_property(d["bet"], "position", d["bet_pos"], 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			t2.tween_callback(func(): Audio.play_at(ship, d["bet_pos"], "chip_stack", -4.0))
+			t2.tween_callback(func(): Audio.event_at(ship, d["bet_pos"], bet_ev))
 		_defer(seat, "chips_grab", chips_move, gesture)
 	_refresh_seat(seat)
 	if director != null:
@@ -1046,7 +1050,7 @@ func _on_gesture_event(seat: int, kind: String) -> void:
 	if kind == "knock":
 		_knock(seat)
 	elif kind == "chip_fiddle":
-		Audio.play_at(ship, d["stack_pos"], "chip_click", -9.0)
+		Audio.event_at(ship, d["stack_pos"], "chip_fiddle")
 	var own_lifted: bool = not d["cards"].is_empty() and d["cards"][0].has_meta("lifted")
 	if kind == "peek_lift" and not d["cards"].is_empty() and not d["folded"] and not own_lifted:
 		var c = d["cards"][0]
@@ -1101,7 +1105,7 @@ func _on_swept() -> void:
 				bs2.position = seats[si]["bet_pos"]
 				pot_stack.set_amount(ctrl.disp_pot))
 		if not moves.is_empty():
-			Audio.play_at(ship, POT_POS, "chip_slide", -7.0)
+			Audio.event_at(ship, POT_POS, "chip_sweep")
 	if any and dealer != null:
 		# de dealer reikt naar de inzetten en haalt ze met beide handen naar de pot
 		var pts: Array = []
@@ -1146,7 +1150,7 @@ func _on_board(_phase: int, cards: Array) -> void:
 		board_cards.append(burn)       # ruimt _clear_hand mee op (card = -1 telt niet mee in _board_ints)
 		var bt := _tween_on(burn)
 		bt.tween_interval(0.22)
-		_fly(bt, burn, MUCK_POS + Vector3(randf_range(-0.012, 0.012), 0.0007 * _muck_n, 0.0), randf_range(-0.5, 0.5), 0.22, 0.02, "card_slide")
+		_fly(bt, burn, MUCK_POS + Vector3(randf_range(-0.012, 0.012), 0.0007 * _muck_n, 0.0), randf_range(-0.5, 0.5), 0.22, 0.02, "card_muck")
 		_muck_n += 1
 	for c in cards:
 		var idx := _board_count()
@@ -1157,7 +1161,7 @@ func _on_board(_phase: int, cards: Array) -> void:
 		var t := _tween_on(card)
 		t.tween_interval(delay)
 		_fly(t, card, dest, 0.0, 0.4, 0.05)
-		t.tween_callback(func(): Audio.play_at(ship, dest, "card_flip", -9.0))
+		t.tween_callback(func(): Audio.event_at(ship, dest, "card_flip"))
 		t.tween_property(card, "rotation:z", 0.0, 0.28).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		t.parallel().tween_property(card, "position:y", TOP_Y + 0.03, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		t.tween_property(card, "position:y", TOP_Y + 0.002, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
@@ -1174,14 +1178,16 @@ func _board_count() -> int:
 			n += 1
 	return n
 
-func _on_turn_started(seat: int, is_human: bool, _secs: float) -> void:
+func _on_turn_started(seat: int, is_human: bool, secs: float) -> void:
+	_clock_token += 1   # een nieuwe beurt (of handeling) stopt de waarschuwing van de vorige
 	if is_human and cinema.active:
 		cinema.abort(true)
 	_turn_seat = seat; yacht.set_active_seat(seats[seat]["root"])   # subtiele spot op de speler aan de beurt (yacht.gd)
 	_focus_seat = seat
 	_refresh_seat(seat)
 	if is_human and ctrl.human_controlled:
-		Audio.play("ui_turn", -13.0, 0.0)
+		Audio.event("turn_cue")
+		_watch_turn_clock(secs)
 	if director != null:
 		director.on_turn_started(seat, is_human)
 		# bots twijfelen af en toe even en spelen met hun fiches
@@ -1238,7 +1244,7 @@ func _on_showdown(hands: Dictionary) -> void:
 				continue
 			var t := _tween_on(c)
 			t.tween_interval(k * 0.12)
-			t.tween_callback(func(): Audio.play_at(ship, c.position, "card_flip", -10.0))
+			t.tween_callback(func(): Audio.event_at(ship, c.position, "card_flip", -1.0))
 			t.tween_property(c, "rotation:z", 0.0, 0.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 			t.parallel().tween_property(c, "position:y", TOP_Y + 0.03, 0.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 			t.tween_property(c, "position:y", TOP_Y + 0.002 + 0.002 * j, 0.2)
@@ -1371,7 +1377,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 	# dealer schudt alvast voor de volgende hand
 	get_tree().create_timer((wait + 1.6) / maxf(spd(), 0.1)).timeout.connect(func():
 		if is_inside_tree():
-			Audio.play_at(ship, DECK_POS, "shuffle", -9.0)
+			Audio.event_at(ship, DECK_POS, "shuffle")
 			if dealer != null:
 				dealer.shuffle())
 	var best := 0
@@ -1593,3 +1599,20 @@ func _muck(cards: Array) -> void:
 		get_tree().create_timer(0.6 / maxf(spd(), 0.1)).timeout.connect(func():
 			if is_instance_valid(dealer):
 				dealer.muck())
+
+## Zachte waarschuwing als jouw beurttijd bijna op is: een dubbele houten tik, daarna in de laatste 3 seconden
+## elke seconde een heel zacht tikje. Vervalt zodra je iets doet of er een nieuwe beurt begint (`_clock_token`).
+func _watch_turn_clock(secs: float) -> void:
+	if secs <= 0.0:
+		return
+	var token := _clock_token
+	var lead := minf(CLOCK_WARN_LEAD, secs * 0.5)
+	var cues: Array = [[secs - lead, "time_warn"]]
+	for k in [3, 2, 1]:
+		if float(k) < lead - 0.6:
+			cues.append([secs - k, "time_tick"])
+	for c in cues:
+		var ev: String = c[1]
+		get_tree().create_timer(maxf(c[0], 0.01)).timeout.connect(func():
+			if token == _clock_token and is_inside_tree():
+				Audio.event(ev))

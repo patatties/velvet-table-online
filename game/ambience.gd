@@ -1,12 +1,22 @@
 extends Node3D
-## Omgevingsgeluid op het jachtdek: zee en wind (stereo), lantaarns (ruimtelijk, alleen als ze branden),
-## af en toe verre meeuwen en het kraken van het schip als het overhelt. Alles op de bus "Omgeving".
+## Omgevingsgeluid op het jachtdek in lagen: zee, golven tegen de romp, wind, tuigage en een lounge-laag (stereo), lantaarns
+## (ruimtelijk, alleen als ze branden), af en toe verre meeuwen en het kraken van het schip. De mix verandert met de tijd
+## van de dag (zon-hoogte van het jacht): overdag meer wind en meeuwen, bij schemer en nacht rustiger water, meer tuigage,
+## lantaarns en het gemurmel van de lounge. Alles op de bus "Omgeving" (de Ambience-slider).
 
 const Audio = preload("audio.gd")
 
 var yacht
-var _sea: AudioStreamPlayer
-var _wind: AudioStreamPlayer
+## Lagen: naam -> [volume overdag dB, volume bij nacht dB]; zie day_factor().
+const LAYERS := {
+	"amb_sea": [-7.0, -9.0],
+	"amb_hull": [-14.0, -11.0],
+	"amb_wind": [-17.0, -22.0],
+	"amb_rigging": [-21.0, -17.0],
+	"amb_lounge": [-30.0, -19.0],
+}
+
+var _layers := {}   # naam -> AudioStreamPlayer
 var _lanterns: Array = []
 var _gull_t := 8.0
 var _prev_roll_v := 0.0
@@ -19,8 +29,8 @@ func setup(p_yacht) -> void:
 	if Audio.silent():
 		set_process(false)
 		return
-	_sea = _loop("amb_sea", -7.0)
-	_wind = _loop("amb_wind", -17.0)
+	for n in LAYERS:
+		_layers[n] = _loop(n)
 	for l in yacht.lanterns:
 		var p := AudioStreamPlayer3D.new()
 		p.stream = Audio.stream("lantern")
@@ -33,12 +43,11 @@ func setup(p_yacht) -> void:
 		_lanterns.append(p)
 	_gull_t = randf_range(5.0, 14.0)
 
-func _loop(name: String, db: float) -> AudioStreamPlayer:
+func _loop(name: String) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.stream = Audio.stream(name)
 	p.bus = Audio.BUS_AMB
 	p.volume_db = -60.0
-	p.set_meta("target_db", db)
 	add_child(p)
 	if p.stream != null:
 		p.play(randf() * 20.0)
@@ -49,8 +58,10 @@ func _process(delta: float) -> void:
 		return
 	# rustig infaden bij het begin
 	_fade = minf(1.0, _fade + delta / 3.0)
-	for p in [_sea, _wind]:
-		p.volume_db = lerpf(-60.0, p.get_meta("target_db"), sqrt(_fade))
+	var day := day_factor(yacht.elev_deg)
+	for n in _layers:
+		var p: AudioStreamPlayer = _layers[n]
+		p.volume_db = lerpf(-60.0, layer_db(n, day), sqrt(_fade))
 	# lantaarns: zacht geknisper zodra ze branden
 	var k := clampf((3.0 - yacht.elev_deg) / 10.0, 0.0, 1.0)
 	for p in _lanterns:
@@ -63,7 +74,7 @@ func _process(delta: float) -> void:
 	# verre meeuwen (minder als het donker wordt)
 	_gull_t -= delta
 	if _gull_t <= 0.0:
-		_gull_t = randf_range(16.0, 42.0)
+		_gull_t = randf_range(14.0, 38.0) / maxf(day_factor(yacht.elev_deg), 0.3)   # overdag vaker
 		if yacht.elev_deg > -5.0:
 			var a := randf() * TAU
 			var dist := randf_range(35.0, 70.0)
@@ -81,3 +92,12 @@ func _process(delta: float) -> void:
 			Audio.play_at(yacht.ship, pos, "creak", -12.0 + randf_range(-4.0, 0.0), 0.12, 3.0, Audio.BUS_AMB)
 		_prev_roll_v = v
 		_prev_roll = roll
+
+## 1 = vol daglicht, 0 = nacht, uit de zon-hoogte in graden (zelfde drempels als de lantaarns en meeuwen).
+static func day_factor(elev_deg: float) -> float:
+	return clampf((elev_deg + 4.0) / 14.0, 0.0, 1.0)
+
+## Volume (dB) van een laag bij `day` (0 nacht .. 1 dag); vloeiend ertussen.
+static func layer_db(layer: String, day: float) -> float:
+	var l: Array = LAYERS[layer]
+	return lerpf(float(l[1]), float(l[0]), day)
