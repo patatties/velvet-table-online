@@ -8,8 +8,38 @@ const BUS_MUSIC := "Muziek"
 const BUS_SFX := "Effecten"
 const BUS_AMB := "Omgeving"
 const BUS_VOICE := "Stemmen"   # personages die hun handelingen uitspreken (table_voices.gd)
-const LOOPS := ["amb_sea", "amb_wind", "lantern", "music_lounge"]
+const LOOPS := ["amb_sea", "amb_wind", "amb_hull", "amb_rigging", "amb_lounge", "lantern", "music_lounge"]
 const POOL := 12
+
+## Gebeurtenissen aan tafel -> geluid. Spelcode roept `Audio.event_at(parent, pos, "chip_bet")` of `Audio.event("turn_cue")`
+## aan; welk sample (meerdere varianten kiezen willekeurig), hoe hard en hoeveel variatie staat hier op één plek.
+## sound = naam (zie stream()), db = basisvolume, pitch = willekeurige toonhoogte (+/-), vol = willekeurig volume (+/- dB),
+## unit = hoe ver het ruimtelijk te horen is (alleen event_at). win-chips: gebruik "chips_land".
+const EVENTS := {
+	"deal":         {"sound": "card_deal",   "db": -9.0, "pitch": 0.06, "vol": 1.5},
+	"card_flip":    {"sound": "card_flip",   "db": -9.0, "pitch": 0.06, "vol": 1.5},
+	"card_muck":    {"sound": "card_muck",   "db": -9.0, "pitch": 0.07, "vol": 1.5},
+	"shuffle":      {"sound": "shuffle",     "db": -9.0, "pitch": 0.04, "vol": 1.0},
+	"chip_bet":     {"sound": "chip_bet",    "db": -4.0, "pitch": 0.06, "vol": 1.5},
+	"chip_call":    {"sound": "chip_call",   "db": -4.0, "pitch": 0.06, "vol": 1.5},
+	"chip_allin":   {"sound": "chip_push",   "db": -2.0, "pitch": 0.04, "vol": 1.0, "unit": 4.5},
+	"chip_sweep":   {"sound": "chip_slide",  "db": -7.0, "pitch": 0.05, "vol": 1.0},
+	"chip_collect": {"sound": "chip_collect", "db": -5.0, "pitch": 0.05, "vol": 1.0},
+	"chips_land":   {"sound": "chips_land",  "db": -5.0, "pitch": 0.07, "vol": 1.5},
+	"chip_pile":    {"sound": "chip_pile",   "db": -8.0, "pitch": 0.07, "vol": 1.5},
+	"chip_fiddle":  {"sound": "chip_click",  "db": -9.0, "pitch": 0.08, "vol": 2.0},
+	"knock":        {"sound": "knock",       "db": -6.0, "pitch": 0.05, "vol": 1.5},
+	# 2D (interface): jouw beurt, tijd bijna op, de all-in-klap, winst
+	"turn_cue":     {"sound": "turn_cue",    "db": -10.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
+	"time_warn":    {"sound": "time_warn",   "db": -14.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
+	"time_tick":    {"sound": "time_tick",   "db": -20.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
+	"allin_sting":  {"sound": "allin",       "db": -9.0,  "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
+	"win":          {"sound": "ui_win",      "db": -11.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
+}
+
+## Voor tests: staat `tracing` aan, dan wordt elke aangeroepen gebeurtenis in `trace` bijgehouden (ook zonder geluidskaart).
+static var tracing := false
+static var trace: Array = []
 
 static var inst: Node = null
 static var _streams := {}
@@ -180,6 +210,28 @@ static func play_at(parent: Node3D, local_pos: Vector3, name: String, volume_db 
 	parent.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
+
+## Gebeurtenis (zie EVENTS) ruimtelijk bij de bron. `db_offset` maakt hem zachter of harder voor deze keer.
+## Geeft false als de gebeurtenis onbekend is.
+static func event_at(parent: Node3D, local_pos: Vector3, ev: String, db_offset := 0.0) -> bool:
+	if tracing:
+		trace.append(ev)
+	var e: Dictionary = EVENTS.get(ev, {})
+	if e.is_empty():
+		return false
+	play_at(parent, local_pos, e["sound"], float(e["db"]) + db_offset + randf_range(-1.0, 1.0) * float(e["vol"]),
+		float(e["pitch"]), float(e.get("unit", 3.0)), e.get("bus", BUS_SFX))
+	return true
+
+## Gebeurtenis zonder plek (2D), bijvoorbeeld de beurt-cue.
+static func event(ev: String, db_offset := 0.0) -> bool:
+	if tracing:
+		trace.append(ev)
+	var e: Dictionary = EVENTS.get(ev, {})
+	if e.is_empty():
+		return false
+	play(e["sound"], float(e["db"]) + db_offset + randf_range(-1.0, 1.0) * float(e["vol"]), float(e["pitch"]), e.get("bus", BUS_SFX))
+	return true
 
 ## Muziek aan (met infaden) of uit (uitfaden). Blijft spelen over scènewissels heen.
 static func music(on: bool, fade := 2.5) -> void:

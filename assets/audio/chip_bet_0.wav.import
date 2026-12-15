@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://c88otww0sd11g"
-path="res://.godot/imported/shuffle.wav-9d51b213eb7b37bf51fc7b5d18062c08.sample"
+uid="uid://cf7orkfipb3a3"
+path="res://.godot/imported/chip_bet_0.wav-1958d21e7d1e0bbc7f961fef6f99cda1.sample"
 
 [deps]
 
-source_file="res://assets/audio/shuffle.wav"
-dest_files=["res://.godot/imported/shuffle.wav-9d51b213eb7b37bf51fc7b5d18062c08.sample"]
+source_file="res://assets/audio/chip_bet_0.wav"
+dest_files=["res://.godot/imported/chip_bet_0.wav-1958d21e7d1e0bbc7f961fef6f99cda1.sample"]
 
 [params]
 
