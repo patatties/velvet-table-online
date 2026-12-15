@@ -20,6 +20,8 @@ uniform sampler2D normal_b : hint_normal, filter_linear_mipmap_anisotropic;
 uniform float blend = 0.0;
 uniform vec3 gain = vec3(1.0);
 uniform float stubble = 0.0;
+uniform vec3 tone = vec3(0.0);        // gemiddelde huidkleur (lineair); 0 = onbekend
+uniform float contrast = 1.0;         // kleurverschillen in de huid (blos, vlekjes) rond `tone` versterken
 uniform float saturation = 1.0;
 uniform float rough_mul = 0.9;
 uniform float spec = 0.45;
@@ -39,6 +41,8 @@ void fragment() {
 		n = mix(n, texture(normal_b, UV).rgb, blend);
 	}
 	c *= tint * gain;
+	if (tone.r > 0.0)
+		c = tone * pow(max(c / tone, vec3(0.0)), vec3(contrast));
 	c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, saturation);
 	float ao = mix(1.0, COLOR.r, ao_strength);
 	// holtes kleuren warm (licht dat door de huid stuitert), niet grijs

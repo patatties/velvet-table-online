@@ -91,6 +91,9 @@ func build_body(app, f: Dictionary) -> Node3D:
 			_on_face_layer(mi)
 	if not lite:
 		_face_lights(root)
+		# een lichte huid heeft genoeg aan zon en lamp; een donkere verdwijnt 's avonds zonder gezichtslicht
+		var lum := _tone(f).get_luminance()
+		root.get_node("FaceKey").light_energy = KEY_ENERGY * lerpf(2.2, 0.75, smoothstep(0.03, 0.25, lum))
 	var rig = MhRig.create_mh(root, skel, skel.get_node("Head"))
 	rig.set_eye_tuck(0.0015)
 	for s in cloth:
@@ -189,7 +192,19 @@ static func _face_avg(f: Dictionary) -> Color:
 
 ## Gewenste gemiddelde huidkleur (lineair).
 static func _tone(f: Dictionary) -> Color:
-	return _face_avg(f) if int(f["tone"]) == 0 else (CreatorCat.SKIN_TONES[f["tone"]]["c"] as Color).srgb_to_linear()
+	return _face_avg(f) if int(f["tone"]) == 0 else _real((CreatorCat.SKIN_TONES[f["tone"]]["c"] as Color).srgb_to_linear())
+
+## Van het kleurstaal in het menu naar een echte huid: ook een heel lichte huid kaatst hooguit ~40% van het licht terug. Meer
+## wordt in de middagzon een wit vlak zonder vorm. Lichte tinten houden hun volgorde en krijgen iets meer kleur.
+static func _real(c: Color) -> Color:
+	const KNEE := 0.17
+	const TOP := 0.4
+	var l := c.get_luminance()
+	if l <= KNEE:
+		return c
+	var to := KNEE + (TOP - KNEE) * (1.0 - exp(-(l - KNEE) / (TOP - KNEE)))
+	var more := 1.0 + 0.35 * (l - to) / l * 2.0
+	return Color(maxf(to + (c.r / l * to - to) * more, 0.0), maxf(to + (c.g / l * to - to) * more, 0.0), maxf(to + (c.b / l * to - to) * more, 0.0))
 
 ## Gemiddelde huidkleur op de lichaamstextuur (lineair): [handen, andere huid]. Zelfde voorwaarde als in de shader.
 static func _body_skin(idx: int) -> Array:
@@ -256,8 +271,15 @@ static func _face_mats(f: Dictionary, lite: bool) -> Dictionary:
 			st = maxf(st, 0.35)
 		m.set_shader_parameter("stubble", st)
 		m.set_shader_parameter("hairline", 0.0)
-		m.set_shader_parameter("rough_min", 0.56)       # minder felle glans op neus en voorhoofd in het studiolicht
-		m.set_shader_parameter("spec", 0.3)
+		# een lichte huid krijgt zijn vorm van schaduw en blos, een donkere van glans (anders is hij 's avonds een zwart vlak)
+		var deep := 1.0 - smoothstep(0.03, 0.2, to.get_luminance())
+		m.set_shader_parameter("tone", Vector3(to.r, to.g, to.b))
+		m.set_shader_parameter("contrast", lerpf(1.3, 1.1, deep))
+		m.set_shader_parameter("rough_min", lerpf(0.56, 0.5, deep))       # niet lager: felle glans op neus en voorhoofd in het studiolicht
+		m.set_shader_parameter("spec", lerpf(0.3, 0.38, deep))
+		m.set_shader_parameter("ao_light", 0.5)
+		m.set_shader_parameter("normal_depth", 1.3)
+		m.set_shader_parameter("sss", 0.3)
 		d["head"] = m
 	if CreatorCat.hairline_src(f["hair"]) != "":         # geschoren: alleen een waas van stoppels
 		d["head"].set_shader_parameter("roots", 1.0 if CreatorCat.src_of("hair", f["hair"]) != "" else 0.42)
