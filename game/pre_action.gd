@@ -32,6 +32,11 @@ static func needs_confirm(m: int, lg: Dictionary, stack: int) -> bool:
 	return m == CALL_ANY and stack >= 0 and not lg.get("can_check", false) and lg.get("can_call", false) \
 		and int(lg.get("to_call", 0)) >= stack
 
+## Een echte inzet van een tegenstander (bet, raise, all-in): alleen dan krijgt de speler de melding dat Check verviel.
+## Blinds laten de keuze ook vervallen (preflop is er altijd iets bij te leggen), maar stilletjes.
+static func is_real_bet(kind: String) -> bool:
+	return kind == "bet" or kind == "raise" or kind == "allin"
+
 ## Tekst op de Call any-knop: het werkelijke bedrag (niet "x+"), en duidelijk als het een all-in zou zijn.
 ## `fmt`: bedrag -> tekst (ChipStack.format_amount).
 static func call_any_label(to_call: int, stack: int, fmt: Callable) -> String:

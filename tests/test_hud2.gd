@@ -133,3 +133,58 @@ func test_inzetlabel_afgekort_bij_grote_bedragen() -> void:
 	assert_eq(ChipStack.format_label(987654321012), "987.65B")
 	assert_eq(ChipStack.format_label(1500000000000), "1.5T")
 	assert_gt(str(ChipStack.format_amount(1286608618)).length(), str(ChipStack.format_label(1286608618)).length(), "label is korter dan het volle getal")
+
+func test_check_melding_alleen_bij_echte_inzetten() -> void:
+	assert_true(PreAction.is_real_bet("bet"))
+	assert_true(PreAction.is_real_bet("raise"))
+	assert_true(PreAction.is_real_bet("allin"))
+	assert_true(not PreAction.is_real_bet("post_sb"), "blinds: Check vervalt stilletjes")
+	assert_true(not PreAction.is_real_bet("post_bb"))
+	assert_true(not PreAction.is_real_bet("call"))
+	assert_true(not PreAction.is_real_bet("fold"))
+	assert_true(not PreAction.is_real_bet("check"))
+
+# ------------------------------------------------------------------ plaatjes mogen niet over elkaar glijden
+
+const NamePlates = preload("res://game/name_plates.gd")
+
+func _holder(pos: Vector2, tgt: Vector2) -> Array:
+	var c := Control.new()
+	c.position = pos
+	return [c, Vector2(120, 60), false, {"tgt": tgt, "sm": pos}, Vector2.INF]
+
+func test_schuivende_plaatjes_springen_naar_doelplek_in_plaats_van_overlap() -> void:
+	var np = NamePlates.new()
+	# A schuift naar rechts, B naar links; halverwege liggen ze over elkaar, de doelplekken zijn vrij van elkaar
+	var a := _holder(Vector2(300, 100), Vector2(100, 100))
+	var b := _holder(Vector2(330, 110), Vector2(500, 100))
+	np._snap_overlaps([a, b])
+	assert_eq((a[0] as Control).position, Vector2(100, 100), "overlap tijdens het schuiven: A naar zijn doelplek")
+	assert_eq((b[0] as Control).position, Vector2(500, 100))
+	assert_true(not Rect2((a[0] as Control).position, a[1]).intersects(Rect2((b[0] as Control).position, b[1])))
+	for h in [a[0], b[0]]:
+		(h as Control).free()
+	np.free()
+
+func test_schuivende_plaatjes_zonder_overlap_blijven_zacht_schuiven() -> void:
+	var np = NamePlates.new()
+	var a := _holder(Vector2(100, 100), Vector2(150, 100))
+	var b := _holder(Vector2(500, 100), Vector2(450, 100))
+	np._snap_overlaps([a, b])
+	assert_eq((a[0] as Control).position, Vector2(100, 100), "geen overlap: niets verspringen")
+	assert_eq((b[0] as Control).position, Vector2(500, 100))
+	for h in [a[0], b[0]]:
+		(h as Control).free()
+	np.free()
+
+func test_plaatje_glijdt_niet_over_zwevend_inzetgetal() -> void:
+	var np = NamePlates.new()
+	var a := _holder(Vector2(300, 100), Vector2(100, 100))
+	np._snap_overlaps([a], [Rect2(Vector2(330, 120), Vector2(80, 36))])
+	assert_eq((a[0] as Control).position, Vector2(100, 100), "raakt het schuivende plaatje een inzetlabel: naar de vrije doelplek")
+	var b := _holder(Vector2(300, 100), Vector2(100, 100))
+	np._snap_overlaps([b], [Rect2(Vector2(900, 700), Vector2(80, 36))])
+	assert_eq((b[0] as Control).position, Vector2(300, 100), "label elders: geen sprong")
+	for h in [a[0], b[0]]:
+		(h as Control).free()
+	np.free()

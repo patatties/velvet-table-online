@@ -312,15 +312,15 @@ msgstr ""
 msgid "Call %s"
 msgstr ""
 
-#: game/pre_action.gd:39
+#: game/pre_action.gd:44
 msgid "Call any"
 msgstr ""
 
-#: game/pre_action.gd:42
+#: game/pre_action.gd:47
 msgid "Call any (%s)"
 msgstr ""
 
-#: game/pre_action.gd:41
+#: game/pre_action.gd:46
 msgid "Call any (all-in %s)"
 msgstr ""
 

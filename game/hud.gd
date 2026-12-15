@@ -971,7 +971,7 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 			pre.new_hand()
 			if t == "fold":
 				mark_folded()
-	elif pre.on_bet_changed(_display_to_call()):
+	elif pre.on_bet_changed(_display_to_call()) and PreAction.is_real_bet(entry.get("t", "")):
 		_show_note(tr("Check was cleared because someone bet."))
 	_refresh_pre()
 

@@ -245,6 +245,7 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 ## Het ontwijken in het bovenaanzicht (tafel-polygoon, ringzoeken) kost tot enkele ms CPU per frame; het draait daarom
 ## om de AVOID_EVERY frames. Tussendoor krijgen de plaatjes hun vorige plek, zolang hun eigen plek nauwelijks verschoof.
 const AVOID_EVERY := 4
+var _label_rects: Array = []     # schermrechthoeken van de zwevende inzetgetallen (laatste avoid-ronde)
 var _avoid_frame := 0
 var _avoid_cache := {}          # holder -> [plek vóór het ontwijken, plek erna, zichtbaar]
 
@@ -393,11 +394,13 @@ func _process(delta: float) -> void:
 		if not hd.visible:
 			pd.erase("sm")
 			continue
+		pd["tgt"] = hd.position      # de plek die avoid() koos: overlapt nooit met de doelplek van een ander
 		if pd.has("sm") and (pd["sm"] as Vector2).distance_to(hd.position) < 140.0:
 			pd["sm"] = (pd["sm"] as Vector2).lerp(hd.position, 1.0 - exp(-16.0 * delta))
 		else:
 			pd["sm"] = hd.position
 		hd.position = (pd["sm"] as Vector2).round()
+	_snap_overlaps(vis, _label_rects)
 	# plaatje ver van zijn eigen speler (uitgeweken): een dun lijntje naar het hoofd, zodat duidelijk is van wie het is
 	_leaders.clear()
 	for v in vis:
@@ -412,6 +415,41 @@ func _process(delta: float) -> void:
 		if near.distance_to(hs) > 46.0 and not beside:
 			_leaders.append([near, hs, (v[3] as Dictionary)["fade"]])
 	_leader_layer.queue_redraw()
+
+## Het zacht schuiven naar de doelplek mag plaatjes niet over elkaar laten glijden (twee plaatjes die van plek wisselen,
+## of een pill die onder een buurman schuift): raken twee plaatjes elkaar tijdens het schuiven, dan springen die
+## naar hun doelplek, want die zijn per definitie vrij van elkaar. vis: zie avoid().
+func _snap_overlaps(vis: Array, labels: Array = []) -> void:
+	for it in 3:
+		var snapped := false
+		for a in vis.size():
+			var ha: Control = vis[a][0]
+			if not ha.visible:
+				continue
+			for lr in labels:
+				if Rect2(ha.position, vis[a][1]).intersects(lr as Rect2):
+					var pa: Dictionary = vis[a][3]
+					var tga: Vector2 = pa.get("tgt", ha.position)
+					if ha.position != tga:
+						ha.position = tga
+						pa["sm"] = tga
+						snapped = true
+					break
+			for b in range(a + 1, vis.size()):
+				var hb: Control = vis[b][0]
+				if not hb.visible:
+					continue
+				if Rect2(ha.position, vis[a][1]).grow(2.0).intersects(Rect2(hb.position, vis[b][1])):
+					for k in [a, b]:
+						var hc: Control = vis[k][0]
+						var pc: Dictionary = vis[k][3]
+						var tg: Vector2 = pc.get("tgt", hc.position)
+						if hc.position != tg:
+							hc.position = tg
+							pc["sm"] = tg
+							snapped = true
+		if not snapped:
+			return
 
 func _draw_leaders() -> void:
 	for l in _leaders:
@@ -652,6 +690,7 @@ func _rect_around(cam: Camera3D, world: Vector3, radius: float) -> Rect2:
 ## kaarten op tafel (alleen zichtbaar in het overzicht).
 func _extra_obstacles(cam: Camera3D) -> Array:
 	var out: Array = []
+	_label_rects.clear()
 	for n in get_tree().get_nodes_in_group("plate_avoid"):
 		var c := n as Control
 		if c != null and c.is_visible_in_tree() and c.size.x > 1.0:
@@ -672,7 +711,9 @@ func _extra_obstacles(cam: Camera3D) -> Array:
 		var sp := cam.unproject_position(li["pos"])
 		var w := (14.6 * str(li["text"]).length() + 12.0) * vp_h / 1080.0
 		var h := 36.0 * vp_h / 1080.0
-		out.append(Rect2(sp - Vector2(w * 0.5, h * 0.6), Vector2(w, h)))
+		var lrect := Rect2(sp - Vector2(w * 0.5, h * 0.6), Vector2(w, h))
+		out.append(lrect)
+		_label_rects.append(lrect)
 	if view.seats.size() > 0 and view.seats[0]["root"].visible:
 		var rect := Rect2()
 		var first := true
