@@ -115,7 +115,9 @@ static func _surface(am: ArrayMesh, u: Dictionary, mix: Array, name: String) -> 
 	a[Mesh.ARRAY_BONES] = u["bones"]
 	a[Mesh.ARRAY_WEIGHTS] = u["weights"]
 	a[Mesh.ARRAY_INDEX] = u["index"]
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], u["lods"])
+	# kleding heeft acht botten per punt (met vier verspringt de stof in zit), oudere gegevens vier
+	var eight: bool = u["bones"].size() == a[Mesh.ARRAY_VERTEX].size() * 8
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], u["lods"], Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if eight else 0)
 	am.surface_set_name(am.get_surface_count() - 1, name)
 
 static func build_scene(f: Dictionary, fr: String) -> PackedScene:
