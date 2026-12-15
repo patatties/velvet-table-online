@@ -1429,6 +1429,19 @@ func yacht_quality() -> int:
 
 ## Testmodus (--gesture bet|allin|rake): iedereen behalve stoel 0 doet het gebaar, met echte fiches in de hand.
 func demo_gesture(kind: String) -> void:
+	if kind in ["stack", "riffle", "view"]:
+		# idle-leven (avatar_idle.gd): fiches stapelen of schudden, naar het uitzicht kijken
+		for i in range(1, seats.size()):
+			var a = seats[i]["actor"]
+			if not is_instance_valid(a) or not seats[i]["avatar"].visible:
+				continue
+			var st: Vector3 = seats[i]["root"].to_local(ship.to_global(seats[i]["stack_pos"]))
+			a.stack_local = st
+			match kind:
+				"stack": a.gesture_stack(st)
+				"riffle": a.gesture_riffle(st)
+				"view": a.look_out(1.0 if i % 2 == 0 else -1.0, 6.0)
+		return
 	if kind == "drink":
 		for i in range(1, seats.size()):
 			if is_instance_valid(seats[i]["actor"]) and seats[i]["avatar"].visible:

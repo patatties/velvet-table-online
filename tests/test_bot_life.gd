@@ -1,0 +1,266 @@
+extends "case_base.gd"
+## Tests voor "bots die leven": tells (vast per personage, deterministisch per seed, met ruis), de idle-planner
+## (hooguit twee tegelijk), de blik (ogen eerst, hoofd volgt; prioriteiten) en gebaren zonder lege tweens.
+
+const Tells = preload("res://game/avatar/avatar_tells.gd")
+const Idle = preload("res://game/avatar/avatar_idle.gd")
+const Temperament = preload("res://game/avatar/avatar_temperament.gd")
+const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+const Actor = preload("res://game/avatar/avatar_actor.gd")
+const ProcBuilder = preload("res://game/avatar/procedural_avatar_builder.gd")
+const RbBuilder = preload("res://game/avatar/rocketbox_avatar_builder.gd")
+const Social = preload("res://game/avatar/avatar_social.gd")
+
+func _tree_root() -> Node:
+	return (Engine.get_main_loop() as SceneTree).root
+
+func _tells(person: String, seed_value := 0):
+	var t = Tells.new()
+	t.setup(person, Temperament.for_person(person, RandomNumberGenerator.new()), seed_value)
+	return t
+
+# ------------------------------------------------------------------ tells
+
+func test_tells_deterministisch_per_seed() -> void:
+	var a = _tells("Victor", 1234)
+	var b = _tells("Victor", 1234)
+	var c = _tells("Victor", 999)
+	var src := RandomNumberGenerator.new()
+	src.seed = 42
+	var same := true
+	var differs := false
+	for i in 80:
+		var s := src.randf()
+		var ag := src.randf() < 0.4
+		var ra: Dictionary = a.read(s, ag)
+		var rb: Dictionary = b.read(s, ag)
+		var rc: Dictionary = c.read(s, ag)
+		same = same and ra == rb
+		differs = differs or ra != rc
+	assert_true(same, "zelfde personage + seed: precies dezelfde tells")
+	assert_true(differs, "andere seed: andere ruis")
+	assert_eq(c.kinds, a.kinds, "de soort tells hangt niet van de seed af, alleen van het personage")
+
+func test_tells_vast_per_personage_en_passend_bij_temperament() -> void:
+	var sets := {}
+	for p in AvatarAppearance.presets():
+		var t1 = _tells(p.name)
+		var t2 = _tells(p.name)
+		assert_eq(t1.kinds, t2.kinds, "%s: altijd dezelfde tells" % p.name)
+		assert_eq(t1.honesty, t2.honesty)
+		assert_eq(t1.kinds.size(), 2, "%s: twee eigen tells" % p.name)
+		assert_true(t1.kinds[0] != t1.kinds[1], "%s: twee verschillende tells" % p.name)
+		var pool: Array = Tells.POOL[Temperament.for_person(p.name, RandomNumberGenerator.new())]
+		assert_true(pool.has(t1.kinds[0]) and pool.has(t1.kinds[1]), "%s: tells passen bij het temperament" % p.name)
+		assert_true(t1.honesty >= 0.6 and t1.honesty <= 0.8, "%s: eerlijkheid 60-80%% (%.2f)" % [p.name, t1.honesty])
+		var k: Array = t1.kinds.duplicate()
+		k.sort()
+		sets[str(k)] = true
+	assert_true(sets.size() >= 4, "niet iedereen heeft dezelfde tells (%d combinaties)" % sets.size())
+
+func test_tells_leerbaar_maar_niet_betrouwbaar() -> void:
+	var t = _tells("Isa", 7)
+	var n := 3000
+	var strong_shown := 0
+	var bluff_shown := 0
+	for i in n:
+		var r: Dictionary = t.read(0.9, false)
+		assert_eq(r["state"], "strong")
+		if r["shown"] == "strong":
+			strong_shown += 1
+		var r2: Dictionary = t.read(0.15, true)
+		assert_eq(r2["state"], "bluff", "zwak maar inzetten is bluf")
+		if r2["shown"] == "bluff":
+			bluff_shown += 1
+		# subtiel: binnen de grenzen
+		assert_true(absf(r2["calm"]) <= 1.0 and r2["speed"] >= 0.6 and r2["speed"] <= 1.6)
+	var fs := float(strong_shown) / n
+	var fb := float(bluff_shown) / n
+	assert_true(fs > 0.6 and fs < 0.97, "sterk zichtbaar in %.0f%% (meestal, niet altijd)" % (fs * 100.0))
+	assert_true(fb > 0.6 and fb < 0.97, "bluf zichtbaar in %.0f%%" % (fb * 100.0))
+	assert_eq(Tells.state_of(0.5, true), "neutral")
+	assert_eq(Tells.state_of(0.2, false), "weak")
+
+func test_tells_signalen_volgen_de_soort() -> void:
+	# een personage met stare_chips kijkt bij een sterke hand naar zijn fiches; zonder die tell nooit
+	var with_stare = null
+	var without = null
+	for p in AvatarAppearance.presets():
+		var t = _tells(p.name, 5)
+		if t.has("stare_chips") and with_stare == null:
+			with_stare = t
+		elif not t.has("stare_chips") and without == null:
+			without = t
+	assert_true(with_stare != null and without != null, "beide soorten personages bestaan")
+	var stares := 0
+	for i in 200:
+		if with_stare.read(0.95, false)["chip_stare"] > 0.0:
+			stares += 1
+		assert_eq(without.read(0.95, false)["chip_stare"], 0.0)
+	assert_true(stares > 100, "met een sterke hand meestal naar de fiches (%d/200)" % stares)
+
+# ------------------------------------------------------------------ idle-planner
+
+func _simulate_idles(seed_value: int, eligible: Array, secs := 600.0) -> Dictionary:
+	var idle = Idle.new()
+	idle.setup(eligible.size(), seed_value)
+	var tempers := [0, 1, 2, 0, 1, 2]
+	var t := 0.0
+	var max_active := 0
+	var starts: Array = []
+	var kinds := {}
+	while t < secs:
+		var p: Dictionary = idle.pick(t, eligible, tempers)
+		if not p.is_empty():
+			idle.started(p["seat"], p["kind"], t)
+			starts.append([snappedf(t, 0.01), p["seat"], p["kind"]])
+			kinds[p["kind"]] = true
+		max_active = maxi(max_active, idle.active_count(t))
+		t += 0.1
+	return {"max": max_active, "starts": starts, "kinds": kinds}
+
+func test_idle_hooguit_twee_tegelijk() -> void:
+	var r := _simulate_idles(11, [false, true, true, true, true, true])
+	assert_true(r["max"] <= Idle.MAX_ACTIVE, "hooguit %d tegelijk (was %d)" % [Idle.MAX_ACTIVE, r["max"]])
+	assert_eq(Idle.MAX_ACTIVE, 2)
+	assert_true(r["starts"].size() > 20, "er gebeurt wel iets (%d idles in 10 min)" % r["starts"].size())
+	assert_eq(r["kinds"].size(), Idle.KINDS.size(), "alle soorten idles komen voor")
+	var prev := -100.0
+	var min_gap := 100.0
+	for s in r["starts"]:
+		min_gap = minf(min_gap, s[0] - prev)
+		prev = s[0]
+		assert_true(s[1] != 0, "stoel 0 (mens) doet nooit een idle")
+	assert_true(min_gap >= 2.4, "rust tussen twee starts (%.1f s)" % min_gap)
+
+func test_idle_deterministisch_per_seed() -> void:
+	var el := [false, true, true, true, true, true]
+	assert_eq(_simulate_idles(5, el, 200.0)["starts"], _simulate_idles(5, el, 200.0)["starts"])
+	assert_true(_simulate_idles(5, el, 200.0)["starts"] != _simulate_idles(6, el, 200.0)["starts"])
+
+func test_idle_annuleren_en_stilte() -> void:
+	var idle = Idle.new()
+	idle.setup(3, 3)
+	var p: Dictionary = {}
+	var t := 0.0
+	while p.is_empty() and t < 60.0:
+		p = idle.pick(t, [true, true, true], [0, 1, 2])
+		t += 0.1
+	assert_true(not p.is_empty())
+	idle.started(p["seat"], p["kind"], t)
+	assert_true(idle.is_active(p["seat"], t + 0.5))
+	idle.cancel(p["seat"], t + 0.5)
+	assert_true(not idle.is_active(p["seat"], t + 0.6), "aan de beurt: idle afgebroken")
+	idle.hush(t, 30.0)
+	assert_true(idle.pick(t + 10.0, [true, true, true], [0, 1, 2]).is_empty(), "showdown: even niemand")
+
+# ------------------------------------------------------------------ actor: blik, tells, idles
+
+func _proc_actor(look := 2):
+	var a := Actor.new()
+	_tree_root().add_child(a)
+	a.setup(ProcBuilder.new().build(AvatarAppearance.presets()[look]), true, 3)
+	return a
+
+func _rb_actor(model := 2):
+	var a := Actor.new()
+	_tree_root().add_child(a)
+	a.setup(RbBuilder.new().build(AvatarAppearance.preset_for_model(model)), true, 7)
+	return a
+
+func _cleanup(a: Node) -> void:
+	_tree_root().remove_child(a)
+	a.free()
+
+func test_blik_ogen_eerst_hoofd_volgt() -> void:
+	var a = _proc_actor()
+	for i in 20:
+		a._update(0.03)
+	a.look_at_point(Vector3(2.5, 1.3, -1.2), 4.0)     # flink opzij
+	for i in 3:
+		a._update(0.03)
+	var eye_early: float = absf(a._eye_yaw)
+	var head_early: float = absf(a._head_yaw)
+	assert_true(eye_early > 0.2, "ogen springen meteen (%.2f)" % eye_early)
+	assert_true(head_early < 0.15, "hoofd nog bijna stil (%.2f)" % head_early)
+	for i in 60:
+		a._update(0.03)
+	assert_true(absf(a._head_yaw) > 0.4, "hoofd draait bij (%.2f)" % absf(a._head_yaw))
+	assert_true(absf(a._eye_yaw) < eye_early, "ogen centreren terwijl het hoofd draait")
+	_cleanup(a)
+
+func test_blik_prioriteit_en_uitgesteld() -> void:
+	var a = _proc_actor()
+	var p_gesture := Vector3(0.0, 0.8, -0.5)
+	a.look_at_point(p_gesture, 2.0, 3)
+	a.look_at_point(Vector3(3, 1.4, 0), 2.0, 0)
+	assert_eq(a.gaze_target(), p_gesture, "rondkijken onderbreekt het kijken naar de eigen hand niet")
+	a.look_at_point(Vector3(-3, 1.4, 0), 2.0, 3)
+	assert_eq(a.gaze_target(), Vector3(-3, 1.4, 0), "gelijke prioriteit mag wel")
+	for i in 80:
+		a._update(0.03)
+	assert_true(a.gaze_target() == null, "blik loopt af")
+	a.look_later(Vector3(1, 1.4, -2), 1.0, 0.3)
+	a._update(0.1)
+	assert_true(a.gaze_target() == null, "nog niet: reactietijd")
+	for i in 10:
+		a._update(0.05)
+	assert_eq(a.gaze_target(), Vector3(1, 1.4, -2), "na de reactietijd wel")
+	_cleanup(a)
+
+func test_tell_rust_en_tempo() -> void:
+	var a = _rb_actor(2)
+	var base: float = a.mocap.fidget_scale
+	a.set_calm(1.0, 10.0)
+	for i in 60:
+		a._update(0.05)
+	assert_true(a.calm() > 0.8, "stil (%.2f)" % a.calm())
+	assert_true(a.mocap.fidget_scale > base * 1.5, "minder friemelen")
+	for i in 260:
+		a._update(0.05)
+	assert_true(absf(a.calm()) < 0.05, "na afloop weer gewoon")
+	a.next_gesture_speed(1.4)
+	var c := Vector3(0.1, 0.79, -0.45)
+	a.gesture_bet(c, c + Vector3(0, 0, -0.2))
+	assert_true(a.last_gesture_speed > 1.1 * sqrt(a._tempo()), "bluf-tell: vlotter inzetten")
+	a.gesture_check()
+	assert_true(a.last_gesture_speed < 1.05 * sqrt(a._tempo()) * 1.2, "tempo geldt alleen voor het eerstvolgende gebaar")
+	_cleanup(a)
+
+## "Tween started with no Tweeners": gebaren zonder armen (knikken, hoofdschudden, verloren) maakten met mocap een
+## lege tween voor het armgewicht.
+func test_gebaar_zonder_armen_geen_lege_tween() -> void:
+	var a = _rb_actor(2)
+	assert_true(a.mocap != null, "mocap actief")
+	a.gesture_lose()
+	assert_true(a._w_tween == null, "verloren: geen armtween")
+	a.play_emote(Social.NOD)
+	assert_true(a._w_tween == null, "knikken: geen armtween")
+	a.play_emote(Social.SHAKE)
+	assert_true(a._w_tween == null, "hoofdschudden: geen armtween")
+	a.play_emote(Social.THUMB)
+	assert_true(a._w_tween != null and a._w_tween.is_valid(), "duim omhoog neemt de arm wel over")
+	_cleanup(a)
+
+func test_idle_gebaren_zonder_fouten() -> void:
+	var a = _rb_actor(6)
+	var events: Array = []
+	a.gesture_event.connect(func(k): events.append(k))
+	var s := Vector3(0.2, 0.79, -0.45)
+	a.stack_local = s
+	a.gesture_stack(s)
+	assert_true(a._g_tween.is_valid())
+	a.gesture_riffle(s)
+	a.look_out(1.0, 3.0)
+	assert_true(a.gaze_target() != null, "kijkt naar het uitzicht")
+	for i in 40:
+		a._update(0.05)
+	assert_true(a.hand_r.is_finite() and a.hand_l.is_finite())
+	a._g_tween.kill()
+	a._w_tween.kill()
+	a.gw_r = 0.0
+	a.gw_l = 0.0
+	var before: String = a.rest_kind
+	assert_true(a.shift_arms(), "armen verleggen")
+	assert_true(a.rest_kind != before, "andere rusthouding")
+	_cleanup(a)
