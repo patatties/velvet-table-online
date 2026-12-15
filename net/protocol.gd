@@ -45,7 +45,7 @@ const SEAT_KINDS := ["empty", "human", "bot"]
 ##   personage laat het veld weg (het bericht blijft geldig). Moeten minstens "n" (naam) bevatten.
 ##   Een "?" vooraan betekent optioneel.
 const FROM_CLIENT := {
-	"hello": {"proto": "int", "game": "str:20", "name": "str:40", "token": "?str:64", "app": "?app"},
+	"hello": {"proto": "int", "game": "str:20", "name": "str:40", "token": "?str:64", "app": "?app", "buy": "?int"},      # buy: fiches die de speler heeft; de host geeft hooguit de startstack
 	"action": {"seq": "int", "a": "str:8", "n": "?int"},
 	"chat": {"text": "str:400"},
 	"mood": {"m": "int"},

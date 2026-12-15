@@ -20,6 +20,8 @@ const ItemCatalog = preload("res://game/store/item_catalog.gd")
 const Profile = preload("res://game/store/profile.gd")
 const Actor = preload("res://game/avatar/avatar_actor.gd")
 const Social = preload("res://game/avatar/avatar_social.gd")
+const SocialEmotes = preload("res://game/avatar/emotes/social.gd")
+const Tricks = preload("res://game/avatar/emotes/tricks.gd")
 const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
 const VoicePanel = preload("res://scenes/voice_panel.gd")
 
@@ -78,6 +80,7 @@ func _ready() -> void:
 	visibility_changed.connect(_on_visibility)
 
 func _on_profile() -> void:
+	_fill_moves()
 	if is_visible_in_tree():
 		_sync_controls()
 
@@ -90,6 +93,12 @@ func open(p_mode: int) -> void:
 	_sync_controls()
 	_rebuild_actor()
 	_render_portraits_once()
+
+## Terug uit de store: wat de speler aan het maken was blijft staan; daar gekocht of aangetrokken telt mee.
+func resume() -> void:
+	saved_key = AvatarStore.load_current().key()
+	_sync_controls()
+	_status_update()
 
 func _on_visibility() -> void:
 	if _viewport != null:
@@ -333,17 +342,37 @@ func _build_left() -> void:
 			if _actor != null:
 				_actor.set_mood(mi))
 		mh.add_child(mb)
-	mh.add_child(UiTheme.label(tr("Emotes"), 14, UiTheme.GOLD_DIM))
-	for e in Social.EMOTE_COUNT:
-		var eb := Button.new()
-		eb.text = Social.emote_names()[e]
-		eb.focus_mode = Control.FOCUS_NONE
-		eb.add_theme_font_size_override("font_size", 15)
-		var ei: int = e
-		eb.pressed.connect(func():
+	mh.add_child(UiTheme.label(tr("Your wheel"), 14, UiTheme.GOLD_DIM))
+	_moves_box = VBoxContainer.new()
+	_moves_box.add_theme_constant_override("separation", 5)
+	mh.add_child(_moves_box)
+	_fill_moves()
+
+var _moves_box: VBoxContainer
+var _moves_of: Array = []
+
+## Wat er op het emotewiel van de speler staat, om te proberen. Trucs op het vilt niet: hier is geen tafel.
+func _fill_moves() -> void:
+	var ids: Array = Profile.current().loadout().filter(func(id): return id != "" and not Tricks.ON_FELT.has(_move_key(id)))
+	if _moves_box == null or (ids == _moves_of and _moves_box.get_child_count() > 0):
+		return
+	_moves_of = ids
+	for c in _moves_box.get_children():
+		_moves_box.remove_child(c)
+		c.queue_free()
+	for id in ids:
+		var b := Button.new()
+		b.text = tr(ItemCatalog.by_id(id)["name"])
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 15)
+		b.pressed.connect(func():
 			if _actor != null:
-				_actor.play_emote(ei))
-		mh.add_child(eb)
+				_actor.set_meta(SocialEmotes.AT, _studio.camera.global_position)      # wijzen en proosten naar de kijker
+				_actor.play_emote(Social.emote_index(_move_key(id)), maxi(2, Profile.current().mastery(id))))      # 2: staand geen gevallen fiche
+		_moves_box.add_child(b)
+
+static func _move_key(id: String) -> String:
+	return ItemCatalog.by_id(id).get("data", {}).get("emote", "")
 
 func _set_mode(m: int) -> void:
 	mode = m

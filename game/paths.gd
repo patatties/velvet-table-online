@@ -74,3 +74,11 @@ static func profile_file() -> String:
 	if t != "":
 		return t
 	return sub_dir("saves").path_join("profile.cfg")
+
+## Personages met hun fichebalans (game/store/roster.gd). VT_ROSTER_FILE: ander bestand, zodat een test de echte balansen niet
+## aanraakt. Alleen VT_AVATAR_FILE gezet (hulpjes die een los personage klaarzetten): "" = alleen dat personage, niets bewaren.
+static func roster_file() -> String:
+	var t := OS.get_environment("VT_ROSTER_FILE")
+	if t != "" or OS.get_environment("VT_AVATAR_FILE") != "":
+		return t
+	return sub_dir("saves").path_join("characters.cfg")

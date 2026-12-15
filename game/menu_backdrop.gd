@@ -8,6 +8,7 @@ const Session = preload("session.gd")
 const Graphics = preload("graphics.gd")
 
 var view
+var path := Callable()          # (t) -> [positie, kijkpunt]: andere camerabaan (menu_figure.gd)
 var _t := 0.0
 var _attr: CameraAttributesPractical
 
@@ -47,5 +48,9 @@ func _apply() -> void:
 	var pos := Vector3(sin(a) * r, h, cos(a) * r)
 	# kijkt over de tafel heen naar de horizon (zon), iets meedraaiend
 	var target := Vector3(-sin(a) * 0.8, 0.72, -2.2)
+	if path.is_valid():
+		var p: Array = path.call(_t)
+		pos = p[0]
+		target = p[1]
 	view.rig.transform = Transform3D(Basis.looking_at(target - pos, Vector3.UP), pos)
 	view.camera.transform = Transform3D(Basis.from_euler(Vector3(0, 0, sin(w * 1.7) * 0.006)), Vector3.ZERO)

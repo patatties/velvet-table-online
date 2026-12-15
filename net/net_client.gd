@@ -23,6 +23,7 @@ var transport = null
 var host_link = null
 var player_name := "Player"
 var appearance: Dictionary = {}      # eigen personage in wire-vorm (AvatarAppearance.to_wire()); leeg = host kiest
+var buy := 0                         # fichebalans van het personage; 0 = niet melden (host geeft de startstack)
 var token := ""
 var seat := -1
 var address := ""
@@ -106,6 +107,8 @@ func _hello() -> void:
 	var msg := {"t": "hello", "proto": Protocol.PROTO, "game": Protocol.GAME_ID, "name": Protocol.clean_name(player_name)}
 	if token != "":
 		msg["token"] = token
+	if buy > 0:
+		msg["buy"] = buy
 	if not appearance.is_empty():
 		msg["app"] = appearance
 	_send(msg)

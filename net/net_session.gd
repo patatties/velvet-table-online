@@ -11,6 +11,7 @@ const GameLog = preload("res://game/game_log.gd")
 const BuildInfo = preload("res://game/build_info.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const Settings = preload("res://game/settings.gd")
+const Bankroll = preload("res://game/store/bankroll.gd")
 
 signal changed
 
@@ -98,6 +99,8 @@ static func join_table(tree: SceneTree, address: String, player_name: String, au
 
 func _wire_client(c) -> void:
 	client = c
+	c.buy = Bankroll.offer()
+	Bankroll.watch(c)
 	c.status_changed.connect(func(st):
 		GameLog.info("net: status " + st)
 		changed.emit())

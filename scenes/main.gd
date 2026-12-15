@@ -19,6 +19,8 @@ const MenuBackdrop = preload("res://game/menu_backdrop.gd")
 const Fade = preload("res://game/fade.gd")
 const CardArt = preload("res://game/card_art.gd")
 const UpdatesPanel = preload("res://scenes/updates_panel.gd")
+const MenuCharacter = preload("res://scenes/menu_character.gd")
+const BankNote = preload("res://game/store/bank_note.gd")
 
 const STACKS := [500, 1000, 2000, 5000, 10000]
 ## "Game speed" in weergavevolgorde (rustig, normaal, snel). Settings.tempo_index telt andersom (0 snel ... 2 rustig),
@@ -39,6 +41,8 @@ var _stack_option: OptionButton
 var _lan: Control
 var _avatar: Control
 var _store: Control
+var _store_from: Control          # scherm waar de store vandaan geopend is (Back gaat daarheen terug)
+var _who: Control                 # MenuCharacter: het eigen personage in het hoofdmenu
 
 func _ready() -> void:
 	$VersionLabel.text = BuildInfo.version_string()
@@ -83,11 +87,16 @@ func _ready() -> void:
 	_avatar = AvatarScreen.new()
 	add_child(_avatar)
 	_avatar.back.connect(func(): _show(_menu_box))
+	_avatar.store_requested.connect(func(id): _open_store(id, _avatar))
 	_store = StoreScreen.new()
 	_store.visible = false
 	add_child(_store)
 	StorePages.attach(_store)
-	_store.back.connect(func(): _show(_menu_box))
+	_store.back.connect(_leave_store)
+	_who = MenuCharacter.new()
+	add_child(_who)
+	_who.setup(get_node_or_null("MenuBackdrop"), _avatar)
+	_who.edit.connect(func(presets): _open_avatar(AvatarScreen.MODE_PRESETS if presets else AvatarScreen.MODE_CREATOR))
 	match Session.view_mode:     # alleen voor screenshots (--view settings|setup|lan|lanhost)
 		"settings": _show(_settings_box)
 		"setup": _show(_setup_box)
@@ -191,9 +200,12 @@ func _btn(parent: Control, text: String, cb: Callable) -> Button:
 func _show(box: Control) -> void:
 	for b in [_menu_box, _setup_box, _settings_box, _lan, _avatar, _store]:
 		b.visible = (b == box)
+	_who.visible = box == _menu_box
 
 func _build_menu() -> void:
 	_menu_box = _column()
+	_place_menu()
+	resized.connect(_place_menu)
 	_logo(_menu_box)
 	var sub := UiTheme.label(tr("Play-money poker. No real money."), 18, UiTheme.CREAM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -211,8 +223,6 @@ func _build_menu() -> void:
 	_menu_box.add_child(gap)
 	_btn(_menu_box, tr("Play vs Bots"), func(): _show(_setup_box))
 	_btn(_menu_box, tr("Play on LAN"), func(): _show(_lan))
-	_btn(_menu_box, tr("Choose Character"), func(): _open_avatar(AvatarScreen.MODE_PRESETS))
-	_btn(_menu_box, tr("Character Creator"), func(): _open_avatar(AvatarScreen.MODE_CREATOR))
 	_btn(_menu_box, tr("Store"), _open_store)
 	_btn(_menu_box, tr("Settings"), func(): _show(_settings_box))
 	_btn(_menu_box, tr("Quit"), func(): get_tree().quit())
@@ -222,13 +232,33 @@ func _build_menu() -> void:
 			c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			c.custom_minimum_size.y = 46
 
+## Het menu staat links van het midden (in het 16:9-vlak): rechts staat het personage.
+func _place_menu() -> void:
+	var x := -UiTheme.safe_rect(size).size.x * 0.245
+	_menu_box.offset_left = x
+	_menu_box.offset_right = x
+
 func _open_avatar(m: int) -> void:
+	_who.release()
 	_show(_avatar)
 	_avatar.open(m)
 
-func _open_store() -> void:
+## item: meteen dit item laten zien. from: daar gaat Back naartoe (anders het hoofdmenu).
+func _open_store(item := "", from: Control = null) -> void:
+	_who.release()                   # de store bouwt zelf personages, zie menu_figure.gd
+	_store_from = from
 	_show(_store)
 	_store.open()
+	if item != "":
+		_store.go_to(item)
+
+func _leave_store() -> void:
+	if _store_from == _avatar:
+		_show(_avatar)
+		_avatar.resume()             # wat de speler aan het maken was staat er nog
+	else:
+		_show(_menu_box)
+	_store_from = null
 
 func _row(parent: Control, caption: String, cap_w := 300) -> HBoxContainer:
 	var h := HBoxContainer.new()
@@ -287,12 +317,18 @@ func _build_setup() -> void:
 		info.text = tr("Blinds %d/%d") % [b.x, b.y]
 	_stack_option.item_selected.connect(func(_i): upd.call())
 	upd.call()
+	var note := BankNote.new(func(): return STACKS[_stack_option.selected])
+	v.add_child(note)
+	_stack_option.item_selected.connect(func(_i): note.refresh())
 	var bx := HBoxContainer.new()
 	bx.add_theme_constant_override("separation", 14)
 	bx.alignment = BoxContainer.ALIGNMENT_CENTER
 	_setup_box.add_child(bx)
 	_btn(bx, tr("Back"), func(): _show(_menu_box)).custom_minimum_size.x = 200
-	_btn(bx, tr("Start"), _start_game).custom_minimum_size.x = 200
+	var go := _btn(bx, tr("Start"), _start_game)
+	go.custom_minimum_size.x = 200
+	note.gate = [go]
+	note.refresh()
 
 func _start_game() -> void:
 	Session.num_bots = int(_bots_slider.value)

@@ -469,6 +469,15 @@ func select(id: String, wait := false) -> void:
 		_preview()
 	_refresh()
 
+## Kiest een item van buiten de store (avatarscherm): het schap loopt er ook naartoe.
+func go_to(id: String) -> void:
+	select(id)
+	var i := index_of(id)
+	if i >= 0:
+		await get_tree().process_frame       # het raster moet eerst zijn plek hebben
+		if profile != null and i < cards.size():
+			_scroll.ensure_control_visible(cards[i])
+
 func _preview() -> void:
 	_preview_in = -1.0
 	var it := Items.by_id(selected)

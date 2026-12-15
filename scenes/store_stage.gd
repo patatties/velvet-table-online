@@ -7,6 +7,7 @@ const Studio = preload("res://game/avatar/avatar_studio.gd")
 const Actor = preload("res://game/avatar/avatar_actor.gd")
 const Builder = preload("res://game/avatar/creator_avatar_builder.gd")
 const Social = preload("res://game/avatar/avatar_social.gd")
+const SocialEmotes = preload("res://game/avatar/emotes/social.gd")
 const Dims = preload("res://game/table_dims.gd")
 const Mats = preload("res://game/materials.gd")
 const MeshUtil = preload("res://game/mesh_util.gd")
@@ -242,8 +243,10 @@ func _moves(dt: float) -> void:
 	if not _queue.is_empty() and _age >= SETTLE:
 		var q := _queue
 		_queue = []
+		actor.set_meta(SocialEmotes.AT, _studio.camera.global_position)      # wijzen en proosten naar de kijker
 		actor.play_emote(q[0], q[1])
-		_left = float(Social.emote(q[0]).get("secs", 2.0)) + 0.3
+		var trick: Node = actor.get_node_or_null("TrickPlayer")       # een truc duurt per niveau anders, en langer als hij misgaat
+		_left = (trick.dur if trick != null and trick.running() else float(Social.emote(q[0]).get("secs", 2.0))) + 0.3
 	elif _left >= 0.0:
 		_left -= dt
 		if _left < 0.0:

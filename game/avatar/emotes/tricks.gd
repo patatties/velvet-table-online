@@ -30,6 +30,9 @@ const SCRIPTS := {
 	"chip_vanish": [preload("trick_vanish.gd"), "RL"],
 }
 
+## Trucs die op het vilt gebeuren: alleen zittend aan een tafel te laten zien.
+const ON_FELT := ["chip_spin", "chip_cut", "chip_shuffle"]
+
 ## level: 1 beginner, 2 geoefend, 3 meester.
 static func play(actor, key: String, level: int, tw: Tween) -> void:
 	if not SCRIPTS.has(key):

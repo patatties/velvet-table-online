@@ -9,6 +9,10 @@ const Session = preload("res://game/session.gd")
 const Protocol = preload("res://net/protocol.gd")
 const NetSession = preload("res://net/net_session.gd")
 const Enet = preload("res://net/enet_transport.gd")
+const Roster = preload("res://game/store/roster.gd")
+const Bankroll = preload("res://game/store/bankroll.gd")
+const BankNote = preload("res://game/store/bank_note.gd")
+const ChipStack = preload("res://game/chip_stack.gd")
 
 signal back
 
@@ -130,8 +134,11 @@ func _build_home() -> void:
 	_name_edit.text_changed.connect(func(_t): Settings.player_name = Protocol.clean_text(_name_edit.text, Protocol.MAX_NAME))
 	_name_edit.focus_exited.connect(func(): Settings.save_settings())
 	r.add_child(_name_edit)
-	_btn(v, tr("Host a Table"), func(): _show(_host_box)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_btn(v, tr("Find Tables"), _open_browse).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var note := BankNote.new()
+	v.add_child(note)
+	note.gate = [_btn(v, tr("Host a Table"), func(): _show(_host_box)), _btn(v, tr("Find Tables"), _open_browse)]
+	for b in note.gate:
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var r2 := _row(v, tr("Connect to IP"))
 	_ip_edit = LineEdit.new()
 	_ip_edit.placeholder_text = "192.168.1.20:%d" % Protocol.DEFAULT_PORT
@@ -139,7 +146,8 @@ func _build_home() -> void:
 	_ip_edit.custom_minimum_size.x = 300
 	_ip_edit.text_submitted.connect(func(_t): _join_ip())
 	r2.add_child(_ip_edit)
-	_btn(r2, tr("Connect"), _join_ip, 170)
+	note.gate.append(_btn(r2, tr("Connect"), _join_ip, 170))
+	note.refresh()
 	_status = UiTheme.label("", 18, UiTheme.CREAM)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -161,6 +169,8 @@ func _join_ip() -> void:
 	_join(addr)
 
 func _join(addr: String) -> void:
+	if Roster.counts() and Roster.current().chips() == 0:
+		return                # Enter in het adresveld; de knoppen zijn al uit
 	var err := NetSession.join_table(get_tree(), addr, _player_name())
 	if err != "":
 		_status.text = err
@@ -187,6 +197,9 @@ func _build_host() -> void:
 	r2.add_child(_max_opt)
 	var r3 := _row(v, tr("Starting stack"))
 	_stack_opt = _stack_option(r3)
+	var note := BankNote.new(func(): return STACKS[_stack_opt.selected])
+	v.add_child(note)
+	_stack_opt.item_selected.connect(func(_i): note.refresh())
 	var r4 := _row(v, tr("Bots (empty seats)"))
 	_bots_slider = HSlider.new()
 	_bots_slider.min_value = 0
@@ -361,6 +374,7 @@ func _refresh_lobby() -> void:
 	else:
 		_lobby_addr.text = tr("Blinds %d/%d, starting stack %d") % [lob.get("sb", 0), lob.get("bb", 0), lob.get("stack", 0)] if not lob.is_empty() else ""
 	var lines: PackedStringArray = []
+	var old_host := false      # host van voor de balansen: geeft iedereen de volle startstack
 	for p in lob.get("players", []):
 		var tag := ""
 		if p["kind"] == "bot":
@@ -369,6 +383,10 @@ func _refresh_lobby() -> void:
 			tag = tr("  (disconnected)")
 		if p["seat"] == c.seat:
 			tag += tr("  - you")
+		if p["stack"] < lob.get("stack", 0) and not lob.get("started", false):
+			tag += tr("  (sits down with %s)") % ChipStack.format_amount(p["stack"])
+		elif p["seat"] == c.seat and Roster.counts() and p["stack"] > Bankroll.buy_in(p["stack"]) and not lob.get("started", false):
+			old_host = true
 		lines.append(tr("Seat %d:  %s%s") % [p["seat"] + 1, p["name"], tag])
 	if host and net.host.num_bots > 0:
 		lines.append(tr("+ %d bot(s) added at the start") % mini(net.host.num_bots, net.host.max_players - net.host.human_count()))
@@ -378,6 +396,8 @@ func _refresh_lobby() -> void:
 		"waiting": _lobby_status.text = tr("Ready to start.") if host else tr("Waiting for the host to start the game...")
 		"reconnecting": _lobby_status.text = tr("Connection lost, reconnecting...")
 		"playing": _lobby_status.text = tr("The game is starting.")
+	if old_host:
+		_lobby_status.text += " " + tr("This host gives everyone the full stack. The house lends you what you are short and takes it back at the end.")
 	if host and not net.host.can_start():
 		_lobby_status.text = tr("Waiting for a second player, or add a bot.")
 
