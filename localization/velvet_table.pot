@@ -36,7 +36,7 @@ msgstr ""
 msgid " (offline)"
 msgstr ""
 
-#: game/hud.gd:987
+#: game/hud_text.gd:117
 msgid " and "
 msgstr ""
 
@@ -84,7 +84,7 @@ msgstr ""
 msgid "%s folds"
 msgstr ""
 
-#: game/hud.gd:991
+#: game/hud_text.gd:223
 msgid "%s get %s each"
 msgstr ""
 
@@ -128,11 +128,15 @@ msgstr ""
 msgid "%s shows %s (%s)"
 msgstr ""
 
-#: game/hud.gd:871
+#: game/hud_text.gd:204
+msgid "%s split"
+msgstr ""
+
+#: game/hud.gd:879
 msgid "%s to act"
 msgstr ""
 
-#: game/hud.gd:976
+#: game/hud_text.gd:151, game/hud_text.gd:202
 msgid "%s wins"
 msgstr ""
 
@@ -158,6 +162,10 @@ msgstr ""
 
 #: scenes/updates_panel.gd:105
 msgid "(installing is off in test mode)"
+msgstr ""
+
+#: game/hud_text.gd:213
+msgid "(side pot)"
 msgstr ""
 
 #: scenes/lan_menu.gd:374
@@ -204,11 +212,11 @@ msgstr ""
 msgid "After I fold"
 msgstr ""
 
-#: game/hud.gd:393
+#: game/hud.gd:394
 msgid "All your chips"
 msgstr ""
 
-#: game/hud.gd:411, game/hud.gd:906, game/hud_text.gd:23
+#: game/hud.gd:412, game/hud.gd:914, game/hud_text.gd:23
 msgid "All-in"
 msgstr ""
 
@@ -228,7 +236,7 @@ msgstr ""
 msgid "Automatic (%s)"
 msgstr ""
 
-#: game/hud.gd:354
+#: game/hud.gd:355
 msgid "BET"
 msgstr ""
 
@@ -248,7 +256,7 @@ msgstr ""
 msgid "Bet %s"
 msgstr ""
 
-#: game/hud.gd:410
+#: game/hud.gd:411
 msgid "Bet or raise to the amount shown (R)"
 msgstr ""
 
@@ -300,11 +308,11 @@ msgstr ""
 msgid "Call %s"
 msgstr ""
 
-#: game/hud.gd:508
+#: game/hud.gd:509
 msgid "Call any"
 msgstr ""
 
-#: game/hud.gd:508
+#: game/hud.gd:509
 msgid "Call any (%s+)"
 msgstr ""
 
@@ -316,7 +324,7 @@ msgstr ""
 msgid "Camera reacts to all-in"
 msgstr ""
 
-#: game/hud.gd:218
+#: game/hud.gd:219
 msgid "Camera: seat view or overview (C)"
 msgstr ""
 
@@ -356,11 +364,11 @@ msgstr ""
 msgid "Charcoal pinstripe"
 msgstr ""
 
-#: game/hud.gd:1067
+#: game/hud.gd:1040
 msgid "Chat (press Enter to send)"
 msgstr ""
 
-#: game/hud.gd:409, game/hud.gd:506, game/hud_text.gd:35
+#: game/hud.gd:410, game/hud.gd:507, game/hud_text.gd:35
 msgid "Check"
 msgstr ""
 
@@ -372,11 +380,11 @@ msgstr ""
 msgid "Check for updates on startup"
 msgstr ""
 
-#: game/hud.gd:409
+#: game/hud.gd:410
 msgid "Check, or call the current bet (K)"
 msgstr ""
 
-#: game/hud.gd:505
+#: game/hud.gd:506
 msgid "Check/Fold"
 msgstr ""
 
@@ -404,7 +412,7 @@ msgstr ""
 msgid "Choose a character. You can customize it afterwards."
 msgstr ""
 
-#: game/hud.gd:390
+#: game/hud.gd:391
 msgid "Choose your bet (the mouse wheel works too)"
 msgstr ""
 
@@ -412,7 +420,7 @@ msgstr ""
 msgid "Cinematic camera shots"
 msgstr ""
 
-#: game/hud.gd:1047
+#: game/hud.gd:1020
 msgid "Click or press any key to skip"
 msgstr ""
 
@@ -520,7 +528,7 @@ msgstr ""
 msgid "Eights"
 msgstr ""
 
-#: game/hud.gd:610, scenes/avatar_screen.gd:244
+#: game/hud.gd:611, scenes/avatar_screen.gd:244
 msgid "Emotes"
 msgstr ""
 
@@ -528,7 +536,7 @@ msgstr ""
 msgid "Enter an IP address, optionally with a port (e.g. 192.168.1.20:%d)."
 msgstr ""
 
-#: game/hud.gd:977
+#: game/hud_text.gd:152
 msgid "Everyone folded"
 msgstr ""
 
@@ -536,7 +544,7 @@ msgstr ""
 msgid "Everything (cards, actions, winner)"
 msgstr ""
 
-#: game/hud.gd:857
+#: game/hud.gd:865
 msgid "FLOP"
 msgstr ""
 
@@ -548,7 +556,7 @@ msgstr ""
 msgid "Fast animations"
 msgstr ""
 
-#: game/hud.gd:554, game/settings.gd:155
+#: game/hud.gd:555, game/settings.gd:155
 msgid "Fast-forward"
 msgstr ""
 
@@ -596,15 +604,15 @@ msgstr ""
 msgid "Focused"
 msgstr ""
 
-#: game/hud.gd:408, game/hud.gd:505, game/hud.gd:899
+#: game/hud.gd:409, game/hud.gd:506, game/hud.gd:907
 msgid "Fold"
 msgstr ""
 
-#: game/hud.gd:408
+#: game/hud.gd:409
 msgid "Fold and give up this hand (F)"
 msgstr ""
 
-#: game/hud.gd:509
+#: game/hud.gd:510
 msgid "Fold to any bet"
 msgstr ""
 
@@ -640,7 +648,7 @@ msgstr ""
 msgid "Fullscreen"
 msgstr ""
 
-#: game/hud.gd:622
+#: game/hud.gd:623
 msgid "G: close menu"
 msgstr ""
 
@@ -672,7 +680,7 @@ msgstr ""
 msgid "HUD width"
 msgstr ""
 
-#: game/hud.gd:393
+#: game/hud.gd:394
 msgid "Half the pot"
 msgstr ""
 
@@ -760,11 +768,11 @@ msgstr ""
 msgid "Low"
 msgstr ""
 
-#: game/hud.gd:582
+#: game/hud.gd:583
 msgid "Main Menu"
 msgstr ""
 
-#: game/hud.gd:224
+#: game/hud.gd:225
 msgid "Main menu (Esc)"
 msgstr ""
 
@@ -776,7 +784,7 @@ msgstr ""
 msgid "Master volume"
 msgstr ""
 
-#: game/hud.gd:393
+#: game/hud.gd:394
 msgid "Max"
 msgstr ""
 
@@ -788,11 +796,11 @@ msgstr ""
 msgid "Microphone input is not available."
 msgstr ""
 
-#: game/hud.gd:599, scenes/avatar_screen.gd:232
+#: game/hud.gd:600, scenes/avatar_screen.gd:232
 msgid "Mood"
 msgstr ""
 
-#: game/hud.gd:221
+#: game/hud.gd:222
 msgid "Moods and gestures (G)"
 msgstr ""
 
@@ -820,7 +828,7 @@ msgstr ""
 msgid "Necklace"
 msgstr ""
 
-#: game/hud.gd:577, scenes/main.gd:221
+#: game/hud.gd:578, scenes/main.gd:221
 msgid "New Session"
 msgstr ""
 
@@ -880,15 +888,15 @@ msgstr ""
 msgid "Own cards in the HUD"
 msgstr ""
 
-#: game/hud.gd:184
+#: game/hud.gd:185
 msgid "POT"
 msgstr ""
 
-#: game/hud.gd:470
+#: game/hud.gd:471
 msgid "PRE-SELECT YOUR ACTION"
 msgstr ""
 
-#: game/hud.gd:803, game/hud.gd:857
+#: game/hud.gd:811, game/hud.gd:865
 msgid "PREFLOP"
 msgstr ""
 
@@ -912,7 +920,7 @@ msgstr ""
 msgid "Play on LAN"
 msgstr ""
 
-#: game/hud.gd:538
+#: game/hud.gd:539
 msgid "Play out the rest of this hand at once (N)"
 msgstr ""
 
@@ -932,7 +940,7 @@ msgstr ""
 msgid "Pocket %s"
 msgstr ""
 
-#: game/hud.gd:393
+#: game/hud.gd:394
 msgid "Pot"
 msgstr ""
 
@@ -948,7 +956,7 @@ msgstr ""
 msgid "Procedural character (legacy style)"
 msgstr ""
 
-#: game/hud.gd:411, game/hud.gd:907
+#: game/hud.gd:412, game/hud.gd:915
 msgid "Put all your chips in (A)"
 msgstr ""
 
@@ -964,11 +972,11 @@ msgstr ""
 msgid "Quit"
 msgstr ""
 
-#: game/hud.gd:857
+#: game/hud.gd:865
 msgid "RIVER"
 msgstr ""
 
-#: game/hud.gd:410, game/hud_text.gd:26
+#: game/hud.gd:411, game/hud_text.gd:26
 msgid "Raise to"
 msgstr ""
 
@@ -1020,7 +1028,7 @@ msgstr ""
 msgid "Royal Flush"
 msgstr ""
 
-#: game/hud.gd:349
+#: game/hud.gd:350
 msgid "STACK"
 msgstr ""
 
@@ -1052,7 +1060,7 @@ msgstr ""
 msgid "Select a table first."
 msgstr ""
 
-#: game/hud.gd:1037
+#: game/hud.gd:1010
 msgid "Session over"
 msgstr ""
 
@@ -1072,7 +1080,7 @@ msgstr ""
 msgid "Ship sway"
 msgstr ""
 
-#: game/hud.gd:257
+#: game/hud.gd:258
 msgid "Show or hide the table log (L)"
 msgstr ""
 
@@ -1088,11 +1096,11 @@ msgstr ""
 msgid "Sixes"
 msgstr ""
 
-#: game/hud.gd:537, game/settings.gd:155
+#: game/hud.gd:538, game/settings.gd:155
 msgid "Skip to next hand"
 msgstr ""
 
-#: game/hud.gd:552
+#: game/hud.gd:553
 msgid "Skipping"
 msgstr ""
 
@@ -1108,7 +1116,7 @@ msgstr ""
 msgid "Spades"
 msgstr ""
 
-#: game/hud.gd:1005
+#: game/hud_text.gd:231
 msgid "Split pot"
 msgstr ""
 
@@ -1140,11 +1148,11 @@ msgstr ""
 msgid "Sunset"
 msgstr ""
 
-#: game/hud.gd:296
+#: game/hud.gd:297
 msgid "TABLE LOG"
 msgstr ""
 
-#: game/hud.gd:857
+#: game/hud.gd:865
 msgid "TURN"
 msgstr ""
 
@@ -1204,11 +1212,11 @@ msgstr ""
 msgid "The latest release has no download for this platform."
 msgstr ""
 
-#: game/hud.gd:393
+#: game/hud.gd:394
 msgid "The size of the pot"
 msgstr ""
 
-#: game/hud.gd:1036
+#: game/hud.gd:1009
 msgid "The table has stopped."
 msgstr ""
 
@@ -1376,7 +1384,7 @@ msgstr ""
 msgid "Windowed"
 msgstr ""
 
-#: game/hud.gd:531
+#: game/hud.gd:532
 msgid "YOU FOLDED"
 msgstr ""
 
@@ -1408,7 +1416,7 @@ msgstr ""
 msgid "You fold"
 msgstr ""
 
-#: game/hud.gd:1035
+#: game/hud.gd:1008
 msgid "You have been eliminated"
 msgstr ""
 
@@ -1432,7 +1440,7 @@ msgstr ""
 msgid "You show %s (%s)"
 msgstr ""
 
-#: game/hud.gd:976
+#: game/hud_text.gd:151, game/hud_text.gd:202
 msgid "You win"
 msgstr ""
 
@@ -1440,7 +1448,7 @@ msgstr ""
 msgid "You win %d%s"
 msgstr ""
 
-#: game/hud.gd:1034
+#: game/hud.gd:1007
 msgid "You won all the chips!"
 msgstr ""
 
@@ -1456,7 +1464,7 @@ msgstr ""
 msgid "Your name"
 msgstr ""
 
-#: game/hud.gd:871
+#: game/hud.gd:879
 msgid "Your turn"
 msgstr ""
 
@@ -1488,11 +1496,11 @@ msgstr ""
 msgid "wins %s"
 msgstr ""
 
-#: game/hud.gd:985
+#: game/hud_text.gd:190, game/hud_text.gd:199
 msgid "you"
 msgstr ""
 
-#: game/hud.gd:393
+#: game/hud.gd:394
 msgid "½ Pot"
 msgstr ""
 

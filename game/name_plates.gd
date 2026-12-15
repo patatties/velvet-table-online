@@ -9,6 +9,7 @@ const UiTheme = preload("ui_theme.gd")
 const Mats = preload("materials.gd")
 const TurnRing = preload("turn_ring.gd")
 const ChipStack = preload("chip_stack.gd")
+const Dims = preload("table_dims.gd")
 
 ## Een opgetelde stack is klaar (zie count_stack).
 signal stack_counted(seat: int)
@@ -249,7 +250,7 @@ func _process(delta: float) -> void:
 		pos = _beside_head(p, cam, pos, sz, vp_size)
 		holder.position = pos.round()
 		var docked := sp.x < 0.0 or sp.x > vp_size.x    # stoel buiten beeld: plaatje aan de rand
-		vis.append([holder, sz + Vector2(0, 18.0 if p["pill"].visible else 0.0), docked])
+		vis.append([holder, sz + Vector2(0, 18.0 if p["pill"].visible else 0.0), docked, p])
 		var pill: Control = p["pill"]
 		if pill.visible:
 			var ps: Vector2 = pill.get_combined_minimum_size()
@@ -311,7 +312,26 @@ func _process(delta: float) -> void:
 	_separate(vis, vp_size)
 	var obstacles := _face_rects(cam)
 	obstacles.append_array(_extra_obstacles(cam))
-	avoid(vis, obstacles, vp_size)
+	var polys: Array = []
+	if view.overview and not cine:
+		# bovenaanzicht: plaatjes buiten het vilt en de tafelrand, en niet over kaarten of fiches van iemand
+		var tp := _table_poly(cam)
+		if tp.size() > 2:
+			polys.append(tp)
+		obstacles.append_array(_table_stuff_rects(cam))
+	avoid(vis, obstacles, vp_size, polys)
+	# zacht naar de plek schuiven (de zoekstap kan van frame tot frame een andere plek kiezen)
+	for v in vis:
+		var hd: Control = v[0]
+		var pd: Dictionary = v[3]
+		if not hd.visible:
+			pd.erase("sm")
+			continue
+		if pd.has("sm") and (pd["sm"] as Vector2).distance_to(hd.position) < 140.0:
+			pd["sm"] = (pd["sm"] as Vector2).lerp(hd.position, 1.0 - exp(-16.0 * delta))
+		else:
+			pd["sm"] = hd.position
+		hd.position = (pd["sm"] as Vector2).round()
 
 ## Plaatjes mogen elkaar niet overlappen (close-ups, stoelen aan de rand van het beeld): eerst zijwaarts uit elkaar
 ## duwen binnen het beeld, en wat dan nog overlapt een rij lager zetten. Plaatjes van stoelen buiten beeld blijven
@@ -402,12 +422,12 @@ func _face_rects(cam: Camera3D) -> Array:
 ## plaatje. Raakt het er een, dan naar de dichtstbijzijnde vrije plek (rechts, links, boven of onder een hindernis);
 ## is er nergens plek, dan verdwijnt het plaatje zolang dat zo is. vis: [[Control, Vector2 maat, docked], ...]
 ## (volgorde = voorrang). Statisch en zonder boom, zodat het te testen is.
-static func avoid(vis: Array, obstacles: Array, vp_size: Vector2) -> void:
+static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := []) -> void:
 	var placed: Array = []
 	for v in vis:
 		var c: Control = v[0]
 		var sz: Vector2 = v[1]
-		if _free(Rect2(c.position, sz), obstacles, placed):
+		if _free(Rect2(c.position, sz), obstacles, placed, polys):
 			placed.append(Rect2(c.position, sz))
 			continue
 		var cands: Array = []
@@ -430,23 +450,96 @@ static func avoid(vis: Array, obstacles: Array, vp_size: Vector2) -> void:
 			p.x = clampf(p.x, EDGE, vp_size.x - sz.x - EDGE)
 			p.y = clampf(p.y, _top_for(p.x, sz.x, vp_size), vp_size.y - sz.y - EDGE)
 			var d := p.distance_squared_to(c.position)
-			if d < best_d and _free(Rect2(p, sz), obstacles, placed):
+			if d < best_d and _free(Rect2(p, sz), obstacles, placed, polys):
 				best_d = d
 				best = p
+		if best == Vector2.INF or not polys.is_empty():
+			var rb := _ring_search(c.position, sz, obstacles, placed, polys, vp_size)
+			if rb != Vector2.INF and (best == Vector2.INF or rb.distance_squared_to(c.position) < best_d):
+				best = rb
 		if best == Vector2.INF:
 			c.visible = false
 		else:
 			c.position = best.round()
 			placed.append(Rect2(c.position, sz))
 
-static func _free(r: Rect2, obstacles: Array, placed: Array) -> bool:
+static func _free(r: Rect2, obstacles: Array, placed: Array, polys := []) -> bool:
 	for o in obstacles:
 		if (o as Rect2).intersects(r):
 			return false
 	for q in placed:
 		if (q as Rect2).grow(3.0).intersects(r):
 			return false
+	if not polys.is_empty():
+		var rp := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+		for pl in polys:
+			if not Geometry2D.intersect_polygons(rp, pl).is_empty():
+				return false
 	return true
+
+## Laatste redmiddel: in ringen om de huidige plek zoeken naar de dichtstbijzijnde vrije plek. Bij een tafel-polygoon
+## eerst de richting van het midden van de tafel af (naar buiten). INF = niets gevonden.
+static func _ring_search(pos: Vector2, sz: Vector2, obstacles: Array, placed: Array, polys: Array, vp_size: Vector2) -> Vector2:
+	var out_dir := Vector2.DOWN
+	if not polys.is_empty():
+		var cen := Vector2.ZERO
+		for pt in (polys[0] as PackedVector2Array):
+			cen += pt
+		cen /= float((polys[0] as PackedVector2Array).size())
+		var d := pos + sz * 0.5 - cen
+		if d.length() > 1.0:
+			out_dir = d.normalized()
+	var base := out_dir.angle()
+	for rad in range(8, 480, 8):
+		var best := Vector2.INF
+		var best_off := INF
+		for k in 24:
+			var off := (float(k) / 2.0 if k % 2 == 0 else -float(k + 1) / 2.0) * TAU / 24.0     # 0, -1, 2, -3, ... stappen om `base`
+			var a := base + off
+			var p := pos + Vector2(cos(a), sin(a)) * float(rad)
+			p.x = clampf(p.x, EDGE, vp_size.x - sz.x - EDGE)
+			p.y = clampf(p.y, _top_for(p.x, sz.x, vp_size), vp_size.y - sz.y - EDGE)
+			if absf(off) < best_off and _free(Rect2(p, sz), obstacles, placed, polys):
+				best_off = absf(off)
+				best = p
+		if best != Vector2.INF:
+			return best
+	return Vector2.INF
+
+## Het tafelblad (rand inbegrepen) als polygoon in schermcoördinaten, met een ruime marge. Leeg als iets achter de camera ligt.
+func _table_poly(cam: Camera3D) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var ax: float = view.A + Dims.RAIL_R + 0.07
+	var bz: float = view.B + Dims.RAIL_R + 0.07
+	for k in 32:
+		var t := TAU * k / 32.0
+		var w: Vector3 = view.ship.to_global(Vector3(cos(t) * ax, Dims.RAIL_Y + 0.03, sin(t) * bz))
+		if cam.is_position_behind(w):
+			return PackedVector2Array()
+		out.append(cam.unproject_position(w))
+	return out
+
+## Kaarten en fiches (stack en inzet) van alle zichtbare spelers als schermrechthoeken, voor het bovenaanzicht.
+func _table_stuff_rects(cam: Camera3D) -> Array:
+	var out: Array = []
+	for j in view.seats.size():
+		var d: Dictionary = view.seats[j]
+		if not (d["root"] as Node3D).visible:
+			continue
+		for card in d["cards"]:
+			var n3 := card as Node3D
+			if n3 != null and n3.is_inside_tree() and n3.visible:
+				out.append(_rect_around(cam, n3.global_position, 0.06))
+		for key in ["stack_pos", "bet_pos"]:
+			out.append(_rect_around(cam, view.ship.to_global(d[key]), 0.05))
+	return out
+
+func _rect_around(cam: Camera3D, world: Vector3, radius: float) -> Rect2:
+	if cam.is_position_behind(world):
+		return Rect2()
+	var s := cam.unproject_position(world)
+	var rr := s.distance_to(cam.unproject_position(world + cam.global_basis.y * radius))
+	return Rect2(s - Vector2(rr, rr), Vector2(rr, rr) * 2.0)
 
 ## Schermrechthoeken die plaatjes moeten vrijlaten buiten de gezichten: HUD-panelen (groep "plate_avoid") en de eigen
 ## kaarten op tafel (alleen zichtbaar in het overzicht).

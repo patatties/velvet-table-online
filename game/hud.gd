@@ -68,6 +68,7 @@ var emote_panel: PanelContainer
 var banner: PanelContainer
 var banner_title: Label
 var banner_sub: Label
+var banner_extra: Label
 var _banner_tw: Tween
 var preview: HBoxContainer
 var _preview_cards: Array = []
@@ -649,11 +650,18 @@ func _build_banner() -> void:
 	banner_sub = UiTheme.heading("", 22, UiTheme.CREAM, 600)
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.add_child(banner_sub)
+	# zijpot-regel(s) onder de hoofdpot: kleiner en rustiger
+	banner_extra = UiTheme.heading("", 17, Color(UiTheme.CREAM, 0.85), 500)
+	banner_extra.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner_extra.visible = false
+	h.add_child(banner_extra)
 	banner.visible = false
 
 const BANNER_Y := 8.0
 
-func show_banner(title: String, sub: String, secs := 3.0) -> void:
+func show_banner(title: String, sub: String, secs := 3.0, extra := "") -> void:
+	banner_extra.text = extra
+	banner_extra.visible = extra != ""
 	banner_title.text = title
 	banner_sub.text = sub
 	banner_sub.visible = sub != ""
@@ -961,49 +969,14 @@ func _on_hand_finished(result: Dictionary) -> void:
 	_me_in = false
 	_refresh_pre()
 	_refresh_ff()
-	var payouts: Array = result.get("payouts", [])
-	var winners: Array = []
-	for i in payouts.size():
-		if payouts[i] > 0:
-			winners.append(i)
-	if winners.is_empty():
+	var names: Array = []
+	for i in (result.get("payouts", []) as Array).size():
+		names.append(ctrl.seat_name(i))
+	var bn := HudText.win_banner(result, names, ctrl.human_seat, ctrl.big_blind, view.hand_texts if view != null else {})
+	if not bn["show"]:
 		return
-	var showdown: bool = result.get("showdown", false)
-	var texts: Dictionary = view.hand_texts if view != null else {}
-	var hand_name: String = texts.get(winners[0], "")
-	if winners.size() == 1:
-		var w: int = winners[0]
-		var who: String = tr("You win") if w == ctrl.human_seat else tr("%s wins") % ctrl.seat_name(w)
-		var sub := hand_name if showdown and hand_name != "" else (tr("Everyone folded") if not showdown else "")
-		if showdown or w == ctrl.human_seat or payouts[w] >= ctrl.big_blind * 10:
-			show_banner("%s %s" % [who, ChipStack.format_amount(payouts[w])], sub)
-			_hold_banner_for_payout(3.0)
-	else:
-		var names: Array = []
-		var amounts: Array = []
-		for w in winners:
-			names.append(tr("you") if w == ctrl.human_seat else ctrl.seat_name(w))
-			amounts.append(ChipStack.format_amount(payouts[w]))
-		var who2: String = ", ".join(names.slice(0, names.size() - 1)) + tr(" and ") + names[names.size() - 1]
-		var same := true
-		for a in amounts:
-			same = same and a == amounts[0]
-		var sub2 := tr("%s get %s each") % [who2, amounts[0]] if same else "%s: %s" % [who2, " / ".join(amounts)]
-		# zelfde hand: één handnaam; verschillende handen (bv. een zijpot): per winnaar zijn eigen hand
-		var hand_texts_same := true
-		for w in winners:
-			hand_texts_same = hand_texts_same and texts.get(w, "") == hand_name
-		if showdown and hand_texts_same and hand_name != "":
-			sub2 += "  ·  " + hand_name
-		elif showdown:
-			var parts: Array = []
-			for k in winners.size():
-				if texts.get(winners[k], "") != "":
-					parts.append("%s: %s" % [names[k], texts[winners[k]]])
-			if not parts.is_empty():
-				sub2 = "  ·  ".join(parts)
-		show_banner(tr("Split pot"), sub2[0].to_upper() + sub2.substr(1), 4.2)
-		_hold_banner_for_payout(4.2)
+	show_banner(bn["title"], bn["sub"], bn["secs"], bn["extra"])
+	_hold_banner_for_payout(bn["secs"])
 
 func _on_log(text: String) -> void:
 	log_box.append_text(HudText.log_bbcode(text) + "\n")

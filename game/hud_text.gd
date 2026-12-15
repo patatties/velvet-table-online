@@ -108,3 +108,126 @@ static func log_bbcode(text: String, kind := "") -> String:
 	if kind == "win":
 		return "[b][color=#%s]%s[/color][/b]" % [col, safe]
 	return "[color=#%s]%s[/color]" % [col, safe]
+
+# ------------------------------------------------------------------ winst-banner
+
+static func _join_names(names: Array) -> String:
+	if names.size() <= 1:
+		return "" if names.is_empty() else str(names[0])
+	return ", ".join(names.slice(0, names.size() - 1)) + _t(" and ") + str(names[names.size() - 1])
+
+## Handnaam(men) bij een groep winnaars: één naam als ze allemaal hetzelfde hebben, anders "Naam: hand" per winnaar.
+static func _hands_of(group: Array, names: Array, texts: Dictionary) -> String:
+	var same := true
+	var first: String = texts.get(group[0], "")
+	for w in group:
+		same = same and texts.get(w, "") == first
+	if same:
+		return first
+	var parts: Array = []
+	for k in group.size():
+		if texts.get(group[k], "") != "":
+			parts.append("%s: %s" % [names[k], texts[group[k]]])
+	return "  ·  ".join(parts)
+
+## Tekst voor de winst-banner van een afgeronde hand: {"show": bool, "title", "sub", "extra", "secs"}.
+## Eén winnaar: "Charlotte wins 3,048" + handnaam. Echt gedeelde pot (alle potten naar dezelfde winnaars): "Split pot".
+## Hoofdpot en zijpot naar verschillende winnaars is geen gedeelde pot: de titel is de hoofdpot ("Charlotte wins 3,048",
+## handnaam eronder) en `extra` heeft per zijpot een regel ("Casper wins 91 (side pot)  ·  Pair of Jacks").
+## seat_names: naam per stoel; texts: handnaam per stoel (alleen bij showdown gevuld).
+static func win_banner(result: Dictionary, seat_names: Array, human_seat: int, big_blind: int, texts: Dictionary) -> Dictionary:
+	var out := {"show": false, "title": "", "sub": "", "extra": "", "secs": 3.0}
+	var payouts: Array = result.get("payouts", [])
+	var showdown: bool = result.get("showdown", false)
+	var winners: Array = []
+	for i in payouts.size():
+		if payouts[i] > 0:
+			winners.append(i)
+	if winners.is_empty():
+		return out
+	var hand_name: String = texts.get(winners[0], "")
+	if winners.size() == 1:
+		var w: int = winners[0]
+		var who: String = _t("You win") if w == human_seat else _t("%s wins") % seat_names[w]
+		out["sub"] = hand_name if showdown and hand_name != "" else (_t("Everyone folded") if not showdown else "")
+		out["title"] = "%s %s" % [who, ChipStack.format_amount(payouts[w])]
+		out["show"] = showdown or w == human_seat or payouts[w] >= big_blind * 10
+		return out
+	out["show"] = true
+	out["secs"] = 4.2
+	# groepeer de potten per winnaarsgroep; de groep met de hoofdpot (potten[0]) staat vooraan
+	var groups: Array = []      # [{"seats": [...], "amount": int, "main": bool}]
+	var pots: Array = result.get("pots", [])
+	for pi in pots.size():
+		var ws: Array = (pots[pi].get("winners", []) as Array).duplicate()
+		ws.sort()
+		if ws.is_empty():
+			continue
+		var hit := false
+		for g in groups:
+			if g["seats"] == ws:
+				g["amount"] += int(pots[pi].get("amount", 0))
+				g["main"] = g["main"] or pi == 0
+				hit = true
+				break
+		if not hit:
+			groups.append({"seats": ws, "amount": int(pots[pi].get("amount", 0)), "main": pi == 0})
+	if groups.is_empty() and showdown:
+		# geen potinformatie (LAN-client): winnaars met een verschillende handnaam hebben niet dezelfde pot gedeeld
+		var distinct := {}
+		for w in winners:
+			distinct[texts.get(w, "")] = true
+		if distinct.size() > 1:
+			var top: int = winners[0]
+			for w in winners:
+				if payouts[w] > payouts[top]:
+					top = w
+			for w in winners:
+				groups.append({"seats": [w], "amount": payouts[w], "main": w == top})
+	var names: Array = []
+	var amounts: Array = []
+	for w in winners:
+		names.append(_t("you") if w == human_seat else seat_names[w])
+		amounts.append(ChipStack.format_amount(payouts[w]))
+	if groups.size() >= 2:
+		var lines: Array = []
+		for gi in groups.size():
+			var g: Dictionary = groups[gi]
+			var gs: Array = g["seats"]
+			var gn: Array = []
+			for w in gs:
+				gn.append(_t("you") if w == human_seat else seat_names[w])
+			var line: String
+			if gs.size() == 1:
+				line = "%s %s" % [(_t("You win") if gs[0] == human_seat else _t("%s wins") % seat_names[gs[0]]), ChipStack.format_amount(g["amount"])]
+			else:
+				line = "%s %s" % [_t("%s split") % _join_names(gn), ChipStack.format_amount(g["amount"])]
+			var hand := _hands_of(gs, gn, texts) if showdown else ""
+			lines.append({"line": line, "hand": hand, "main": g["main"]})
+		# hoofdpot eerst, daarna de rest op volgorde van de potten (zijpotten)
+		lines.sort_custom(func(a, b): return a["main"] and not b["main"])
+		out["title"] = lines[0]["line"]
+		out["sub"] = lines[0]["hand"]
+		var extra: Array = []
+		for k in range(1, lines.size()):
+			var t: String = lines[k]["line"] + " " + _t("(side pot)")
+			if lines[k]["hand"] != "":
+				t += "  ·  " + lines[k]["hand"]
+			extra.append(t)
+		out["extra"] = "\n".join(extra)
+		return out
+	# echt gedeelde pot
+	var same := true
+	for a in amounts:
+		same = same and a == amounts[0]
+	var sub2 := _t("%s get %s each") % [_join_names(names), amounts[0]] if same else "%s: %s" % [_join_names(names), " / ".join(amounts)]
+	if showdown:
+		var hs := _hands_of(winners, names, texts)
+		if hs != "":
+			if texts.get(winners[0], "") == hs:
+				sub2 += "  ·  " + hs
+			else:
+				sub2 = hs
+	out["title"] = _t("Split pot")
+	out["sub"] = sub2[0].to_upper() + sub2.substr(1)
+	return out

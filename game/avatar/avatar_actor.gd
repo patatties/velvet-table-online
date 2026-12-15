@@ -1085,6 +1085,24 @@ func set_cards(local_center) -> void:
 	elif local_center != null and rng.randf() < 0.45 and maxf(gw_r, gw_l) < 0.01 and _rest_next < 1.0e8:
 		_switch_rest("cards")
 
+## Handen laag (in de schoot) houden en vastzetten, bv. voor de buren van de winnaar in het filmische win-shot: hun
+## handen komen dan niet in beeld. `false`: weer de vorige rusthouding, met normale wissels.
+var _rest_saved := ""
+func hands_low(on: bool) -> void:
+	if not seated:
+		return
+	if on and _rest_saved == "":
+		_rest_saved = rest_kind
+		_switch_rest("lap")
+		_rest_next = 1.0e9
+	elif not on and _rest_saved != "":
+		var back := _rest_saved
+		_rest_saved = ""
+		if back == "cards" and cards_local == null:
+			back = "rail"
+		_switch_rest(back)
+		_rest_next = _t + rng.randf_range(6.0, 14.0)
+
 func _switch_rest(kind: String) -> void:
 	if kind == rest_kind:
 		return

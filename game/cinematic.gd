@@ -19,6 +19,7 @@ var _attr: CameraAttributesPractical
 var _focus := Vector3.ZERO
 var _last_end_ms := -100000
 var _kind := ""
+var _low: Array = []            # actors die tijdens het shot hun handen laag houden
 
 func setup(v) -> void:
 	view = v
@@ -62,6 +63,7 @@ func request_win(seat: int, amount: int) -> void:
 	var d: Dictionary = view.seats[seat]
 	var sp: Vector3 = d["stack_pos"]
 	var rp: Vector3 = (d["root"] as Node3D).position
+	_lower_neighbour_hands(seat, sp)
 	var tgt: Vector3 = win_path(sp, rp, 0.0)[1]
 	_play("win", func(w: float) -> Transform3D:
 		var pt: Array = win_path(sp, rp, w)
@@ -140,6 +142,7 @@ func _finish() -> void:
 	view.rig.transform = view.base_transform()
 	view.show_human_avatar(view.overview)
 	view.camera.attributes = null
+	_release_hands()
 	_last_end_ms = Time.get_ticks_msec()
 	_set_active(false)
 
@@ -178,3 +181,24 @@ func _unhandled_input(event: InputEvent) -> void:
 	if press:
 		skip()
 		get_viewport().set_input_as_handled()
+
+## Win-shot: de handen van de buren (alle stoelen binnen NEIGHBOUR_RANGE van de stack van de winnaar) gaan naar hun
+## schoot, zodat er geen losse handen onderin of aan de rand van het beeld hangen. Na het shot weer normaal.
+const NEIGHBOUR_RANGE := 1.9
+func _lower_neighbour_hands(seat: int, sp: Vector3) -> void:
+	_release_hands()
+	for j in view.seats.size():
+		if j == seat:
+			continue
+		var a = view.seats[j].get("actor")
+		if a == null or not is_instance_valid(a) or not a.has_method("hands_low"):
+			continue
+		if (view.seats[j]["stack_pos"] as Vector3).distance_to(sp) < NEIGHBOUR_RANGE:
+			a.hands_low(true)
+			_low.append(a)
+
+func _release_hands() -> void:
+	for a in _low:
+		if is_instance_valid(a):
+			a.hands_low(false)
+	_low.clear()

@@ -22,3 +22,12 @@ func test_win_shot_blijft_aan_de_tafelkant() -> void:
 			assert_gt((cam_h - sp_h).dot(-sp_h.normalized()), 0.3, "stoel %d, w=%.1f: camera staat aan de tafelkant van de stack" % [k, w])
 			var tgt: Vector3 = pt[1]
 			assert_true(tgt.y > sp.y, "kijkpunt boven de stack (gezicht in beeld)")
+
+func test_hands_low_zet_rusthouding_en_herstelt() -> void:
+	var A = load("res://game/avatar/avatar_actor.gd").new()
+	A.rest_kind = "cards"
+	A.hands_low(true)
+	assert_eq(A.rest_kind, "lap", "handen in de schoot")
+	A.hands_low(false)
+	assert_eq(A.rest_kind, "rail", "zonder kaarten terug naar de rand")
+	A.free()

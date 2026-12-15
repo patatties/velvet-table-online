@@ -1742,4 +1742,8 @@ func demo_win(kind: String) -> void:
 		debug_pose = _cam_transform(from, tgt)
 		rig.transform = debug_pose
 	pot_stack.set_amount(total)
-	_on_hand_finished({"payouts": payouts, "pots": pots, "showdown": false})
+	# split/side: met handnamen in de banner (testtekst), zodat de uitslag-banner te beoordelen is
+	var sd := kind in ["split", "side"] and Session.view_mode != "win"
+	if sd:
+		hand_texts = {1 % n: "Pair of Jacks", 2 % n: "Flush", 4 % n: "Pair of Jacks"}
+	ctrl.hand_finished.emit({"payouts": payouts, "pots": pots, "showdown": sd})

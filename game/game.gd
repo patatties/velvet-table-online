@@ -236,7 +236,7 @@ func _maybe_screenshot(_seat: int, _is_human: bool, _secs: float) -> void:
 		wait = 0.25
 	if Session.win_demo != "":
 		view.demo_win(Session.win_demo)
-		wait = 0.05
+		wait = 2.6 if view.cinema.active else (1.2 if Session.win_demo in ["split", "side"] else 0.05)    # filmisch win-shot (--win-demo big): midden in het shot
 	if Session.view_mode == "cine":
 		view.cinema.play_demo()
 		wait = 3.6
