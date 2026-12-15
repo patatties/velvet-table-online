@@ -12,6 +12,7 @@ const Evaluator = preload("res://core/hand_evaluator.gd")
 const Card = preload("res://core/card.gd")
 const GameLog = preload("game_log.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+const BotWear = preload("res://game/avatar/wear/bot_wear.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Profile = preload("res://game/store/profile.gd")
@@ -110,10 +111,12 @@ func setup() -> void:
 		bots[s] = Bot.new(i % 3, _bot_rng(i))
 	if not human_controlled:
 		bots[0] = Bot.new(0, _bot_rng(99))
+	var look_rng := RandomNumberGenerator.new()      # eigen toeval: het denktempo van de bots blijft bij dezelfde seed gelijk
+	look_rng.seed = hash(_ui_rng.seed)
 	appearances = [me]
 	for i in range(1, table.seats.size()):
 		var pr = AvatarAppearance.preset_by_name(table.seats[i].name)
-		appearances.append(pr if pr != null else AvatarAppearance.presets()[i % AvatarAppearance.presets().size()])
+		appearances.append(BotWear.dress(pr, look_rng) if pr != null else AvatarAppearance.presets()[i % AvatarAppearance.presets().size()])
 	expected_total = table.total_chips()
 	disp_stack = []
 	disp_bet = []
