@@ -277,6 +277,8 @@ func table(hands: int, use: bool, moves := [], all_in := false) -> void:
 		print("GEBRUIKT emote_wave: %d keer" % Profile.current().uses("emote_wave"))
 	for m in moves:
 		g.view.set_camera(true, true)
+		await press(KEY_G)
+		await wait(0.3)
 		await press(m[0])
 		for k in 3:
 			await wait(0.6)
@@ -336,6 +338,10 @@ func do_evening() -> void:
 	for id in env("VW_BUY", "shades_classic,emote_wave,trick_toss").split(","):
 		main()._store.go_to(id)
 		await wait(1.5)
+		if buttons("Buy").is_empty():
+			print("TE DUUR ", id, " bij ", Profile.current().balance(), " Laurels")
+			await shot("te_duur_" + id)
+			continue
 		await click("Buy")
 		await wait(0.5)
 		await press(KEY_ENTER)
