@@ -31,3 +31,19 @@ func test_hands_low_zet_rusthouding_en_herstelt() -> void:
 	A.hands_low(false)
 	assert_eq(A.rest_kind, "rail", "zonder kaarten terug naar de rand")
 	A.free()
+
+## De overgang naar het win-shot (ook vanuit het bovenaanzicht, naar de andere kant van de tafel) houdt de horizon recht.
+func test_blend_kantelt_de_horizon_nooit() -> void:
+	var ov := Transform3D(Basis.looking_at(Vector3(0, 0.6, -0.08) - Vector3(0, 2.75, 1.8), Vector3.UP), Vector3(0, 2.75, 1.8))
+	for k in 12:
+		var ang := TAU * k / 12.0
+		var sp := Vector3(sin(ang) * 0.95, 0.78, cos(ang) * 0.6)
+		var root := Vector3(sin(ang) * 1.45, 0.0, cos(ang) * 1.1)
+		var pt: Array = Cinematic.win_path(sp, root, 0.0)
+		var first := Transform3D(Basis.looking_at(pt[1] - pt[0], Vector3.UP), pt[0])
+		for s in 11:
+			var w := s / 10.0
+			var t := Cinematic.blend(ov, first, w)
+			assert_true(absf(t.basis.x.y) < 0.001, "stoel %d, w=%.1f: geen roll (%.4f)" % [k, w, t.basis.x.y])
+	var same := Cinematic.blend(ov, ov, 0.5)
+	assert_true(same.origin.is_equal_approx(ov.origin) and same.basis.z.is_equal_approx(ov.basis.z), "gelijke standen blijven gelijk")

@@ -773,7 +773,7 @@ func toggle_camera(auto := false) -> void:
 		_cam_tween.kill()
 	var cur := rig.transform
 	_cam_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
-	_cam_tween.tween_method(func(w: float): rig.transform = cur.interpolate_with(target, w), 0.0, 1.0, 0.7)
+	_cam_tween.tween_method(func(w: float): rig.transform = Cinematic.blend(cur, target, w), 0.0, 1.0, 0.7)
 	if overview:
 		_cam_flags(true)
 	else:
@@ -838,6 +838,9 @@ func _process(delta: float) -> void:
 	var amp := calm * breathe * (0.35 if overview else 1.0)
 	var off := Vector3(sin(_t * 0.83) * 0.004, sin(_t * 1.21 + 0.8) * 0.005 + sin(_t * 0.37) * 0.003, sin(_t * 0.61 + 2.0) * 0.004) * amp
 	var rot := Vector3(sin(_t * 0.67 + 1.0) * 0.0013 * amp + _look.y * calm, sin(_t * 0.49) * 0.0017 * amp + _look.x * calm, sin(_t * 0.41) * 0.0009 * amp)
+	# bovenaanzicht op brede schermen: iets naar beneden kijken, zodat bovenin geen rand van de lounge (witte balk) in beeld komt
+	if overview and debug_pose == null and not (cinema != null and cinema.active):
+		rot.x -= overview_wide_tilt()
 	# all-in: korte, zachte schok en een kleine zoom (uit te zetten in de instellingen)
 	if _shake > 0.001:
 		_shake *= exp(-2.4 * delta)
@@ -1882,6 +1885,14 @@ func cam_fov() -> float:
 ## langs de kijkrichting tot de 16:9-hoogte weer past, maar nooit door het plafond van de hardtop. Wat dan nog
 ## ontbreekt, komt uit een iets bredere beeldhoek (horizontaal tot OVERVIEW_MAX_HFOV). -> (terugschuif m, verticale fov)
 const OVERVIEW_MAX_HFOV := 116.0
+const OVERVIEW_WIDE_TILT := 3.2         # graden extra omlaag vanaf 21:9 (zie overview_wide_tilt)
+
+## Extra kijkhoek omlaag (rad) van de overzichtscamera: 0 bij 16:9, vol vanaf ~21:9.
+func overview_wide_tilt() -> float:
+	var vp := get_viewport()
+	var sz := Vector2(1920, 1080) if vp == null else vp.get_visible_rect().size
+	var aspect := sz.x / maxf(sz.y, 1.0)
+	return deg_to_rad(OVERVIEW_WIDE_TILT) * clampf((aspect - 16.0 / 9.0) / (21.0 / 9.0 - 16.0 / 9.0), 0.0, 1.0)
 const OVERVIEW_CEIL_GAP := 0.3          # minimaal zoveel onder het plafond (Yacht.ROOF_Y) blijven
 func overview_frame() -> Vector2:
 	var base := fov_for_aspect()

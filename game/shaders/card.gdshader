@@ -1,13 +1,13 @@
 shader_type spatial;
 render_mode diffuse_burley, cull_back;
-// Speelkaart uit de kaartatlas (13 x 5 cellen). Afgeronde hoeken via een SDF, fijne papiervezel in de normaal.
+// Speelkaart uit de kaartatlas (13 x 4 cellen). Afgeronde hoeken via een SDF, fijne papiervezel in de normaal.
 // De achterkant (cel y = 4) komt uit een eigen texture in hoge resolutie (assets/brand/card_back*.png): goudfolie op een gekleurd veld,
 // met een ivoren rand van hetzelfde papier als de voorkant.
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D back_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform bool has_back = false;
-uniform vec2 grid = vec2(13.0, 5.0);
+uniform vec2 grid = vec2(13.0, 4.0);
 uniform float corner = 0.075;      // hoekstraal in kaartbreedtes
 uniform float aspect = 1.4;        // hoogte / breedte
 uniform float tint = 0.72;
