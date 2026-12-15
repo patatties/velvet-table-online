@@ -9,6 +9,7 @@ const ChipStack = preload("res://game/chip_stack.gd")
 const MocapLayer = preload("mocap_layer.gd")
 const Temperament = preload("avatar_temperament.gd")
 const HandGuard = preload("hand_guard.gd")
+const AvatarLeave = preload("avatar_leave.gd")
 const Graphics = preload("res://game/graphics.gd")
 
 ## Tafelmaten (avatar-ruimte = stoelruimte, vloer op y=0): leren rand (buis rond de middellijn, zie table_view.gd)
@@ -466,6 +467,42 @@ func _apply_rest() -> void:
 	_remove_chip()
 	if _glass_hold:
 		_release_glass()
+
+# ------------------------------------------------------------------ van tafel weglopen (zie avatar_leave.gd)
+
+var leaving := false
+var rise := 0.0                  # 0 zit, 1 staat
+var stride := 0.0                # 0 stil, 1 loopt
+var walked := 0.0                # gelopen afstand (m), bepaalt de passen
+var leave_from := {}             # kant -> pols bij het begin
+var leave_feet := {}             # "Left"/"Right" -> enkel bij het begin
+
+func begin_leave() -> void:
+	_apply_rest()
+	finish_events()
+	if _w_tween != null and _w_tween.is_valid():
+		_w_tween.kill()
+	if mocap != null:
+		mocap.suspended = true
+		mocap.stop_fidget()
+	leave_from = _eff.duplicate()
+	leave_feet = rig.ankles()
+	rise = 0.0
+	stride = 0.0
+	walked = 0.0
+	leaving = true
+	rig.leg_solver = AvatarLeave.legs.bind(self)
+
+func end_leave() -> void:
+	leaving = false
+	rise = 0.0
+	stride = 0.0
+	gw_r = 0.0
+	gw_l = 0.0
+	rig.leg_solver = Callable()
+	if mocap != null:
+		mocap.suspended = false
+	set_stance(true)
 
 # ------------------------------------------------------------------ stemming, blik, glow
 
@@ -1397,7 +1434,10 @@ func _update(dt: float) -> void:
 		_temper_lean(_pose)
 		rig.mocap = _pose
 		rig.mocap_hips = _pose["_hips"]
-		rig.set_hips(rig.dims["hips_seated"], SEAT_HIPS_Z)
+		if not leaving:
+			rig.set_hips(rig.dims["hips_seated"], SEAT_HIPS_Z)
+	if leaving:
+		AvatarLeave.pose(self)
 	# ademhaling: b01 0 = uitgeademd .. 1 = ingeademd; br dezelfde golf van -1 tot 1
 	var b01 := _update_breath(dt)
 	var br := b01 * 2.0 - 1.0
@@ -1406,6 +1446,7 @@ func _update(dt: float) -> void:
 	_update_shift(dt)
 	# romp
 	var lean_base: float = (TABLE_LEAN.get(mocap.sex, 0.05) * (1.0 - _lean_back()) if mocap != null else SEAT_BASE_LEAN) if seated else 0.02
+	lean_base = lerpf(lean_base, 0.02, rise)
 	var sw: float = float(_tp["sway"]) * (1.0 - 0.4 * maxf(_calm, 0.0) + 0.35 * maxf(-_calm, 0.0))
 	var sway := (sin(tt * 0.37) * 0.012 + sin(tt * 0.91) * 0.005 + sin(tt * 1.73 + 0.5) * 0.002) * sw
 	var gaze_yaw_body := 0.0

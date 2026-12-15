@@ -1,0 +1,71 @@
+extends RefCounted
+## Welke uitslag is een groot moment, en hoeveel tijd krijgt die? Puur rekenwerk (geen scene), gedeeld door de tafel
+## (RewardMoment), de stemmen en de LAN-host (NetHost rekt er zijn pauze mee). Gewone handen krijgen nooit extra tijd.
+
+const Winnings = preload("winnings.gd")
+
+const MIN_BB := 40.0           # vanaf zoveel big blinds winst is het een groot moment
+const FULL_BB := 200.0         # vanaf hier duurt het niet langer meer
+const TENSE_BB := 40.0         # spanning (geluid): pot vanaf zoveel big blinds ...
+const TENSE_ALLIN_BB := 20.0   # ... of een all-in in een pot vanaf hier
+
+## Zo lang (s, spelsnelheid 1) blijft de fichesshot na de uitbetaling staan en daarna het gezicht van de verliezer: [klein, vol].
+const OWN_CHIPS := [0.5, 1.3]
+const OWN_LOSER := [2.3, 3.1]
+const BOT_CHIPS := [0.1, 0.4]
+const BOT_LOSER := [1.5, 2.0]
+const LEAVE := 3.2             # iemand staat op en verlaat de tafel
+const RETURN := 0.9            # camera terug
+
+## {"winner", "loser" (-1 = niemand), "won", "bb", "big", "size" 0..1, "busts": [stoelen]}.
+## `invested`: wat elke stoel deze hand inzette; `stacks`: de stacks na de uitslag.
+static func read(result: Dictionary, invested: Array, stacks: Array, big_blind: int) -> Dictionary:
+	var won := Winnings.won(result)
+	var out := {"winner": -1, "loser": -1, "won": 0, "bb": 0.0, "big": false, "size": 0.0, "busts": []}
+	for i in won.size():
+		if won[i] > out["won"]:
+			out["won"] = won[i]
+			out["winner"] = i
+	out["bb"] = float(out["won"]) / maxi(big_blind, 1)
+	out["big"] = out["winner"] >= 0 and out["bb"] >= MIN_BB
+	out["size"] = clampf((out["bb"] - MIN_BB) / (FULL_BB - MIN_BB), 0.0, 1.0)
+	var most := 0
+	for i in mini(invested.size(), stacks.size()):
+		var put: int = int(invested[i])
+		if put <= 0 or (i < won.size() and won[i] > 0):
+			continue
+		if int(stacks[i]) == 0:
+			out["busts"].append(i)
+		# wie eruit ligt gaat voor; anders wie het meeste kwijt is
+		var weight: int = put + (1 << 40 if int(stacks[i]) == 0 else 0)
+		if weight > most:
+			most = weight
+			out["loser"] = i
+	return out
+
+static func is_moment(m: Dictionary) -> bool:
+	return m["big"] or not m["busts"].is_empty()
+
+static func _mix(r: Array, size: float) -> float:
+	return lerpf(r[0], r[1], size)
+
+## Tijd op de fiches na de uitbetaling / op de verliezer.
+static func chips_secs(own: bool, size: float) -> float:
+	return _mix(OWN_CHIPS if own else BOT_CHIPS, size)
+
+static func loser_secs(own: bool, size: float) -> float:
+	return _mix(OWN_LOSER if own else BOT_LOSER, size)
+
+## Schatting van het hele moment vanaf de uitslag (s): de LAN-host wacht zo lang, want hij ziet de clients niet.
+## `own`: wint er een mens?
+static func estimate(m: Dictionary, own: bool) -> float:
+	if not is_moment(m):
+		return 0.0
+	var t := 3.0 + RETURN           # uitbetalen en terug
+	if m["big"]:
+		t += chips_secs(own, m["size"])
+		if m["loser"] >= 0:
+			t += loser_secs(own, m["size"])
+	if not m["busts"].is_empty():
+		t += LEAVE
+	return t
