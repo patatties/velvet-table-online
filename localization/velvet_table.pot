@@ -936,7 +936,7 @@ msgstr ""
 msgid "Pot"
 msgstr ""
 
-#: game/game.gd:47
+#: game/game.gd:48
 msgid "Press E for moods and emotes."
 msgstr ""
 
