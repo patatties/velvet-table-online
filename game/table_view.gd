@@ -97,7 +97,8 @@ var hand_texts := {}            # stoel -> Nederlandse handnaam bij de showdown
 var lift_human_cards := true    # eigen kaarten in 3D optillen naar de camera; uit als de HUD ze groot toont (hud.gd)
 
 func spd() -> float:
-	return (ctrl.speed if ctrl != null else 1.0) / Settings.anim_factor()
+	# ff_mult: na een eigen fold speelt de rest van de hand versneld af ("After I fold")
+	return (ctrl.speed * ctrl.ff_mult if ctrl != null else 1.0) / Settings.anim_factor()
 
 func _tween() -> Tween:
 	var t := create_tween()
