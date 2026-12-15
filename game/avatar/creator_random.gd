@@ -20,7 +20,7 @@ const SECTIONS := [
 ## Huidtint (plek in SKIN_TONES) die het dichtst bij de eigen huid van elk basishoofd ligt.
 const NATURAL_TONE := [3, 2, 8, 3, 8, 3]
 const FEM_HAIR := [4, 5, 8, 9, 10, 10, 11, 12, 12, 13, 14, 14]
-const MASC_HAIR := [1, 2, 2, 3, 3, 4, 5]
+const MASC_HAIR := [1, 2, 2, 2, 3, 3, 3, 4, 4, 5]
 ## Gewichten over HAIR_COLORS voor een lichte, middelste en donkere huid.
 const HAIR_FOR := [[10, 20, 22, 10, 6, 5, 13, 11, 3, 0, 0], [40, 33, 15, 7, 3, 0, 2, 0, 0, 0, 0], [62, 28, 7, 0, 3, 0, 0, 0, 0, 0, 0]]
 ## Lichtere kleur voor highlights, per haarkleur.
@@ -130,7 +130,7 @@ static func _hair(rng: RandomNumberGenerator, f: Dictionary) -> void:
 	f["hair_color"] = 9 + rng.randi() % 2 if grey else _weighted(rng, HAIR_FOR[0 if d < 4.0 else (1 if d < 6.5 else 2)])
 	var l: Array = (FEM_HAIR if fem else MASC_HAIR).duplicate()
 	if d >= 6.0:                                # kroeshaar vooral bij een donkere huid
-		l = [6, 6, 6, 4, 8, 9, 12, 13, 14] if fem else [0, 1, 1, 6, 6, 7, 7, 7, 2]
+		l = [6, 6, 6, 4, 8, 9, 12, 13, 14] if fem else [0, 1, 6, 6, 6, 7, 7, 7, 7, 2, 2, 3]
 	elif not fem:
 		l += [7] if d >= 4.0 else [0]
 	f["hair"] = l[rng.randi() % l.size()]
