@@ -313,8 +313,6 @@ func test_laurels_van_een_hand_in_een_keer_op_schijf() -> void:
 	_begin()
 	var p = Profile.new(_files[0])
 	p.save()
-	var seen := []
-	p.changed.connect(func(): seen.append(FileAccess.get_file_as_string(_files[0]).contains("balance=%d" % p.balance())))
 	for k in 30:
 		p.together(func():
 			p.earn(3, "hand")

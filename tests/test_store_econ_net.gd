@@ -84,6 +84,7 @@ func test_lan_een_keer_ook_na_opnieuw_verbinden() -> void:
 	c.free()
 	client.free()
 	OS.set_environment("VT_PROFILE_FILE", was)
+	load("res://game/store/disk_work.gd").settle()
 	for e in ["", ".bak", ".tmp"]:
 		if FileAccess.file_exists(path + e):
 			DirAccess.remove_absolute(path + e)

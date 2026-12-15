@@ -8,6 +8,7 @@ const Evaluator = preload("res://core/hand_evaluator.gd")
 const Winnings = preload("res://core/winnings.gd")
 const TableMirror = preload("res://net/table_mirror.gd")
 const Profile = preload("res://game/store/profile.gd")
+const DiskWork = preload("res://game/store/disk_work.gd")
 const Session = preload("res://game/session.gd")
 const Rewards = preload("res://game/store/rewards.gd")
 const Goals = preload("res://game/store/goals.gd")
@@ -38,6 +39,7 @@ func _end() -> void:
 	OS.set_environment("VT_PROFILE_FILE", _env)
 
 func _wipe() -> void:
+	DiskWork.settle()          # de laatste hand kan nog geschreven worden
 	for e in ["", ".bak", ".tmp", ".broken", ".bak.broken"]:
 		if FileAccess.file_exists(_file + e):
 			DirAccess.remove_absolute(_file + e)
