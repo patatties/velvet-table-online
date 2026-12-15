@@ -80,7 +80,7 @@ msgstr ""
 msgid "%s checks"
 msgstr ""
 
-#: net/net_host.gd:253
+#: net/net_host.gd:256
 msgid "%s did not come back and leaves the table after this hand."
 msgstr ""
 
@@ -96,11 +96,11 @@ msgstr ""
 msgid "%s is all-in (%d)"
 msgstr ""
 
-#: net/net_host.gd:388
+#: net/net_host.gd:391
 msgid "%s is back at the table."
 msgstr ""
 
-#: net/net_host.gd:388
+#: net/net_host.gd:391
 msgid "%s joins the table."
 msgstr ""
 
@@ -108,15 +108,15 @@ msgstr ""
 msgid "%s kicker"
 msgstr ""
 
-#: net/net_host.gd:625
+#: net/net_host.gd:628
 msgid "%s left the table."
 msgstr ""
 
-#: net/net_host.gd:279
+#: net/net_host.gd:282
 msgid "%s left the waiting room."
 msgstr ""
 
-#: net/net_host.gd:285
+#: net/net_host.gd:288
 msgid "%s lost connection (%d s to return)."
 msgstr ""
 
@@ -184,7 +184,7 @@ msgstr ""
 msgid "+ %d bot(s) added at the start"
 msgstr ""
 
-#: game/net_table_controller.gd:245, game/table_controller.gd:210
+#: game/net_table_controller.gd:245, game/table_controller.gd:212
 msgid "--- Hand %d, button: %s ---"
 msgstr ""
 
@@ -300,7 +300,7 @@ msgstr ""
 msgid "Blue hour"
 msgstr ""
 
-#: game/table_controller.gd:339
+#: game/table_controller.gd:341
 msgid "Board"
 msgstr ""
 
@@ -504,7 +504,7 @@ msgstr ""
 msgid "Could not connect to the host"
 msgstr ""
 
-#: net/net_host.gd:99
+#: net/net_host.gd:100
 msgid "Could not open the table"
 msgstr ""
 
@@ -528,7 +528,7 @@ msgstr ""
 msgid "Diamonds"
 msgstr ""
 
-#: net/net_host.gd:335
+#: net/net_host.gd:338
 msgid "Different version: the host uses protocol %d, you use %d. Please update Velvet Table."
 msgstr ""
 
@@ -628,7 +628,7 @@ msgstr ""
 msgid "Fives"
 msgstr ""
 
-#: game/net_table_controller.gd:288, game/table_controller.gd:336
+#: game/net_table_controller.gd:288, game/table_controller.gd:338
 msgid "Flop"
 msgstr ""
 
@@ -772,7 +772,7 @@ msgstr ""
 msgid "Irritated"
 msgstr ""
 
-#: net/net_host.gd:435
+#: net/net_host.gd:438
 msgid "It is not your turn."
 msgstr ""
 
@@ -1088,7 +1088,7 @@ msgstr ""
 msgid "Restart to update"
 msgstr ""
 
-#: game/net_table_controller.gd:288, game/table_controller.gd:338
+#: game/net_table_controller.gd:288, game/table_controller.gd:340
 msgid "River"
 msgstr ""
 
@@ -1240,11 +1240,11 @@ msgstr ""
 msgid "Tens"
 msgstr ""
 
-#: game/net_table_controller.gd:468, game/table_controller.gd:485
+#: game/net_table_controller.gd:468, game/table_controller.gd:487
 msgid "That action is not available right now"
 msgstr ""
 
-#: net/net_host.gd:439
+#: net/net_host.gd:442
 msgid "That action is not available right now."
 msgstr ""
 
@@ -1260,7 +1260,7 @@ msgstr ""
 msgid "The game is starting."
 msgstr ""
 
-#: net/net_host.gd:118
+#: net/net_host.gd:119
 msgid "The host closed the table."
 msgstr ""
 
@@ -1292,7 +1292,7 @@ msgstr ""
 msgid "The table has stopped."
 msgstr ""
 
-#: net/net_host.gd:359
+#: net/net_host.gd:362
 msgid "The table is full."
 msgstr ""
 
@@ -1308,11 +1308,11 @@ msgstr ""
 msgid "The update's checksums are missing. Nothing was installed."
 msgstr ""
 
-#: net/net_host.gd:332
+#: net/net_host.gd:335
 msgid "This is not a Velvet Table table."
 msgstr ""
 
-#: net/net_host.gd:338
+#: net/net_host.gd:341
 msgid "This table has ended."
 msgstr ""
 
@@ -1336,19 +1336,19 @@ msgstr ""
 msgid "Thumbs up"
 msgstr ""
 
-#: net/net_host.gd:481
+#: net/net_host.gd:484
 msgid "Time is up for %s: automatic check."
 msgstr ""
 
-#: net/net_host.gd:481
+#: net/net_host.gd:484
 msgid "Time is up for %s: automatic fold."
 msgstr ""
 
-#: game/table_controller.gd:474
+#: game/table_controller.gd:476
 msgid "Time is up: automatic check"
 msgstr ""
 
-#: game/table_controller.gd:474
+#: game/table_controller.gd:476
 msgid "Time is up: automatic fold"
 msgstr ""
 
@@ -1356,7 +1356,7 @@ msgstr ""
 msgid "Time of day"
 msgstr ""
 
-#: game/net_table_controller.gd:288, game/table_controller.gd:337
+#: game/net_table_controller.gd:288, game/table_controller.gd:339
 msgid "Turn"
 msgstr ""
 
@@ -1464,7 +1464,7 @@ msgstr ""
 msgid "YOU FOLDED"
 msgstr ""
 
-#: game/table_controller.gd:100
+#: game/table_controller.gd:101
 msgid "You"
 msgstr ""
 
