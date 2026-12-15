@@ -25,5 +25,14 @@ func test_allin_drie_spelers_versneld() -> void:
 func test_zijpot_houdt_handen_dicht() -> void:
 	_check(_run("res://tests/drivers/allin_flow.gd", ["--case", "zijpot"]), "ALLIN OK")
 
+func test_sluitende_allin_eerst_het_gezicht() -> void:
+	_check(_run("res://tests/drivers/allin_flow.gd", ["--case", "slot"]), "ALLIN OK")
+
+func test_sluitende_allin_versneld() -> void:
+	_check(_run("res://tests/drivers/allin_flow.gd", ["--case", "slot", "--ff"]), "ALLIN OK")
+
+func test_allin_zonder_camerashots() -> void:
+	_check(_run("res://tests/drivers/allin_flow.gd", ["--case", "slot", "--geen-shots"]), "ALLIN OK")
+
 func test_eigen_inzet_naast_het_bord() -> void:
 	_check(_run("res://tests/drivers/own_bet_spot.gd"), "PLEK OK")

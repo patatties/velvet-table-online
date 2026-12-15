@@ -3,7 +3,8 @@ extends SceneTree
 ## volgen en kijkt elk frame naar wat er echt op tafel ligt:
 ##  - duel: eigen all-in op de flop, gecalld; drie: preflop all-in met drie spelers; zijpot: een korte all-in, de
 ##    andere twee kunnen nog inzetten (handen blijven dicht tot de river).
-## Opties na --: --case duel|drie|zijpot  --ff (versneld: --speed 14). Exitcode 0 = goed, 2 = fout, 3 = time-out.
+##  - slot: de tegenstander sluit de ronde met een kleinere all-in: eerst zijn gezicht in beeld, dan pas de handen.
+## Opties na --: --case duel|drie|zijpot|slot  --geen-shots  --ff (versneld: --speed 14). Exitcode 0 = goed, 2 = fout, 3 = time-out.
 
 const Session = preload("res://game/session.gd")
 const GameLog = preload("res://game/game_log.gd")
@@ -33,6 +34,8 @@ var _opened_ms := 0
 var _cards_ms: Array = []
 var _open := 0
 var _order: Array = []
+var _shots := 0
+var _shot_open := false
 
 func _initialize() -> void:
 	var a := OS.get_cmdline_user_args()
@@ -42,7 +45,8 @@ func _initialize() -> void:
 	Session.test_mode = true
 	Session.mute = true
 	Session.no_update = true
-	Session.num_bots = {"duel": 1, "drie": 2, "zijpot": 3}[_case]
+	Session.cinematic_off = a.find("--geen-shots") >= 0
+	Session.num_bots = {"duel": 1, "drie": 2, "zijpot": 3, "slot": 1}[_case]
 	Session.start_stack = 1000
 	Session.rng_seed = 21
 	Engine.max_fps = 60
@@ -56,7 +60,7 @@ func _initialize() -> void:
 	_ctrl.max_hands = 1
 	if a.find("--ff") >= 0:
 		_ctrl.speed = 3.5
-	if _case == "zijpot":
+	if _case in ["zijpot", "slot"]:
 		_ctrl.table.seats[1].stack = 120
 		_ctrl.expected_total = _ctrl.table.total_chips()
 	for s in _ctrl.bots:
@@ -72,7 +76,16 @@ func _initialize() -> void:
 		if s == 0 and e["t"] == "allin":
 			_allin_ms = Time.get_ticks_msec())
 	_ctrl.bets_swept.connect(_on_swept)
-	_ctrl.showdown.connect(func(h): _order.append("handen%d" % h.size()))
+	_view.cinema.state_changed.connect(func(on: bool):
+		if on and _view.cinema._kind == "allin":
+			_shots += 1
+			_shot_open = true
+		elif not on:
+			_shot_open = false)
+	_ctrl.showdown.connect(func(h):
+		if _shot_open:
+			_fail("handen open terwijl het all-in-shot nog loopt")
+		_order.append("handen%d" % h.size()))
 	_ctrl.board_dealt.connect(func(p, _c): _order.append("straat%d" % p))
 	_ctrl.hand_finished.connect(func(_r):
 		_order.append("uitslag")
@@ -87,10 +100,12 @@ func _easy(h, i: int) -> Dictionary:
 func _bot(h, i: int) -> Dictionary:
 	if _case == "zijpot" and i == 1 and h.board.is_empty():
 		return {"action": "allin"}
+	if _case == "slot" and h.board.size() >= 3 and _ctrl.disp_bet[0] > 0:
+		return {"action": "allin"}
 	return _easy(h, i)
 
 func _me(h) -> Dictionary:
-	if _case == "duel" and h.board.size() >= 3 or _case == "drie":
+	if _case in ["duel", "slot"] and h.board.size() >= 3 or _case == "drie":
 		return {"action": "allin"}
 	return _easy(h, 0)
 
@@ -189,13 +204,16 @@ func _on_swept() -> void:
 			_fail("inzet van stoel %d lag maar %d ms voor het vegen" % [i, now - int(_since.get(i, now))])
 
 func _finish() -> void:
+	if _case == "slot" and _view.cinema.enabled() and _shots != 1:
+		_fail("%d all-in-shots, verwacht 1" % _shots)
 	var want: Array = {"duel": ["straat2", "handen2", "straat3", "straat4", "uitslag"],
+		"slot": ["straat2", "handen2", "straat3", "straat4", "uitslag"],
 		"drie": ["handen3", "straat2", "straat3", "straat4", "uitslag"],
 		"zijpot": ["straat2", "straat3", "straat4", "handen4", "uitslag"]}[_case]
 	if _order != want:
 		_fail("volgorde %s, verwacht %s" % [str(_order), str(want)])
 	if _case != "zijpot":
-		if _n["kans"] < (3 if _case == "duel" else 4):
+		if _n["kans"] < (4 if _case == "drie" else 3):
 			_fail("winstkans %d keer bijgewerkt" % _n["kans"])
 		if not _view.runout.shares.is_empty():
 			_fail("winstkans blijft staan na de uitslag")
@@ -212,5 +230,5 @@ func _finish() -> void:
 					_fail("te weinig adem tussen twee straten: %d ms" % (_cards_ms[k] - _cards_ms[k - 1]))
 	if _view.spd() < 1.6 and _n["geveegd"] == 0:
 		_fail("geen geveegde inzet gezien")
-	print("ALLIN %s %s volgorde=%s gezien=%s bedrag=%s blikken=%d fouten=%d %s" % ["OK" if _errors.is_empty() else "FOUT", _case, str(_order), str(_n), _banner, _eyes.size(), _errors.size(), "\n  ".join(_errors)])
+	print("ALLIN %s %s volgorde=%s gezien=%s bedrag=%s blikken=%d shots=%d fouten=%d %s" % ["OK" if _errors.is_empty() else "FOUT", _case, str(_order), str(_n), _banner, _eyes.size(), _shots, _errors.size(), "\n  ".join(_errors)])
 	quit(0 if _errors.is_empty() else 2)
