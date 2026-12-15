@@ -144,7 +144,7 @@ msgstr ""
 msgid "%s wins %d%s"
 msgstr ""
 
-#: scenes/lan_menu.gd:211, scenes/main.gd:412
+#: scenes/lan_menu.gd:211, scenes/main.gd:414
 msgid "%s's Table"
 msgstr ""
 
@@ -176,11 +176,11 @@ msgstr ""
 msgid "--- Hand %d, button: %s ---"
 msgstr ""
 
-#: scenes/main.gd:330
+#: scenes/main.gd:332
 msgid "16:9 (centred)"
 msgstr ""
 
-#: scenes/main.gd:330
+#: scenes/main.gd:332
 msgid "21:9"
 msgstr ""
 
@@ -196,11 +196,11 @@ msgstr ""
 msgid "Aces"
 msgstr ""
 
-#: game/settings.gd:158
+#: game/settings.gd:165
 msgid "Actions and table talk"
 msgstr ""
 
-#: game/settings.gd:158
+#: game/settings.gd:165
 msgid "Actions only"
 msgstr ""
 
@@ -208,7 +208,7 @@ msgstr ""
 msgid "Adaptive"
 msgstr ""
 
-#: scenes/main.gd:326
+#: scenes/main.gd:328
 msgid "After I fold"
 msgstr ""
 
@@ -230,6 +230,10 @@ msgstr ""
 
 #: scenes/lan_menu.gd:388
 msgid "At least 2 players (or bots) are needed."
+msgstr ""
+
+#: game/settings.gd:192
+msgid "Auto (lower at high resolutions)"
 msgstr ""
 
 #: scenes/voice_panel.gd:65
@@ -280,7 +284,7 @@ msgstr ""
 msgid "Blinds %d/%d, starting stack %d"
 msgstr ""
 
-#: game/settings.gd:186
+#: game/settings.gd:201
 msgid "Blue hour"
 msgstr ""
 
@@ -316,11 +320,11 @@ msgstr ""
 msgid "Call any (%s+)"
 msgstr ""
 
-#: scenes/main.gd:323
+#: scenes/main.gd:325
 msgid "Camera breathing (subtle)"
 msgstr ""
 
-#: scenes/main.gd:328
+#: scenes/main.gd:330
 msgid "Camera reacts to all-in"
 msgstr ""
 
@@ -340,7 +344,7 @@ msgstr ""
 msgid "Cannot listen for LAN tables on port %d (error %d)"
 msgstr ""
 
-#: game/settings.gd:151
+#: game/settings.gd:158
 msgid "Cards and your turn"
 msgstr ""
 
@@ -376,7 +380,7 @@ msgstr ""
 msgid "Check for updates"
 msgstr ""
 
-#: scenes/main.gd:331
+#: scenes/main.gd:333
 msgid "Check for updates on startup"
 msgstr ""
 
@@ -416,7 +420,7 @@ msgstr ""
 msgid "Choose your bet (the mouse wheel works too)"
 msgstr ""
 
-#: scenes/main.gd:322
+#: scenes/main.gd:324
 msgid "Cinematic camera shots"
 msgstr ""
 
@@ -512,7 +516,7 @@ msgstr ""
 msgid "Downloading v%s… %d%%"
 msgstr ""
 
-#: game/settings.gd:186
+#: game/settings.gd:201
 msgid "Early evening"
 msgstr ""
 
@@ -540,7 +544,7 @@ msgstr ""
 msgid "Everyone folded"
 msgstr ""
 
-#: game/settings.gd:151
+#: game/settings.gd:158
 msgid "Everything (cards, actions, winner)"
 msgstr ""
 
@@ -548,19 +552,27 @@ msgstr ""
 msgid "FLOP"
 msgstr ""
 
+#: game/settings.gd:197
+msgid "FSR 1.0 (sharp, fastest)"
+msgstr ""
+
+#: game/settings.gd:197
+msgid "FSR 2.2 (temporal)"
+msgstr ""
+
 #: scenes/main.gd:24
 msgid "Fast"
 msgstr ""
 
-#: scenes/main.gd:327
+#: scenes/main.gd:329
 msgid "Fast animations"
 msgstr ""
 
-#: game/hud.gd:555, game/settings.gd:155
+#: game/hud.gd:555, game/settings.gd:162
 msgid "Fast-forward"
 msgstr ""
 
-#: game/settings.gd:184
+#: game/settings.gd:199
 msgid "Faster (about 10 min)"
 msgstr ""
 
@@ -632,7 +644,7 @@ msgstr ""
 msgid "Frame rate limit"
 msgstr ""
 
-#: game/settings.gd:184
+#: game/settings.gd:199
 msgid "Frozen"
 msgstr ""
 
@@ -640,7 +652,7 @@ msgstr ""
 msgid "Full House, %s full of %s"
 msgstr ""
 
-#: scenes/main.gd:330
+#: scenes/main.gd:332
 msgid "Full screen"
 msgstr ""
 
@@ -652,11 +664,11 @@ msgstr ""
 msgid "G: close menu"
 msgstr ""
 
-#: scenes/main.gd:324
+#: scenes/main.gd:326
 msgid "Game"
 msgstr ""
 
-#: scenes/main.gd:247, scenes/main.gd:325
+#: scenes/main.gd:247, scenes/main.gd:327
 msgid "Game speed"
 msgstr ""
 
@@ -664,7 +676,7 @@ msgstr ""
 msgid "Glasses"
 msgstr ""
 
-#: game/settings.gd:186
+#: game/settings.gd:201
 msgid "Golden hour"
 msgstr ""
 
@@ -676,7 +688,7 @@ msgstr ""
 msgid "Gutshot Straight Draw"
 msgstr ""
 
-#: scenes/main.gd:330
+#: scenes/main.gd:332
 msgid "HUD width"
 msgstr ""
 
@@ -696,7 +708,7 @@ msgstr ""
 msgid "Hearts"
 msgstr ""
 
-#: game/settings.gd:182
+#: game/settings.gd:189
 msgid "High"
 msgstr ""
 
@@ -764,7 +776,7 @@ msgstr ""
 msgid "Listen"
 msgstr ""
 
-#: game/settings.gd:182
+#: game/settings.gd:189
 msgid "Low"
 msgstr ""
 
@@ -788,7 +800,7 @@ msgstr ""
 msgid "Max"
 msgstr ""
 
-#: game/settings.gd:182
+#: game/settings.gd:189
 msgid "Medium"
 msgstr ""
 
@@ -860,7 +872,7 @@ msgstr ""
 msgid "Number of seats"
 msgstr ""
 
-#: game/settings.gd:151, game/settings.gd:158, scenes/main.gd:303
+#: game/settings.gd:158, game/settings.gd:165, scenes/main.gd:303
 msgid "Off"
 msgstr ""
 
@@ -884,7 +896,7 @@ msgstr ""
 msgid "Others connect with: %s:%d  (or via 'Find Tables')"
 msgstr ""
 
-#: scenes/main.gd:329
+#: scenes/main.gd:331
 msgid "Own cards in the HUD"
 msgstr ""
 
@@ -932,7 +944,7 @@ msgstr ""
 msgid "Play-money poker. No real money."
 msgstr ""
 
-#: scenes/lan_menu.gd:128, scenes/main.gd:409
+#: scenes/lan_menu.gd:128, scenes/main.gd:411
 msgid "Player"
 msgstr ""
 
@@ -1008,6 +1020,10 @@ msgstr ""
 msgid "Relaxed"
 msgstr ""
 
+#: scenes/main.gd:319
+msgid "Render scale"
+msgstr ""
+
 #: scenes/main.gd:302
 msgid "Resolution (windowed)"
 msgstr ""
@@ -1036,7 +1052,7 @@ msgstr ""
 msgid "Save"
 msgstr ""
 
-#: scenes/main.gd:338
+#: scenes/main.gd:340
 msgid "Save and Back"
 msgstr ""
 
@@ -1076,7 +1092,7 @@ msgstr ""
 msgid "Sevens"
 msgstr ""
 
-#: scenes/main.gd:321
+#: scenes/main.gd:323
 msgid "Ship sway"
 msgstr ""
 
@@ -1084,7 +1100,7 @@ msgstr ""
 msgid "Show or hide the table log (L)"
 msgstr ""
 
-#: game/table_view.gd:833
+#: game/table_view.gd:854
 msgid "Sitting out"
 msgstr ""
 
@@ -1096,7 +1112,7 @@ msgstr ""
 msgid "Sixes"
 msgstr ""
 
-#: game/hud.gd:538, game/settings.gd:155
+#: game/hud.gd:538, game/settings.gd:162
 msgid "Skip to next hand"
 msgstr ""
 
@@ -1104,7 +1120,7 @@ msgstr ""
 msgid "Skipping"
 msgstr ""
 
-#: game/settings.gd:184
+#: game/settings.gd:199
 msgid "Slow (about 45 min)"
 msgstr ""
 
@@ -1124,7 +1140,7 @@ msgstr ""
 msgid "Start"
 msgstr ""
 
-#: scenes/main.gd:320
+#: scenes/main.gd:322
 msgid "Start time"
 msgstr ""
 
@@ -1144,7 +1160,7 @@ msgstr ""
 msgid "Straight, %s high"
 msgstr ""
 
-#: game/settings.gd:186
+#: game/settings.gd:201
 msgid "Sunset"
 msgstr ""
 
@@ -1280,7 +1296,7 @@ msgstr ""
 msgid "Time is up: automatic fold"
 msgstr ""
 
-#: scenes/main.gd:319
+#: scenes/main.gd:321
 msgid "Time of day"
 msgstr ""
 
@@ -1288,7 +1304,7 @@ msgstr ""
 msgid "Turn"
 msgstr ""
 
-#: scenes/main.gd:332
+#: scenes/main.gd:334
 msgid "Turning off ship sway and camera breathing helps against motion sickness."
 msgstr ""
 
@@ -1308,7 +1324,7 @@ msgstr ""
 msgid "Twos"
 msgstr ""
 
-#: game/settings.gd:182
+#: game/settings.gd:189
 msgid "Ultra"
 msgstr ""
 
@@ -1334,6 +1350,10 @@ msgstr ""
 
 #: scenes/updates_panel.gd:110
 msgid "Updates are installed automatically on Windows."
+msgstr ""
+
+#: scenes/main.gd:320
+msgid "Upscaling"
 msgstr ""
 
 #: scenes/updates_panel.gd:39
@@ -1372,7 +1392,7 @@ msgstr ""
 msgid "Waiting for the host to start the game..."
 msgstr ""
 
-#: game/settings.gd:155, game/avatar/avatar_appearance.gd:24
+#: game/settings.gd:162, game/avatar/avatar_appearance.gd:24
 msgid "Watch"
 msgstr ""
 
@@ -1492,7 +1512,7 @@ msgstr ""
 msgid "v%s installed. Restart to update."
 msgstr ""
 
-#: game/table_view.gd:1410
+#: game/table_view.gd:1431
 msgid "wins %s"
 msgstr ""
 

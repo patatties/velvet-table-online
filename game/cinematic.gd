@@ -161,6 +161,19 @@ func _apply_dof() -> void:
 	else:
 		view.camera.attributes = null
 
+## Opwarmen (TableView._warm_up): een paar frames scherptediepte aan onder de fade-in, zodat de eerste shot niet hapert.
+func warm_up(on: bool) -> void:
+	if active:
+		return
+	if on and Graphics.dof_allowed and DisplayServer.get_name() != "headless":
+		_attr.dof_blur_far_enabled = true
+		_attr.dof_blur_near_enabled = true
+		_attr.dof_blur_far_distance = 3.0
+		_attr.dof_blur_near_distance = 0.3
+		view.camera.attributes = _attr
+	else:
+		view.camera.attributes = null
+
 func _process(_dt: float) -> void:
 	if not active or view.camera.attributes == null:
 		return

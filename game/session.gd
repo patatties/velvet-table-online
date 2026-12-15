@@ -2,7 +2,7 @@ extends RefCounted
 ## Gegevens die van het hoofdmenu (of de opdrachtregel) naar de tafelscene gaan.
 ## Opdrachtregel (na `--`): --test --windowed --mute --no-input-capture --no-update --foreground --autoplay N
 ##   --bots K --stack S --seed N --fast --screenshot pad --maxtime SEC
-##   --quality 0..3 --time 0..1 --freeze-time --no-sway --no-cinematic --view seat|overview|cine --res BxH --fps-report
+##   --quality 0..3 --render-scale 0..1 (0 = Auto) --upscaler fsr|fsr2 --time 0..1 --freeze-time --no-sway --no-cinematic --view seat|overview|cine --res BxH --fps-report
 ##   LAN: --host [--port P --bind IP --min-players K --table-name T] | --join ip:poort; --name spelersnaam
 
 static var num_bots := 3
@@ -22,6 +22,8 @@ static var rng_seed := -1
 static var screenshot_path := ""
 static var max_time := 0.0
 static var quality := -1          # -1 = uit instellingen
+static var render_scale := -1.0   # --render-scale 0.5..1 (0 = Auto); -1 = uit instellingen
+static var upscaler := -1         # --upscaler fsr|fsr2; -1 = uit instellingen
 static var time_override := -1.0  # 0..1; -1 = uit instellingen
 static var freeze_time := false
 static var no_sway := false
@@ -88,6 +90,8 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--screenshot": screenshot_path = args[i + 1] if i + 1 < args.size() else ""; i += 1
 			"--maxtime": max_time = float(_int_arg(args, i)); i += 1
 			"--quality": quality = clampi(_int_arg(args, i), 0, 3); i += 1
+			"--render-scale": render_scale = clampf(float(args[i + 1]) if i + 1 < args.size() else 0.0, 0.0, 1.0); i += 1
+			"--upscaler": upscaler = 1 if (args[i + 1] if i + 1 < args.size() else "") == "fsr2" else 0; i += 1
 			"--time": time_override = clampf(float(args[i + 1]) if i + 1 < args.size() else 0.0, 0.0, 1.0); i += 1
 			"--freeze-time": freeze_time = true
 			"--no-sway": no_sway = true

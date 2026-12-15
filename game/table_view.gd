@@ -184,6 +184,27 @@ func setup(controller) -> void:
 	ctrl.emote_played.connect(func(s, e): director.on_emote(s, e))
 	for i in seats.size():
 		_refresh_seat(i)
+	_warm_up.call_deferred()
+
+## Pipelines vooraf compileren tijdens de fade-in: wat anders pas midden in het spel voor het eerst getekend wordt
+## (het eigen personage in het bovenaanzicht en de filmische shots, scherptediepte) kost dan geen hapering.
+func _warm_up() -> void:
+	if DisplayServer.get_name() == "headless" or not is_inside_tree() or seats.is_empty():
+		return
+	var root0: Node3D = seats[0]["root"]
+	var av0: Node3D = seats[0]["avatar"]
+	var was := [root0.visible, av0.visible if av0 != null else false]
+	root0.visible = true
+	if av0 != null:
+		av0.visible = true
+	cinema.warm_up(true)
+	for i in 3:
+		await get_tree().process_frame
+	cinema.warm_up(false)
+	if is_instance_valid(root0) and not overview and not cinema.active:
+		root0.visible = was[0]
+		if av0 != null and is_instance_valid(av0):
+			av0.visible = was[1]
 
 ## Decor voor het hoofdmenu: jacht, tafel, lege stoelen, een paar fiches en kaarten. Geen spel, geen personages.
 func build_backdrop(quality: int) -> void:
