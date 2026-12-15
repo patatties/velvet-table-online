@@ -72,6 +72,7 @@ var rng_seed := -1
 var appearances: Array = []       # per stoel: AvatarAppearance (mens = eigen personage, bots = preset met dezelfde naam)
 var _last_social := -99.0
 var hold := false              # presentatie (screenshot) kan de flow even vasthouden
+var menu_pause := false        # spelmenu open: bots wachten (hold) en de beurtklok van de mens staat stil
 
 var hands_played := 0
 var expected_total := 0
@@ -466,16 +467,25 @@ func _human_turn(i: int) -> Dictionary:
 	_turn_token += 1
 	var token := _turn_token
 	turn_started.emit(i, true, turn_time)
-	var timer := get_tree().create_timer(turn_time)
-	timer.timeout.connect(func():
-		if _awaiting_human and token == _turn_token:
-			var can_check: bool = hand.legal_actions(i)["can_check"]
-			GameLog.info("tijd om voor %s: automatisch %s (fase %d)" % [seat_name(i), "check" if can_check else "fold", hand.phase])
-			log_line.emit(tr("Time is up: automatic check") if can_check else tr("Time is up: automatic fold"))
-			human_decided.emit({"action": "check" if can_check else "fold"}))
+	_turn_clock(i, token, turn_time)
 	var choice: Dictionary = await human_decided
 	_awaiting_human = false
 	return choice
+
+## Beurtklok van de mens. Staat het spelmenu open (menu_pause), dan loopt de tijd niet door.
+func _turn_clock(i: int, token: int, secs: float) -> void:
+	var left := secs
+	while left > 0.0:
+		await get_tree().create_timer(0.1).timeout
+		if not _awaiting_human or token != _turn_token:
+			return
+		if not menu_pause:
+			left -= 0.1
+	if _awaiting_human and token == _turn_token:
+		var can_check: bool = hand.legal_actions(i)["can_check"]
+		GameLog.info("tijd om voor %s: automatisch %s (fase %d)" % [seat_name(i), "check" if can_check else "fold", hand.phase])
+		log_line.emit(tr("Time is up: automatic check") if can_check else tr("Time is up: automatic fold"))
+		human_decided.emit({"action": "check" if can_check else "fold"})
 
 ## Door de UI aangeroepen. Ongeldige keuzes geven invalid_action en de beurt blijft staan.
 func submit_human(choice: Dictionary) -> void:

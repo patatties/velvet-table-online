@@ -71,6 +71,7 @@ func _on_turn(seat: int, is_human: bool, _secs: float) -> void:
 	await process_frame
 	if not _hud.action_panel.visible:
 		_errors.append("actiepaneel niet zichtbaar bij de eigen beurt")
+	_hud.guard.until_ms = 0      # een speler die even gewacht heeft (de HUD negeert klikken kort na een paneelwissel)
 	var lg: Dictionary = _ctrl.hand.legal_actions(seat)
 	match _ctrl.hands_played:
 		2:
@@ -89,6 +90,7 @@ func _on_turn(seat: int, is_human: bool, _secs: float) -> void:
 
 func _fold(_why: String) -> void:
 	_fold_at = Time.get_ticks_msec()
+	_hud.guard.until_ms = 0
 	_hud._on_fold()
 
 func _on_ff(mult: float) -> void:
