@@ -41,6 +41,19 @@ static func fade_in(tree: SceneTree, secs := 0.9, from_black := false) -> void:
 	_tw.tween_interval(0.08)
 	_tw.tween_property(_rect, "modulate:a", 0.0, secs).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
+## Hoe donker is het beeld nu (0 = licht, 1 = zwart)?
+static func darkness() -> float:
+	return _rect.modulate.a if _rect != null and is_instance_valid(_rect) else 0.0
+
+## Een lopende fade-in sneller afmaken (aankomst overgeslagen).
+static func hurry(secs: float) -> void:
+	if darkness() <= 0.0:
+		return
+	if _tw != null and _tw.is_valid():
+		_tw.kill()
+	_tw = _layer.create_tween()
+	_tw.tween_property(_rect, "modulate:a", 0.0, secs)
+
 static func clear() -> void:
 	if _rect != null and is_instance_valid(_rect):
 		if _tw != null and _tw.is_valid():

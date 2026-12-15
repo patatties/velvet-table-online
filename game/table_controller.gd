@@ -14,6 +14,7 @@ const GameLog = preload("game_log.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
+const Lineup = preload("res://game/lineup.gd")
 const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
 const Winnings = preload("res://core/winnings.gd")
@@ -42,6 +43,7 @@ var bots := {}                 # stoel -> Bot
 var human_seat := 0            # de stoel van de speler (altijd stoel 0)
 var human_controlled := true   # false bij autoplay: de menselijke stoel wordt door een bot gespeeld
 var num_bots := 3
+var opponents: Array = []      # namen die het menu al liet zien (Lineup); leeg = zelf schudden
 var start_stack := 1000
 var small_blind := 5
 var big_blind := 10
@@ -101,6 +103,8 @@ func setup() -> void:
 	var me = AvatarStore.load_current()
 	var names := AvatarAppearance.bot_names([me.model])     # niet de look van de mens en niet die van de dealer
 	names.shuffle()
+	if not opponents.is_empty():
+		names = Lineup.seat_names(opponents, names, names.size())
 	for i in num_bots:
 		var s: int = table.add_seat(names[i], start_stack)
 		bots[s] = Bot.new(i % 3, _bot_rng(i))

@@ -61,6 +61,8 @@ static var win_demo := ""         # testmodus: uitbetaling bij het screenshot (s
 static var no_guests := false     # geen gasten in de lounge (sfeer) bouwen
 static var angle_deg := 0.0
 static var mood_demo := -1
+static var opponents: Array = []   # namen die het menu al heeft laten zien (Lineup); leeg = de tafel schudt zelf
+static var arrive := false         # aankomst aan tafel voor de eerste hand (Arrival): gezet door het menu, of met --arrival
 static var hud_demo := false      # --hud-demo: tafel met menselijke stoel (geen autoplay), preflop vanzelf "Call any"
 static var voice_test := false    # --voice-test: stemmen ook headless "afspelen" en loggen (tests)
 static var turn_time := 0.0          # --turn-time SEC: beurttijd van de mens (testmodus; 0 = standaard 30 s). In --hud-demo speelt de mens dan niet vanzelf
@@ -128,6 +130,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--no-guests": no_guests = true
 			"--angle": angle_deg = float(_str_arg(args, i)); i += 1
 			"--mood": mood_demo = _int_arg(args, i); i += 1
+			"--arrival": arrive = true
 			"--hud-demo": hud_demo = true
 			"--shot-turn": shot_turn = _str_arg(args, i); i += 1
 			"--shot-at": shot_at = _str_arg(args, i); i += 1
