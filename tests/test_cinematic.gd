@@ -19,6 +19,6 @@ func test_win_shot_blijft_aan_de_tafelkant() -> void:
 			var cam_h := Vector3(cam.x, 0.0, cam.z)
 			assert_true(cam_h.distance_to(body) > sp_h.distance_to(body) + 0.2,
 				"stoel %d, w=%.1f: camera blijft voor de stack, ver van het personage (%.2f m)" % [k, w, cam_h.distance_to(body)])
-			assert_true(cam_h.length() < sp_h.length(), "stoel %d, w=%.1f: camera staat dichter bij het midden dan de stack" % [k, w])
+			assert_gt((cam_h - sp_h).dot(-sp_h.normalized()), 0.3, "stoel %d, w=%.1f: camera staat aan de tafelkant van de stack" % [k, w])
 			var tgt: Vector3 = pt[1]
 			assert_true(tgt.y > sp.y, "kijkpunt boven de stack (gezicht in beeld)")

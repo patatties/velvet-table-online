@@ -76,10 +76,10 @@ static func win_path(sp: Vector3, root_pos: Vector3, w: float) -> Array:
 	var inward := Vector3(-sp.x, 0, -sp.z).normalized()
 	var base_a := atan2(inward.x, inward.z)
 	var head := root_pos + Vector3(0, 1.18, 0)
-	var tgt := sp.lerp(head, 0.3)          # stack onderin beeld, het gezicht van de winnaar erboven
-	var a := base_a + lerpf(deg_to_rad(-40), deg_to_rad(30), w)
-	var r := lerpf(0.85, 0.6, w)
-	return [Vector3(sp.x + sin(a) * r, sp.y + lerpf(0.32, 0.22, w), sp.z + cos(a) * r), tgt]
+	var tgt := sp.lerp(head, 0.45)         # stack onderin beeld, het gezicht van de winnaar erboven
+	var a := base_a + lerpf(deg_to_rad(-30), deg_to_rad(20), w)
+	var r := lerpf(1.05, 0.85, w)        # niet te dichtbij: de winnaar harkt de pot naar zich toe
+	return [Vector3(sp.x + sin(a) * r, sp.y + lerpf(0.40, 0.30, w), sp.z + cos(a) * r), tgt]
 
 ## Voor schermafbeeldingen en tests: speel een shot ongeacht de instellingen.
 func play_demo() -> void:
