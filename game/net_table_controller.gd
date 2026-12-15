@@ -340,14 +340,17 @@ func _on_show(msg: Dictionary) -> void:
 	await _delay(Protocol.PACE_SWEEP)
 	table.apply(msg)
 	var hands := {}
+	var lines: Array = []
 	for h in msg["hands"]:
 		var i: int = table.d(h["s"])
 		hands[i] = h["c"].duplicate()
 		# De handnaam wordt hier in de eigen taal opgebouwd; "d" van de host is alleen een terugval.
 		var dtxt: String = HandNames.describe(h["c"] + table.board) if table.board.size() >= 3 else str(h["d"])
 		_shown_desc[i] = dtxt
-		log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(h["c"]), dtxt))
+		lines.append(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(h["c"]), dtxt))
 	showdown.emit(hands)
+	for l in lines:
+		log_line.emit(l)      # na het signaal, zoals TableController: de HUD toont elke regel als die hand open ligt
 	await _delay(Showdown.duration(hands.size()) + 0.3)
 
 func _on_result(msg: Dictionary) -> void:
@@ -363,10 +366,6 @@ func _on_result(msg: Dictionary) -> void:
 	_shown_desc.clear()
 	_hand_live = false
 	table.apply(msg)
-	for i in payouts.size():
-		if payouts[i] > 0:
-			var how: String = desc_r[i] if msg["showdown"] else ""
-			log_line.emit(LogText.wins(seat_name(i), i == human_seat, payouts[i], how))
 	for i in table.seats.size():
 		disp_stack[i] = table.seats[i].stack
 		disp_bet[i] = 0
@@ -378,6 +377,9 @@ func _on_result(msg: Dictionary) -> void:
 	hand = null
 	_turn_seat = -1
 	hand_finished.emit({"payouts": payouts, "showdown": msg["showdown"], "descriptions": descr, "board": table.board.duplicate()})
+	for i in payouts.size():
+		if payouts[i] > 0:
+			log_line.emit(LogText.wins(seat_name(i), i == human_seat, payouts[i], desc_r[i] if msg["showdown"] else ""))
 	# na een eigen fold is de uitbetaling (TableView/WinChips, net gestart) ook versneld; daarna weer het gewone tempo
 	_set_ff(1.0)
 	GameLog.info("nethand %d klaar: stacks=%s afwijkingen=%d" % [hands_played, str(msg["stacks"]), table.desyncs])

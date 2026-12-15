@@ -373,12 +373,6 @@ func _finish_hand() -> void:
 		await _delay(Showdown.duration(hands.size()) + 0.3)
 	var payouts: Array = res["payouts"]
 	for i in payouts.size():
-		if payouts[i] > 0:
-			var how := ""
-			if res.get("showdown", false):
-				how = res["descriptions"].get(i, "")
-			log_line.emit(LogText.wins(seat_name(i), i == human_seat, payouts[i], how))
-	for i in payouts.size():
 		disp_stack[i] += payouts[i]
 	disp_pot = 0
 	_hand_live = false
@@ -387,6 +381,11 @@ func _finish_hand() -> void:
 	if not ff_payout:
 		_set_ff(1.0)
 	hand_finished.emit(res)
+	# na de uitslag, zodat de HUD de regel kan vasthouden tot de fiches bij de winnaar zijn
+	for i in payouts.size():
+		if payouts[i] > 0:
+			var how: String = res["descriptions"].get(i, "") if res.get("showdown", false) else ""
+			log_line.emit(LogText.wins(seat_name(i), i == human_seat, payouts[i], how))
 	if table.total_chips() != expected_total:
 		chip_violations += 1
 		GameLog.error("fiches kloppen niet: %d, verwacht %d" % [table.total_chips(), expected_total])
