@@ -8,12 +8,14 @@ const Protocol = preload("res://net/protocol.gd")
 const TableMirror = preload("res://net/table_mirror.gd")
 const Card = preload("res://core/card.gd")
 const LogText = preload("res://game/log_text.gd")
-const HandNames = preload("res://core/hand_names.gd")
 const GameLog = preload("game_log.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
 const Winnings = preload("res://core/winnings.gd")
+const Runout = preload("res://core/runout.gd")
+const BetRest = preload("bet_rest.gd")
+const AllinMoment = preload("allin_moment.gd")
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)
@@ -44,6 +46,9 @@ var tempo: int = Pacing.Speed.NORMAL     # alleen voor de lokale pauzes; het ech
 var wait_for_presentation := false      # zie TableController: op stem en gebaar wachten (niet bij autoplay/--fast)
 var dealer_busy := Callable()          # () -> bool: de dealer moet nog bordkaarten of een melding uitspreken
 var presentation_busy := Callable()
+var bet_rest := Callable()             # zie TableController
+var _hands_shown := false              # all-in-runout: de handen liggen al open voordat het bord compleet is
+var _card_ms := 0                      # wanneer er voor het laatst iets open ging (adempauze tussen de straten)
 var log_tempo := false
 ## "After I fold" (Pacing.AfterFold), alleen lokale weergave: de host bepaalt het echte tempo, dus versneld afspelen
 ## haalt hooguit de achterstand op de host in. Doorspoelen naar de volgende hand kan in LAN niet (geen knop).
@@ -207,6 +212,8 @@ func _handle(msg: Dictionary) -> void:
 # ------------------------------------------------------------------ berichten
 
 func _apply_state(msg: Dictionary, emit_signals: bool) -> void:
+	_hands_shown = false
+	_shown_desc.clear()
 	table.apply(msg)
 	small_blind = table.small_blind
 	big_blind = table.big_blind
@@ -241,6 +248,8 @@ func _on_hand(msg: Dictionary) -> void:
 		disp_bet[i] = 0
 	disp_pot = 0
 	_hand_live = true
+	_hands_shown = false
+	_shown_desc.clear()
 	_set_ff(1.0)
 	log_line.emit(tr("--- Hand %d, button: %s ---") % [hands_played, seat_name(table.button)])
 	hand_started.emit(hand)
@@ -264,6 +273,8 @@ func _on_act(msg: Dictionary) -> void:
 	log_line.emit(_describe(e))
 	if i == 0 and e["t"] == "fold" and (human_controlled or ff_in_autoplay):
 		_set_ff(Pacing.view_mult(after_fold, true))
+	if wait_for_presentation and AllinMoment.is_allin(self, i, e):
+		await _delay(Runout.ALLIN_HUMAN_HOLD if my_turn_queued() else Runout.ALLIN_HOLD)
 	if wait_for_presentation and not str(e["t"]).begins_with("post_"):
 		await _settle(Pacing.action_pause(e["t"], tempo), 0.0)
 		_busy_until = 0 if my_turn_queued() else Time.get_ticks_msec() + int(Pacing.settle_cap(false, tempo) * 1000.0)
@@ -273,9 +284,20 @@ func _on_act(msg: Dictionary) -> void:
 		await _delay(Protocol.PACE_ACTION)
 
 func _on_board(msg: Dictionary) -> void:
-	_sweep()
-	if wait_for_presentation:
-		await _settle(Protocol.PACE_SWEEP, 1.5)
+	if not _hands_shown and Runout.closed(table.seats):
+		# een oudere host stuurt bij een runout eerst het hele bord en dan pas de handen: die gaan toch eerst open
+		for k in client.queue.size():
+			if client.queue[k]["t"] == "show":
+				var early: Dictionary = client.queue[k]
+				client.queue.remove_at(k)
+				await _on_show(early)
+				break
+	await _rest_bets()
+	var any := _sweep()
+	if _hands_shown:
+		await _breathe(msg["ph"])
+	elif wait_for_presentation:
+		await _settle(Protocol.PACE_SWEEP if any else 0.1, 1.2)
 	else:
 		await _delay(Protocol.PACE_SWEEP)
 	if wait_for_presentation and dealer_busy.is_valid():
@@ -283,6 +305,7 @@ func _on_board(msg: Dictionary) -> void:
 		while dealer_busy.call() and Time.get_ticks_msec() - t0 < 15000:
 			await get_tree().process_frame
 	table.apply(msg)
+	_card_ms = Time.get_ticks_msec()
 	board_dealt.emit(msg["ph"], msg["c"])
 	var n := 3 if msg["ph"] == 2 else (4 if msg["ph"] == 3 else 5)
 	log_line.emit("%s: %s" % [["", "", tr("Flop"), tr("Turn"), tr("River")][clampi(msg["ph"], 0, 4)], Card.list_to_str(table.board.slice(0, n))])
@@ -291,6 +314,25 @@ func _on_board(msg: Dictionary) -> void:
 		_busy_until = 0 if my_turn_queued() else Time.get_ticks_msec() + int(Pacing.settle_cap(true, tempo) * 1000.0)
 	else:
 		await _delay(Protocol.PACE_FLOP if msg["c"].size() == 3 else Protocol.PACE_STREET)
+
+## De laatste inzet even laten liggen voor het vegen (zie TableController), niet als er al veel berichten wachten.
+func _rest_bets() -> void:
+	if wait_for_presentation and ff_mult <= 1.0 and client.queue.size() <= 4:
+		await BetRest.wait(self, bet_rest, speed)
+
+## Adempauze voor de volgende straat van een runout. De host stuurt de kaarten zelf al met pauzes; hier wachten we
+## alleen nog als ze sneller binnenkwamen (oudere host).
+func _breathe(phase: int) -> void:
+	if not wait_for_presentation:
+		await _delay(Protocol.PACE_SWEEP)
+		return
+	if dealer_busy.is_valid():
+		var t0 := Time.get_ticks_msec()
+		while dealer_busy.call() and Time.get_ticks_msec() - t0 < 15000:
+			await get_tree().process_frame
+	var gap := (1.4 + Runout.breath(phase)) / maxf(speed * ff_mult, 0.01)
+	while (Time.get_ticks_msec() - _card_ms) / 1000.0 < gap:
+		await get_tree().process_frame
 
 ## Minstens `min_sec` wachten en daarna tot stem en gebaar klaar zijn (hooguit `cap` s). Loopt de presentatie achter op
 ## de host (berichten in de wachtrij), dan niet extra wachten: de host bepaalt het tempo.
@@ -344,16 +386,20 @@ func _on_turn(msg: Dictionary) -> void:
 var _shown_desc := {}    # zitplaats (weergave-index) -> handnaam, lokaal vertaald
 
 func _on_show(msg: Dictionary) -> void:
+	if _hands_shown or not _shown_desc.is_empty():
+		return      # herhaling na een runout, voor oudere clients; de namen bij het hele bord maakt _on_result zelf
+	await _rest_bets()
 	_sweep()
 	await _delay(Protocol.PACE_SWEEP)
 	table.apply(msg)
+	_hands_shown = table.board.size() < 5
 	var hands := {}
 	var lines: Array = []
 	for h in msg["hands"]:
 		hands[table.d(h["s"])] = h["c"].duplicate()
 	# De handnamen worden hier in de eigen taal opgebouwd (met kickers als twee handen dezelfde naam hebben);
 	# "d" van de host is alleen een terugval.
-	var names: Dictionary = HandNames.describe_group(hands, table.board) if table.board.size() >= 3 else {}
+	var names: Dictionary = Runout.names(hands, table.board)
 	for h in msg["hands"]:
 		var i: int = table.d(h["s"])
 		var dtxt: String = str(names.get(i, h["d"]))
@@ -363,8 +409,20 @@ func _on_show(msg: Dictionary) -> void:
 	for l in lines:
 		log_line.emit(l)      # na het signaal, zoals TableController: de HUD toont elke regel als die hand open ligt
 	await _delay(Showdown.duration(hands.size()) + 0.3)
+	_card_ms = Time.get_ticks_msec()
+	if _hands_shown:
+		await _delay(Runout.OPEN_PAUSE)
 
 func _on_result(msg: Dictionary) -> void:
+	if _hands_shown:
+		if not _shown_desc.is_empty() and table.board.size() >= 5:
+			var holes := {}
+			for i in _shown_desc:
+				holes[i] = table.seats[i].hole
+			_shown_desc = Runout.names(holes, table.board)
+		await _delay(Runout.RIVER_HOLD)      # de river even laten landen
+	else:
+		await _rest_bets()
 	_sweep()
 	var payouts: Array = table._rotate_from(msg["payouts"])
 	var desc_r: Array = []
@@ -402,7 +460,7 @@ func _on_result(msg: Dictionary) -> void:
 	_set_ff(1.0)
 	GameLog.info("nethand %d klaar: stacks=%s afwijkingen=%d" % [hands_played, str(msg["stacks"]), table.desyncs])
 
-func _sweep() -> void:
+func _sweep() -> bool:
 	var any := false
 	for i in disp_bet.size():
 		if disp_bet[i] > 0:
@@ -411,6 +469,7 @@ func _sweep() -> void:
 			any = true
 	if any:
 		bets_swept.emit()
+	return any
 
 func _on_end(msg: Dictionary) -> void:
 	finished = true

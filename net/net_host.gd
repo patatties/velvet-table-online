@@ -13,6 +13,7 @@ const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
+const Runout = preload("res://core/runout.gd")
 
 signal log_line(text: String)
 signal lobby_changed
@@ -251,7 +252,7 @@ func _housekeeping() -> void:
 			if m["kind"] == "human" and not m["conn"] and not m["leaving"] and clock - m["dc_at"] > reconnect_time:
 				m["leaving"] = true
 				_info(tr("%s did not come back and leaves the table after this hand.") % m["name"])
-				if hand == null or hand.is_over():
+				if hand == null or (hand.is_over() and _runout.is_empty()):
 					_remove_leavers()
 
 func _drop(p: int) -> void:
@@ -383,6 +384,8 @@ func _on_hello(p: int, msg: Dictionary) -> void:
 	_send(p, {"t": "welcome", "proto": Protocol.PROTO, "seat": seat, "token": mm["token"], "table": table_name, "max": max_players})
 	if state == State.PLAYING:
 		_send(p, _state_for(seat))
+		if not _runout.is_empty() and not _runout_show.is_empty():
+			_send(p, _runout_show)      # terug midden in een runout: de handen liggen al open
 		if hand != null and not hand.is_over() and hand.current == seat:
 			_turn_key = ""      # beurt opnieuw aanbieden aan de teruggekeerde speler
 	_info((tr("%s is back at the table.") if back else tr("%s joins the table.")) % mm["name"])
@@ -446,6 +449,9 @@ func _key(seat: int) -> String:
 	return "%d:%d:%d" % [hands_played, seat, hand.action_log.size()]
 
 func _step() -> void:
+	if not _runout.is_empty():
+		_runout_step()
+		return
 	if hand == null or hand.is_over():
 		_start_hand()
 		return
@@ -569,6 +575,12 @@ func _flush_events() -> void:
 			_wait += maxf(Protocol.PACE_ACTION, Pacing.action_pause(t, tempo))
 			_settle_left = Pacing.action_settle_estimate(t, tempo) * 0.6
 			lead += Pacing.human_next_pause(t)
+			if t in ["allin", "call"] and hand.seats[e["seat"]].all_in:
+				_wait += Runout.ALLIN_HOLD      # even stilte na een all-in
+				lead += Runout.ALLIN_HUMAN_HOLD
+		elif t == "street" and Runout.pending(hand.action_log, _log_idx - 1):
+			_start_runout(_log_idx - 1)
+			return
 		elif t == "street":
 			_to_all({"t": "board", "ph": e["phase"], "c": e["cards"].duplicate()})
 			_wait += Protocol.PACE_SWEEP + _settle_left + maxf(Protocol.PACE_FLOP if e["cards"].size() == 3 else Protocol.PACE_STREET, Pacing.board_pause(e["cards"].size(), tempo))
@@ -588,20 +600,75 @@ func _human_next() -> bool:
 	var m: Dictionary = meta[hand.current]
 	return m["kind"] == "human" and m["conn"] and not m.get("leaving", false)
 
+# ------------------------------------------------------------------ all-in-runout
+
+## Niemand kan meer inzetten: het model heeft de hand al uitgespeeld, maar de clients krijgen elke kaart pas op het
+## moment dat hij open gaat. Eerst "show" (alle handen), dan elke straat na een adempauze, dan de uitslag.
+var _runout: Array = []          # nog te versturen straten (action_log-regels); de laatste stap (leeg) is de uitslag
+var _runout_show := {}           # het verstuurde "show"-bericht ({} = de handen zijn nog dicht)
+var _runout_board: Array = []    # bordkaarten die de clients al hebben
+
+func _start_runout(idx: int) -> void:
+	_runout.clear()
+	for k in range(idx, hand.action_log.size()):
+		if hand.action_log[k]["t"] == "street":
+			_runout.append(hand.action_log[k])
+	_runout.append({})
+	_log_idx = hand.action_log.size()
+	_runout_show = {}
+	_runout_board = hand.board.slice(0, hand.board.size())
+	for e in _runout:
+		_runout_board.resize(_runout_board.size() - e.get("cards", []).size())
+	_wait += _settle_left
+	_settle_left = 0.0
+
+func _runout_step() -> void:
+	if _runout_show.is_empty():
+		_runout_show = _show_msg(_runout_board)
+		_to_all(_runout_show)
+		_wait = Protocol.PACE_SWEEP + Showdown.duration(_runout_show["hands"].size()) + 0.3 + Runout.OPEN_PAUSE + Runout.breath(_runout[0].get("phase", 2))
+		return
+	var e: Dictionary = _runout.pop_front()
+	if e.is_empty():
+		# nog eens "show", nu met de handnamen bij het hele bord: clients tot en met v0.3.5 nemen de naam daaruit over
+		_to_all(_show_msg(hand.board))
+		_wait = 0.0
+		_runout_show = {}
+		_send_result()
+		return
+	_runout_board.append_array(e["cards"])
+	_to_all({"t": "board", "ph": e["phase"], "c": e["cards"].duplicate()})
+	_wait = Protocol.PACE_SWEEP + maxf(Pacing.board_settle_estimate(e["cards"].size(), tempo), Protocol.PACE_STREET)
+	_wait += Runout.RIVER_HOLD if _runout[0].is_empty() else Runout.breath(_runout[0]["phase"])
+
+## Alle handen die de showdown halen, in showvolgorde (laatste agressor eerst, met de klok mee), met de handnaam bij
+## `board` (het bord dat dan open ligt).
+func _show_msg(board: Array) -> Dictionary:
+	var active: Array = []
+	var holes := {}
+	for i in table.seats.size():
+		if table.seats[i].active():
+			active.append(i)
+			holes[i] = table.seats[i].hole
+	var names: Dictionary = Runout.names(holes, board)
+	var shown: Array = []
+	for i in Showdown.order(active, table.seats.size(), hand.button, hand.last_aggressor):
+		var d: String = names.get(i, "")
+		shown.append({"s": i, "c": table.seats[i].hole.duplicate(), "d": (d if d != "" else tr("All-in")).left(40)})
+	return {"t": "show", "hands": shown}
+
 func _finish_hand() -> void:
 	var res: Dictionary = hand.result
 	_wait += Protocol.PACE_SWEEP + _settle_left
 	_settle_left = 0.0
 	if res.get("showdown", false):
-		var shown: Array = []      # in showvolgorde (laatste agressor eerst, met de klok mee)
-		var active: Array = []
-		for i in table.seats.size():
-			if table.seats[i].active():
-				active.append(i)
-		for i in Showdown.order(active, table.seats.size(), hand.button, hand.last_aggressor):
-			shown.append({"s": i, "c": table.seats[i].hole.duplicate(), "d": str(res["descriptions"].get(i, "")).left(40)})
-		_to_all({"t": "show", "hands": shown})
-		_wait += Showdown.duration(shown.size()) + 0.3
+		var msg := _show_msg(hand.board)
+		_to_all(msg)
+		_wait += Showdown.duration(msg["hands"].size()) + 0.3
+	_send_result()
+
+func _send_result() -> void:
+	var res: Dictionary = hand.result
 	var desc: Array = []
 	for i in table.seats.size():
 		desc.append(str(res["descriptions"].get(i, "")).left(40))
@@ -652,13 +719,18 @@ func _stacks() -> Array:
 		out.append(s.stack)
 	return out
 
+## Stack zoals iedereen hem mag zien: tijdens een runout nog zonder de uitbetaling (die zou de uitslag verklappen).
+func _public_stack(i: int) -> int:
+	var st: int = table.seats[i].stack
+	return st - int(hand.result["payouts"][i]) if not _runout.is_empty() else st
+
 ## Volledige toestand voor één stoel (bij start, meedoen en terugkomen). Alleen de eigen gatkaarten.
 func _state_for(seat: int) -> Dictionary:
-	var active: bool = hand != null and not hand.is_over()
+	var active: bool = hand != null and (not hand.is_over() or not _runout.is_empty())
 	var ps: Array = []
 	for i in table.seats.size():
 		var s = table.seats[i]
-		ps.append({"name": s.name, "kind": meta[i]["kind"], "conn": meta[i]["conn"], "stack": s.stack,
+		ps.append({"name": s.name, "kind": meta[i]["kind"], "conn": meta[i]["conn"], "stack": _public_stack(i),
 			"bet": s.bet if active else 0, "total": s.total if active else 0, "in_hand": active and s.in_hand,
 			"folded": active and s.folded, "all_in": active and s.all_in}.merged(_app_field(i)))
 	var hole: Array = []
@@ -666,7 +738,7 @@ func _state_for(seat: int) -> Dictionary:
 		hole = table.seats[seat].hole.duplicate()
 	return {"t": "state", "you": seat, "hand_no": hands_played, "active": active,
 		"button": maxi(table.button, 0), "sb": small_blind, "bb": big_blind,
-		"board": hand.board.duplicate() if active else [], "hole": hole,
+		"board": (hand.board if _runout.is_empty() else _runout_board).duplicate() if active else [], "hole": hole,
 		"current": hand.current if active else -1, "cur_bet": hand.current_bet if active else 0,
 		"last_raise": hand.last_raise if active else big_blind, "seats": ps}
 
@@ -707,7 +779,7 @@ func lobby_msg() -> Dictionary:
 		var m: Dictionary = meta[i]
 		if m["kind"] == "empty":
 			continue
-		var st: int = table.seats[i].stack if table != null else start_stack
+		var st: int = _public_stack(i) if table != null else start_stack
 		players.append({"seat": i, "name": m["name"], "kind": m["kind"], "conn": m["conn"], "stack": st}.merged(_app_field(i)))
 	return {"t": "lobby", "name": table_name, "max": max_players, "sb": small_blind, "bb": big_blind,
 		"stack": start_stack, "bots": num_bots, "started": state != State.LOBBY, "players": players}

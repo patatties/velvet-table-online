@@ -38,6 +38,8 @@ func _ready() -> void:
 		ctrl.dealer_busy = view.dealer_voice_pending
 	if "payout_busy" in ctrl:
 		ctrl.payout_busy = func() -> bool: return view.win_chips != null and view.win_chips.busy()
+	if "bet_rest" in ctrl:
+		ctrl.bet_rest = view.bet_rest_left
 	hud = Hud.new()
 	hud.name = "Hud"
 	add_child(hud)

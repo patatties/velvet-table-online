@@ -129,8 +129,6 @@ func setup(controller) -> void:
 	_layout_safe()
 	if view != null and view.get("pot_stack") != null:
 		view.pot_stack.show_label = false      # één pot: de HUD toont hem, niet ook nog een label boven de fiches
-	if view != null and view.get("seats") != null and not view.seats.is_empty() and view.seats[0].get("bet") != null:
-		view.seats[0]["bet"].show_label = false   # eigen inzet staat in het eigen paneel; het 3D-label viel eronder
 	if view != null and view.get("lift_human_cards") != null:
 		view.lift_human_cards = not Settings.card_preview   # kaarten groot in de HUD: in 3D blijven ze op het vilt liggen
 	ctrl.hand_started.connect(_on_hand_started)

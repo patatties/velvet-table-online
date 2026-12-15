@@ -17,7 +17,9 @@ const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
 const Winnings = preload("res://core/winnings.gd")
-
+const Runout = preload("res://core/runout.gd")
+const BetRest = preload("bet_rest.gd")
+const AllinMoment = preload("allin_moment.gd")
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)     # blinds, fold/check/call/bet/raise/allin
@@ -52,6 +54,8 @@ var wait_for_presentation := false
 var dealer_busy := Callable()          # () -> bool: de dealer moet nog bordkaarten of een melding uitspreken
 var presentation_busy := Callable()     # () -> bool, zie TableView.presentation_busy
 var payout_busy := Callable()            # () -> bool: gaat de pot nog naar de winnaar(s) (WinChips.busy)
+var bet_rest := Callable()               # () -> float: hoe lang de laatste inzet nog moet blijven liggen (TableView.bet_rest_left)
+var _hands_shown := false                # all-in-runout: de handen liggen al open voordat het bord compleet is
 var log_tempo := false                  # testmodus: per handeling de tijd sinds de vorige in het log ("TEMPO")
 var _last_act_ms := 0
 ## "After I fold" (Pacing.AfterFold): na een eigen fold de rest van de hand kijken, versneld of doorspoelen.
@@ -200,6 +204,7 @@ func _play_one_hand() -> void:
 	hands_played += 1
 	_log_idx = 0
 	_skip_requested = false
+	_hands_shown = false
 	_hand_live = true
 	_set_ff(1.0)
 	_hand_t0 = Time.get_ticks_msec()
@@ -262,6 +267,9 @@ func _flush_log() -> void:
 				log_line.emit(_describe(e))
 				if e["t"] == "fold" and e["seat"] == human_seat:
 					_on_own_fold()
+				if wait_for_presentation and AllinMoment.is_allin(self, e["seat"], e):
+					# alleen bij een all-in: even stilte aan tafel
+					await _delay(Runout.ALLIN_HUMAN_HOLD if _human_up_next() else Runout.ALLIN_HOLD)
 				if wait_for_presentation and _human_up_next():
 					_busy_until = 0
 					await _delay(Pacing.human_next_pause(e["t"]))      # de mens is aan de beurt: niet op stem/gebaar wachten
@@ -273,14 +281,23 @@ func _flush_log() -> void:
 				else:
 					await _delay(0.45)
 			"street":
-				_busy_until = 0       # het vegen wacht zelf op de vorige handeling
-				_sweep()
+				_busy_until = 0
+				var rested := await _rest_bets()      # de laatste inzet ligt eerst even voor de speler
+				var any := _sweep()
 				if wait_for_presentation and _human_up_next():
-					await _delay(0.5)            # vegen loopt door terwijl de mens al kan kiezen
+					await _delay(0.5 if any else 0.1)            # vegen loopt door terwijl de mens al kan kiezen
 				elif wait_for_presentation:
-					await _settle(0.45, 1.1)     # de dealer veegt de inzetten naar de pot
+					# de dealer veegt de inzetten naar de pot; wat hiervoor al gewacht is, gaat van het uitpraten af
+					await _settle(0.45 if any else 0.1, maxf(0.35, 1.1 - rested))
 				else:
 					await _delay(0.5)
+				if Runout.pending(hand.action_log, _log_idx - 1):
+					# niemand kan meer inzetten: eerst alle handen open, dan het bord kaart voor kaart
+					if not _hands_shown:
+						await _open_hands(_board_count(e["phase"]) - e["cards"].size())
+						await _delay(Runout.OPEN_PAUSE)
+					await _wait_dealer()
+					await _delay(Runout.breath(e["phase"]))
 				await _wait_dealer()
 				board_dealt.emit(e["phase"], e["cards"])
 				log_line.emit("%s: %s" % [_street_name(e["phase"]), _board_text(e["phase"])])
@@ -327,9 +344,34 @@ func _settle(min_sec: float, cap: float) -> void:
 	while presentation_busy.call() and (Time.get_ticks_msec() - t0) < cap * 1000.0:
 		await get_tree().process_frame
 
+func _board_count(phase: int) -> int:
+	return 3 if phase == 2 else (4 if phase == 3 else 5)
+
 func _board_text(phase: int) -> String:
-	var n := 3 if phase == 2 else (4 if phase == 3 else 5)
-	return Card.list_to_str(hand.board.slice(0, n))
+	return Card.list_to_str(hand.board.slice(0, _board_count(phase)))
+
+## De laatste inzet even laten liggen voor het vegen (niet bij versneld afspelen of in de snelle testmodus).
+func _rest_bets() -> float:
+	if not wait_for_presentation or ff_mult > 1.0:
+		return 0.0
+	return await BetRest.wait(self, bet_rest, speed)
+
+## Alle handen open in showvolgorde (laatste agressor eerst, dan met de klok mee), met de handnamen bij de `n_board`
+## bordkaarten die er dan liggen.
+func _open_hands(n_board: int) -> void:
+	_hands_shown = true
+	var hands := {}
+	var active: Array = []
+	for i in table.seats.size():
+		if table.seats[i].active():
+			active.append(i)
+	for i in Showdown.order(active, table.seats.size(), hand.button, hand.last_aggressor):
+		hands[i] = table.seats[i].hole.duplicate()
+	var names: Dictionary = Runout.names(hands, hand.board.slice(0, n_board))
+	showdown.emit(hands)
+	for i in hands:
+		log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(hands[i]), names.get(i, "")))
+	await _delay(Showdown.duration(hands.size()) + 0.3)
 
 func _street_name(phase: int) -> String:
 	match phase:
@@ -344,7 +386,7 @@ func _apply_entry(e: Dictionary) -> void:
 		disp_stack[s] -= e["amount"]
 		disp_bet[s] += e["amount"]
 
-func _sweep() -> void:
+func _sweep() -> bool:
 	var any := false
 	for i in disp_bet.size():
 		if disp_bet[i] > 0:
@@ -353,6 +395,7 @@ func _sweep() -> void:
 			any = true
 	if any:
 		bets_swept.emit()
+	return any
 
 func _describe(e: Dictionary) -> String:
 	var s: int = e["seat"]
@@ -365,21 +408,15 @@ func pot_display_total() -> int:
 	return t
 
 func _finish_hand() -> void:
-	_sweep()
-	await _delay(0.5)
 	var res: Dictionary = hand.result
-	if res.get("showdown", false):
-		var hands := {}      # in showvolgorde: laatste agressor eerst, dan met de klok mee
-		var active: Array = []
-		for i in table.seats.size():
-			if table.seats[i].active():
-				active.append(i)
-		for i in Showdown.order(active, table.seats.size(), hand.button, hand.last_aggressor):
-			hands[i] = table.seats[i].hole.duplicate()
-		showdown.emit(hands)
-		for i in hands:
-			log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(hands[i]), res["descriptions"].get(i, "")))
-		await _delay(Showdown.duration(hands.size()) + 0.3)
+	if _hands_shown:
+		await _delay(Runout.RIVER_HOLD)      # de handen lagen al open: de river even laten landen
+	else:
+		await _rest_bets()
+		_sweep()
+		await _delay(0.5)
+		if res.get("showdown", false):
+			await _open_hands(5)
 	var payouts: Array = res["payouts"]
 	var won := Winnings.won(res)
 	var refunds := Winnings.refunds(res)

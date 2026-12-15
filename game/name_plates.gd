@@ -295,6 +295,15 @@ func _process(delta: float) -> void:
 		var top := _top_for(pos.x, sz.x, vp_size)
 		pos.y = clampf(pos.y, top, vp_size.y - sz.y - 210.0)
 		pos = _beside_head(p, cam, pos, sz, vp_size)
+		# tijdens een all-in-runout blijft het eigen plaatje (met de winstkans) staan waar het stond: zijn gewone plek valt
+		# achter het kaartpaneel en links en rechts daarvan zijn even ver, dan wisselde het steeds van kant
+		if i == 0 and view.runout != null and view.runout.active and not view.runout.shares.is_empty():
+			if not p.has("runout_at") and p.has("tgt"):
+				p["runout_at"] = (p["tgt"] as Vector2) + Vector2(panel.position.x + sz.x * 0.5, 0.0)
+			if p.has("runout_at"):
+				pos = (p["runout_at"] as Vector2) - Vector2(sz.x * 0.5, 0.0)
+		else:
+			p.erase("runout_at")
 		# een brede handnaam (pill) steekt voorbij het plaatje uit: de holder is zo breed als beide, het plaatje staat erin gecentreerd
 		var pill_w: float = (p["pill"] as Control).get_combined_minimum_size().x if p["pill"].visible else 0.0
 		var pad := maxf(0.0, (pill_w - sz.x) * 0.5)

@@ -32,6 +32,9 @@ const YachtDressing = preload("res://game/env/yacht_dressing.gd")
 const DealerScript = preload("dealer.gd")
 const GameLog = preload("game_log.gd")
 const WinChips = preload("win_chips.gd")
+const RunoutView = preload("runout_view.gd")
+const AllinMoment = preload("allin_moment.gd")
+const BetRest = preload("bet_rest.gd")
 const Winnings = preload("res://core/winnings.gd")
 var A := Dims.A               # halve lengte van de tafel (x), tot de middellijn van de leren rand (per aantal spelers, zie Dims.table_size)
 var B := Dims.B               # halve diepte (z)
@@ -100,6 +103,8 @@ var _clock_token := 0           # verhoogt bij elke beurt/handeling: oude tijdwa
 const CLOCK_WARN_LEAD := 5.0    # seconden voor het einde van jouw beurttijd: zachte waarschuwing
 var plates
 var win_chips                  # WinChips: de pot naar de winnaar(s), stacks groeien zichtbaar
+var runout                     # RunoutView: winstkansen bij een all-in-runout
+var moment                     # AllinMoment: bedrag groot in beeld, blikken en stilte bij een all-in
 var _shake := 0.0
 var _shake_t := 0.0
 var _win_cards: Array = []
@@ -162,6 +167,9 @@ func setup(controller) -> void:
 	add_child(win_chips)
 	win_chips.setup(self)
 	win_chips.first_payout.connect(_show_win_text)
+	moment = AllinMoment.new()
+	add_child(moment)
+	moment.setup(self)
 	ctrl.hand_started.connect(_on_hand_started)
 	ctrl.action_taken.connect(_on_action)
 	voices = TableVoices.new()
@@ -184,6 +192,9 @@ func setup(controller) -> void:
 	ctrl.appearance_changed.connect(_on_appearance_changed)
 	ctrl.mood_changed.connect(func(s, m): director.on_mood(s, m))
 	ctrl.emote_played.connect(func(s, e): director.on_emote(s, e))
+	runout = RunoutView.new()
+	add_child(runout)
+	runout.setup(self)
 	for i in seats.size():
 		_refresh_seat(i)
 	_warm_up.call_deferred()
@@ -584,7 +595,12 @@ func _build_seats() -> void:
 ## In de smalle bocht ligt de inzet van de een bijna tegen de stapel van de buur: daar schuift de inzetplek er vandaan,
 ## zodat de hand bij het inzetten niet door andermans fiches gaat.
 const BET_CLEAR := 0.27
+## De eigen inzet ligt altijd rechts naast het bord (schip-ruimte, x en z): recht voor de eigen stoel stond een hoge
+## stapel in de stoelcamera voor de bordkaarten en achter het kaartpaneel.
+const OWN_BET_SPOT := Vector2(0.41, 0.21)
 func _spread_bet_spots() -> void:
+	if not seats.is_empty():
+		seats[0]["bet_pos"] = Vector3(OWN_BET_SPOT.x, TOP_Y, OWN_BET_SPOT.y)
 	for d in seats:
 		for o in seats:
 			var away: Vector3 = d["bet_pos"] - o["stack_pos"]
@@ -1181,7 +1197,9 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 			if Settings.camera_shake and not Session.no_sway and not cinema.active:
 				_shake = 1.0
 	var gesture: bool = director != null and director.gestures_on() and d["avatar"].visible
-	var wid := _wait_act(seat, int(entry.get("amount", 0))) if gesture else 0
+	var all_in: bool = AllinMoment.is_allin(ctrl, seat, entry)
+	var push: bool = all_in and seat == 0 and not gesture and spd() < 6.0      # eigen all-in in de stoelcamera
+	var wid := _wait_act(seat, int(entry.get("amount", 0))) if gesture or push else 0
 	if entry["t"] == "check":
 		_defer(seat, "knock", func(): _act_seen(seat, wid), gesture)
 	if entry["t"] == "check" and not gesture:
@@ -1219,6 +1237,7 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 					var t3 := _tween()
 					t3.tween_property(d["bet"], "position", d["bet_pos"], 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 					t3.tween_callback(func():
+						_bet_landed(seat, entry, all_in)
 						Audio.event_at(ship, d["bet_pos"], bet_ev)
 						if d.get("bet_want", 0) == bet:
 							d["bet"].set_amount(bet)
@@ -1226,13 +1245,44 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 				return
 			var t2 := _tween()
 			t2.tween_property(d["bet"], "position", d["bet_pos"], 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			_landing(0.3 / maxf(spd(), 0.1), all_in)
 			t2.tween_callback(func():
+				_bet_landed(seat, entry, all_in)
 				Audio.event_at(ship, d["bet_pos"], bet_ev)
 				_act_seen(seat, wid, true))
-		_defer(seat, "chips_grab", chips_move, gesture)
+		if push:
+			d["wait"]["stack"] = 0
+			moment.push(d, int(entry.get("amount", 0)), func():
+				_bet_landed(seat, entry, all_in)
+				Audio.event_at(ship, d["bet_pos"], "chip_allin")
+				if d.get("bet_want", 0) == bet:
+					d["bet"].set_amount(bet)
+				_act_seen(seat, wid, true))
+		else:
+			_defer(seat, "chips_grab", chips_move, gesture)
 	_refresh_seat(seat)
 	if director != null:
 		director.on_action(seat, entry)
+	if all_in:
+		moment.react(seat)
+
+var _rest_until := 0.0         # tot dan (_t) blijven de inzetten op het vilt liggen, zie BetRest
+
+## Over `secs` ligt er een inzet op het vilt: vanaf dan hoort hij even te blijven liggen.
+func _landing(secs: float, all_in: bool) -> void:
+	_rest_until = maxf(_rest_until, _t + secs + (BetRest.REST_ALLIN if all_in else BetRest.REST) / maxf(spd(), 0.1))
+
+func _bet_landed(seat: int, entry: Dictionary, all_in: bool) -> void:
+	_landing(0.0, all_in)
+	if all_in and ctrl.hand != null:
+		moment.landed(seat, maxi(int(entry.get("amount", 0)), int(ctrl.disp_bet[seat])))      # wat er nu voor hem ligt
+
+## Hoe lang (s) de inzetten nog moeten blijven liggen voor de dealer ze mag verzamelen; <= 0 = nu (zie BetRest).
+func bet_rest_left() -> float:
+	for d in seats:
+		if d.has("defer_chips_grab") or (d.has("hold") and d["hold"]["node"] == d["bet"]) or int(d.get("wait", {}).get("bet", 0)) > 0:
+			return BetRest.REST
+	return _rest_until - _t
 
 ## Voert `fn` uit als het gebaar de gebeurtenis `kind` meldt (of na een korte reservetijd, of meteen zonder gebaar).
 func _defer(seat: int, kind: String, fn: Callable, gesture: bool) -> void:
@@ -1330,6 +1380,7 @@ func _on_gesture_event(seat: int, kind: String) -> void:
 ## Lopende fiche-beweging van een inzet stoppen: een uitgestelde "fiches pakken" en fiches die nog in de hand zitten.
 func _drop_bet_motion(d: Dictionary) -> void:
 	d.erase("defer_chips_grab")
+	AllinMoment.drop(d)
 	if d.has("hold") and d["hold"]["node"] == d["bet"]:
 		d.erase("hold")
 	if int(d.get("wait", {}).get("bet", 0)) > 0:
@@ -1639,6 +1690,7 @@ func _show_win_text(i: int) -> void:
 
 func _on_hand_finished(result: Dictionary) -> void:
 	_result_ms = Time.get_ticks_msec()
+	runout.finish()
 	if director != null:
 		director.on_hand_finished(result)
 	var payouts: Array = result["payouts"]

@@ -49,7 +49,10 @@ static func _amt(v: int) -> String:
 		out += s[i]
 	return out
 
+## `hand_name` leeg = nog geen bord (all-in voor de flop): alleen de kaarten.
 static func shows(who: String, you: bool, cards: String, hand_name: String) -> String:
+	if hand_name == "":
+		return (_t("You show %s") % cards) if you else (_t("%s shows %s") % [who, cards])
 	return (_t("You show %s (%s)") % [cards, hand_name]) if you else (_t("%s shows %s (%s)") % [who, cards, hand_name])
 
 ## `hand_name` leeg = zonder " with ...".
@@ -70,7 +73,7 @@ static func templates() -> Array:
 		["call", "You call %d"], ["call", "%s calls %d"], ["bet", "You bet %d"], ["bet", "%s bets %d"],
 		["raise", "You raise to %d"], ["raise", "%s raises to %d"],
 		["allin", "You are all-in (%d)"], ["allin", "%s is all-in (%d)"],
-		["show", "You show %s (%s)"], ["show", "%s shows %s (%s)"],
+		["show", "You show %s (%s)"], ["show", "%s shows %s (%s)"], ["show", "You show %s"], ["show", "%s shows %s"],
 		["win", "You win %d%s"], ["win", "%s wins %d%s"],
 		["returned", "Your uncalled bet of %d is returned"], ["returned", "%s's uncalled bet of %d is returned"],
 	]
