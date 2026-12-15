@@ -50,6 +50,7 @@ var tempo: int = Pacing.Speed.NORMAL   # "Game speed" (Settings.tempo_index): de
 ## niets door elkaar loopt. Uit bij autoplay/--fast/tests: dan de oude vaste, korte pauzes.
 var wait_for_presentation := false
 var presentation_busy := Callable()     # () -> bool, zie TableView.presentation_busy
+var payout_busy := Callable()            # () -> bool: gaat de pot nog naar de winnaar(s) (WinChips.busy)
 var log_tempo := false                  # testmodus: per handeling de tijd sinds de vorige in het log ("TEMPO")
 var _last_act_ms := 0
 ## "After I fold" (Pacing.AfterFold): na een eigen fold de rest van de hand kijken, versneld of doorspoelen.
@@ -393,8 +394,11 @@ func _finish_hand() -> void:
 	if log_tempo:
 		GameLog.info("HANDDUUR hand %d: %.1f s (tot de uitslag)" % [hands_played, (Time.get_ticks_msec() - _hand_t0) / 1000.0])
 	if ff_payout:
+		# wachten tot de (versnelde) uitbetaling klaar is; zonder payout_busy op de hele presentatie, korter
+		var busy: Callable = payout_busy if payout_busy.is_valid() else presentation_busy
+		var cap := 4000 if payout_busy.is_valid() else 1500
 		var t0 := Time.get_ticks_msec()
-		while presentation_busy.is_valid() and presentation_busy.call() and Time.get_ticks_msec() - t0 < 1500:
+		while busy.is_valid() and busy.call() and Time.get_ticks_msec() - t0 < cap:
 			await get_tree().process_frame
 		_set_ff(1.0)        # de pauze tot de volgende hand weer in het gewone tempo
 	await _delay(hand_pause)

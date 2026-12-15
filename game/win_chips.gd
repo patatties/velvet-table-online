@@ -178,7 +178,8 @@ func _arrived(s: Dictionary, gen: int) -> void:
 		return
 	var st: Dictionary = _seat[i]
 	# de eerste pot die bij een bot aankomt harkt hij soms zelf binnen; daarna springen de fiches op de stack
-	if not st["raked"] and view.director != null and view.director.wants_rake(i, s["amount"]):
+	# (niet bij fast-forward na een eigen fold: het harkgebaar loopt in het gewone tempo en zou de uitbetaling ophouden)
+	if not st["raked"] and _ff() <= 1.0 and view.director != null and view.director.wants_rake(i, s["amount"]):
 		st["raked"] = true
 		view._rake(i, pile, func(): _enqueue(i, pile, s["amount"], gen))
 	else:
@@ -334,3 +335,8 @@ func finish_now() -> void:
 			stack.finish_now()
 		_release(i)
 	_seat.clear()
+
+## Versnelling na een eigen fold (TableController.ff_mult); 1.0 = gewoon tempo.
+func _ff() -> float:
+	var m = view.ctrl.get("ff_mult")
+	return float(m) if m != null else 1.0
