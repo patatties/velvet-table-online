@@ -7,6 +7,7 @@ const Seat = preload("res://core/seat.gd")
 const Winnings = preload("res://core/winnings.gd")
 const HN = preload("res://core/hand_names.gd")
 const HudText = preload("res://game/hud_text.gd")
+const LogText = preload("res://game/log_text.gd")
 const WinChips = preload("res://game/win_chips.gd")
 const Protocol = preload("res://net/protocol.gd")
 
@@ -174,3 +175,8 @@ func test_kicker_alleen_voor_de_handen_met_dezelfde_naam() -> void:
 
 func test_zonder_gegroepeerde_kickers_blijft_describe_hetzelfde() -> void:
 	assert_eq(HN.describe(Card.parse("Ah 3c 7h 7d 2c 9s 4d")), "Pair of Sevens")
+
+func test_teruggave_is_een_eigen_soort_logregel() -> void:
+	# de HUD houdt de regel vast tot de fiches terug zijn, en kleurt hem niet als winst
+	for t in [LogText.returned("Casper", false, 625), LogText.returned("Casper", true, 625)]:
+		assert_eq(HudText.classify(t), "returned", t)

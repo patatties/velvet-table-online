@@ -11,7 +11,7 @@ const RED_SUIT := "e8656b"
 const BLACK_SUIT := "dfe3ea"
 const KIND_COLORS := {
 	"fold": "8f8a84", "check": "efe8d6", "call": "efe8d6", "blind": "b7ab92",
-	"bet": "e7c06a", "raise": "e7c06a", "allin": "ffd27a", "win": "8fd694", "show": "efe8d6",
+	"bet": "e7c06a", "raise": "e7c06a", "allin": "ffd27a", "win": "8fd694", "returned": "b7ab92", "show": "efe8d6",
 	"board": "efe8d6", "header": "8c7444", "info": "b7ab92", "chat": "c9d6e8",
 }
 
@@ -41,7 +41,7 @@ static func call_parts(lg: Dictionary) -> Array:
 static var _patterns: Array = []
 static var _patterns_locale := ""
 
-## Soort regel: fold, check, call, bet, raise, allin, blind, show, win, board, header, info, chat.
+## Soort regel: fold, check, call, bet, raise, allin, blind, show, win, returned, board, header, info, chat.
 static func classify(text: String) -> String:
 	if text.begins_with("---"):
 		return "header"

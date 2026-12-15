@@ -14,6 +14,10 @@ const COOLDOWN_MS := 4500
 
 var view
 var active := false
+var returning := false           # op de terugweg: de stoelcamera draait dan al naar wie aan de beurt is (TableView._process)
+const ALLIN_MIN := 2.2           # zo lang (s, met aanloop) is de all-in minstens in beeld als de volgende speler al aan de beurt is
+var _start_ms := 0
+var _shot_id := 0
 var _tween: Tween
 var _attr: CameraAttributesPractical
 var _focus := Vector3.ZERO
@@ -107,6 +111,9 @@ func _play(kind: String, pose: Callable, focus: Callable, dur: float, seat: int)
 	if _tween != null:
 		_tween.kill()
 	_kind = kind
+	returning = false
+	_start_ms = Time.get_ticks_msec()
+	_shot_id += 1
 	shot_seat = seat
 	GameLog.info("cinematic shot: %s (stoel %d)" % [kind, seat])
 	var rig: Node3D = view.rig
@@ -136,10 +143,21 @@ func abort(fast := true) -> void:
 		_tween.kill()
 	_return_to_base(0.35 if fast else 0.9)
 
+## De volgende speler is aan de beurt: het all-in-shot rondt af, zodat de camera bij hem is voordat hij handelt.
+func next_player(seat: int) -> void:
+	if not active or returning or _kind != "allin" or seat == shot_seat:
+		return
+	var id := _shot_id
+	var left := ALLIN_MIN / maxf(view.spd(), 0.1) - (Time.get_ticks_msec() - _start_ms) / 1000.0
+	get_tree().create_timer(maxf(left, 0.01)).timeout.connect(func():
+		if active and not returning and _shot_id == id:
+			_return_to_base(0.7))
+
 func skip() -> void:
 	abort(true)
 
 func _return_to_base(secs: float) -> void:
+	returning = true
 	var rig: Node3D = view.rig
 	var cur: Transform3D = rig.transform
 	var base: Transform3D = view.base_transform()
@@ -148,12 +166,15 @@ func _return_to_base(secs: float) -> void:
 	_tween = create_tween()
 	_tween.tween_method(func(b: float):
 		rig.transform = cur.interpolate_with(view.base_transform(), b)
-		if _human_shot and rig.transform.origin.distance_to(view.SEAT_CAM_POS) < HUMAN_HIDE_DIST:
+		# de camera zelf kan door het meekijken (TableView._attn) wat van de rig af staan: de dichtste telt
+		var near := minf(rig.transform.origin.distance_to(view.SEAT_CAM_POS), (rig.transform * view.camera.position).distance_to(view.SEAT_CAM_POS))
+		if _human_shot and near < HUMAN_HIDE_DIST:
 			_human_shot = false      # de camera zit bijna weer in het hoofd: personage verbergen (in het overzicht blijft het)
 			view.show_human_avatar(view.overview), 0.0, 1.0, secs).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_tween.tween_callback(_finish)
 
 func _finish() -> void:
+	returning = false
 	_await_human = false
 	view.rig.transform = view.base_transform()
 	view.show_human_avatar(view.overview)

@@ -15,6 +15,7 @@ const Settings = preload("settings.gd")
 const Session = preload("session.gd")
 const Mats = preload("materials.gd")
 const HudText = preload("hud_text.gd")
+const Winnings = preload("res://core/winnings.gd")
 const HandHint = preload("hand_hint.gd")
 const PreAction = preload("pre_action.gd")
 const PacingRef = preload("res://core/pacing.gd")
@@ -135,6 +136,8 @@ func setup(controller) -> void:
 			if seat == ctrl.human_seat:
 				_bloom_stack(s))
 	ctrl.log_line.connect(_on_log)
+	if _follows():
+		view.revealed.connect(_on_revealed)
 	ctrl.invalid_action.connect(func(m): _on_log("! " + m))
 	ctrl.session_finished.connect(_on_session_finished)
 	if ctrl.has_signal("fast_forward_changed"):
@@ -733,7 +736,7 @@ func _set_preview(cards: Array) -> void:
 	create_tween().tween_property(preview, "modulate:a", 1.0, 0.4)
 
 func _update_hint() -> void:
-	if _folded or _hole.size() < 2 or _hole[0] < 0:
+	if not _own_shown or _folded or _hole.size() < 2 or _hole[0] < 0:
 		hint_label.text = ""
 		draw_label.visible = false
 		return
@@ -745,6 +748,8 @@ func _update_hint() -> void:
 # ------------------------------------------------------------------ gedrag
 
 func _process(_dt: float) -> void:
+	if not _feed.is_empty():
+		_drain()
 	if me_ring.visible:
 		me_ring.position = me_panel.position - Vector2(3, 3)
 		me_ring.size = me_panel.size + Vector2(6, 6)
@@ -803,8 +808,49 @@ func _set_buttons_enabled(on: bool) -> void:
 		me_ring.stop()
 	_refresh_pre()
 
+# ------------------------------------------------------------------ nooit voorlopen op de tafel
+
+## Log, pot, handhint en straatnaam volgen wat er op tafel al te zien is (TableView.revealed), niet het moment waarop de
+## controller het weet. Het spel zelf wacht hier nergens op: tempo en actieknoppen blijven gelijk.
+const FEED_MAX_MS := 5000
+var _feed: Array = []            # logregels (en de winst-banner) op volgorde: [te zien? : Callable, doen: Callable, uiterlijk (ms)]
+var _gates: Array = []           # voor de eerstvolgende logregels: wanneer is dat op tafel te zien?
+var _board_todo: Array = []      # [aantal open kaarten, fase, kaarten]
+var _board_all := 0
+var _own_shown := false
+
+func _follows() -> bool:
+	return view != null and view.has_signal("revealed")
+
+func _drain(all := false) -> void:
+	while not _feed.is_empty() and (all or _feed[0][0].call() or Time.get_ticks_msec() > _feed[0][2]):
+		_feed.pop_front()[1].call()
+
+func _queue(ready: Callable, fn: Callable) -> void:
+	_feed.append([ready, fn, Time.get_ticks_msec() + FEED_MAX_MS])
+	_drain()
+
+func _on_revealed() -> void:
+	if _hand_on:
+		_update_pot()
+	_show_own()
+	while not _board_todo.is_empty() and (not _follows() or view.board_open >= _board_todo[0][0]):
+		var b: Array = _board_todo.pop_front()
+		street_label.text = ["", tr("PREFLOP"), tr("FLOP"), tr("TURN"), tr("RIVER")][clampi(b[1], 0, 4)]
+		_board.append_array(b[2])
+		_update_hint()
+	_drain()
+
+## Eigen kaarten en handhint: zodra de dealer ze heeft neergelegd.
+func _show_own() -> void:
+	if _own_shown or (_follows() and view.own_dealt < _hole.size()):
+		return
+	_own_shown = true
+	_set_preview(_hole)
+	_update_hint()
+
 func _update_pot() -> void:
-	pot_label.text = ChipStack.format_amount(ctrl.pot_display_total())
+	pot_label.text = ChipStack.format_amount(view.shown_pot() if _follows() else ctrl.pot_display_total())
 	stack_label.text = ChipStack.format_amount(_my_stack())
 	var mine: int = ctrl.disp_bet[ctrl.human_seat] if ctrl.human_seat < ctrl.disp_bet.size() else 0
 	my_bet_cap.visible = mine > 0
@@ -816,6 +862,11 @@ func _on_hand_started(hand) -> void:
 	turn_label.text = ""
 	_shown = {}
 	_board = []
+	_board_all = 0
+	_board_todo.clear()
+	_gates.clear()
+	_own_shown = false
+	preview.visible = false
 	_hand_on = true
 	_folded = false
 	pre.new_hand()
@@ -824,10 +875,10 @@ func _on_hand_started(hand) -> void:
 	_hole = hs.hole.duplicate() if hs != null and hs.in_hand else []
 	_demo_pre()
 	_update_pot()
-	_set_preview(_hole)
 	for c in _preview_cards:
 		c.modulate = Color.WHITE
 	_update_hint()
+	_show_own()
 	_refresh_pre()
 	_refresh_ff()
 
@@ -854,6 +905,9 @@ func is_folded() -> bool:
 
 func _on_action(seat: int, entry: Dictionary) -> void:
 	_update_pot()
+	if _follows():
+		var id: int = view.last_act_id(seat)
+		_gates = [func(): return id < 0 or view.act_seen(seat, id)]
 	if seat == ctrl.human_seat:
 		var t: String = entry.get("t", "")
 		if t == "fold" or t == "allin" or ctrl.disp_stack[seat] == 0:
@@ -866,18 +920,26 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 	_refresh_pre()
 
 func _on_board(phase: int, cards: Array) -> void:
-	street_label.text = ["", tr("PREFLOP"), tr("FLOP"), tr("TURN"), tr("RIVER")][clampi(phase, 0, 4)]
+	var fresh: Array = []
 	for c in cards:
 		if c >= 0 and not _board.has(c):
-			_board.append(c)
+			fresh.append(c)
+	_board_all += fresh.size()
+	var n := _board_all
+	_board_todo.append([n, phase, fresh])
+	if _follows():
+		_gates = [func(): return view.board_open >= n]
+	_on_revealed()
 	_update_pot()
-	_update_hint()
 	_refresh_pre()
 
 func _on_showdown(hands: Dictionary) -> void:
 	_shown = hands
 	turn_label.text = ""
-	_update_hint()
+	_gates = []
+	if _follows():
+		for i in hands:
+			_gates.append(func(): return view.hand_seen(i))
 
 func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
 	turn_label.text = tr("Your turn") if is_human else tr("%s to act") % ctrl.seat_name(seat)
@@ -890,7 +952,7 @@ func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
 	_lg = ctrl.hand.legal_actions(seat)
 	var auto := pre.decide(_lg)
 	if auto.is_empty():
-		auto = PreAction.demo_auto(_lg, _board.size(), Session.hud_demo and Session.turn_time <= 0.0, Session.shot_turn)
+		auto = PreAction.demo_auto(_lg, _board_all, Session.hud_demo and Session.turn_time <= 0.0, Session.shot_turn)
 	if not auto.is_empty():
 		# voor-actie: kort tonen, dan de normale actie versturen (lokaal en LAN gelijk)
 		_refresh_pre()
@@ -974,15 +1036,33 @@ func _on_hand_finished(result: Dictionary) -> void:
 	_refresh_pre()
 	_refresh_ff()
 	var names: Array = []
+	_gates = []
+	var won := Winnings.won(result)
+	var refunds := Winnings.refunds(result)
 	for i in (result.get("payouts", []) as Array).size():
 		names.append(ctrl.seat_name(i))
+		# een poort per logregel, in de volgorde van de controller: eerst de winst, dan een teruggegeven inzet
+		for part in [won[i], refunds[i]]:
+			if int(part) > 0 and _follows():
+				_gates.append(func(): return view.win_seen(i))
 	var bn := HudText.win_banner(result, names, ctrl.human_seat, ctrl.big_blind, view.hand_texts if view != null else {})
 	if not bn["show"]:
 		return
-	show_banner(bn["title"], bn["sub"], bn["secs"], bn["extra"])
-	_hold_banner_for_payout(bn["secs"])
+	# pas na wat er nog te zien moet zijn (bv. de laatste fold bij versneld doorspelen)
+	_queue(func(): return true, func():
+		show_banner(bn["title"], bn["sub"], bn["secs"], bn["extra"])
+		_hold_banner_for_payout(bn["secs"]))
 
 func _on_log(text: String) -> void:
+	var kind := HudText.classify(text)
+	if kind == "header":
+		_drain(true)          # nieuwe hand: alles van de vorige staat er
+	elif LAST_KINDS.has(kind) or kind == "returned":
+		_queue(_gates.pop_front() if not _gates.is_empty() else func(): return true, func(): _add_log(text))
+		return
+	_add_log(text)
+
+func _add_log(text: String) -> void:
 	log_box.append_text(HudText.log_bbcode(text) + "\n")
 	_show_last(text)
 
@@ -1004,6 +1084,7 @@ func _show_last(text: String) -> void:
 	tw.tween_property(last_action, "modulate", Color(1, 1, 1, 1), 0.35)
 
 func _on_session_finished(summary: Dictionary) -> void:
+	_drain(true)
 	_set_buttons_enabled(false)
 	if ctrl.max_hands > 0 and not ctrl.human_controlled:
 		return

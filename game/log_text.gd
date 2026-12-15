@@ -64,4 +64,5 @@ static func templates() -> Array:
 		["allin", "You are all-in (%d)"], ["allin", "%s is all-in (%d)"],
 		["show", "You show %s (%s)"], ["show", "%s shows %s (%s)"],
 		["win", "You win %d%s"], ["win", "%s wins %d%s"],
+		["returned", "Your uncalled bet of %d is returned"], ["returned", "%s's uncalled bet of %d is returned"],
 	]
