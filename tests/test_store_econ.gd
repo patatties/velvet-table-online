@@ -80,16 +80,16 @@ func _line(lines: Array, reason: String) -> int:
 # ------------------------------------------------------------------ bedragen
 
 func test_bedragen_uit_het_plan() -> void:
-	assert_eq(Rewards.total(Rewards.for_hand({"played": true})), 2, "alleen uitgespeeld")
-	assert_eq(Rewards.total(Rewards.for_hand({"played": true, "showdown": true})), 4, "+2 showdown")
-	assert_eq(Rewards.total(Rewards.for_hand({"played": true, "won": 50})), 6, "+4 pot gewonnen")
-	assert_eq(Rewards.total(Rewards.for_hand({"played": true, "showdown": true, "won": 50, "category": 1})), 8, "paar: geen bonus")
+	assert_eq(Rewards.total(Rewards.for_hand({"played": true})), 1, "alleen uitgespeeld")
+	assert_eq(Rewards.total(Rewards.for_hand({"played": true, "showdown": true})), Rewards.PLAYED + Rewards.SHOWDOWN, "+ showdown")
+	assert_eq(Rewards.total(Rewards.for_hand({"played": true, "won": 50})), 3, "+2 pot gewonnen")
+	assert_eq(Rewards.total(Rewards.for_hand({"played": true, "showdown": true, "won": 50, "category": 1})), 4, "paar: geen bonus")
 	var want := {4: 10, 5: 15, 6: 25, 7: 75, 8: 200}
 	for cat in want:
 		var l := Rewards.for_hand({"played": true, "showdown": true, "won": 50, "category": cat})
 		assert_eq(_line(l, "strong_hand"), want[cat], "categorie %d" % cat)
-		assert_eq(Rewards.total(l), 8 + want[cat])
-	assert_eq(_line(Rewards.for_hand({"played": true, "won": 50, "knockouts": 2}), "knockout"), 40, "20 per tegenstander")
+		assert_eq(Rewards.total(l), 4 + want[cat])
+	assert_eq(_line(Rewards.for_hand({"played": true, "won": 50, "knockouts": 2}), "knockout"), 2 * Rewards.KNOCKOUT, "per tegenstander")
 	assert_eq(Rewards.total(Rewards.for_hand({"played": false, "won": 50, "showdown": true})), 0, "niet meegespeeld")
 	assert_eq(Rewards.for_hand({}).size(), 0)
 
@@ -100,7 +100,7 @@ func test_dagbonus_alleen_bij_de_tiende_hand() -> void:
 
 func test_verliezen_kost_niets_en_een_sterke_hand_telt_alleen_bij_winst() -> void:
 	var lost := Rewards.for_hand({"played": true, "showdown": true, "won": 0, "category": 8, "knockouts": 3})
-	assert_eq(Rewards.total(lost), 4, "verloren met een straatflush: alleen gespeeld + showdown")
+	assert_eq(Rewards.total(lost), Rewards.PLAYED + Rewards.SHOWDOWN, "verloren met een straatflush: alleen gespeeld + showdown")
 	for e in lost:
 		assert_true(int(e["amount"]) > 0)
 
@@ -119,7 +119,7 @@ func test_teruggegeven_inzet_is_geen_winst() -> void:
 	assert_true(o["played"])
 	assert_eq(o["won"], 0, "alleen de teruggave, geen winst")
 	var l := Rewards.for_hand(o)
-	assert_eq(Rewards.total(l), 4, "gespeeld + showdown, geen pot gewonnen")
+	assert_eq(Rewards.total(l), Rewards.PLAYED + Rewards.SHOWDOWN, "gespeeld + showdown, geen pot gewonnen")
 	assert_eq(_line(l, "pot_won"), 0)
 	c.free()
 	# en de winnaar zelf krijgt wel de pot, en de tegenstander is uitgeschakeld? nee: KK houdt 200
@@ -143,7 +143,7 @@ func test_straatflush_met_knock_out() -> void:
 	assert_eq(o["knockouts"], 1)
 	assert_true(o["showdown"])
 	var l := Rewards.for_hand(o)
-	assert_eq(Rewards.total(l), 2 + 2 + 200 + 4 + 20)
+	assert_eq(Rewards.total(l), Rewards.PLAYED + Rewards.SHOWDOWN + 200 + Rewards.WON_POT + Rewards.KNOCKOUT)
 	c.free()
 
 func test_gefold_is_gespeeld_zonder_showdown() -> void:
@@ -157,7 +157,7 @@ func test_gefold_is_gespeeld_zonder_showdown() -> void:
 	var o: Dictionary = HandAwards.observe(c, _result(t))
 	assert_true(o["played"])
 	assert_true(not o["showdown"])
-	assert_eq(Rewards.total(Rewards.for_hand(o)), 2 + (4 if o["won"] > 0 else 0))
+	assert_eq(Rewards.total(Rewards.for_hand(o)), Rewards.PLAYED + (Rewards.WON_POT if o["won"] > 0 else 0))
 	c.free()
 
 func test_niet_meegedeeld_geeft_niets() -> void:
@@ -198,7 +198,7 @@ func test_spiegeltafel_van_lan_geeft_dezelfde_uitkomst() -> void:
 	assert_eq(o["category"], Evaluator.Category.STRAIGHT_FLUSH)
 	assert_eq(o["knockouts"], 1, "A zit zonder chips")
 	assert_true(o["showdown"])
-	assert_eq(Rewards.total(Rewards.for_hand(o)), 2 + 2 + 200 + 4 + 20)
+	assert_eq(Rewards.total(Rewards.for_hand(o)), Rewards.PLAYED + Rewards.SHOWDOWN + 200 + Rewards.WON_POT + Rewards.KNOCKOUT)
 	c.free()
 
 # ------------------------------------------------------------------ toekennen: precies een keer
@@ -218,7 +218,7 @@ func test_toekennen_precies_een_keer_per_hand() -> void:
 	c.hand_finished.emit(res)
 	var first := p.balance() - before
 	assert_eq(first, seen[0][0], "de melding noemt precies wat erbij kwam")
-	assert_true(first >= 2 + 2 + 200 + 4 + 20, "minstens de hand zelf")
+	assert_true(first >= Rewards.PLAYED + Rewards.SHOWDOWN + 200 + Rewards.WON_POT + Rewards.KNOCKOUT, "minstens de hand zelf")
 	c.hand_finished.emit(res)         # dezelfde hand nog een keer (opnieuw verbinden)
 	c.hand_finished.emit(res)
 	assert_eq(seen.size(), 1, "een melding")

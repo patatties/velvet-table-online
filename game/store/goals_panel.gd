@@ -89,5 +89,7 @@ func _row(g: Dictionary) -> Control:
 	bar.show_percentage = false
 	bar.custom_minimum_size.y = 4
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if done:
+		bar.modulate = Color(1, 1, 1, 0.4)
 	v.add_child(bar)
 	return v

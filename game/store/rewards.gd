@@ -2,10 +2,10 @@ extends RefCounted
 ## Wat een hand oplevert in Laurels. Pure functie: geen opslag, geen nodes. Het uitbetalen (Profile.earn) en tonen doet
 ## de aanroeper (game/store/hand_awards.gd). Verliezen kost nooit iets; een inzet die terugkomt is geen winst.
 
-const PLAYED := 2             # kaarten gekregen en de hand uitgespeeld
-const SHOWDOWN := 2           # extra: zelf tot de showdown gekomen
-const WON_POT := 4            # extra: echt chips gewonnen (zonder teruggave van de eigen inzet)
-const KNOCKOUT := 20          # per tegenstander die in deze hand zijn laatste chips verliest aan jou
+const PLAYED := 1             # kaarten gekregen en de hand uitgespeeld
+const SHOWDOWN := 1           # extra: zelf tot de showdown gekomen
+const WON_POT := 2            # extra: echt chips gewonnen (zonder teruggave van de eigen inzet)
+const KNOCKOUT := 10          # per tegenstander die in deze hand zijn laatste chips verliest aan jou
 const DAILY_HANDS := 10       # de eerste tien handen van de dag...
 const DAILY_HANDS_BONUS := 60 # ...samen eenmalig dit (bij de tiende)
 ## Extra voor winnen met een sterke hand: categorie (HandEvaluator.Category) -> Laurels.

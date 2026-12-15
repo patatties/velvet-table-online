@@ -6,6 +6,7 @@ extends "case_base.gd"
 
 const Card = preload("res://core/card.gd")
 const Profile = preload("res://game/store/profile.gd")
+const Rewards = preload("res://game/store/rewards.gd")
 const HandAwards = preload("res://game/store/hand_awards.gd")
 const NetTableController = preload("res://game/net_table_controller.gd")
 
@@ -65,7 +66,7 @@ func test_lan_een_keer_ook_na_opnieuw_verbinden() -> void:
 	c._on_result(_result())
 	assert_eq(seen.size(), 1, "hand 7 een keer toegekend")
 	if seen.size() == 1:
-		assert_true(seen[0][0] >= 2 + 2 + 200 + 4 + 20, "straatflush + pot + knock-out + showdown + gespeeld")
+		assert_true(seen[0][0] >= Rewards.PLAYED + Rewards.SHOWDOWN + 200 + Rewards.WON_POT + Rewards.KNOCKOUT, "straatflush + pot + knock-out + showdown + gespeeld")
 		assert_eq(seen[0][1], 7)
 	var after7 := p.balance()
 	assert_eq(after7 - 500, seen[0][0] if seen.size() > 0 else -1, "saldo = wat de melding noemt")
