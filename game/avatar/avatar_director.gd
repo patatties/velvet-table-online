@@ -19,6 +19,8 @@ const Bot = preload("res://core/bot.gd")
 const GameLog = preload("res://game/game_log.gd")
 const Winnings = preload("res://core/winnings.gd")
 
+const OWN_PEEK := 2.5         # s na het begin van de hand (dan is er gedeeld) kijk je in je eigen kaarten
+
 var view                      # TableView
 var rng := RandomNumberGenerator.new()
 var idle := Idle.new()
@@ -191,6 +193,9 @@ func on_hand_started(hand) -> void:
 			a.stack_local = _local(i, view.ship.to_global(view.seats[i]["stack_pos"]))
 			_col_amt.erase(i)
 			update_stack(i)
+		if i == 0 and a != null and gestures_on() and hand.seats[0].in_hand:
+			# je eigen kaarten: de hoeken optillen zodra ze er liggen
+			view.get_tree().create_timer(OWN_PEEK / maxf(view.spd(), 0.1)).timeout.connect(func(): _peek(0, hand, 4))
 		if a == null or not _bot(i):
 			continue
 		var st: int = hand.seats[i].stack + hand.seats[i].bet

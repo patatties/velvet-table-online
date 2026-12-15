@@ -569,7 +569,7 @@ func _new_gesture(arms := "R") -> Tween:
 	_g_tween = create_tween()
 	# stemming bepaalt het tempo: nerveus sneller, verveeld/teleurgesteld trager (half zo sterk als bij de idles);
 	# een tell (AvatarDirector) kan het eerstvolgende gebaar sneller of bedachtzamer maken
-	last_gesture_speed = lerpf(1.0, MOOD_TEMPO[clampi(mood, 0, MOOD_TEMPO.size() - 1)], 0.5) * sqrt(_tempo()) * _next_speed
+	last_gesture_speed = lerpf(1.0, MOOD_TEMPO[clampi(mood, 0, MOOD_TEMPO.size() - 1)], 0.5) * sqrt(_tempo()) * _next_speed * own_speed
 	_g_tween.set_speed_scale(last_gesture_speed)
 	_next_speed = 1.0
 	_g_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -1126,6 +1126,19 @@ func set_cards(local_center) -> void:
 ## Handen laag (in de schoot) houden en vastzetten, bv. voor de buren van de winnaar in het filmische win-shot: hun
 ## handen komen dan niet in beeld. `false`: weer de vorige rusthouding, met normale wissels.
 var _rest_saved := ""
+var first_person := false        # OwnBody: alleen de armen zijn te zien, vanuit de ogen van dit personage
+var own_speed := 1.0             # vast tempo van de eigen gebaren
+
+## Eigen personage (OwnBody): tussen gebaren altijd in deze rusthouding, rustig en iets achterover.
+func settle_low(kind: String, speed: float) -> void:
+	own_speed = speed
+	_switch_rest(kind if rig.has_method("bone_root_pos") else "rail")
+	_rest_t = 1.0
+	_rest_next = 1.0e9
+	_back_bias = 0.1
+	if mocap != null:
+		mocap.restrict(["breathe", "neutral1", "neutral2"], ["look"])
+
 func hands_low(on: bool) -> void:
 	if not seated:
 		return
@@ -1369,6 +1382,7 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 	var pole_r := Vector3(sg * 0.75, -0.55, 0.35)      # rust: ellebogen iets naar buiten en omlaag
 	var pole_g := Vector3(sg * elbow_pole.x, elbow_pole.y, elbow_pole.z)
 	var pole := pole_m.normalized().lerp(pole_r.normalized(), rb).lerp(pole_g.normalized(), minf(ws * elbow_hold, 1.0))
+	pole = guard.elbow(side, pole, ux.origin, tgt, dt)
 	var bl: Basis = rig.solve_chain(up, low, hand, tgt, pole, ux.basis, lx.basis)
 	var hm: Quaternion = (bl.inverse() * hand_w).orthonormalized().get_rotation_quaternion()
 	var hg: Quaternion = (Basis(Vector3.UP, sg * pron * PI * 0.5) * Basis(Vector3.RIGHT, flex)).get_rotation_quaternion()

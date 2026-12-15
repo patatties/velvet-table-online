@@ -32,6 +32,7 @@ const YachtDressing = preload("res://game/env/yacht_dressing.gd")
 const DealerScript = preload("dealer.gd")
 const GameLog = preload("game_log.gd")
 const WinChips = preload("win_chips.gd")
+const OwnBody = preload("own_body.gd")
 const Winnings = preload("res://core/winnings.gd")
 var A := Dims.A               # halve lengte van de tafel (x), tot de middellijn van de leren rand (per aantal spelers, zie Dims.table_size)
 var B := Dims.B               # halve diepte (z)
@@ -99,6 +100,7 @@ var ambience
 var _clock_token := 0           # verhoogt bij elke beurt/handeling: oude tijdwaarschuwingen vervallen
 const CLOCK_WARN_LEAD := 5.0    # seconden voor het einde van jouw beurttijd: zachte waarschuwing
 var plates
+var own_body                   # OwnBody: je eigen personage, vanuit je ogen alleen de armen
 var win_chips                  # WinChips: de pot naar de winnaar(s), stacks groeien zichtbaar
 var _shake := 0.0
 var _shake_t := 0.0
@@ -158,6 +160,10 @@ func setup(controller) -> void:
 	plates.name = "NamePlates"
 	add_child(plates)
 	plates.setup(self)
+	own_body = OwnBody.new()
+	own_body.name = "OwnBody"
+	add_child(own_body)
+	own_body.setup(self)
 	win_chips = WinChips.new()
 	add_child(win_chips)
 	win_chips.setup(self)
@@ -193,20 +199,12 @@ func setup(controller) -> void:
 func _warm_up() -> void:
 	if DisplayServer.get_name() == "headless" or not is_inside_tree() or seats.is_empty():
 		return
-	var root0: Node3D = seats[0]["root"]
-	var av0: Node3D = seats[0]["avatar"]
-	var was := [root0.visible, av0.visible if av0 != null else false]
-	root0.visible = true
-	if av0 != null:
-		av0.visible = true
+	own_body.warm_up(true)
 	cinema.warm_up(true)
 	for i in 3:
 		await get_tree().process_frame
 	cinema.warm_up(false)
-	if is_instance_valid(root0) and not overview and not cinema.active:
-		root0.visible = was[0]
-		if av0 != null and is_instance_valid(av0):
-			av0.visible = was[1]
+	own_body.warm_up(false)
 
 ## Decor voor het hoofdmenu: jacht, tafel, lege stoelen, een paar fiches en kaarten. Geen spel, geen personages.
 func build_backdrop(quality: int) -> void:
@@ -339,6 +337,8 @@ func _on_appearance_changed(i: int) -> void:
 	d["actor"] = na
 	d["look_key"] = look.key()
 	old.queue_free()
+	if own_body != null:
+		own_body.refresh()      # meteen: geen beeld met het hele lichaam voor de eigen ogen
 	_refresh_staff()
 
 ## Dealer en loungegasten opnieuw kiezen als een van hen nu ook aan tafel zit.
@@ -792,11 +792,9 @@ func set_camera(is_overview: bool, instant := false) -> void:
 	else:
 		toggle_camera()
 
-## Eigen personage tonen of verbergen (filmische shots in de stoelcamera). `_refresh_seat` laat het zo staan: zonder
-## deze vlag zette het personage van stoel 0 buiten het bovenaanzicht meteen weer uit en bleef de stoel in het shot leeg.
-var human_avatar_forced := false
+## Filmisch shot begint of eindigt. Of het eigen personage helemaal te zien is of alleen zijn armen, volgt uit de camera
+## (OwnBody).
 func show_human_avatar(on: bool) -> void:
-	human_avatar_forced = on and not overview
 	_cam_flags(on)
 
 func _process(delta: float) -> void:
@@ -814,6 +812,8 @@ func _process(delta: float) -> void:
 	var want := Vector3.ZERO
 	if not overview and not Session.no_sway and debug_pose == null and (calm > 0.0 or cinema.returning):
 		want = attn_target(_focus_seat, float(ctrl.ff_mult))
+		if own_body.busy():
+			want.z = 0.0        # je eigen handen zijn nog bezig: niet naar achteren, uit je eigen lijf
 	for k in 3:
 		var e := _ease_to(_attn[k], _attn_v[k], want[k], ATTN_SPEED, delta)
 		_attn[k] = e.x
@@ -1025,9 +1025,8 @@ func _refresh_seat(i: int) -> void:
 				status = tr("All-in")
 		elif out_of_game:
 			status = tr("Sitting out")
-		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or overview or human_avatar_forced) and ctrl.seat_name(i) != "", d.get("act_kind", ""), badge, status, stack)
-	d["avatar"].visible = (i != 0 or overview or human_avatar_forced) and not out_of_game
-	d["root"].visible = i != 0 or overview or human_avatar_forced
+		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or own_body.full()) and ctrl.seat_name(i) != "", d.get("act_kind", ""), badge, status, stack)
+	d["avatar"].visible = not out_of_game
 
 # ------------------------------------------------------------------ signalen
 
@@ -1722,34 +1721,14 @@ func _rake(seat: int, share: Node3D, on_done := Callable(), at := Vector3.INF, r
 		# de fiches vertrekken al tijdens het harken (release_after >= 0), niet pas als de handen klaar zijn
 		if release_after >= 0.0:
 			get_tree().create_timer(release_after / maxf(spd(), 0.1)).timeout.connect(done), true)
-const HUMAN_GHOST := 0.88      # bovenaanzicht: romp en armen van je eigen personage nog net zichtbaar; hoofd, haar en bril weg
-
-## Eigen personage in het bovenaanzicht: hoofd, haar en bril onzichtbaar (die liepen dwars over je kaarten en stack),
-## romp en armen (mesh "Body") bijna doorzichtig. Uit: alles weer zoals het was.
-func ghost_human(on: bool) -> void:
-	var root: Node3D = seats[0]["root"]
-	if not is_instance_valid(root):
-		return
-	for n in root.find_children("*", "MeshInstance3D", true, false):
-		var mi := n as MeshInstance3D
-		if on:
-			if not mi.has_meta("ghost_vis"):
-				mi.set_meta("ghost_vis", mi.visible)
-			if mi.name == "Body":
-				mi.transparency = HUMAN_GHOST
-			else:
-				mi.visible = false
-		else:
-			mi.transparency = 0.0
-			if mi.has_meta("ghost_vis"):
-				mi.visible = bool(mi.get_meta("ghost_vis"))
-				mi.remove_meta("ghost_vis")
-
-func _cam_flags(is_overview: bool) -> void:
-	seats[0]["root"].visible = is_overview
-	seats[0]["avatar"].visible = is_overview
-	ghost_human(is_overview and overview)
+func _cam_flags(_is_overview: bool) -> void:
+	own_body.refresh()
 	_refresh_seat(0)
+
+## Welk deel van het eigen personage te zien is, is veranderd (OwnBody): naamplaatje mee.
+func own_body_changed() -> void:
+	if is_inside_tree():
+		_refresh_seat(0)
 
 func yacht_quality() -> int:
 	return Graphics.current

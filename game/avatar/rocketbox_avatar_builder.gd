@@ -5,6 +5,7 @@ extends "avatar_builder.gd"
 ## Zonder model (AvatarAppearance.model = -1) of zonder assets valt hij terug op de procedurele builder.
 
 const Catalog = preload("rocketbox_catalog.gd")
+const SkinMatch = preload("skin_match.gd")
 const RbRig = preload("rocketbox_rig.gd")
 const Fallback = preload("procedural_avatar_builder.gd")
 const Graphics = preload("res://game/graphics.gd")
@@ -92,7 +93,13 @@ static func _materials(idx: int, lite: bool) -> Dictionary:
 	body.set_shader_parameter("albedo_tex", _tex(dir, "body_color"))
 	body.set_shader_parameter("normal_tex", _tex(dir, "body_normal"))
 	body.set_shader_parameter("spec_tex", _tex(dir, "body_spec"))
-	body.set_shader_parameter("skin_sss", 0.35)
+	body.set_shader_parameter("skin_sss", 0.5)          # gelijk aan het hoofd
+	var sm: Array = SkinMatch.DATA.get(e["id"], [])
+	if not sm.is_empty():
+		body.set_shader_parameter("face_skin", sm[0])
+		body.set_shader_parameter("hand_skin", sm[1])
+		body.set_shader_parameter("hand_mask", _tex(dir, "hand_mask"))
+		body.set_shader_parameter("bare_arms", 1.0 if e.get("bare_arms", false) else 0.0)
 	var head := ShaderMaterial.new()
 	head.shader = skin_sh
 	head.set_shader_parameter("albedo_tex", _tex(dir, "head_color"))

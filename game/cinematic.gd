@@ -119,9 +119,8 @@ func _play(kind: String, pose: Callable, focus: Callable, dur: float, seat: int)
 	var rig: Node3D = view.rig
 	_human_shot = seat == view.ctrl.human_seat and view.ctrl.human_controlled
 	if _human_shot and view.overview:
-		# in het bovenaanzicht is het eigen personage bijna doorzichtig (zonder hoofd); in zijn eigen shot hoort hij er gewoon te zitten
+		# in het bovenaanzicht is het eigen personage al helemaal te zien
 		view.show_human_avatar(true)
-		view.ghost_human(false)
 	elif _human_shot:
 		# de camera begint in het hoofd van de speler zelf: het personage pas tonen als de camera eruit is (anders een beeld vol haar)
 		view.show_human_avatar(false)

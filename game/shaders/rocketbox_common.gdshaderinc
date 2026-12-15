@@ -15,6 +15,21 @@ uniform vec3 tint : source_color = vec3(1.0);   // tint van kleding (niet op hui
 uniform float glow = 0.0;             // gloed als de speler aan de beurt is
 uniform vec3 glow_color : source_color = vec3(0.55, 0.40, 0.12);
 
+// Handen gelijk met het gezicht (zie skin_match.gd): de kledingtextuur heeft een andere huidkleur dan de hoofdtextuur.
+uniform vec3 face_skin = vec3(0.0);   // lineaire huidkleur van het gezicht; 0 = uit
+uniform vec3 hand_skin = vec3(1.0);   // idem van de handen in deze textuur
+uniform sampler2D hand_mask : hint_default_black, filter_linear_mipmap;   // wit = hand
+uniform float bare_arms = 0.0;        // 1 = ook de huid buiten de handen (blote armen)
+
+// Zelfde kleur als het gezicht, met behoud van tekening (aders, plooien, nagels) en een iets lichtere handpalm.
+vec3 match_face(vec3 c) {
+	const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+	vec3 g = c * face_skin / hand_skin;
+	float y = dot(face_skin, LUM) * pow(max(dot(c, LUM), 0.0001) / dot(hand_skin, LUM), 0.75);
+	// handen liggen in het warme licht van de tafellamp, het gezicht niet: een fractie minder verzadigd
+	return y * mix(vec3(1.0), mix(g / max(dot(g, LUM), 0.0001), face_skin / dot(face_skin, LUM), 0.6), 0.92);
+}
+
 // Huidmasker uit de kleur: warme tinten (r > g > b) met matige verzadiging.
 float skin_mask(vec3 c) {
 	float mx = max(c.r, max(c.g, c.b));
@@ -30,6 +45,11 @@ float skin_mask(vec3 c) {
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb * albedo_gain;
 	float sk = skin_mask(c);
+	if (face_skin.r > 0.0) {
+		float hand = texture(hand_mask, UV).r;
+		c = mix(c, match_face(c), max(hand, sk * bare_arms));
+		sk = max(sk, hand);
+	}
 	ALBEDO = mix(c * tint, c, sk);
 	float s = texture(spec_tex, UV).r;
 #ifndef LITE

@@ -839,7 +839,7 @@ func _extra_obstacles(cam: Camera3D) -> Array:
 		var lrect := Rect2(sp - Vector2(w * 0.5, h * 0.6), Vector2(w, h))
 		out.append(lrect.grow(6.0))      # kleine marge: de breedte van het getal is een schatting
 		_label_rects.append(lrect)
-	if view.seats.size() > 0 and view.seats[0]["root"].visible:
+	if view.seats.size() > 0 and view.own_body.full():
 		var rect := Rect2()
 		var first := true
 		for card in view.seats[0]["cards"]:
