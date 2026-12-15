@@ -40,6 +40,7 @@ static var ship_sway := true           # schommelen van het schip (uit tegen bew
 static var cinematic := true           # automatische filmische shots
 static var time_mode := 0              # 0 langzaam, 1 sneller, 2 bevroren
 static var start_time_index := 0       # 0 gouden uur, 1 zonsondergang, 2 blauw uur, 3 avond
+static var turn_camera := 0            # stoelcamera bij een beurt: 0 Calm, 1 Follow, 2 Off (SeatCam)
 static var breathing := true           # subtiele ademhaling van de stoelcamera
 static var player_name := ""           # spelersnaam voor LAN (leeg = vragen / "Player")
 static var last_address := ""          # laatst gebruikte ip:poort bij "Verbinden met IP"
@@ -77,6 +78,7 @@ static func load_settings() -> void:
 	time_mode = clampi(int(cfg.get_value("graphics", "time_mode", time_mode)), 0, 2)
 	start_time_index = clampi(int(cfg.get_value("graphics", "start_time", start_time_index)), 0, 3)
 	breathing = bool(cfg.get_value("graphics", "breathing", breathing))
+	turn_camera = clampi(int(cfg.get_value("graphics", "turn_camera", turn_camera)), 0, 2)
 	player_name = str(cfg.get_value("player", "name", player_name)).left(20)
 	last_address = str(cfg.get_value("player", "last_address", last_address)).left(80)
 	if cfg.has_section_key("updates", "check_on_startup"):
@@ -114,6 +116,7 @@ static func save_settings() -> void:
 	cfg.set_value("graphics", "time_mode", time_mode)
 	cfg.set_value("graphics", "start_time", start_time_index)
 	cfg.set_value("graphics", "breathing", breathing)
+	cfg.set_value("graphics", "turn_camera", turn_camera)
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("player", "last_address", last_address)
 	cfg.set_value("updates", "check_on_startup", check_on_startup)
@@ -161,6 +164,9 @@ static func dealer_mode_names() -> Array:
 	return [TranslationServer.translate("Off"), TranslationServer.translate("Cards and your turn"), TranslationServer.translate("Everything (cards, actions, winner)")]
 
 ## "After I fold" in de volgorde van Pacing.AfterFold.
+static func turn_camera_names() -> Array:
+	return [TranslationServer.translate("Calm"), TranslationServer.translate("Follow"), TranslationServer.translate("Off")]
+
 static func after_fold_names() -> Array:
 	return [TranslationServer.translate("Watch"), TranslationServer.translate("Fast-forward"), TranslationServer.translate("Skip to next hand")]
 

@@ -8,6 +8,8 @@ extends Node
 ## De armen zijn een uitsnede van de eigen huid van het personage (driehoeken die aan de armbotten hangen), op hetzelfde
 ## skelet: kleding, huidkleur en lengte kloppen voor elk personage en elk skelet met een "upperarm"-bot per kant.
 
+const ArmFit = preload("own_arm_fit.gd")
+
 const FP := 0
 const FULL := 1
 const LEAVE := 0.65          # zo ver (m) van de eigen ogen: het hele personage
@@ -25,7 +27,7 @@ var view
 var mode := -1
 var _actor = null            # personage waarvoor de uitsnede gemaakt is
 var _body: Array = []        # gewone meshes van het personage (en van de stoel)
-var _arms: Array = []        # uitgesneden armen: [MeshInstance3D, "R"/"L"]
+var _arms: Array = []        # uitgesneden armen: [MeshInstance3D, "R"/"L", ArmFit]
 
 func setup(p_view) -> void:
 	view = p_view
@@ -82,6 +84,8 @@ func _show_arms() -> void:
 		var on: bool = mode == FP and (_actor.gw_r if m[1] == "R" else _actor.gw_l) > 0.01
 		if m[0].visible != on:
 			m[0].visible = on
+		if on and view.camera != null:
+			m[2].update(view.camera, _actor.gw_r if m[1] == "R" else _actor.gw_l)
 
 func _adopt(a) -> void:
 	_actor = a
@@ -101,9 +105,12 @@ func _adopt(a) -> void:
 		_body.append([mi, mi.visible])
 		if mi.visible:
 			mi.set_meta("own_body", true)      # HandGuard leest de huid ook als die verborgen is
-		_arms.append_array(arms_of(mi))
+		for arm in arms_of(mi):
+			var sk := mi.get_node(mi.skeleton) as Skeleton3D
+			var up := upper_arm(sk, arm[1])
+			_arms.append([arm[0], arm[1], ArmFit.new(arm[0], sk, up, _lower_arm(sk, up), arm[1], arm[2], _bone_of)])
 
-## De armen van `mi` als eigen meshes op hetzelfde skelet: [[MeshInstance3D, "R"/"L"], ...], leeg als er geen arm aan zit.
+## De armen van `mi` als eigen meshes op hetzelfde skelet: [[MeshInstance3D, "R"/"L", zoom langs de romp], ...], leeg als er geen arm aan zit.
 static func arms_of(mi: MeshInstance3D) -> Array:
 	var sk := mi.get_node_or_null(mi.skeleton) as Skeleton3D
 	var out: Array = []
@@ -122,10 +129,10 @@ static func arms_of(mi: MeshInstance3D) -> Array:
 		arm.visible = false
 		mi.get_parent().add_child(arm)
 		arm.skeleton = mi.skeleton
-		out.append([arm, c[2]])
+		out.append([arm, c[2], c[3]])
 	return out
 
-## Per arm [mesh met alleen de driehoeken aan de armbotten, oorspronkelijke oppervlakken, "R"/"L"].
+## Per arm [mesh met alleen de driehoeken aan de armbotten, oorspronkelijke oppervlakken, "R"/"L", zoom langs de romp].
 static func cut_arms(mesh: ArrayMesh, skin: Skin, sk: Skeleton3D) -> Array:
 	var ups := {}              # kant -> bindnummer van de bovenarm
 	for b in skin.get_bind_count():
@@ -139,7 +146,7 @@ static func cut_arms(mesh: ArrayMesh, skin: Skin, sk: Skeleton3D) -> Array:
 	for side in ups:
 		var c := _cut_arm(mesh, skin, sk, ups[side], across)
 		if not c.is_empty():
-			out.append([c[0], c[1], side])
+			out.append([c[0], c[1], side, c[2]])
 	return out
 
 static func _cut_arm(mesh: ArrayMesh, skin: Skin, sk: Skeleton3D, up: int, across: Vector3) -> Array:
@@ -215,7 +222,7 @@ static func _cut_arm(mesh: ArrayMesh, skin: Skin, sk: Skeleton3D, up: int, acros
 		arr[Mesh.ARRAY_INDEX] = keep
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0)
 		from.append(s)
-	return [out, from] if out.get_surface_count() > 0 else []
+	return [out, from, down] if out.get_surface_count() > 0 else []
 
 static func _bone_of(skin: Skin, sk: Skeleton3D, b: int) -> int:
 	return sk.find_bone(skin.get_bind_name(b)) if skin.get_bind_name(b) != &"" else skin.get_bind_bone(b)
@@ -252,6 +259,12 @@ static func _depth(sk: Skeleton3D, bone: int) -> int:
 static func _bind_of(skin: Skin, sk: Skeleton3D, bone: int) -> int:
 	for b in skin.get_bind_count():
 		if _bone_of(skin, sk, b) == bone:
+			return b
+	return -1
+
+static func upper_arm(sk: Skeleton3D, side: String) -> int:
+	for b in sk.get_bone_count():
+		if is_arm_bone(sk, b) and not is_arm_bone(sk, sk.get_bone_parent(b)) and side_of(sk.get_bone_name(b)) == side:
 			return b
 	return -1
 

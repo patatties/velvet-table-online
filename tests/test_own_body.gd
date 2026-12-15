@@ -99,6 +99,7 @@ class View extends Node3D:
 	var debug_pose = null
 	var overview := false
 	var cinema := Cinema.new()
+	var camera = null
 	var changes := 0
 	func own_body_changed() -> void:
 		changes += 1
@@ -137,3 +138,18 @@ func test_wat_je_van_jezelf_ziet() -> void:
 	assert_true(not o.full() and not _vis(a, "Head"), "terug in je eigen ogen")
 	v.get_parent().remove_child(v)
 	v.free()
+
+## Staat de stoelcamera ver achter de speler, dan loopt de bovenarm door tot onder de beeldrand; dichtbij verandert er niets.
+func test_arm_loopt_door_tot_onder_beeld() -> void:
+	var Fit = load("res://game/own_arm_fit.gd")
+	var t := tan(deg_to_rad(63.0) * 0.5)
+	var end: Vector3 = Fit.UNDER
+	assert_true(Fit.below(Vector3(0.2, -0.5, -0.3), end, t) == 0.0, "schouder al uit beeld: niets doen")
+	var s := Vector3(0.2, -0.2, -0.95)
+	var e := Vector3(0.3, -0.3, -1.2)
+	var s2: Vector3 = s.lerp(end, Fit.below(s, end, t))
+	assert_true(s2.y < s2.z * t * 1.1, "schouder komt onder de beeldrand: %s" % s2)
+	var m: Transform3D = Fit.stretch(s, s2, e)
+	assert_true((m * e).distance_to(e) < 0.001 and (m * s).distance_to(s2) < 0.001, "elleboog blijft, schouder verhuist")
+	assert_true(absf((m.basis * (e - s).cross(Vector3.UP).normalized()).length() - 1.0) < 0.01, "de arm wordt niet dikker of dunner")
+	assert_true((Fit.fold(s, Vector3.DOWN) * (s + Vector3(0.05, -0.45, 0))).distance_to(s + Vector3(0.05, 0, 0)) < 0.001, "de zoom vouwt in")
