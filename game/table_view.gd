@@ -1726,7 +1726,7 @@ const HUMAN_GHOST := 0.88      # bovenaanzicht: romp en armen van je eigen perso
 
 ## Eigen personage in het bovenaanzicht: hoofd, haar en bril onzichtbaar (die liepen dwars over je kaarten en stack),
 ## romp en armen (mesh "Body") bijna doorzichtig. Uit: alles weer zoals het was.
-func _ghost_human(on: bool) -> void:
+func ghost_human(on: bool) -> void:
 	var root: Node3D = seats[0]["root"]
 	if not is_instance_valid(root):
 		return
@@ -1748,7 +1748,7 @@ func _ghost_human(on: bool) -> void:
 func _cam_flags(is_overview: bool) -> void:
 	seats[0]["root"].visible = is_overview
 	seats[0]["avatar"].visible = is_overview
-	_ghost_human(is_overview and overview)
+	ghost_human(is_overview and overview)
 	_refresh_seat(0)
 
 func yacht_quality() -> int:
