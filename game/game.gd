@@ -34,6 +34,8 @@ func _ready() -> void:
 	add_child(view)
 	view.setup(ctrl)
 	ctrl.presentation_busy = view.presentation_busy
+	if "dealer_busy" in ctrl:
+		ctrl.dealer_busy = view.dealer_voice_pending
 	if "payout_busy" in ctrl:
 		ctrl.payout_busy = func() -> bool: return view.win_chips != null and view.win_chips.busy()
 	hud = Hud.new()

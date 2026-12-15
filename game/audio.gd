@@ -38,6 +38,15 @@ const EVENTS := {
 }
 
 ## Voor tests: staat `tracing` aan, dan wordt elke aangeroepen gebeurtenis in `trace` bijgehouden (ook zonder geluidskaart).
+## Klinkt er een stem (TableVoices zet dit)? Dan worden fiches en stings zachter (DUCK, in dB): de stem gaat voor.
+static var speech_active := Callable()
+const DUCK := {"chip_fiddle": -6.0, "chip_bet": -3.0, "chip_call": -3.0, "chip_allin": -9.0, "allin_sting": -9.0, "chips_land": -3.0}
+
+static func _duck(ev: String) -> float:
+	if DUCK.has(ev) and speech_active.is_valid() and speech_active.call():
+		return float(DUCK[ev])
+	return 0.0
+
 static var tracing := false
 static var trace: Array = []
 
@@ -219,6 +228,7 @@ static func event_at(parent: Node3D, local_pos: Vector3, ev: String, db_offset :
 	var e: Dictionary = EVENTS.get(ev, {})
 	if e.is_empty():
 		return false
+	db_offset += _duck(ev)
 	play_at(parent, local_pos, e["sound"], float(e["db"]) + db_offset + randf_range(-1.0, 1.0) * float(e["vol"]),
 		float(e["pitch"]), float(e.get("unit", 3.0)), e.get("bus", BUS_SFX))
 	return true
@@ -230,6 +240,7 @@ static func event(ev: String, db_offset := 0.0) -> bool:
 	var e: Dictionary = EVENTS.get(ev, {})
 	if e.is_empty():
 		return false
+	db_offset += _duck(ev)
 	play(e["sound"], float(e["db"]) + db_offset + randf_range(-1.0, 1.0) * float(e["vol"]), float(e["pitch"]), e.get("bus", BUS_SFX))
 	return true
 

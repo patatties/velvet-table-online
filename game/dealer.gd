@@ -14,7 +14,10 @@ const Session = preload("session.gd")
 
 ## Voorkeursvolgorde van personages voor de dealer (het eerste dat niet aan tafel zit). bf01 en bm04 hebben een eigen
 ## dealertextuur (tools/make_dealer_texture.gd: wit overhemd, zwart vest); de andere dragen al een zwart pak.
-const MODELS := ["bf01", "bm04", "bm01", "bm03", "bf04"]
+## Alleen vrouwen: er is maar een vrouwelijke dealerstem (assets/voices/dealer), dus een man als dealer zou haar stem krijgen.
+## Pas als alle zes vrouwenmodellen aan tafel zitten valt pick_model terug op een man die niet aan tafel zit (nooit een model
+## dat al een speler is).
+const MODELS := ["bf01", "bf04", "bf02", "fa09", "fp02", "fa05"]
 const TEX_DIR := "res://assets/avatars/dealer/"
 const HEAD := Vector3(0.0, 1.22, -0.02)       # ongeveer de mond, in de ruimte van de dealerstoel
 

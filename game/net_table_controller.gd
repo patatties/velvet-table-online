@@ -41,6 +41,7 @@ var speed := 1.0
 var hand_pause := 3.0
 var tempo: int = Pacing.Speed.NORMAL     # alleen voor de lokale pauzes; het echte tempo bepaalt de host
 var wait_for_presentation := false      # zie TableController: op stem en gebaar wachten (niet bij autoplay/--fast)
+var dealer_busy := Callable()          # () -> bool: de dealer moet nog bordkaarten of een melding uitspreken
 var presentation_busy := Callable()
 var log_tempo := false
 ## "After I fold" (Pacing.AfterFold), alleen lokale weergave: de host bepaalt het echte tempo, dus versneld afspelen
@@ -274,6 +275,10 @@ func _on_board(msg: Dictionary) -> void:
 		await _settle(Protocol.PACE_SWEEP, 1.5)
 	else:
 		await _delay(Protocol.PACE_SWEEP)
+	if wait_for_presentation and dealer_busy.is_valid():
+		var t0 := Time.get_ticks_msec()
+		while dealer_busy.call() and Time.get_ticks_msec() - t0 < 15000:
+			await get_tree().process_frame
 	table.apply(msg)
 	board_dealt.emit(msg["ph"], msg["c"])
 	var n := 3 if msg["ph"] == 2 else (4 if msg["ph"] == 3 else 5)

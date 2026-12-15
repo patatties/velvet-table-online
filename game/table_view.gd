@@ -1095,6 +1095,8 @@ func _update_holds() -> void:
 				p = ship.to_local((a.grip_point("R") + a.grip_point("L")) * 0.5) - fwd * 0.05
 				p.y = TOP_Y
 		node.position = p
+var _fiddle_next_ms := 0
+
 func _on_gesture_event(seat: int, kind: String) -> void:
 	var d: Dictionary = seats[seat]
 	if d.has("hold") and d["hold"]["end"] == kind:
@@ -1107,7 +1109,12 @@ func _on_gesture_event(seat: int, kind: String) -> void:
 	if kind == "knock":
 		_knock(seat)
 	elif kind == "chip_fiddle":
-		Audio.event_at(ship, d["stack_pos"], "chip_fiddle")
+		# fichetikjes zijn sfeer: niet te vaak (min. 1,6 s tussen twee) en tijdens spraak nog veel zeldzamer (4 s)
+		var now := Time.get_ticks_msec()
+		var talking: bool = voices != null and voices.busy()
+		if now >= _fiddle_next_ms:
+			_fiddle_next_ms = now + int((4000.0 if talking else 1600.0) / maxf(spd(), 0.1))
+			Audio.event_at(ship, d["stack_pos"], "chip_fiddle")
 	var own_lifted: bool = not d["cards"].is_empty() and d["cards"][0].has_meta("lifted")
 	if kind == "peek_lift" and not d["cards"].is_empty() and not d["folded"] and not own_lifted:
 		var c = d["cards"][0]
@@ -1265,6 +1272,10 @@ func shown_stack(i: int) -> int:
 ## Is er nog iets te zien of te horen van de vorige handeling of van de dealer: een stem, het gebaar van wie net iets
 ## deed, de dealer die deelt/veegt/bordkaarten legt, of fiches die nog in de hand zitten? Het spel wacht hierop
 ## (TableController._settle), zodat handelingen niet door elkaar lopen.
+## Heeft de dealer nog bordkaarten of een melding te zeggen? Het bord wacht hierop (TableController).
+func dealer_voice_pending() -> bool:
+	return voices != null and voices.dealer_pending()
+
 func presentation_busy() -> bool:
 	if voices != null and voices.busy():
 		return true
