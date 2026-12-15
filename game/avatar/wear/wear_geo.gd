@@ -117,6 +117,27 @@ func _put(p: Part, g: Dictionary, sp: Array, bind, xf: Transform3D, hi: bool, lo
 	if lo:
 		p.lo.append_array(out)
 
+## Zet een ander verzameld stuk erachter.
+func join(other) -> void:
+	for s in parts:
+		var p: Part = parts[s]
+		var q: Part = other.parts[s]
+		var base := p.v.size()
+		p.v.append_array(q.v)
+		p.n.append_array(q.n)
+		p.c.append_array(q.c)
+		p.uv.append_array(q.uv)
+		p.m.append_array(q.m)
+		p.o.append_array(q.o)
+		p.bo.append_array(q.bo)
+		p.we.append_array(q.we)
+		for pair in [[p.hi, q.hi], [p.lo, q.lo]]:
+			if base == 0:
+				pair[0].append_array(pair[1])
+				continue
+			for i in pair[1]:
+				pair[0].append(base + i)
+
 func is_empty() -> bool:
 	return parts["wear"].hi.is_empty() and parts["lens"].hi.is_empty()
 

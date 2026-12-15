@@ -227,3 +227,25 @@ func test_kaartbeschermer_alleen_op_dichte_kaarten() -> void:
 			var far := (Guards.HOME - Vector2(0, 0.135)).length() - maxf(b.size.x, b.size.z) * 0.5
 			assert_true(far > 0.108, it["id"] + ": ernaast is echt ernaast")
 			g.free()
+
+## Stuk voor stuk passen (de store bewaart de losse stukken van het laatste lichaam) geeft precies hetzelfde als alles tegelijk.
+func test_stuk_voor_stuk_is_gelijk() -> void:
+	var b = Builder.new()
+	for a in [_people()[0], _people()[-1]]:
+		var ap = a.duplicate_app()
+		for id in ["glasses_tortoise", "ring_emerald", "gloves_white", "hat_top"]:     # handschoenen na de ring: die moet dan ruimer
+			var it: Dictionary = Items.by_id(id)
+			ap.set_extra(it["kind"], it["n"])
+			Wear._made.clear()
+			var n: Node3D = b.build(ap)
+			var step: Dictionary = n.get_meta("wear_made")
+			Wear._made.clear()
+			Wear._parts_body = ""
+			var n2: Node3D = b.build(ap)
+			var all: Dictionary = n2.get_meta("wear_made")
+			for m in ["mesh", "hat"]:
+				assert_true((step[m] == null) == (all[m] == null), "%s %s" % [id, m])
+				if step[m] != null and all[m] != null:
+					assert_eq(hash(step[m].surface_get_arrays(0)), hash(all[m].surface_get_arrays(0)), "%s %s" % [id, m])
+			n.free()
+			n2.free()

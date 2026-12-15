@@ -120,33 +120,56 @@ static func _body_id(root: Node3D) -> String:
 
 ## `fit`: maten die al genomen zijn (de etalage in de store meet haar pop een keer).
 static func _make(root: Node3D, rig, w: Dictionary, fit = null) -> Dictionary:
+	var parts := {}                       # met eigen maten: niets bewaren
 	if fit == null:
+		var body := _key(rig.skel, {}) + _body_id(root)
+		if body != _parts_body:
+			_parts = {}                    # alleen van het laatste lichaam: passen in de store gaat stuk voor stuk
+			_parts_body = body
+		parts = _parts
+	if fit == null and w.keys().any(func(s): return s != "card_guard" and not parts.has(_part_key(s, w))):
 		fit = Fit.new(rig)
 	var geo := Geo.new()
-	var top := Geo.new()
+	for s in SLOTS:
+		if not w.has(s):
+			continue
+		var k := _part_key(s, w)
+		if not parts.has(k):
+			parts[k] = _part(root, fit, s, w)
+		geo.join(parts[k])
+	var hk := _part_key("hat", w)
+	if w.has("hat") and not parts.has(hk):
+		var top := Geo.new()
+		var hair := Hat.tuck(fit, Hat.hat(top, fit, w["hat"]))
+		parts[hk] = {"mesh": null if top.is_empty() else top.commit(), "hair": hair}
+	var hat: Dictionary = parts[hk] if w.has("hat") else {"mesh": null, "hair": []}
+	return {"w": w.duplicate(), "mesh": null if geo.is_empty() else geo.commit(), "hat": hat["mesh"], "hair": hat["hair"],
+		"head": rig._bi("Bip01 Head")}
+
+const SLOTS := ["glasses", "earrings", "gloves", "watch", "bracelet", "ring", "necklace", "brooch"]
+static var _parts := {}           # plek en look -> los stuk, van het lichaam _parts_body
+static var _parts_body := ""
+
+## Aan de hand zit alles iets ruimer als er een handschoen onder zit.
+static func _part_key(slot: String, w: Dictionary) -> String:
+	return "%s|%s|%s" % [slot, w.get(slot, ""), slot in ["watch", "bracelet", "ring"] and w.has("gloves")]
+
+static func _part(root: Node3D, fit, slot: String, w: Dictionary) -> Geo:
+	var geo := Geo.new()
 	var fem: bool = root.get_meta("frame", "m") == "f"
 	var glove := (0.0024 if fit.mh_body else OnHand.GLOVE) if w.has("gloves") else 0.0
-	var hair: Array = []
-	if w.has("glasses"):
-		OnHead.glasses(geo, fit, w["glasses"])
-	if w.has("earrings"):
-		OnHead.earrings(geo, fit, w["earrings"])
-	if w.has("hat"):
-		hair = Hat.tuck(fit, Hat.hat(top, fit, w["hat"]))
-	if w.has("gloves"):
-		OnHand.gloves(geo, fit, w["gloves"])
-	if w.has("watch"):
-		OnHand.watch(geo, fit, w["watch"], fem, glove)
-	if w.has("bracelet"):
-		OnHand.bracelet(geo, fit, w["bracelet"], glove)
-	if w.has("ring"):
-		OnHand.ring(geo, fit, w["ring"], fem, glove)
-	if w.has("necklace") and OnBody.neck_free(fit, _body_id(root)):
-		OnBody.necklace(geo, fit, w["necklace"])
-	if w.has("brooch"):
-		OnBody.brooch(geo, fit, w["brooch"])
-	return {"w": w.duplicate(), "mesh": null if geo.is_empty() else geo.commit(), "hat": null if top.is_empty() else top.commit(), "hair": hair,
-		"head": fit.bone("Bip01 Head")}
+	match slot:
+		"glasses": OnHead.glasses(geo, fit, w[slot])
+		"earrings": OnHead.earrings(geo, fit, w[slot])
+		"gloves": OnHand.gloves(geo, fit, w[slot])
+		"watch": OnHand.watch(geo, fit, w[slot], fem, glove)
+		"bracelet": OnHand.bracelet(geo, fit, w[slot], glove)
+		"ring": OnHand.ring(geo, fit, w[slot], fem, glove)
+		"necklace":
+			if OnBody.neck_free(fit, _body_id(root)):
+				OnBody.necklace(geo, fit, w[slot])
+		"brooch": OnBody.brooch(geo, fit, w[slot])
+	return geo
 
 static var _none: StandardMaterial3D
 
