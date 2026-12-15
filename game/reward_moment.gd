@@ -104,6 +104,7 @@ func _run(gen: int, showdown: bool) -> void:
 	var w: int = plan["winner"]
 	var l: int = plan["loser"]
 	var own := _human(w)
+	var f := 1.0 if _cam() else 0.5      # zonder filmcamera is er minder te zien: korter
 	await _sleep(CARDS_FIRST if showdown else 0.3)
 	if gen != _gen: return
 	if plan["big"]:
@@ -114,7 +115,7 @@ func _run(gen: int, showdown: bool) -> void:
 		await get_tree().process_frame
 		if gen != _gen: return
 	if plan["big"]:
-		await _sleep(BigMoment.chips_secs(own, plan["size"]))
+		await _sleep(f * BigMoment.chips_secs(own, plan["size"]))
 		if gen != _gen: return
 	if l >= 0 and not _human(l):
 		var out: bool = plan["busts"].has(l)
@@ -123,7 +124,7 @@ func _run(gen: int, showdown: bool) -> void:
 		if gen != _gen: return
 		_lose(l, out)
 		_others(w, l)
-		await _sleep(BigMoment.BUST_WAIT if out else BigMoment.loser_secs(own, plan["size"]))
+		await _sleep(BigMoment.BUST_WAIT if out else f * BigMoment.loser_secs(own, plan["size"]))
 		if gen != _gen: return
 	elif l >= 0:
 		# je verliest zelf: de winnaar kijkt je aan, een ander zegt iets; ben je alles kwijt, dan duurt dat iets langer
@@ -300,6 +301,8 @@ func _face_shot(l: int) -> void:
 	# schuin vanaf de kant van de dealer: dan kijkt de camera van hem weg en staat zijn schouder niet in beeld
 	var inward := Vector3(-rp.x, 0, -rp.z)
 	var side := 1.0 if Vector3(inward.z, 0, -inward.x).dot(view.seat_point(view.DEALER_THETA) - rp) >= 0.0 else -1.0
+	if out and view.seats.size() == 2:
+		side *= -0.6         # met z'n tweeen zit hij vlak naast de dealer: van de andere kant, anders staat diens hoofd ervoor
 	_zoom_to = 0.8 if out else 0.68
 	_shoot(func(t: float) -> Array: return face_path(rp, t, out, float(a.rise), side), l)
 

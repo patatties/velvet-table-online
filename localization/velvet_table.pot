@@ -420,7 +420,7 @@ msgstr ""
 msgid "Charcoal pinstripe"
 msgstr ""
 
-#: game/hud.gd:1285
+#: game/hud.gd:1290
 msgid "Chat (press Enter to send)"
 msgstr ""
 
@@ -1276,7 +1276,7 @@ msgstr ""
 msgid "Tens"
 msgstr ""
 
-#: game/net_table_controller.gd:471, game/table_controller.gd:494
+#: game/net_table_controller.gd:471, game/table_controller.gd:495
 msgid "That action is not available right now"
 msgstr ""
 
@@ -1384,11 +1384,11 @@ msgstr ""
 msgid "Time is up for %s: automatic fold."
 msgstr ""
 
-#: game/table_controller.gd:483
+#: game/table_controller.gd:484
 msgid "Time is up: automatic check"
 msgstr ""
 
-#: game/table_controller.gd:483
+#: game/table_controller.gd:484
 msgid "Time is up: automatic fold"
 msgstr ""
 
@@ -1616,7 +1616,7 @@ msgstr ""
 msgid "none"
 msgstr ""
 
-#: game/table_view.gd:1706
+#: game/table_view.gd:1707
 msgid "returned %s"
 msgstr ""
 
@@ -1628,7 +1628,7 @@ msgstr ""
 msgid "v%s installed. Restart to update."
 msgstr ""
 
-#: game/table_view.gd:1700
+#: game/table_view.gd:1701
 msgid "wins %s"
 msgstr ""
 
