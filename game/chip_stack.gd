@@ -268,14 +268,32 @@ static func _jit(a: int, b: int) -> float:
 
 func _update_label() -> void:
 	_label.visible = show_label and amount > 0 and not label_muted
-	_label.text = format_amount(amount)
+	_label.text = format_label(amount)
 	_label.position.y = _height + 0.045
+
+## Voor het ontwijken door naamplaatjes: staat het zwevende getal zichtbaar, waar (wereldpositie) en welke tekst.
+func label_info() -> Dictionary:
+	if _label == null or not _label.visible or not is_inside_tree():
+		return {}
+	return {"pos": _label.global_position, "text": _label.text}
 
 ## Label meteen verbergen (bv. zodra de inzet naar de pot schuift).
 func mute_label() -> void:
 	label_muted = true
 	if _label != null:
 		_update_label()
+
+## Zwevend inzetgetal boven de fiches: hele grote bedragen afgekort (12.5M, 1.29B), zodat het label smal blijft en geen
+## naamplaatje bedekt. Onder 10 miljoen gewoon met duizendtallen.
+static func format_label(v: int) -> String:
+	var f := float(v)
+	if v >= 1000000000000:
+		return String.num(f / 1e12, 2) + "T"
+	if v >= 1000000000:
+		return String.num(f / 1e9, 2) + "B"
+	if v >= 10000000:
+		return String.num(f / 1e6, 1) + "M"
+	return format_amount(v)
 
 static func format_amount(v: int) -> String:
 	var s := str(v)

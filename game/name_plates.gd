@@ -166,6 +166,9 @@ func bloom(i: int, strength: float) -> void:
 	var p: Dictionary = plates[i]
 	p["bloom"] = maxf(float(p.get("bloom", 0.0)), strength)
 
+## Gevouwen of uitgezeten plaatjes zijn gedimd, maar de tekst ("Fold", "Sitting out") moet leesbaar blijven.
+const FADE_DIM := 0.8
+
 ## Werkt de inhoud bij. state: "normal", "turn", "folded", "out", "win". kind: soort actie (fold, call, raise, allin, ...)
 ## voor de kleur van het label.
 ## badge: "D" (dealerknop), "SB", "BB", "D/SB" (heads-up) of "". status: vaste tekst als er geen actie is (bv.
@@ -183,8 +186,8 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 	if sitting:
 		# geen fiches meer: geen "0" maar een rustig, gedimd "Sitting out"
 		sl.text = tr("Sitting out")
-		sl.add_theme_font_size_override("font_size", 13)
-		sl.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.6))
+		sl.add_theme_font_size_override("font_size", 15)
+		sl.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.92))
 		sl.add_theme_constant_override("outline_size", 0)
 	else:
 		sl.add_theme_font_size_override("font_size", 17)
@@ -200,7 +203,7 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		bsb.bg_color = Color(0.95, 0.91, 0.80) if badge.begins_with("D") else (Color(0.62, 0.74, 0.92) if badge == "SB" else Color(0.92, 0.62, 0.30))
 	p["turn"] = state == "turn"
 	p["win"] = state == "win"
-	p["fade_to"] = 0.5 if (state == "folded" or state == "out") else 1.0
+	p["fade_to"] = FADE_DIM if (state == "folded" or state == "out") else 1.0
 	var act := (action if action != "" else status) if not sitting else ""
 	if act != p["last_act"] or p.get("pop", false):
 		p["last_act"] = act
@@ -244,6 +247,7 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 ## Het ontwijken in het bovenaanzicht (tafel-polygoon, ringzoeken) kost tot enkele ms CPU per frame; het draait daarom
 ## om de AVOID_EVERY frames. Tussendoor krijgen de plaatjes hun vorige plek, zolang hun eigen plek nauwelijks verschoof.
 const AVOID_EVERY := 4
+var _label_rects: Array = []     # schermrechthoeken van de zwevende inzetgetallen (laatste avoid-ronde)
 var _avoid_frame := 0
 var _avoid_cache := {}          # holder -> [plek vóór het ontwijken, plek erna, zichtbaar]
 
@@ -301,7 +305,7 @@ func _process(delta: float) -> void:
 		var head_s := Vector2.INF
 		if p.has("head") and not cam.is_position_behind(p["head"]):
 			head_s = cam.unproject_position(p["head"])
-		vis.append([holder, Vector2(sz.x + 2.0 * pad, sz.y + (18.0 if p["pill"].visible else 0.0)), docked, p, head_s])
+		vis.append([holder, Vector2(sz.x + 2.0 * pad, sz.y + (18.0 if p["pill"].visible else 0.0)), docked, p, head_s, p.get("tgt", Vector2.INF)])
 		var pill: Control = p["pill"]
 		if pill.visible:
 			var ps: Vector2 = pill.get_combined_minimum_size()
@@ -324,7 +328,7 @@ func _process(delta: float) -> void:
 			stack_l.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 		# vervagen bij folden, gloed bij de beurt
 		p["fade"] = lerpf(p["fade"], p["fade_to"], 1.0 - exp(-6.0 * delta))
-		holder.modulate.a = p["fade"]
+		holder.modulate.a = p["fade"] * float(p.get("amul", 1.0))
 		var sb: StyleBoxFlat = p["sb"]
 		var ring: Control = p["ring"]
 		ring.position = Vector2(pad - 4.0, -4)
@@ -383,6 +387,7 @@ func _process(delta: float) -> void:
 			if (v[4] as Vector2) != Vector2.INF:
 				heads.append(v[4])
 		avoid(vis, obstacles, vp_size, polys, heads)
+		hold_targets(vis, obstacles, polys, delta)
 		_avoid_cache.clear()
 		for k in vis.size():
 			var hc: Control = vis[k][0]
@@ -394,11 +399,13 @@ func _process(delta: float) -> void:
 		if not hd.visible:
 			pd.erase("sm")
 			continue
-		if pd.has("sm") and (pd["sm"] as Vector2).distance_to(hd.position) < 140.0:
-			pd["sm"] = (pd["sm"] as Vector2).lerp(hd.position, 1.0 - exp(-16.0 * delta))
-		else:
-			pd["sm"] = hd.position
-		hd.position = (pd["sm"] as Vector2).round()
+		pd["tgt"] = hd.position      # de plek die avoid() koos: overlapt nooit met de doelplek van een ander
+		_smooth_plate(hd, pd, delta)
+	_snap_overlaps(vis, _label_rects)
+	# doorzichtigheid meteen bij de nieuwe plek zetten (niet pas het volgende beeld), anders is een sprong één beeld lang zichtbaar
+	for v in vis:
+		if (v[0] as Control).visible:
+			(v[0] as Control).modulate.a = float((v[3] as Dictionary)["fade"]) * float((v[3] as Dictionary).get("amul", 1.0))
 	# plaatje ver van zijn eigen speler (uitgeweken): een dun lijntje naar het hoofd, zodat duidelijk is van wie het is
 	_leaders.clear()
 	for v in vis:
@@ -413,6 +420,130 @@ func _process(delta: float) -> void:
 		if near.distance_to(hs) > 46.0 and not beside:
 			_leaders.append([near, hs, (v[3] as Dictionary)["fade"]])
 	_leader_layer.queue_redraw()
+
+const HOLD_MIN := 0.6       # na een grote verplaatsing (> HOLD_JUMP) niet meteen weer van plek wisselen
+const HOLD_JUMP := 40.0
+
+## Vasthoudtijd tegen heen-en-weer springen: kiest avoid() van beeld tot beeld afwisselend twee plekken (bv. omdat de
+## volgorde van voorrang of een gezicht een paar pixels verschuift), dan blijft een plaatje na een grote verplaatsing
+## HOLD_MIN seconden op zijn plek, tenzij die plek niet meer vrij is. Kleine verplaatsingen (meebewegen met het hoofd)
+## volgen meteen. Houden twee vastgehouden plaatjes elkaar toch aan, dan krijgt de tweede zijn nieuwe plek.
+func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float) -> void:
+	for v in vis:
+		var hd: Control = v[0]
+		var pd: Dictionary = v[3]
+		if not hd.visible:
+			pd.erase("hold_pos")
+			continue
+		var t: Vector2 = hd.position
+		pd["new_t"] = t
+		pd["kept"] = false
+		pd["hold_t"] = float(pd.get("hold_t", HOLD_MIN)) + delta
+		var held = pd.get("hold_pos")
+		if held != null:
+			var d: float = (held as Vector2).distance_to(t)
+			if d > HOLD_JUMP:
+				if float(pd["hold_t"]) < HOLD_MIN and _free(Rect2(held, v[1]), obstacles, [], polys):
+					hd.position = held
+					pd["kept"] = true
+					continue
+				pd["hold_t"] = 0.0
+		pd["hold_pos"] = t
+	for a in vis.size():
+		var pa: Dictionary = vis[a][3]
+		var ha: Control = vis[a][0]
+		if not ha.visible:
+			continue
+		for b in range(a + 1, vis.size()):
+			var hb: Control = vis[b][0]
+			if not hb.visible:
+				continue
+			if Rect2(ha.position, vis[a][1]).grow(3.0).intersects(Rect2(hb.position, vis[b][1])):
+				for k in [a, b]:
+					var pk: Dictionary = vis[k][3]
+					if pk.get("kept", false):
+						(vis[k][0] as Control).position = pk["new_t"]
+						pk["kept"] = false
+						pk["hold_pos"] = pk["new_t"]
+						pk["hold_t"] = 0.0
+
+const HOP_DIST := 140.0    # verder dan dit is geen schuiven meer maar een sprong naar een andere plek
+const SLIDE_RATE := 9.0     # hoe snel een plaatje naar zijn nieuwe plek schuift (was 16: een kleine verplaatsing was dan al meer dan 12 px per beeld)
+const HOP_OUT := 0.07       # sprong: eerst zo lang uitfaden op de oude plek ...
+const HOP_IN := 0.14        # ... en dan zo lang infaden op de nieuwe plek
+
+## Zacht naar de doelplek (pd["tgt"], de positie die avoid() in hd zette) schuiven. Een grote verplaatsing wordt geen
+## harde sprong maar een korte overgang: uitfaden op de oude plek, infaden op de nieuwe (pd["amul"] = extra doorzichtigheid).
+func _smooth_plate(hd: Control, pd: Dictionary, delta: float) -> void:
+	var tg: Vector2 = hd.position
+	var xf: float = pd.get("xf", -1.0)
+	if xf >= 0.0:
+		xf += delta
+		if xf < HOP_OUT:
+			pd["xf"] = xf
+			pd["amul"] = 1.0 - xf / HOP_OUT
+			hd.position = (pd["sm"] as Vector2).round()      # nog even op de oude plek
+			return
+		if xf >= HOP_OUT + HOP_IN:
+			pd.erase("xf")
+			pd["amul"] = 1.0
+		else:
+			pd["xf"] = xf
+			pd["amul"] = (xf - HOP_OUT) / HOP_IN
+		pd["sm"] = tg
+		hd.position = tg
+		return
+	var amul: float = pd.get("amul", 1.0)
+	if amul < 1.0:
+		pd["amul"] = minf(1.0, amul + delta / HOP_IN)      # na een noodsprong (overlap) weer inlopen
+	if not pd.has("sm"):
+		pd["sm"] = tg
+	elif (pd["sm"] as Vector2).distance_to(tg) >= HOP_DIST:
+		pd["xf"] = 0.0
+		hd.position = (pd["sm"] as Vector2).round()
+		return
+	else:
+		pd["sm"] = (pd["sm"] as Vector2).lerp(tg, 1.0 - exp(-SLIDE_RATE * delta))
+	hd.position = (pd["sm"] as Vector2).round()
+
+## Het zacht schuiven naar de doelplek mag plaatjes niet over elkaar laten glijden (twee plaatjes die van plek wisselen,
+## of een pill die onder een buurman schuift): raken twee plaatjes elkaar tijdens het schuiven, dan springen die
+## naar hun doelplek, want die zijn per definitie vrij van elkaar. vis: zie avoid().
+func _snap_overlaps(vis: Array, labels: Array = []) -> void:
+	for it in 3:
+		var snapped := false
+		for a in vis.size():
+			var ha: Control = vis[a][0]
+			if not ha.visible:
+				continue
+			for lr in labels:
+				if Rect2(ha.position, vis[a][1]).intersects(lr as Rect2):
+					var pa: Dictionary = vis[a][3]
+					var tga: Vector2 = pa.get("tgt", ha.position)
+					if ha.position != tga:
+						ha.position = tga
+						pa["sm"] = tga
+						pa["amul"] = 0.0
+						pa.erase("xf")
+						snapped = true
+					break
+			for b in range(a + 1, vis.size()):
+				var hb: Control = vis[b][0]
+				if not hb.visible:
+					continue
+				if Rect2(ha.position, vis[a][1]).grow(2.0).intersects(Rect2(hb.position, vis[b][1])):
+					for k in [a, b]:
+						var hc: Control = vis[k][0]
+						var pc: Dictionary = vis[k][3]
+						var tg: Vector2 = pc.get("tgt", hc.position)
+						if hc.position != tg:
+							hc.position = tg
+							pc["sm"] = tg
+							pc["amul"] = 0.0
+							pc.erase("xf")
+							snapped = true
+		if not snapped:
+			return
 
 func _draw_leaders() -> void:
 	for l in _leaders:
@@ -514,6 +645,15 @@ static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := [], h
 	for v in vis:
 		var c: Control = v[0]
 		var sz: Vector2 = v[1]
+		# vasthouden (hysterese): staat het plaatje al op een uitgeweken plek (>30 px van zijn natuurlijke plek), dan gaat
+		# het pas terug als de natuurlijke plek ruim vrij is, en blijft het zo lang op de vorige plek als die vrij is.
+		# Zo hopt een plaatje niet heen en weer als een gezicht of inzetgetal een paar pixels schuift.
+		var prev: Vector2 = v[5] if v.size() > 5 else Vector2.INF
+		if prev != Vector2.INF and not v[2] and prev.distance_to(c.position) > 30.0:
+			if not _free(Rect2(c.position, sz).grow(14.0), obstacles, placed, polys) and _free(Rect2(prev, sz), obstacles, placed, polys):
+				c.position = prev
+				placed.append(Rect2(prev, sz))
+				continue
 		if _free(Rect2(c.position, sz), obstacles, placed, polys):
 			placed.append(Rect2(c.position, sz))
 			continue
@@ -653,6 +793,7 @@ func _rect_around(cam: Camera3D, world: Vector3, radius: float) -> Rect2:
 ## kaarten op tafel (alleen zichtbaar in het overzicht).
 func _extra_obstacles(cam: Camera3D) -> Array:
 	var out: Array = []
+	_label_rects.clear()
 	for n in get_tree().get_nodes_in_group("plate_avoid"):
 		var c := n as Control
 		if c != null and c.is_visible_in_tree() and c.size.x > 1.0:
@@ -661,6 +802,21 @@ func _extra_obstacles(cam: Camera3D) -> Array:
 				var m := float(c.get_meta("plate_margin"))
 				r = r.grow_individual(m, 0.0, m, 0.0)
 			out.append(r)
+	# zwevende inzetgetallen (3D-label): een plaatje mag er niet overheen komen, ook niet bij hele grote bedragen
+	var vp_h := float(get_viewport().get_visible_rect().size.y)
+	for j in view.seats.size():
+		var bs = view.seats[j].get("bet")
+		if bs == null or not bs.has_method("label_info"):
+			continue
+		var li: Dictionary = bs.label_info()
+		if li.is_empty() or cam.is_position_behind(li["pos"]):
+			continue
+		var sp := cam.unproject_position(li["pos"])
+		var w := (14.6 * str(li["text"]).length() + 12.0) * vp_h / 1080.0
+		var h := 36.0 * vp_h / 1080.0
+		var lrect := Rect2(sp - Vector2(w * 0.5, h * 0.6), Vector2(w, h))
+		out.append(lrect.grow(6.0))      # kleine marge: de breedte van het getal is een schatting
+		_label_rects.append(lrect)
 	if view.seats.size() > 0 and view.seats[0]["root"].visible:
 		var rect := Rect2()
 		var first := true

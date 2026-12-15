@@ -73,7 +73,7 @@ static func _to_regex(tpl: String) -> String:
 	while i < tpl.length():
 		var ch := tpl[i]
 		if ch == "%" and i + 1 < tpl.length() and (tpl[i + 1] == "s" or tpl[i + 1] == "d"):
-			out += "(.*?)" if tpl[i + 1] == "s" else "(\\d+)"
+			out += "(.*?)" if tpl[i + 1] == "s" else "([\\d,]+)"
 			i += 2
 			continue
 		if "\\^$.|?*+()[]{}".contains(ch):

@@ -1210,6 +1210,7 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 			if not act_seen(seat, wid):
 				d["wait"]["stack"] = 0        # van de stapel, in de hand
 				_refresh_seat(seat)
+				revealed.emit()
 			if gesture and is_instance_valid(d["actor"]) and d["actor"].has_method("grip_point"):
 				# de fiches zitten in de hand (of worden met twee handen geschoven) tot het gebaar ze loslaat; het bedrag
 				# verschijnt pas als ze op het vilt liggen
@@ -1475,6 +1476,12 @@ func shown_stack(i: int) -> int:
 	if i < 0 or i >= seats.size():
 		return 0
 	return int(seats[i].get("plate_stack", _table_stack(i)))
+
+## De inzet van een stoel die al op het vilt ligt.
+func shown_bet(i: int) -> int:
+	if i < 0 or i >= seats.size() or i >= ctrl.disp_bet.size():
+		return 0
+	return maxi(int(ctrl.disp_bet[i]) - int(seats[i].get("wait", {}).get("bet", 0)), 0)
 
 ## Is er nog iets te zien of te horen van de vorige handeling of van de dealer: een stem, het gebaar van wie net iets
 ## deed, de dealer die deelt/veegt/bordkaarten legt, of fiches die nog in de hand zitten? Het spel wacht hierop
