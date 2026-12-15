@@ -122,7 +122,7 @@ func gesture_board(dests: Array, muck: Vector3) -> void:
 			t += wait
 		tw.tween_callback(func(): _ev("pitch"))
 		# hand gaat mee tot halverwege het bord (de kaart glijdt verder), en terug naar het pak
-		var mid := home.lerp(Vector3(tgt.x, home.y, tgt.z + 0.06), 0.45)      # op hoogte: over de pot heen
+		var mid := home.lerp(Vector3(tgt.x, home.y, tgt.z + 0.06), 0.45) + Vector3(0.0, 0.045, 0.0)      # op hoogte: over de pot heen
 		tw.tween_property(self, "hand_r", mid, 0.16)
 		tw.parallel().tween_property(self, "lean_add", 0.12, 0.16)
 		if n + 1 < dests.size():
