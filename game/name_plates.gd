@@ -22,6 +22,8 @@ const BOT_CLOCK_MIN := 20.0     # seconden: de klok van een bot loopt minstens z
 var view
 var plates: Array = []         # per stoel: Dictionary
 var _t := 0.0
+var _leader_layer: Control
+var _leaders: Array = []       # [van, naar, alpha]: lijntje van een uitgeweken plaatje naar het hoofd
 
 func setup(p_view) -> void:
 	view = p_view
@@ -31,6 +33,11 @@ func setup(p_view) -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
+	_leader_layer = Control.new()
+	_leader_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_leader_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_leader_layer.draw.connect(_draw_leaders)
+	root.add_child(_leader_layer)
 	for i in view.seats.size():
 		plates.append(_make_plate(root))
 	# beurt-ring rond het plaatje: met beurttijd loopt hij leeg, zonder (bots) pulseert hij
@@ -171,8 +178,20 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 	p["shown"] = visible_on and name != ""
 	p["name"].text = name
 	p["stack_val"] = stack_val
-	if not p["counting"]:
-		p["stack"].text = stack_text
+	var sitting := state == "out"
+	var sl: Label = p["stack"]
+	if sitting:
+		# geen fiches meer: geen "0" maar een rustig, gedimd "Sitting out"
+		sl.text = tr("Sitting out")
+		sl.add_theme_font_size_override("font_size", 13)
+		sl.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.6))
+		sl.add_theme_constant_override("outline_size", 0)
+	else:
+		sl.add_theme_font_size_override("font_size", 17)
+		sl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+		sl.add_theme_constant_override("outline_size", 4)
+		if not p["counting"]:
+			sl.text = stack_text
 	var bd: Control = p["badge"]
 	bd.visible = badge != ""
 	if badge != "":
@@ -181,8 +200,8 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		bsb.bg_color = Color(0.95, 0.91, 0.80) if badge.begins_with("D") else (Color(0.62, 0.74, 0.92) if badge == "SB" else Color(0.92, 0.62, 0.30))
 	p["turn"] = state == "turn"
 	p["win"] = state == "win"
-	p["fade_to"] = 0.55 if (state == "folded" or state == "out") else 1.0
-	var act := action if action != "" else status
+	p["fade_to"] = 0.5 if (state == "folded" or state == "out") else 1.0
+	var act := (action if action != "" else status) if not sitting else ""
 	if act != p["last_act"] or p.get("pop", false):
 		p["last_act"] = act
 		p["pill"].visible = act != ""
@@ -268,15 +287,23 @@ func _process(delta: float) -> void:
 		var top := _top_for(pos.x, sz.x, vp_size)
 		pos.y = clampf(pos.y, top, vp_size.y - sz.y - 210.0)
 		pos = _beside_head(p, cam, pos, sz, vp_size)
+		# een brede handnaam (pill) steekt voorbij het plaatje uit: de holder is zo breed als beide, het plaatje staat erin gecentreerd
+		var pill_w: float = (p["pill"] as Control).get_combined_minimum_size().x if p["pill"].visible else 0.0
+		var pad := maxf(0.0, (pill_w - sz.x) * 0.5)
+		(p["panel"] as Control).position = Vector2(pad, 0.0)
+		pos.x -= pad
 		holder.position = pos.round()
 		var docked := sp.x < 0.0 or sp.x > vp_size.x    # stoel buiten beeld: plaatje aan de rand
-		vis.append([holder, sz + Vector2(0, 18.0 if p["pill"].visible else 0.0), docked, p])
+		var head_s := Vector2.INF
+		if p.has("head") and not cam.is_position_behind(p["head"]):
+			head_s = cam.unproject_position(p["head"])
+		vis.append([holder, Vector2(sz.x + 2.0 * pad, sz.y + (18.0 if p["pill"].visible else 0.0)), docked, p, head_s])
 		var pill: Control = p["pill"]
 		if pill.visible:
 			var ps: Vector2 = pill.get_combined_minimum_size()
 			pill.size = ps
 			pill.pivot_offset = ps * 0.5
-			pill.position = Vector2(round((sz.x - ps.x) * 0.5), sz.y - 3.0)
+			pill.position = Vector2(round((sz.x - ps.x) * 0.5 + pad), sz.y - 3.0)
 		p["flash"] = maxf(0.0, p["flash"] - delta / 1.4)
 		# opbloei van het stack-getal bij winst (WinChips): even groter en lichter goud, dooft in ~1 s uit
 		var bl: float = p.get("bloom", 0.0)
@@ -296,7 +323,7 @@ func _process(delta: float) -> void:
 		holder.modulate.a = p["fade"]
 		var sb: StyleBoxFlat = p["sb"]
 		var ring: Control = p["ring"]
-		ring.position = Vector2(-4, -4)
+		ring.position = Vector2(pad - 4.0, -4)
 		ring.size = sz + Vector2(8, 8)
 		if p["turn"]:
 			# aan de beurt: warmer glas, gouden gloed; de ring eromheen telt de tijd af (of pulseert)
@@ -347,7 +374,11 @@ func _process(delta: float) -> void:
 		var natural: Array = []
 		for v in vis:
 			natural.append((v[0] as Control).position)
-		avoid(vis, obstacles, vp_size, polys)
+		var heads: Array = []
+		for v in vis:
+			if (v[4] as Vector2) != Vector2.INF:
+				heads.append(v[4])
+		avoid(vis, obstacles, vp_size, polys, heads)
 		_avoid_cache.clear()
 		for k in vis.size():
 			var hc: Control = vis[k][0]
@@ -364,6 +395,26 @@ func _process(delta: float) -> void:
 		else:
 			pd["sm"] = hd.position
 		hd.position = (pd["sm"] as Vector2).round()
+	# plaatje ver van zijn eigen speler (uitgeweken): een dun lijntje naar het hoofd, zodat duidelijk is van wie het is
+	_leaders.clear()
+	for v in vis:
+		var hd2: Control = v[0]
+		var hs: Vector2 = v[4]
+		if not hd2.visible or hs == Vector2.INF:
+			continue
+		var r := Rect2(hd2.position, v[1])
+		var near := Vector2(clampf(hs.x, r.position.x, r.end.x), clampf(hs.y, r.position.y, r.end.y))
+		# plaatje naast het hoofd (op hoofdhoogte): geen lijntje, dat zou dwars over het gezicht lopen
+		var beside := hs.y > r.position.y and hs.y < r.end.y
+		if near.distance_to(hs) > 46.0 and not beside:
+			_leaders.append([near, hs, (v[3] as Dictionary)["fade"]])
+	_leader_layer.queue_redraw()
+
+func _draw_leaders() -> void:
+	for l in _leaders:
+		var a: float = 0.55 * float(l[2])
+		_leader_layer.draw_line(l[0], l[1], Color(UiTheme.GOLD, a), 1.5, true)
+		_leader_layer.draw_circle(l[1], 3.0, Color(UiTheme.GOLD, a))
 
 ## Plaatjes mogen elkaar niet overlappen (close-ups, stoelen aan de rand van het beeld): eerst zijwaarts uit elkaar
 ## duwen binnen het beeld, en wat dan nog overlapt een rij lager zetten. Plaatjes van stoelen buiten beeld blijven
@@ -454,7 +505,7 @@ func _face_rects(cam: Camera3D) -> Array:
 ## plaatje. Raakt het er een, dan naar de dichtstbijzijnde vrije plek (rechts, links, boven of onder een hindernis);
 ## is er nergens plek, dan verdwijnt het plaatje zolang dat zo is. vis: [[Control, Vector2 maat, docked], ...]
 ## (volgorde = voorrang). Statisch en zonder boom, zodat het te testen is.
-static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := []) -> void:
+static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := [], heads := []) -> void:
 	var placed: Array = []
 	for v in vis:
 		var c: Control = v[0]
@@ -475,6 +526,7 @@ static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := []) -
 			cands.append_array([
 				Vector2(pr.end.x + 6.0, c.position.y), Vector2(pr.position.x - sz.x - 6.0, c.position.y),
 				Vector2(c.position.x, pr.position.y - sz.y - 6.0), Vector2(c.position.x, pr.end.y + 6.0)])
+		var own: Vector2 = v[4] if v.size() > 4 else Vector2.INF
 		var best := Vector2.INF
 		var best_d := INF
 		for cp in cands:
@@ -482,18 +534,34 @@ static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := []) -
 			p.x = clampf(p.x, EDGE, vp_size.x - sz.x - EDGE)
 			p.y = clampf(p.y, _top_for(p.x, sz.x, vp_size), vp_size.y - sz.y - EDGE)
 			var d := p.distance_squared_to(c.position)
+			if not _zone_ok(p + sz * 0.5, own, heads):
+				d += 1.0e9      # liever een plek in de eigen zone (dichter bij het eigen hoofd dan bij een buurman)
 			if d < best_d and _free(Rect2(p, sz), obstacles, placed, polys):
 				best_d = d
 				best = p
-		if best == Vector2.INF or not polys.is_empty():
-			var rb := _ring_search(c.position, sz, obstacles, placed, polys, vp_size)
-			if rb != Vector2.INF and (best == Vector2.INF or rb.distance_squared_to(c.position) < best_d):
-				best = rb
+		if best == Vector2.INF or not polys.is_empty() or best_d >= 1.0e9:
+			var rb := _ring_search(c.position, sz, obstacles, placed, polys, vp_size, own, heads)
+			if rb != Vector2.INF:
+				var rd := rb.distance_squared_to(c.position)
+				if not _zone_ok(rb + sz * 0.5, own, heads):
+					rd += 1.0e9
+				if best == Vector2.INF or rd < best_d:
+					best = rb
 		if best == Vector2.INF:
 			c.visible = false
 		else:
 			c.position = best.round()
 			placed.append(Rect2(c.position, sz))
+
+## Eigen speler-zone: het midden van het plaatje ligt dichter bij het eigen hoofd dan bij het hoofd van een buurman.
+static func _zone_ok(center: Vector2, own: Vector2, heads: Array) -> bool:
+	if own == Vector2.INF:
+		return true
+	var d := center.distance_to(own)
+	for h in heads:
+		if (h as Vector2) != own and center.distance_to(h) < d:
+			return false
+	return true
 
 static func _free(r: Rect2, obstacles: Array, placed: Array, polys := []) -> bool:
 	for o in obstacles:
@@ -511,7 +579,7 @@ static func _free(r: Rect2, obstacles: Array, placed: Array, polys := []) -> boo
 
 ## Laatste redmiddel: in ringen om de huidige plek zoeken naar de dichtstbijzijnde vrije plek. Bij een tafel-polygoon
 ## eerst de richting van het midden van de tafel af (naar buiten). INF = niets gevonden.
-static func _ring_search(pos: Vector2, sz: Vector2, obstacles: Array, placed: Array, polys: Array, vp_size: Vector2) -> Vector2:
+static func _ring_search(pos: Vector2, sz: Vector2, obstacles: Array, placed: Array, polys: Array, vp_size: Vector2, own := Vector2.INF, heads := []) -> Vector2:
 	var out_dir := Vector2.DOWN
 	if not polys.is_empty():
 		var cen := Vector2.ZERO
@@ -522,6 +590,7 @@ static func _ring_search(pos: Vector2, sz: Vector2, obstacles: Array, placed: Ar
 		if d.length() > 1.0:
 			out_dir = d.normalized()
 	var base := out_dir.angle()
+	var fallback := Vector2.INF
 	for rad in range(8, 480, 8):
 		var best := Vector2.INF
 		var best_off := INF
@@ -532,11 +601,14 @@ static func _ring_search(pos: Vector2, sz: Vector2, obstacles: Array, placed: Ar
 			p.x = clampf(p.x, EDGE, vp_size.x - sz.x - EDGE)
 			p.y = clampf(p.y, _top_for(p.x, sz.x, vp_size), vp_size.y - sz.y - EDGE)
 			if absf(off) < best_off and _free(Rect2(p, sz), obstacles, placed, polys):
-				best_off = absf(off)
-				best = p
+				if _zone_ok(p + sz * 0.5, own, heads):
+					best_off = absf(off)
+					best = p
+				elif fallback == Vector2.INF:
+					fallback = p
 		if best != Vector2.INF:
 			return best
-	return Vector2.INF
+	return fallback
 
 ## Het tafelblad (rand inbegrepen) als polygoon in schermcoördinaten, met een ruime marge. Leeg als iets achter de camera ligt.
 func _table_poly(cam: Camera3D) -> PackedVector2Array:
