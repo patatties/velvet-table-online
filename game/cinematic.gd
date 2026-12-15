@@ -14,11 +14,19 @@ const COOLDOWN_MS := 4500
 
 var view
 var active := false
+var returning := false           # op de terugweg: de stoelcamera draait dan al naar wie aan de beurt is (TableView._process)
+const ALLIN_MIN := 2.2           # zo lang (s, met aanloop) is de all-in minstens in beeld als de volgende speler al aan de beurt is
+var _start_ms := 0
+var _shot_id := 0
 var _tween: Tween
 var _attr: CameraAttributesPractical
 var _focus := Vector3.ZERO
 var _last_end_ms := -100000
 var _kind := ""
+var shot_seat := -1               # stoel waar het huidige shot over gaat (het win-shot houdt zijn naamplaatje in beeld)
+var _await_human := false        # het eigen personage verschijnt zodra de camera ver genoeg uit zijn hoofd is
+const HUMAN_SHOW_DIST := 0.65    # zo ver (m) van het hoofd, anders vult het haar het beeld
+const HUMAN_HIDE_DIST := 0.8     # op de terugweg: binnen deze afstand weer verbergen
 var _human_shot := false        # het shot gaat over de speler zelf (camera begint en eindigt in zijn hoofd)
 var _low: Array = []            # actors die tijdens het shot hun handen laag houden
 
@@ -96,6 +104,16 @@ func play_demo() -> void:
 
 # ------------------------------------------------------------------ afspelen
 
+## Overgang tussen twee camerastanden zonder kanteling: positie lineair, richting via draaihoek (yaw) en kijkhoek (pitch),
+## zonder roll. Transform3D.interpolate_with draait over de kortste boog en kantelde de horizon bij het aanvliegen
+## vanuit het bovenaanzicht naar het win-shot aan de andere kant van de tafel.
+static func blend(a: Transform3D, b: Transform3D, w: float) -> Transform3D:
+	var ea := a.basis.get_euler(EULER_ORDER_YXZ)
+	var eb := b.basis.get_euler(EULER_ORDER_YXZ)
+	var yaw := lerp_angle(ea.y, eb.y, w)
+	var pitch := lerpf(ea.x, eb.x, w)
+	return Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0.0), EULER_ORDER_YXZ), a.origin.lerp(b.origin, w))
+
 func _look_at(pos: Vector3, target: Vector3) -> Transform3D:
 	return Transform3D(Basis.looking_at(target - pos, Vector3.UP), pos)
 
@@ -103,24 +121,27 @@ func _play(kind: String, pose: Callable, focus: Callable, dur: float, seat: int)
 	if _tween != null:
 		_tween.kill()
 	_kind = kind
+	returning = false
+	_start_ms = Time.get_ticks_msec()
+	_shot_id += 1
+	shot_seat = seat
 	GameLog.info("cinematic shot: %s (stoel %d)" % [kind, seat])
 	var rig: Node3D = view.rig
 	_human_shot = seat == view.ctrl.human_seat and view.ctrl.human_controlled
 	if _human_shot and view.overview:
+		# in het bovenaanzicht is het eigen personage bijna doorzichtig (zonder hoofd); in zijn eigen shot hoort hij er gewoon te zitten
 		view.show_human_avatar(true)
+		view.ghost_human(false)
 	elif _human_shot:
 		# de camera begint in het hoofd van de speler zelf: het personage pas tonen als de camera eruit is (anders een beeld vol haar)
 		view.show_human_avatar(false)
-		var token := kind
-		get_tree().create_timer(0.3).timeout.connect(func():
-			if active and _kind == token and _human_shot:
-				view.show_human_avatar(true))
+		_await_human = true      # _process toont het personage zodra de camera ver genoeg van zijn hoofd is
 	var first: Transform3D = pose.call(0.0)
 	var cur: Transform3D = rig.transform
 	_set_active(true)
 	var speed: float = view.spd()
 	_tween = create_tween()
-	_tween.tween_method(func(b: float): rig.transform = cur.interpolate_with(first, b), 0.0, 1.0, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween.tween_method(func(b: float): rig.transform = blend(cur, first, b), 0.0, 1.0, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_tween.tween_method(func(w: float):
 		rig.transform = pose.call(w)
 		_focus = focus.call(w), 0.0, 1.0, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -134,10 +155,21 @@ func abort(fast := true) -> void:
 		_tween.kill()
 	_return_to_base(0.35 if fast else 0.9)
 
+## De volgende speler is aan de beurt: het all-in-shot rondt af, zodat de camera bij hem is voordat hij handelt.
+func next_player(seat: int) -> void:
+	if not active or returning or _kind != "allin" or seat == shot_seat:
+		return
+	var id := _shot_id
+	var left := ALLIN_MIN / maxf(view.spd(), 0.1) - (Time.get_ticks_msec() - _start_ms) / 1000.0
+	get_tree().create_timer(maxf(left, 0.01)).timeout.connect(func():
+		if active and not returning and _shot_id == id:
+			_return_to_base(0.7))
+
 func skip() -> void:
 	abort(true)
 
 func _return_to_base(secs: float) -> void:
+	returning = true
 	var rig: Node3D = view.rig
 	var cur: Transform3D = rig.transform
 	var base: Transform3D = view.base_transform()
@@ -145,13 +177,17 @@ func _return_to_base(secs: float) -> void:
 		_tween.kill()
 	_tween = create_tween()
 	_tween.tween_method(func(b: float):
-		rig.transform = cur.interpolate_with(view.base_transform(), b)
-		if _human_shot and b > 0.55:
+		rig.transform = blend(cur, view.base_transform(), b)
+		# de camera zelf kan door het meekijken (TableView._attn) wat van de rig af staan: de dichtste telt
+		var near := minf(rig.transform.origin.distance_to(view.SEAT_CAM_POS), (rig.transform * view.camera.position).distance_to(view.SEAT_CAM_POS))
+		if _human_shot and near < HUMAN_HIDE_DIST:
 			_human_shot = false      # de camera zit bijna weer in het hoofd: personage verbergen (in het overzicht blijft het)
 			view.show_human_avatar(view.overview), 0.0, 1.0, secs).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_tween.tween_callback(_finish)
 
 func _finish() -> void:
+	returning = false
+	_await_human = false
 	view.rig.transform = view.base_transform()
 	view.show_human_avatar(view.overview)
 	view.camera.attributes = null
@@ -188,6 +224,9 @@ func warm_up(on: bool) -> void:
 		view.camera.attributes = null
 
 func _process(_dt: float) -> void:
+	if _await_human and active and _human_shot and view.rig.transform.origin.distance_to(view.SEAT_CAM_POS) > HUMAN_SHOW_DIST:
+		_await_human = false
+		view.show_human_avatar(true)
 	if not active or view.camera.attributes == null:
 		return
 	var dist: float = view.camera.global_position.distance_to(view.ship.to_global(_focus))

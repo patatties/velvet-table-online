@@ -21,7 +21,6 @@ signal session_finished(summary: Dictionary)
 enum State { LOBBY, PLAYING, FINISHED, CLOSED }
 
 const LOCAL_PEER := 1
-static var BOT_NAMES: Array = AvatarAppearance.preset_names()   # = namen van de personage-presets
 const EMOTE_MIN := 1.0        # seconden tussen twee emotes van dezelfde speler
 const MOOD_MIN := 1.5
 const HELLO_TIMEOUT := 5.0
@@ -166,10 +165,11 @@ func start_game() -> bool:
 	else:
 		rng = CryptoRng.new()
 	table = PokerTable.new(rng, small_blind, big_blind)
-	var names := BOT_NAMES.duplicate()
+	var human_models: Array = []
 	for m in meta:
-		if m["kind"] == "human" and m["app"].has("n") and names.has(m["app"]["n"]) and names.size() > 3:
-			names.erase(m["app"]["n"])      # een mens die een preset koos: die look niet nog eens aan een bot geven
+		if m["kind"] == "human":
+			human_models.append(m["app"].get("md", -1))
+	var names := AvatarAppearance.bot_names(human_models)     # niet de look van een mens en niet die van de dealer
 	if rng_seed < 0:
 		names.shuffle()
 	var bots_left := mini(num_bots, max_players - human_count())
@@ -372,8 +372,8 @@ func _on_hello(p: int, msg: Dictionary) -> void:
 	if msg.has("app"):
 		mm["app"] = msg["app"]
 	elif mm["app"].is_empty():
-		var dp = AvatarAppearance.presets()[seat % AvatarAppearance.presets().size()]
-		mm["app"] = dp.to_wire()
+		var free := AvatarAppearance.bot_names()
+		mm["app"] = AvatarAppearance.preset_by_name(free[seat % free.size()]).to_wire()
 	_pending.erase(p)
 	_peer_seat[p] = seat
 	mm["peer"] = p
@@ -606,7 +606,7 @@ func _finish_hand() -> void:
 	for i in table.seats.size():
 		desc.append(str(res["descriptions"].get(i, "")).left(40))
 	_to_all({"t": "result", "payouts": res["payouts"].duplicate(), "stacks": _stacks(), "board": hand.board.duplicate(),
-		"showdown": res.get("showdown", false), "desc": desc})
+		"showdown": res.get("showdown", false), "desc": desc, "refund": res.get("refunds", [])})
 	if table.total_chips() != expected_total:
 		chip_violations += 1
 		push_error("NetHost: fiches kloppen niet: %d, verwacht %d" % [table.total_chips(), expected_total])

@@ -5,16 +5,24 @@ extends RefCounted
 static func _t(s: String) -> String:
 	return TranslationServer.translate(s)
 
+## Vult een sjabloon met `%d`/`%s`: getallen (int) krijgen duizendtalscheiding ("12,500"), zoals de rest van de HUD.
+## De msgids blijven `%d`, zodat bestaande vertalingen blijven werken.
+static func _f(tpl: String, args: Array) -> String:
+	var vals: Array = []
+	for a in args:
+		vals.append(_amt(a) if a is int else a)
+	return tpl.replace("%d", "%s") % vals
+
 static func action(kind: String, who: String, you: bool, amount: int, to: int) -> String:
 	match kind:
-		"post_sb": return (_t("You post the small blind (%d)") % amount) if you else (_t("%s posts the small blind (%d)") % [who, amount])
-		"post_bb": return (_t("You post the big blind (%d)") % amount) if you else (_t("%s posts the big blind (%d)") % [who, amount])
+		"post_sb": return _f(_t("You post the small blind (%d)"), [amount]) if you else _f(_t("%s posts the small blind (%d)"), [who, amount])
+		"post_bb": return _f(_t("You post the big blind (%d)"), [amount]) if you else _f(_t("%s posts the big blind (%d)"), [who, amount])
 		"fold": return _t("You fold") if you else (_t("%s folds") % who)
 		"check": return _t("You check") if you else (_t("%s checks") % who)
-		"call": return (_t("You call %d") % amount) if you else (_t("%s calls %d") % [who, amount])
-		"bet": return (_t("You bet %d") % to) if you else (_t("%s bets %d") % [who, to])
-		"raise": return (_t("You raise to %d") % to) if you else (_t("%s raises to %d") % [who, to])
-		"allin": return (_t("You are all-in (%d)") % amount) if you else (_t("%s is all-in (%d)") % [who, amount])
+		"call": return _f(_t("You call %d"), [amount]) if you else _f(_t("%s calls %d"), [who, amount])
+		"bet": return _f(_t("You bet %d"), [to]) if you else _f(_t("%s bets %d"), [who, to])
+		"raise": return _f(_t("You raise to %d"), [to]) if you else _f(_t("%s raises to %d"), [who, to])
+		"allin": return _f(_t("You are all-in (%d)"), [amount]) if you else _f(_t("%s is all-in (%d)"), [who, amount])
 	return ""
 
 ## Kort actielabel bij de speler (naamplaatje): "Call 20", "Raise to 80", "Bet 40", "Check", "Fold", "All-in".
@@ -47,7 +55,11 @@ static func shows(who: String, you: bool, cards: String, hand_name: String) -> S
 ## `hand_name` leeg = zonder " with ...".
 static func wins(who: String, you: bool, amount: int, hand_name: String) -> String:
 	var how := (_t(" with %s") % hand_name) if hand_name != "" else ""
-	return (_t("You win %d%s") % [amount, how]) if you else (_t("%s wins %d%s") % [who, amount, how])
+	return _f(_t("You win %d%s"), [amount, how]) if you else _f(_t("%s wins %d%s"), [who, amount, how])
+
+## Een niet-gecallde inzet komt terug: geen winst, dus ook geen "wins".
+static func returned(who: String, you: bool, amount: int) -> String:
+	return _f(_t("Your uncalled bet of %d is returned"), [amount]) if you else _f(_t("%s's uncalled bet of %d is returned"), [who, amount])
 
 ## Alle sjablonen met hun soort (voor het kleuren van het actielog, zie hud_text.gd). Zelfde teksten als hierboven.
 static func templates() -> Array:
@@ -60,4 +72,5 @@ static func templates() -> Array:
 		["allin", "You are all-in (%d)"], ["allin", "%s is all-in (%d)"],
 		["show", "You show %s (%s)"], ["show", "%s shows %s (%s)"],
 		["win", "You win %d%s"], ["win", "%s wins %d%s"],
+		["returned", "Your uncalled bet of %d is returned"], ["returned", "%s's uncalled bet of %d is returned"],
 	]

@@ -25,6 +25,25 @@ const MODELS := [
 	{"id": "ma03", "src": "Male_Adult_03", "cat": "Adults", "frame": "m", "desc": "Tweed jacket, burgundy shirt", "glasses": false},
 ]
 
+## Wie er dealer kan zijn, op volgorde van voorkeur: allemaal vrouwen (er is maar een dealerstem, van een vrouw) en allemaal
+## met een eigen dealertextuur (wit overhemd, zwart vest; tools/make_dealer_texture.gd). De eerste DEALERS_RESERVED zijn
+## er alleen voor de dealer: bots en loungegasten krijgen die nooit. Een mens mag ze wel kiezen; dan deelt de volgende.
+const DEALERS := ["bf01", "fa09", "fa05", "bf04", "bf02"]
+const DEALERS_RESERVED := 2
+
+## Het dealermodel bij de modellen die aan tafel zitten ({model: true}). Hangt alleen daarvan af, dus op LAN komt iedereen
+## op dezelfde dealer uit. Zitten alle vijf aan tafel (vijf mensen die dat kiezen), dan toch de eerste: wel een vrouw in
+## dealerkleding.
+static func dealer_for(used: Dictionary) -> int:
+	for id in DEALERS:
+		var i := index_of(id)
+		if not used.has(i) and available(i):
+			return i
+	return index_of(DEALERS[0])
+
+static func is_dealer_only(i: int) -> bool:
+	return valid(i) and DEALERS.find(MODELS[i]["id"]) in range(DEALERS_RESERVED)
+
 static func count() -> int:
 	return MODELS.size()
 

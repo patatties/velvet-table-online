@@ -28,6 +28,7 @@ static var dealer_mode := 1           # dealerstem: 0 uit, 1 kaarten en jouw beu
 static var fast_anim := false         # snelle animaties (alles korter)
 static var camera_shake := true       # kleine camerabeweging bij all-in
 static var card_preview := true       # eigen kaarten ook groot in de HUD
+static var card_deck := 0              # kaartrug: 0 Laurel Royale (groen), 1 Bordeaux (= CardArt.BACKS)
 static var hud_width := 0              # HUD-vlak: 0 = 16:9 rond het midden, 1 = 21:9, 2 = hele scherm
 static var log_collapsed := false      # actielog ingeklapt
 static var tempo_index := 1   # "Game speed": 0 snel, 1 normaal, 2 rustig (= Pacing.Speed; denktijd van bots en pauzes)
@@ -64,6 +65,7 @@ static func load_settings() -> void:
 	camera_shake = bool(cfg.get_value("graphics", "camera_shake", camera_shake))
 	card_preview = bool(cfg.get_value("game", "hud_cards", card_preview))
 	hud_width = clampi(int(cfg.get_value("game", "hud_width", hud_width)), 0, 2)
+	card_deck = clampi(int(cfg.get_value("game", "card_deck", card_deck)), 0, 1)
 	log_collapsed = bool(cfg.get_value("game", "log_collapsed", log_collapsed))
 	tempo_index = clampi(int(cfg.get_value("game", "tempo", tempo_index)), 0, 2)
 	after_fold = clampi(int(cfg.get_value("game", "after_fold", after_fold)), 0, 2)
@@ -100,6 +102,7 @@ static func save_settings() -> void:
 	cfg.set_value("graphics", "camera_shake", camera_shake)
 	cfg.set_value("game", "hud_cards", card_preview)
 	cfg.set_value("game", "hud_width", hud_width)
+	cfg.set_value("game", "card_deck", card_deck)
 	cfg.set_value("game", "log_collapsed", log_collapsed)
 	cfg.set_value("game", "tempo", tempo_index)
 	cfg.set_value("game", "after_fold", after_fold)
@@ -160,6 +163,10 @@ static func dealer_mode_names() -> Array:
 ## "After I fold" in de volgorde van Pacing.AfterFold.
 static func after_fold_names() -> Array:
 	return [TranslationServer.translate("Watch"), TranslationServer.translate("Fast-forward"), TranslationServer.translate("Skip to next hand")]
+
+## "Card deck" in de volgorde van CardArt.BACKS.
+static func card_deck_names() -> Array:
+	return [TranslationServer.translate("Laurel Royale (green)"), TranslationServer.translate("Bordeaux")]
 
 static func voice_mode_names() -> Array:
 	return [TranslationServer.translate("Actions and table talk"), TranslationServer.translate("Actions only"), TranslationServer.translate("Off")]

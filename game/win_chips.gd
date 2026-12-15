@@ -15,6 +15,7 @@ signal stack_bloom(seat: int, strength: float) # opbloei van het stack-getal (1 
 
 const ChipStack = preload("chip_stack.gd")
 const Audio = preload("audio.gd")
+const Winnings = preload("res://core/winnings.gd")
 
 const WAVE_GAP := 0.55         # tussen het uitbetalen van twee potten (s)
 const SPLIT_GAP := 0.14        # tussen de stromen van een gedeelde pot
@@ -72,7 +73,7 @@ static func streams(result: Dictionary) -> Array:
 			for k in w.size():
 				var a: int = share + (1 if k < rem else 0)
 				if a > 0:
-					out.append({"seat": int(w[k]), "amount": a, "wave": wave})
+					out.append({"seat": int(w[k]), "amount": a, "wave": wave, "refund": pot.get("refund", false)})
 					sums[int(w[k])] = sums.get(int(w[k]), 0) + a
 			wave += 1
 		if ok:
@@ -80,10 +81,18 @@ static func streams(result: Dictionary) -> Array:
 				if int(payouts[i]) != int(sums.get(i, 0)):
 					ok = false
 	if not ok:
+		# geen (kloppende) potten, bv. een LAN-client: een teruggegeven inzet eerst (wave 0), daarna de winst
 		out = []
+		var won := Winnings.won(result)
+		var refunds := Winnings.refunds(result)
+		var any_refund := false
 		for i in payouts.size():
-			if int(payouts[i]) > 0:
-				out.append({"seat": i, "amount": int(payouts[i]), "wave": 0})
+			if refunds[i] > 0:
+				any_refund = true
+				out.append({"seat": i, "amount": refunds[i], "wave": 0, "refund": true})
+		for i in payouts.size():
+			if won[i] > 0:
+				out.append({"seat": i, "amount": won[i], "wave": 1 if any_refund else 0, "refund": false})
 	return out
 
 ## Is dit een grote pot (iets extra's)? Zelfde maat als de filmische camera (Cinematic.request_win).
@@ -98,6 +107,7 @@ func start(result: Dictionary, wait: float) -> void:
 		return
 	var gen := _gen
 	var payouts: Array = result.get("payouts", [])
+	var won_list := Winnings.won(result)
 	var bb: int = int(view.ctrl.big_blind) if view.ctrl.get("big_blind") != null else 10
 	var total: int = int(view.ctrl.get("expected_total")) if view.ctrl.get("expected_total") != null else 0
 	var waves: Array = []
@@ -108,8 +118,9 @@ func start(result: Dictionary, wait: float) -> void:
 		waves[s["wave"]].append(s)
 		if not _seat.has(i):
 			var d: Dictionary = view.seats[i]
-			var won: int = int(payouts[i]) if i < payouts.size() else s["amount"]
-			var shown: int = maxi(0, int(view.ctrl.disp_stack[i]) - won)
+			var got: int = int(payouts[i]) if i < payouts.size() else s["amount"]
+			var shown: int = maxi(0, int(view.ctrl.disp_stack[i]) - got)
+			var won: int = int(won_list[i]) if i < won_list.size() else got      # een teruggegeven inzet maakt de uitbetaling niet "groot"
 			_seat[i] = {"queue": [], "busy": false, "shown": shown, "pending": 0, "big": is_big(won, bb, total),
 				"raked": false, "click": 0}
 			d["stack_lock"] = true          # TableView._refresh_seat laat de 3D-stack en het getal nu aan ons
@@ -118,6 +129,7 @@ func start(result: Dictionary, wait: float) -> void:
 			stack_counted.emit(i, shown)
 		_seat[i]["pending"] += 1
 	var nw := waves.size()
+	var gap_waves := 0          # alleen echte potten lopen om en om (WAVE_GAP); een teruggave start gelijk
 	for wv in nw:
 		var items: Array = waves[wv]
 		var base: Vector3 = view.POT_POS + Vector3((wv - (nw - 1) / 2.0) * POT_SPREAD, 0.0, 0.0)
@@ -133,7 +145,14 @@ func start(result: Dictionary, wait: float) -> void:
 			pile.set_amount(s["amount"])
 			s["pile"] = pile
 			_piles.append(pile)
-		_after(wait + wv * WAVE_GAP, func(): _push_wave(items, gen))
+		# een teruggegeven inzet schuift meteen en rustig terug (zonder dealergebaar, zonder de echte pot op te houden)
+		var only_refund := true
+		for it in items:
+			if not it.get("refund", false):
+				only_refund = false
+		_after(wait + gap_waves * WAVE_GAP, func(): _push_wave(items, gen))
+		if not only_refund:
+			gap_waves += 1
 
 ## Hoe lang een stapeltje over het vilt schuift (s op spelsnelheid 1) bij deze afstand (m).
 static func slide_duration(dist: float) -> float:
@@ -166,8 +185,14 @@ func _push_wave(items: Array, gen: int) -> void:
 				_slide(s, gen)
 			else:
 				_after(k * SPLIT_GAP, func(): _slide(s, gen))
+	var only_refund := true
+	for s in items:
+		if not s.get("refund", false):
+			only_refund = false
 	var dealer = view.dealer
-	if dealer != null and dealer.gestures_on():
+	if only_refund:
+		go.call()
+	elif dealer != null and dealer.gestures_on():
 		dealer.push(view.seats[top["seat"]]["bet_pos"])
 		dealer.when("push", go, 0.6)
 	else:
@@ -180,7 +205,7 @@ func _slide(s: Dictionary, gen: int) -> void:
 	if gen != _gen:
 		return
 	if not is_instance_valid(pile):
-		_enqueue(i, null, s["amount"], gen)
+		_enqueue(i, null, s["amount"], gen, s.get("refund", false))
 		return
 	var d: Dictionary = view.seats[i]
 	var to: Vector3 = d["bet_pos"]
@@ -190,14 +215,15 @@ func _slide(s: Dictionary, gen: int) -> void:
 	# de winnaar harkt de eerste grote pot soms zelf binnen: het reiken begint al tijdens het schuiven, zodat de handen
 	# er zijn als de pot aankomt (en de fiches al weggaan terwijl er nog geharkt wordt)
 	var st0: Dictionary = _seat.get(i, {})
-	if not st0.is_empty() and not st0["raked"] and _ff() <= 1.0 and view.director != null and view.director.wants_rake(i, s["amount"]):
+	if not st0.is_empty() and not s.get("refund", false) and not st0["raked"] and _ff() <= 1.0 and view.director != null and view.director.wants_rake(i, s["amount"]):
 		st0["raked"] = true
 		s["raking"] = true
 		_after(maxf(0.0, dur - RAKE_REACH), func():
 			if gen == _gen and is_instance_valid(pile):
-				view._rake(i, pile, func(): _enqueue(i, pile, s["amount"], gen), to, RAKE_RELEASE))
+				view._rake(i, pile, func(): _enqueue(i, pile, s["amount"], gen, false), to, RAKE_RELEASE))
 	var t: Tween = view._tween_on(pile)
-	t.tween_property(pile, "position", to, dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	# zelfde verloop als de handen van de dealer (DealerActor.gesture_push), zodat hij de fiches echt duwt
+	t.tween_property(pile, "position", to, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	t.parallel().tween_property(pile, "rotation:y", pile.rotation.y + randf_range(-0.35, 0.35), dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	t.tween_callback(func(): _arrived(s, gen))
 
@@ -207,18 +233,18 @@ func _arrived(s: Dictionary, gen: int) -> void:
 	if gen != _gen or not _seat.has(i):
 		return
 	if not is_instance_valid(pile):
-		_enqueue(i, null, s["amount"], gen)
+		_enqueue(i, null, s["amount"], gen, s.get("refund", false))
 		return
 	# geharkt (zie _slide): de fiches gaan al weg tijdens het harken. Anders springen ze kort na aankomst op de stack.
 	# (niet bij fast-forward na een eigen fold: het harkgebaar loopt in het gewone tempo en zou de uitbetaling ophouden)
 	if s.get("raking", false):
 		return
-	_after(LAND_DELAY, func(): _enqueue(i, pile, s["amount"], gen))
+	_after(LAND_DELAY, func(): _enqueue(i, pile, s["amount"], gen, s.get("refund", false)))
 
-func _enqueue(i: int, pile, amount: int, gen: int) -> void:
+func _enqueue(i: int, pile, amount: int, gen: int, refund := false) -> void:
 	if gen != _gen or not _seat.has(i):
 		return
-	_seat[i]["queue"].append([pile, amount])
+	_seat[i]["queue"].append([pile, amount, refund])
 	_pump(i, gen)
 
 ## Volgende stapeltje van deze stoel op zijn stack laten springen (één tegelijk, zodat de teller klopt).
@@ -247,7 +273,8 @@ func _pump(i: int, gen: int) -> void:
 		sources = pile.chip_transforms_global()
 		_piles.erase(pile)
 		pile.queue_free()
-	var big: bool = st["big"]
+	var quiet: bool = e.size() > 2 and e[2]      # teruggegeven inzet: rustig, zonder glans of grote opbloei
+	var big: bool = st["big"] and not quiet
 	if not st.get("labelled", false):
 		st["labelled"] = true
 		first_payout.emit(i)             # nu pas "wins X" op het naamplaatje: het getal begint zo te tellen
@@ -262,7 +289,7 @@ func _pump(i: int, gen: int) -> void:
 		Audio.play_at(view.ship, d["stack_pos"], "chip_stack", -9.0 if not big else -6.0)
 		d["plate_stack"] = to
 		_count(i, to)
-		_bloom(i, 0.55 if not big else 0.9)
+		_bloom(i, 0.3 if quiet else (0.55 if not big else 0.9))
 		st["busy"] = false
 		_pump(i, gen), CONNECT_ONE_SHOT)
 	var dur := stack.grow_to(to, sources, {"spread": 1.45 if big else 1.0})
@@ -276,9 +303,9 @@ func _pump(i: int, gen: int) -> void:
 	tw.tween_method(func(v: float):
 		if gen == _gen and _seat.has(i):
 			d["plate_stack"] = int(round(v))
-			_count(i, int(round(v))), float(from), float(to), count_t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			_count(i, int(round(v))), float(from), float(to), count_t).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)      # zelfde curve als NamePlates.count_stack: plaatje en HUD tonen hetzelfde getal
 	_tweens.append(tw)
-	_bloom(i, 1.0 if not big else 1.7)
+	_bloom(i, 0.5 if quiet else (1.0 if not big else 1.7))
 	if big:
 		Audio.event_at(view.ship, d["stack_pos"], "chips_land")
 		_glint(i, dur)

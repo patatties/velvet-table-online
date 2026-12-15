@@ -22,6 +22,8 @@ var led_mat: StandardMaterial3D
 var interior_mats: Array = []  # [materiaal, energie]
 var interior_lights: Array = []
 var sways: Array = []          # [Node3D, basisrotatie, fase, sterkte]
+## Vlaggenstok: ver genoeg naar binnen dat de vlag vanuit de stoel heel in beeld is (op 4,9 m sneed de beeldrand hem af).
+const FLAG_X := 2.8
 var flag_mat: ShaderMaterial
 var _flick: Array = []
 var _dusk := 0.0
@@ -400,7 +402,7 @@ func _build_stern() -> void:
 	# vlaggenstok met vlag (golvend door de wind)
 	var pole := Node3D.new()
 	pole.name = "Flagpole"
-	pole.position = Vector3(4.9, 0.0, STERN_Z - 0.05)
+	pole.position = Vector3(FLAG_X, 0.0, STERN_Z - 0.05)
 	pole.rotation_degrees.x = -18.0
 	add_child(pole)
 	P.mi(pole, P.cyl(0.05, 0.08, 16), EM.chrome(), Vector3(0, 0.04, 0))
@@ -409,11 +411,11 @@ func _build_stern() -> void:
 	flag_mat = ShaderMaterial.new()
 	flag_mat.shader = load("res://game/shaders/flag.gdshader")
 	var fm := PlaneMesh.new()
-	fm.size = Vector2(0.9, 0.6)
+	fm.size = Vector2(0.66, 0.44)
 	fm.subdivide_width = 24
 	fm.subdivide_depth = 12
 	fm.orientation = PlaneMesh.FACE_X
-	var flag := P.mi(self, fm, flag_mat, Vector3(4.44, 1.42, STERN_Z - 0.53), Vector3(0, 90, 0), Vector3.ONE, false)
+	var flag := P.mi(self, fm, flag_mat, Vector3(FLAG_X - 0.34, 1.49, STERN_Z - 0.53), Vector3(0, 90, 0), Vector3.ONE, false)
 	flag.name = "Flag"
 	# reddingsboei aan de hekreling
 	var buoy := P.model("lifebuoy")

@@ -1,11 +1,12 @@
 extends SceneTree
-## Genereert het Velvet Table-icoon uit de huisstijl (tools/brand/brand_art.gd: fluwelen tegel met het embleem):
+## Genereert het Velvet Table-icoon uit de huisstijl "Emerald Salon":
 ##   godot_console --headless --path . --script tools/make_icon.gd
 ## Schrijft assets/icon/velvet_table.ico (16/24/32/48/64/128/256 px) en assets/icon/icon.png (256 px).
-## Elk formaat wordt direct uit SVG gerenderd. Kleine formaten krijgen een eigen, vettere tekening
-## (16-24 px: alleen de V, 32-48 px: V met T, vanaf 64 px het volledige embleem), zodat ze leesbaar blijven.
+## Op 128 en 256 px het embleem uit assets/brand/set, transparant rondom. Kleiner krijgt een
+## eigen, vettere tekening (tools/brand/brand_art.gd: 32-64 px VT, 16-24 px alleen de V), zodat het leesbaar blijft.
 
 const BrandArt = preload("res://tools/brand/brand_art.gd")
+const MakeBrand = preload("res://tools/brand/make_brand.gd")
 const OUT_DIR := "res://assets/icon"
 const SIZES := [16, 24, 32, 48, 64, 128, 256]
 
@@ -22,16 +23,23 @@ func _initialize() -> void:
 	print("icoon geschreven: %d bytes" % ico.size())
 	quit(0)
 
-## Icoon op `px` pixels, direct uit de SVG (4x overbemonsterd en verkleind voor zachte randen op kleine formaten).
+## Icoon op `px` pixels: klein uit SVG (8x overbemonsterd), groot uit de master, gecentreerd in een vierkant.
 static func render(px: int) -> Image:
-	var svg := BrandArt.icon_svg(BrandArt.icon_tier(px))
-	var over := 4 if px <= 64 else 1
-	var img := Image.new()
-	img.load_svg_from_string(svg, px * over / 1024.0)
-	img.convert(Image.FORMAT_RGBA8)
-	if over > 1:
-		img.resize(px, px, Image.INTERPOLATE_LANCZOS)
-	return img
+	var img: Image
+	if px <= 64:
+		img = Image.new()
+		img.load_svg_from_string(BrandArt.icon_small_svg(px), px * 8 / 1024.0)
+		img.convert(Image.FORMAT_RGBA8)
+	else:
+		var name := "embleem"
+		var art := Image.load_from_file(ProjectSettings.globalize_path("res://assets/brand/set/velvet_table_%s.png" % name))
+		art.convert(Image.FORMAT_RGBA8)
+		art = art.get_region(art.get_used_rect())
+		var side := maxi(art.get_width(), art.get_height())
+		img = Image.create(side, side, false, Image.FORMAT_RGBA8)
+		img.blit_rect(art, Rect2i(Vector2i.ZERO, art.get_size()), (img.get_size() - art.get_size()) / 2)
+	return MakeBrand._resized(img, px, px)
+
 func _build_ico(images: Dictionary) -> PackedByteArray:
 	var out := PackedByteArray()
 	var sizes: Array = images.keys()

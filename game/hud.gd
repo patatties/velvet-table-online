@@ -15,8 +15,11 @@ const Settings = preload("settings.gd")
 const Session = preload("session.gd")
 const Mats = preload("materials.gd")
 const HudText = preload("hud_text.gd")
+const Winnings = preload("res://core/winnings.gd")
 const HandHint = preload("hand_hint.gd")
 const PreAction = preload("pre_action.gd")
+const TurnCaption = preload("turn_caption.gd")
+const LeaveGuard = preload("leave_guard.gd")
 const PacingRef = preload("res://core/pacing.gd")
 const TurnRing = preload("turn_ring.gd")
 const IconButton = preload("icon_button.gd")
@@ -30,6 +33,8 @@ signal emote_requested(emote: int)
 
 const MIN_LABEL := 12          # kleinste lettergrootte (logische pixels, 720p-basis)
 const PRE_DELAY := 0.35        # voor-actie: even zichtbaar wachten voor hij verstuurd wordt
+## Dekking van de panelen onderin (eigen kaarten, acties, voor-acties, log): fiches en tafel erachter mogen de tekst niet storen.
+const PANEL_ALPHA := 0.93
 
 var ctrl
 var view                       # TableView (voor handnamen bij de showdown); mag null zijn
@@ -76,6 +81,14 @@ var _human_turn := false
 var _lg: Dictionary = {}
 var _shown: Dictionary = {}
 var pre := PreAction.new()
+var turn_cap := TurnCaption.new()
+var leave := LeaveGuard.new()
+var note_panel: PanelContainer
+var note_label: Label
+var leave_panel: PanelContainer
+var btn_leave_stay: Button
+var btn_leave_go: Button
+var _note_tw: Tween
 var _me_in := false            # eigen stoel speelt nog mee in deze hand (niet gefold, niet all-in)
 var _folded := false           # eigen stoel heeft gefold (zelf, voor-actie of tijdsoverschrijding): kaarten gedimd, geen handhint
 var _hole: Array = []
@@ -108,6 +121,8 @@ func setup(controller) -> void:
 	_build_ff_panel()
 	_build_end_panel()
 	_build_emote_menu()
+	_build_note()
+	_build_leave()
 	_build_banner()
 	if ctrl.get("is_network") == true:
 		_build_chat()
@@ -135,6 +150,8 @@ func setup(controller) -> void:
 			if seat == ctrl.human_seat:
 				_bloom_stack(s))
 	ctrl.log_line.connect(_on_log)
+	if _follows():
+		view.revealed.connect(_on_revealed)
 	ctrl.invalid_action.connect(func(m): _on_log("! " + m))
 	ctrl.session_finished.connect(_on_session_finished)
 	if ctrl.has_signal("fast_forward_changed"):
@@ -150,7 +167,7 @@ func _layout_safe() -> void:
 	safe.offset_right = r.size.x * 0.5
 
 func _panel_style(alpha := 0.84) -> StyleBoxFlat:
-	return UiTheme.glow_box(Color(0.05, 0.038, 0.042, alpha), Color(UiTheme.GOLD_DIM, 0.8), Color(0, 0, 0, 0.4), 10, 1, 9, 12)
+	return UiTheme.glow_box(Color(UiTheme.PANEL, alpha), Color(UiTheme.GOLD_DIM, 0.8), Color(0, 0, 0, 0.4), 10, 1, 9, 12)
 
 func _caption(text: String, col := UiTheme.GOLD_DIM) -> Label:
 	var l := UiTheme.label(text, MIN_LABEL, col)
@@ -223,7 +240,7 @@ func _build_icons() -> void:
 	emo.pressed.connect(_toggle_emotes)
 	box.add_child(emo)
 	var menu := IconButton.new("menu", tr("Main menu (Esc)"))
-	menu.pressed.connect(func(): menu_requested.emit())
+	menu.pressed.connect(ask_leave)
 	box.add_child(menu)
 
 ## Actielog linksonder: inklapbaar (klik op de kop of L), nette regels met kleur per actie.
@@ -238,7 +255,7 @@ func _build_log() -> void:
 	safe.add_child(col)
 	log_panel = PanelContainer.new()
 	log_panel.add_to_group("plate_avoid")
-	var sb := UiTheme.glow_box(Color(0.05, 0.038, 0.042, 0.7), Color(UiTheme.GOLD_DIM, 0.45), Color(0, 0, 0, 0.3), 8, 1, 9, 10)
+	var sb := UiTheme.glow_box(Color(UiTheme.PANEL, PANEL_ALPHA), Color(UiTheme.GOLD_DIM, 0.45), Color(0, 0, 0, 0.3), 8, 1, 9, 10)
 	sb.content_margin_top = 4
 	log_panel.add_theme_stylebox_override("panel", sb)
 	col.add_child(log_panel)
@@ -274,7 +291,9 @@ func _build_log() -> void:
 	log_box = RichTextLabel.new()
 	log_box.scroll_following = true
 	log_box.bbcode_enabled = true
-	log_box.custom_minimum_size = Vector2(290, 138)
+	# hoogte = een geheel aantal regels, zodat de bovenste regel nooit half wordt afgesneden (scroll_following sluit onderaan aan)
+	var pitch := float(ceili(Mats.ui(400).get_height(13) + 1.0))
+	log_box.custom_minimum_size = Vector2(290, floorf(138.0 / pitch) * pitch)
 	log_box.add_theme_font_override("normal_font", Mats.ui(400))
 	log_box.add_theme_font_override("bold_font", Mats.ui(600))
 	log_box.add_theme_font_size_override("normal_font_size", 13)
@@ -306,7 +325,7 @@ func _build_me() -> void:
 	me_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	me_panel.position.y = -10
 	me_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := _panel_style(0.62)
+	var sb := _panel_style(PANEL_ALPHA)
 	sb.content_margin_top = 8
 	sb.content_margin_bottom = 6
 	sb.content_margin_left = 14
@@ -374,7 +393,7 @@ func _build_actions() -> void:
 	action_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	action_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	action_panel.position = Vector2(-12, -12)
-	action_panel.add_theme_stylebox_override("panel", _panel_style())
+	action_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA))
 	safe.add_child(action_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
@@ -410,8 +429,10 @@ func _build_actions() -> void:
 	btn_call = _money_button(tr("Check"), tr("Check, or call the current bet (K)"), row, _on_call)
 	btn_raise = _money_button(tr("Raise to"), tr("Bet or raise to the amount shown (R)"), row, _on_raise)
 	btn_allin = _money_button(tr("All-in"), tr("Put all your chips in (A)"), row, _on_allin)
-	var gold := UiTheme.glow_box(Color(0.28, 0.07, 0.10, 0.96), UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.18), 6, 1, 7, 12)
-	btn_raise.add_theme_stylebox_override("normal", gold)
+	# fold grijs, call in de gewone knopkleur, raise smaragd met goud, all-in rood: elk in een oogopslag te onderscheiden
+	UiTheme.tint_button(btn_fold, UiTheme.NEUTRAL, UiTheme.NEUTRAL_HOVER, Color(0.46, 0.48, 0.46))
+	UiTheme.tint_button(btn_raise, UiTheme.EMERALD, UiTheme.EMERALD_HOVER, UiTheme.GOLD)
+	UiTheme.tint_button(btn_allin, UiTheme.DANGER, UiTheme.DANGER_HOVER, Color(0.86, 0.45, 0.30))
 
 ## Knop met een bijschrift en (optioneel) een groot bedrag eronder, bv. "Raise to" / "1,234".
 func _money_button(caption: String, tip: String, parent: Control, cb: Callable) -> Button:
@@ -463,7 +484,8 @@ func _build_pre_actions() -> void:
 	pre_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	pre_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	pre_panel.position = Vector2(-12, -12)
-	pre_panel.add_theme_stylebox_override("panel", _panel_style(0.7))
+	pre_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA))
+	pre_panel.add_to_group("plate_avoid")
 	safe.add_child(pre_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 5)
@@ -473,7 +495,7 @@ func _build_pre_actions() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	v.add_child(row)
-	var sel := UiTheme.glow_box(Color(0.30, 0.07, 0.11, 0.97), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.25), 6, 2, 7, 12)
+	var sel := UiTheme.glow_box(Color(UiTheme.EMERALD, 0.97), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.25), 6, 2, 7, 12)
 	for m in [PreAction.CHECK_FOLD, PreAction.CHECK, PreAction.CALL_ANY, PreAction.FOLD_ANY]:
 		var b := Button.new()
 		b.toggle_mode = true
@@ -498,7 +520,8 @@ func _display_to_call() -> int:
 	return maxi(0, hi - mine)
 
 func _refresh_pre() -> void:
-	var show_it: bool = _hand_on and _me_in and not _human_turn and ctrl.human_controlled
+	# bij een showdown valt er niets meer te kiezen
+	var show_it: bool = _hand_on and _me_in and not _human_turn and ctrl.human_controlled and _shown.is_empty()
 	pre_panel.visible = show_it
 	if not show_it:
 		return
@@ -506,7 +529,7 @@ func _refresh_pre() -> void:
 	pre_buttons[PreAction.CHECK_FOLD].text = tr("Check/Fold") if tc == 0 else tr("Fold")
 	pre_buttons[PreAction.CHECK].text = tr("Check")
 	pre_buttons[PreAction.CHECK].visible = tc == 0 or pre.mode == PreAction.CHECK
-	pre_buttons[PreAction.CALL_ANY].text = tr("Call any") if tc == 0 else tr("Call any (%s+)") % ChipStack.format_amount(tc)
+	pre_buttons[PreAction.CALL_ANY].text = PreAction.call_any_label(tc, ctrl.disp_stack[ctrl.human_seat], ChipStack.format_amount)
 	pre_buttons[PreAction.FOLD_ANY].text = tr("Fold to any bet")
 	for m in pre_buttons:
 		pre_buttons[m].set_pressed_no_signal(pre.mode == m)
@@ -520,8 +543,9 @@ func _build_ff_panel() -> void:
 	ff_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	ff_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	ff_panel.position = Vector2(-12, -12)
-	ff_panel.add_theme_stylebox_override("panel", _panel_style(0.7))
+	ff_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA))
 	ff_panel.visible = false
+	ff_panel.add_to_group("plate_avoid")
 	safe.add_child(ff_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 5)
@@ -585,45 +609,145 @@ func _build_end_panel() -> void:
 	v.add_child(b2)
 
 ## Emote-menu (G of E): stemming kiezen of een emote afspelen. Het personage reageert aan tafel; in LAN zien anderen het ook.
+## Compact in twee kolommen (stemmingen | emotes), rechtsboven onder de iconen: nooit over de bedieningsknoppen en
+## de slider rechtsonder, en de naamplaatjes wijken ervoor (groep "plate_avoid").
 func _build_emote_menu() -> void:
 	emote_panel = PanelContainer.new()
-	emote_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	emote_panel.name = "EmotePanel"
+	emote_panel.add_to_group("plate_avoid")
+	emote_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	emote_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	emote_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	emote_panel.position = Vector2(-12, 0)
-	emote_panel.add_theme_stylebox_override("panel", _panel_style())
+	emote_panel.grow_vertical = Control.GROW_DIRECTION_END
+	emote_panel.position = Vector2(-12, 60)
+	emote_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA))
 	emote_panel.visible = false
 	safe.add_child(emote_panel)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 5)
-	emote_panel.add_child(v)
-	v.add_child(UiTheme.heading(tr("Mood"), 18, UiTheme.GOLD))
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 4)
+	emote_panel.add_child(outer)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 12)
+	outer.add_child(cols)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 3)
+	cols.add_child(left)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 3)
+	cols.add_child(right)
+	left.add_child(UiTheme.heading(tr("Mood"), 16, UiTheme.GOLD))
 	for m in AvatarSocial.MOOD_COUNT:
-		var b := Button.new()
-		b.text = "%d   %s" % [m + 1, AvatarSocial.mood_names()[m]]
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(200, 30)
-		b.add_theme_font_size_override("font_size", 15)
+		var b := _emote_button("%d   %s" % [m + 1, AvatarSocial.mood_names()[m]])
 		var mm: int = m
 		b.pressed.connect(func(): mood_requested.emit(mm))
-		v.add_child(b)
-	v.add_child(UiTheme.heading(tr("Emotes"), 18, UiTheme.GOLD))
+		left.add_child(b)
+	right.add_child(UiTheme.heading(tr("Emotes"), 16, UiTheme.GOLD))
 	var keys := ["6", "7", "8", "9", "0"]
 	for e in AvatarSocial.EMOTE_COUNT:
-		var b2 := Button.new()
-		b2.text = "%s   %s" % [keys[e], AvatarSocial.emote_names()[e]]
-		b2.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b2.focus_mode = Control.FOCUS_NONE
-		b2.custom_minimum_size = Vector2(200, 30)
-		b2.add_theme_font_size_override("font_size", 15)
+		var b2 := _emote_button("%s   %s" % [keys[e], AvatarSocial.emote_names()[e]])
 		var ee: int = e
 		b2.pressed.connect(func(): emote_requested.emit(ee))
-		v.add_child(b2)
-	v.add_child(UiTheme.label(tr("G: close menu"), MIN_LABEL, UiTheme.GOLD_DIM))
+		right.add_child(b2)
+	outer.add_child(UiTheme.label(tr("G: close menu"), MIN_LABEL, UiTheme.GOLD_DIM))
+
+func _emote_button(text: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(150, 28)
+	b.add_theme_font_size_override("font_size", 14)
+	return b
 
 func _toggle_emotes() -> void:
 	emote_panel.visible = not emote_panel.visible
+
+## Korte, rustige melding boven de bedieningspanelen rechtsonder (bv. "Check was cleared because someone bet."):
+## blijft een paar seconden staan en vervaagt vanzelf. Geen geluid, geen rode kleur.
+func _build_note() -> void:
+	note_panel = PanelContainer.new()
+	note_panel.name = "NotePanel"
+	note_panel.add_to_group("plate_avoid")
+	note_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	note_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	note_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	note_panel.position = Vector2(-12, -178)
+	note_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	note_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA))
+	note_panel.visible = false
+	safe.add_child(note_panel)
+	note_label = UiTheme.label("", 14, UiTheme.CREAM)
+	note_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note_label.custom_minimum_size = Vector2(300, 0)
+	note_panel.add_child(note_label)
+
+func _show_note(text: String, secs := 4.0) -> void:
+	if note_panel == null:
+		return
+	note_label.text = text
+	note_panel.visible = true
+	note_panel.reset_size()
+	note_panel.modulate.a = 1.0
+	if _note_tw != null:
+		_note_tw.kill()
+	_note_tw = create_tween()
+	_note_tw.tween_interval(secs)
+	_note_tw.tween_property(note_panel, "modulate:a", 0.0, 0.8)
+	_note_tw.tween_callback(func(): note_panel.visible = false)
+
+## Esc of het menu-icoon: eerst "Leave table?". Het spel loopt intussen gewoon door (geen pauze, ook niet in LAN: de
+## anderen wachten niet op jouw keuze); je beurt-timer loopt dus ook door.
+func _build_leave() -> void:
+	leave_panel = PanelContainer.new()
+	leave_panel.name = "LeavePanel"
+	leave_panel.set_anchors_preset(Control.PRESET_CENTER)
+	leave_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	leave_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	leave_panel.add_theme_stylebox_override("panel", _panel_style(0.97))
+	leave_panel.visible = false
+	safe.add_child(leave_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	leave_panel.add_child(v)
+	var title := UiTheme.heading(tr("Leave table?"), 26, UiTheme.GOLD, 700)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	var msg := UiTheme.label(tr("The other players keep playing.") if ctrl.get("is_network") == true else tr("Your game ends and you go back to the main menu."), 15, UiTheme.CREAM)
+	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(msg)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	btn_leave_stay = Button.new()
+	btn_leave_stay.text = tr("Keep playing")
+	btn_leave_stay.focus_mode = Control.FOCUS_NONE
+	btn_leave_stay.custom_minimum_size = Vector2(150, 42)
+	btn_leave_stay.pressed.connect(func(): _apply_leave(leave.choose(false)))
+	UiTheme.tint_button(btn_leave_stay, UiTheme.EMERALD, UiTheme.EMERALD_HOVER, UiTheme.GOLD)
+	row.add_child(btn_leave_stay)
+	btn_leave_go = Button.new()
+	btn_leave_go.text = tr("Leave table")
+	btn_leave_go.focus_mode = Control.FOCUS_NONE
+	btn_leave_go.custom_minimum_size = Vector2(150, 42)
+	btn_leave_go.pressed.connect(func(): _apply_leave(leave.choose(true)))
+	UiTheme.tint_button(btn_leave_go, UiTheme.NEUTRAL, UiTheme.NEUTRAL_HOVER, Color(0.46, 0.48, 0.46))
+	row.add_child(btn_leave_go)
+	var hint := UiTheme.label(tr("Esc: keep playing"), MIN_LABEL, UiTheme.GOLD_DIM)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(hint)
+
+## Menu gevraagd (menu-icoon): is de sessie al voorbij (eindscherm), dan meteen; anders eerst "Leave table?".
+func ask_leave() -> void:
+	_apply_leave(leave.request(end_panel != null and end_panel.visible))
+
+func _apply_leave(outcome: int) -> void:
+	leave_panel.visible = leave.open
+	match outcome:
+		LeaveGuard.LEAVE:
+			menu_requested.emit()
+		LeaveGuard.CLOSE_PANEL:
+			emote_panel.visible = false
 
 ## Winst-melding: een smalle balk op de plek van de pot (bovenin), zodat hij geen hoofd van de overbuur en geen
 ## bordkaarten bedekt. De potbalk wijkt zolang de melding staat.
@@ -631,7 +755,7 @@ func _build_banner() -> void:
 	banner = PanelContainer.new()
 	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	banner.theme = root.theme
-	var sb := UiTheme.glow_box(Color(0.045, 0.032, 0.036, 0.92), UiTheme.GOLD, Color(1.0, 0.78, 0.35, 0.18), 16, 1, 10, 22)
+	var sb := UiTheme.glow_box(Color(UiTheme.PANEL, 0.93), UiTheme.GOLD, Color(1.0, 0.78, 0.35, 0.18), 16, 1, 10, 22)
 	sb.content_margin_top = 1
 	sb.content_margin_bottom = 3
 	sb.content_margin_left = 22
@@ -731,7 +855,7 @@ func _set_preview(cards: Array) -> void:
 	create_tween().tween_property(preview, "modulate:a", 1.0, 0.4)
 
 func _update_hint() -> void:
-	if _folded or _hole.size() < 2 or _hole[0] < 0:
+	if not _own_shown or _folded or _hole.size() < 2 or _hole[0] < 0:
 		hint_label.text = ""
 		draw_label.visible = false
 		return
@@ -743,6 +867,8 @@ func _update_hint() -> void:
 # ------------------------------------------------------------------ gedrag
 
 func _process(_dt: float) -> void:
+	if not _feed.is_empty():
+		_drain()
 	if me_ring.visible:
 		me_ring.position = me_panel.position - Vector2(3, 3)
 		me_ring.size = me_panel.size + Vector2(6, 6)
@@ -753,10 +879,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match event.keycode:
 		KEY_TAB, KEY_C: camera_requested.emit()
 		KEY_ESCAPE:
-			if emote_panel.visible:
-				emote_panel.visible = false
-			else:
-				menu_requested.emit()
+			_apply_leave(leave.escape(emote_panel.visible, end_panel != null and end_panel.visible))
 		KEY_F: if _human_turn and not btn_fold.disabled: _press(btn_fold, _on_fold)
 		KEY_K: if _human_turn and not btn_call.disabled: _press(btn_call, _on_call)
 		KEY_N: if ff_panel.visible and btn_skip.visible: _press(btn_skip, _on_skip)
@@ -801,19 +924,66 @@ func _set_buttons_enabled(on: bool) -> void:
 		me_ring.stop()
 	_refresh_pre()
 
+# ------------------------------------------------------------------ nooit voorlopen op de tafel
+
+## Log, pot, handhint en straatnaam volgen wat er op tafel al te zien is (TableView.revealed), niet het moment waarop de
+## controller het weet. Het spel zelf wacht hier nergens op: tempo en actieknoppen blijven gelijk.
+const FEED_MAX_MS := 5000
+var _feed: Array = []            # logregels (en de winst-banner) op volgorde: [te zien? : Callable, doen: Callable, uiterlijk (ms)]
+var _gates: Array = []           # voor de eerstvolgende logregels: wanneer is dat op tafel te zien?
+var _board_todo: Array = []      # [aantal open kaarten, fase, kaarten]
+var _board_all := 0
+var _own_shown := false
+
+func _follows() -> bool:
+	return view != null and view.has_signal("revealed")
+
+func _drain(all := false) -> void:
+	while not _feed.is_empty() and (all or _feed[0][0].call() or Time.get_ticks_msec() > _feed[0][2]):
+		_feed.pop_front()[1].call()
+
+func _queue(ready: Callable, fn: Callable) -> void:
+	_feed.append([ready, fn, Time.get_ticks_msec() + FEED_MAX_MS])
+	_drain()
+
+func _on_revealed() -> void:
+	if _hand_on:
+		_update_pot()
+	_show_own()
+	while not _board_todo.is_empty() and (not _follows() or view.board_open >= _board_todo[0][0]):
+		var b: Array = _board_todo.pop_front()
+		street_label.text = ["", tr("PREFLOP"), tr("FLOP"), tr("TURN"), tr("RIVER")][clampi(b[1], 0, 4)]
+		_board.append_array(b[2])
+		_update_hint()
+	_drain()
+
+## Eigen kaarten en handhint: zodra de dealer ze heeft neergelegd.
+func _show_own() -> void:
+	if _own_shown or (_follows() and view.own_dealt < _hole.size()):
+		return
+	_own_shown = true
+	_set_preview(_hole)
+	_update_hint()
+
 func _update_pot() -> void:
-	pot_label.text = ChipStack.format_amount(ctrl.pot_display_total())
+	pot_label.text = ChipStack.format_amount(view.shown_pot() if _follows() else ctrl.pot_display_total())
 	stack_label.text = ChipStack.format_amount(_my_stack())
-	var mine: int = ctrl.disp_bet[ctrl.human_seat] if ctrl.human_seat < ctrl.disp_bet.size() else 0
+	var mine := _my_bet()
 	my_bet_cap.visible = mine > 0
 	my_bet_label.visible = mine > 0
 	my_bet_label.text = ChipStack.format_amount(mine)
 
 func _on_hand_started(hand) -> void:
 	street_label.text = tr("PREFLOP")
+	turn_cap.clear()
 	turn_label.text = ""
 	_shown = {}
 	_board = []
+	_board_all = 0
+	_board_todo.clear()
+	_gates.clear()
+	_own_shown = false
+	preview.visible = false
 	_hand_on = true
 	_folded = false
 	pre.new_hand()
@@ -822,10 +992,10 @@ func _on_hand_started(hand) -> void:
 	_hole = hs.hole.duplicate() if hs != null and hs.in_hand else []
 	_demo_pre()
 	_update_pot()
-	_set_preview(_hole)
 	for c in _preview_cards:
 		c.modulate = Color.WHITE
 	_update_hint()
+	_show_own()
 	_refresh_pre()
 	_refresh_ff()
 
@@ -852,6 +1022,9 @@ func is_folded() -> bool:
 
 func _on_action(seat: int, entry: Dictionary) -> void:
 	_update_pot()
+	if _follows():
+		var id: int = view.last_act_id(seat)
+		_gates = [func(): return id < 0 or view.act_seen(seat, id)]
 	if seat == ctrl.human_seat:
 		var t: String = entry.get("t", "")
 		if t == "fold" or t == "allin" or ctrl.disp_stack[seat] == 0:
@@ -859,26 +1032,37 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 			pre.new_hand()
 			if t == "fold":
 				mark_folded()
-	elif pre.on_bet_changed(_display_to_call()):
-		pass
+	elif pre.on_bet_changed(_display_to_call()) and PreAction.is_real_bet(entry.get("t", "")):
+		_show_note(tr("Check was cleared because someone bet."))
 	_refresh_pre()
 
 func _on_board(phase: int, cards: Array) -> void:
-	street_label.text = ["", tr("PREFLOP"), tr("FLOP"), tr("TURN"), tr("RIVER")][clampi(phase, 0, 4)]
+	var fresh: Array = []
 	for c in cards:
 		if c >= 0 and not _board.has(c):
-			_board.append(c)
+			fresh.append(c)
+	_board_all += fresh.size()
+	var n := _board_all
+	_board_todo.append([n, phase, fresh])
+	if _follows():
+		_gates = [func(): return view.board_open >= n]
+	_on_revealed()
 	_update_pot()
-	_update_hint()
 	_refresh_pre()
 
 func _on_showdown(hands: Dictionary) -> void:
 	_shown = hands
+	_refresh_pre()
+	turn_cap.clear()
 	turn_label.text = ""
-	_update_hint()
+	_gates = []
+	if _follows():
+		for i in hands:
+			_gates.append(func(): return view.hand_seen(i))
 
 func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
-	turn_label.text = tr("Your turn") if is_human else tr("%s to act") % ctrl.seat_name(seat)
+	turn_cap.started(seat, is_human)
+	_update_turn_label()
 	if not is_human:
 		_human_turn = false
 		_set_buttons_enabled(false)
@@ -886,9 +1070,13 @@ func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
 	_human_turn = true
 	me_ring.start(seconds)
 	_lg = ctrl.hand.legal_actions(seat)
-	var auto := pre.decide(_lg)
+	var my_stack: int = ctrl.hand.seats[seat].stack
+	var auto := pre.decide(_lg, my_stack)
+	if auto.is_empty() and PreAction.needs_confirm(pre.mode, _lg, my_stack):
+		# Call any zou alles kosten: niet stilletjes meecallen, maar één keer bevestigen met de gewone Call-knop
+		_show_note(tr("Call any was paused: calling takes all your chips (%s). Press Call to confirm.") % ChipStack.format_amount(my_stack))
 	if auto.is_empty():
-		auto = PreAction.demo_auto(_lg, _board.size(), Session.hud_demo and Session.turn_time <= 0.0, Session.shot_turn)
+		auto = PreAction.demo_auto(_lg, _board_all, Session.hud_demo and Session.turn_time <= 0.0, Session.shot_turn)
 	if not auto.is_empty():
 		# voor-actie: kort tonen, dan de normale actie versturen (lokaal en LAN gelijk)
 		_refresh_pre()
@@ -924,7 +1112,12 @@ func _enable_turn(_seat: int) -> void:
 	slider.value = _lg["min_raise_to"]
 	_update_amount_label()
 
+func _update_turn_label() -> void:
+	turn_label.text = turn_cap.text(func(s: int): return ctrl.seat_name(s))
+
 func _on_turn_ended(seat: int) -> void:
+	turn_cap.ended(seat)      # wie gehandeld heeft staat niet langer als "aan de beurt"
+	_update_turn_label()
 	if seat == ctrl.human_seat:
 		_human_turn = false
 		pre.after_turn()
@@ -966,21 +1159,40 @@ func _on_allin() -> void:
 func _on_hand_finished(result: Dictionary) -> void:
 	# de pot blijft staan tot de volgende hand (wat er gewonnen is), alleen de eigen stack telt bij
 	stack_label.text = ChipStack.format_amount(_my_stack())
+	turn_cap.clear()
 	turn_label.text = ""
 	_hand_on = false
 	_me_in = false
 	_refresh_pre()
 	_refresh_ff()
 	var names: Array = []
+	_gates = []
+	var won := Winnings.won(result)
+	var refunds := Winnings.refunds(result)
 	for i in (result.get("payouts", []) as Array).size():
 		names.append(ctrl.seat_name(i))
+		# een poort per logregel, in de volgorde van de controller: eerst de winst, dan een teruggegeven inzet
+		for part in [won[i], refunds[i]]:
+			if int(part) > 0 and _follows():
+				_gates.append(func(): return view.win_seen(i))
 	var bn := HudText.win_banner(result, names, ctrl.human_seat, ctrl.big_blind, view.hand_texts if view != null else {})
 	if not bn["show"]:
 		return
-	show_banner(bn["title"], bn["sub"], bn["secs"], bn["extra"])
-	_hold_banner_for_payout(bn["secs"])
+	# pas na wat er nog te zien moet zijn (bv. de laatste fold bij versneld doorspelen)
+	_queue(func(): return true, func():
+		show_banner(bn["title"], bn["sub"], bn["secs"], bn["extra"])
+		_hold_banner_for_payout(bn["secs"]))
 
 func _on_log(text: String) -> void:
+	var kind := HudText.classify(text)
+	if kind == "header":
+		_drain(true)          # nieuwe hand: alles van de vorige staat er
+	elif LAST_KINDS.has(kind) or kind == "returned":
+		_queue(_gates.pop_front() if not _gates.is_empty() else func(): return true, func(): _add_log(text))
+		return
+	_add_log(text)
+
+func _add_log(text: String) -> void:
 	log_box.append_text(HudText.log_bbcode(text) + "\n")
 	_show_last(text)
 
@@ -1002,6 +1214,9 @@ func _show_last(text: String) -> void:
 	tw.tween_property(last_action, "modulate", Color(1, 1, 1, 1), 0.35)
 
 func _on_session_finished(summary: Dictionary) -> void:
+	_drain(true)
+	leave.open = false
+	leave_panel.visible = false
 	_set_buttons_enabled(false)
 	if ctrl.max_hands > 0 and not ctrl.human_controlled:
 		return
@@ -1056,6 +1271,12 @@ func _my_stack() -> int:
 	if view != null and view.has_method("shown_stack"):
 		return view.shown_stack(ctrl.human_seat)
 	return ctrl.disp_stack[ctrl.human_seat]
+
+## Eigen inzet die op het vilt ligt. STACK daalt als de hand de fiches pakt, BET stijgt als ze liggen; net als het naamplaatje.
+func _my_bet() -> int:
+	if view != null and view.has_method("shown_bet"):
+		return view.shown_bet(ctrl.human_seat)
+	return ctrl.disp_bet[ctrl.human_seat] if ctrl.human_seat < ctrl.disp_bet.size() else 0
 
 ## Korte opbloei van het eigen stack-getal (winst): even groter en lichter goud.
 func _bloom_stack(strength: float) -> void:

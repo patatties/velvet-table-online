@@ -63,7 +63,7 @@ const FROM_HOST := {
 	"board": {"ph": "int", "c": "ints:3"},
 	"turn": {"s": "int", "ms": "int", "legal": "?dict:legal", "cur_bet": "?int", "last_raise": "?int"},
 	"show": {"hands": "list:6:shown"},
-	"result": {"payouts": "ints:6", "stacks": "ints:6", "board": "ints:5", "showdown": "bool", "desc": "strs:6"},
+	"result": {"payouts": "ints:6", "stacks": "ints:6", "board": "ints:5", "showdown": "bool", "desc": "strs:6", "refund": "?ints:6"},   # refund (optioneel): wat per stoel als niet-gecallde inzet terugkomt; oude clients negeren het veld, een oude host stuurt het niet
 	"nack": {"seq": "int", "reason": "str:120"},
 	"chat": {"s": "int", "name": "str:40", "text": "str:400"},
 	"mood": {"s": "int", "m": "int"},

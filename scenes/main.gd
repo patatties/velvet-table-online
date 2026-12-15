@@ -15,6 +15,7 @@ const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Audio = preload("res://game/audio.gd")
 const MenuBackdrop = preload("res://game/menu_backdrop.gd")
 const Fade = preload("res://game/fade.gd")
+const CardArt = preload("res://game/card_art.gd")
 const UpdatesPanel = preload("res://scenes/updates_panel.gd")
 
 const STACKS := [500, 1000, 2000, 5000, 10000]
@@ -23,7 +24,7 @@ const STACKS := [500, 1000, 2000, 5000, 10000]
 static func tempo_names() -> Array:
 	return [TranslationServer.translate("Relaxed"), TranslationServer.translate("Normal"), TranslationServer.translate("Fast")]
 const LOGO := "res://assets/brand/logo_menu.png"
-const LOGO_H := 258.0
+const LOGO_H := 236.0
 
 static var _args_done := false
 
@@ -100,7 +101,7 @@ func _ready() -> void:
 		_menu_screenshot.call_deferred()
 
 ## Achtergrond: het jachtdek bij zonsondergang met een trage filmische camera (3D), met daaroverheen een
-## donker vignet zodat het menu leesbaar blijft. Zonder 3D (headless) het oude bordeauxverloop.
+## donker vignet zodat het menu leesbaar blijft. Zonder 3D (headless) een groen verloop.
 func _build_background() -> void:
 	var use_3d := DisplayServer.get_name() != "headless" and Session.view_mode != "flat"
 	if use_3d:
@@ -110,12 +111,12 @@ func _build_background() -> void:
 		add_child(bd)
 	var grad := Gradient.new()
 	if use_3d:
-		grad.set_color(0, Color(0.03, 0.012, 0.018, 0.16))
-		grad.add_point(0.55, Color(0.03, 0.012, 0.018, 0.45))
-		grad.set_color(grad.get_point_count() - 1, Color(0.015, 0.006, 0.01, 0.92))
+		grad.set_color(0, Color(0.006, 0.022, 0.017, 0.14))
+		grad.add_point(0.55, Color(0.006, 0.022, 0.017, 0.42))
+		grad.set_color(grad.get_point_count() - 1, Color(0.003, 0.011, 0.008, 0.92))
 	else:
-		grad.set_color(0, Color(0.20, 0.05, 0.08))
-		grad.set_color(1, Color(0.02, 0.015, 0.02))
+		grad.set_color(0, Color(0.04, 0.17, 0.125))
+		grad.set_color(1, Color(0.008, 0.022, 0.018))
 	var gt := GradientTexture2D.new()
 	gt.gradient = grad
 	gt.fill = GradientTexture2D.FILL_RADIAL
@@ -156,7 +157,7 @@ func _logo(parent: Control) -> void:
 	tr.texture = load(LOGO)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	tr.custom_minimum_size = Vector2(LOGO_H * 2000.0 / 2160.0, LOGO_H)
+	tr.custom_minimum_size = Vector2(LOGO_H * tr.texture.get_width() / tr.texture.get_height(), LOGO_H)
 	tr.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -181,13 +182,17 @@ func _show(box: Control) -> void:
 func _build_menu() -> void:
 	_menu_box = _column()
 	_logo(_menu_box)
-	var sub := UiTheme.label(tr("Play-money poker. No real money."), 20, UiTheme.CREAM)
-	sub.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
-	sub.add_theme_constant_override("shadow_offset_y", 2)
-	sub.add_theme_constant_override("shadow_outline_size", 6)
-	sub.modulate.a = 0.82
+	var sub := UiTheme.label(tr("Play-money poker. No real money."), 18, UiTheme.CREAM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_menu_box.add_child(sub)
+	# op een smal donker lint: de 3D-achtergrond beweegt, dus schaduw alleen maakt de regel niet altijd leesbaar
+	var strip := PanelContainer.new()
+	strip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var sb := UiTheme.glow_box(Color(UiTheme.PANEL, 0.78), Color(UiTheme.GOLD_DIM, 0.5), Color(0, 0, 0, 0.25), 6, 1, 15, 20)
+	sb.content_margin_top = 2
+	sb.content_margin_bottom = 3
+	strip.add_theme_stylebox_override("panel", sb)
+	strip.add_child(sub)
+	_menu_box.add_child(strip)
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 4
 	_menu_box.add_child(gap)
@@ -329,6 +334,9 @@ func _build_settings() -> void:
 	_check(v2, tr("Fast animations"), Settings.fast_anim, func(on): Settings.fast_anim = on)
 	_check(v2, tr("Camera reacts to all-in"), Settings.camera_shake, func(on): Settings.camera_shake = on)
 	_check(v2, tr("Own cards in the HUD"), Settings.card_preview, func(on): Settings.card_preview = on)
+	_option(v2, tr("Card deck"), Settings.card_deck_names(), Settings.card_deck, func(i):
+		Settings.card_deck = i
+		CardArt.apply_deck())
 	_option(v2, tr("HUD width"), [tr("16:9 (centred)"), tr("21:9"), tr("Full screen")], Settings.hud_width, func(i): Settings.hud_width = i)
 	_check(v, tr("Check for updates on startup"), Settings.check_on_startup, func(on): Settings.check_on_startup = on)
 	var hint := UiTheme.label(tr("Turning off ship sway and camera breathing helps against motion sickness."), 14, UiTheme.GOLD_DIM)
