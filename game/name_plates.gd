@@ -401,6 +401,7 @@ func _process(delta: float) -> void:
 		var pd: Dictionary = v[3]
 		if not hd.visible:
 			pd.erase("sm")
+			pd.erase("xf")      # anders zoekt een halve sprong straks de oude plek op die er niet meer is
 			continue
 		pd["tgt"] = hd.position      # de plek die avoid() koos: overlapt nooit met de doelplek van een ander
 		_smooth_plate(hd, pd, delta)
