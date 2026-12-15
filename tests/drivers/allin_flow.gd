@@ -183,6 +183,10 @@ func _process(_dt: float) -> bool:
 			_push_y.append((_view.seats[0]["push_node"] as Node3D).position)
 			if _view.moment.box.visible:
 				_fail("bedrag in beeld voordat de fiches liggen")
+		elif _view.own_gesture() and _view.seats[0]["bet"].amount > 0:
+			var at: Vector3 = _view.seats[0]["bet"].position      # in de eigen handen (OwnBody)
+			if _push_y.is_empty() or at.distance_to(_push_y[-1]) > 0.002:
+				_push_y.append(at)
 		if _view.moment.box.visible:
 			_banner = _view.moment.amount_l.text
 		for i in range(1, _view.seats.size()):

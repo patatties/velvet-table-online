@@ -26,6 +26,12 @@ func test_grote_pot_en_verliezer() -> void:
 	assert_eq(m["loser"], 0, "wie het meeste kwijt is")
 	assert_eq(m["busts"], [])
 
+func test_gedeelde_pot_is_geen_groot_moment() -> void:
+	# allebei all-in en gelijk: ieder krijgt zijn eigen fiches terug (stoel 0 ook nog 500 die niemand betaalde)
+	assert_true(not BigMoment.read({"payouts": [1500, 1000], "refunds": [500, 0]}, [1500, 1000], [1500, 1000], 10)["big"])
+	assert_true(not BigMoment.read({"payouts": [1005, 1005, 0], "refunds": [0, 0, 0]}, [1000, 1000, 10], [1005, 1005, 900], 10)["big"])
+	assert_true(BigMoment.read({"payouts": [2000, 0], "refunds": [0, 0]}, [1000, 1000], [2000, 0], 10)["big"])
+
 func test_teruggave_telt_niet() -> void:
 	# stoel 1 zette 1000 in, niemand ging mee: 990 terug, 30 gewonnen
 	var m := _read([0, 1020, 0], [10, 1000, 10], [990, 1020, 990], [0, 990, 0])

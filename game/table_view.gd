@@ -1185,7 +1185,7 @@ func _refresh_seat(i: int) -> void:
 				status = tr("All-in")
 		elif out_of_game:
 			status = tr("Sitting out")
-		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or own_body.full()) and ctrl.seat_name(i) != "" and not d.get("leaving", false), d.get("act_kind", ""), badge, status, stack)
+		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or overview or own_body.full()) and ctrl.seat_name(i) != "" and not d.get("leaving", false), d.get("act_kind", ""), badge, status, stack)
 	d["avatar"].visible = not out_of_game
 
 # ------------------------------------------------------------------ signalen
@@ -1326,6 +1326,11 @@ func _on_hand_started(hand) -> void:
 func _knock(seat: int) -> void:
 	Audio.event_at(ship, _seat_pos(1.0, seats[seat]["theta"], TOP_Y + 0.08), "knock")
 
+## Doet je eigen personage deze handeling met zijn handen? Niet als je ze toch niet ziet, en niet versneld (het gebaar
+## loopt in zijn eigen tempo en zou achterblijven bij het spel).
+func own_gesture() -> bool:
+	return own_body != null and own_body.hands_seen() and spd() < 1.6
+
 func _on_action(seat: int, entry: Dictionary) -> void:
 	_clock_token += 1
 	var d: Dictionary = seats[seat]
@@ -1345,7 +1350,8 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 			Audio.event("allin_sting")
 			if Settings.camera_shake and not Session.no_sway and not cinema.active:
 				_shake = 1.0
-	var gesture: bool = director != null and director.gestures_on() and d["avatar"].visible
+	# zie je je eigen handen niet (4 spelers of meer), dan bewegen kaarten en fiches zelf: geen gebaar om op te wachten
+	var gesture: bool = director != null and director.gestures_on() and d["avatar"].visible and (seat != 0 or own_gesture())
 	var all_in: bool = AllinMoment.is_allin(ctrl, seat, entry)
 	var push: bool = all_in and seat == 0 and not gesture and spd() < 6.0      # eigen all-in in de stoelcamera
 	var wid := _wait_act(seat, int(entry.get("amount", 0))) if gesture or push else 0

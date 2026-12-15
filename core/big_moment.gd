@@ -29,7 +29,12 @@ static func read(result: Dictionary, invested: Array, stacks: Array, big_blind: 
 			out["won"] = won[i]
 			out["winner"] = i
 	out["bb"] = float(out["won"]) / maxi(big_blind, 1)
-	out["big"] = out["winner"] >= 0 and out["bb"] >= MIN_BB
+	# een gedeelde pot waarin de winnaar vooral zijn eigen inzet terugkrijgt is geen groot moment
+	var w: int = out["winner"]
+	var gain := 0
+	if w >= 0:
+		gain = int(won[w]) - (maxi(0, int(invested[w]) - int(Winnings.refunds(result)[w])) if w < invested.size() else 0)
+	out["big"] = w >= 0 and out["bb"] >= MIN_BB and gain * 4 >= int(won[w])
 	out["size"] = clampf((out["bb"] - MIN_BB) / (FULL_BB - MIN_BB), 0.0, 1.0)
 	var most := 0
 	for i in mini(invested.size(), stacks.size()):

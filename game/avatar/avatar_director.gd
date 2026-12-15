@@ -312,6 +312,8 @@ func on_action(seat: int, entry: Dictionary) -> void:
 	# gebaren
 	if a == null or not gestures_on() or not _visible(seat):
 		return
+	if seat == 0 and not view.own_gesture():
+		return      # TableView._on_action laat kaarten en fiches dan zelf bewegen
 	var d: Dictionary = view.seats[seat]
 	var stack_l: Vector3 = d["root"].to_local(view.ship.to_global(d["stack_pos"]))
 	var bet_l: Vector3 = d["root"].to_local(view.ship.to_global(d["bet_pos"]))
