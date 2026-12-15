@@ -2,16 +2,31 @@ extends RefCounted
 ## AvatarDirector: regisseert het leven aan tafel. Vertaalt spelgebeurtenissen naar kijkrichtingen, gebaren,
 ## stemmingen en emotes van de AvatarActors. Bots kiezen hun stemming op basis van het verloop van het spel
 ## (stack t.o.v. de rest, wie er verhoogt, winst/verlies, folds); de mens kiest zelf (emote-menu).
-## Alleen openbare informatie telt: een bot verraadt zijn kaarten niet.
+## Daarbovenop:
+##   blik     - iedereen kijkt naar wie aan de beurt is of inzet, naar het bord als er een kaart valt, naar de getoonde
+##              kaarten en de winnaar bij de showdown, en af en toe naar de eigen kaarten of fiches; niet allemaal
+##              tegelijk (reactietijd), met prioriteiten (een eigen gebaar gaat voor rondkijken);
+##   idle     - wachtende bots doen kleine dingen (avatar_idle.gd), hooguit twee tegelijk;
+##   tells    - bots verraden hun hand een beetje (avatar_tells.gd): per personage vaste, subtiele signalen, met ruis.
+##              Alleen bots, en alleen als hun kaarten op deze machine bekend zijn (netwerk: niet bij andere spelers).
+## Alles is lokaal (wat de actors ermee doen); er gaat niets over het netwerk. Werkt via de actor-methoden, dus ook
+## voor andere rigs (MetaHuman) met dezelfde proxy-interface.
 
 const Social = preload("avatar_social.gd")
+const Tells = preload("avatar_tells.gd")
+const Idle = preload("avatar_idle.gd")
+const Bot = preload("res://core/bot.gd")
+const GameLog = preload("res://game/game_log.gd")
 
 var view                      # TableView
 var rng := RandomNumberGenerator.new()
+var idle := Idle.new()
+var tells := {}               # stoel -> Tells (alleen bots)
 var _next_glance: Array = []  # per stoel: tijdstip van de volgende blikwisseling
 var _t := 0.0
 var _folded: Array = []
 var _invested: Array = []
+var _turn := -1
 var _fast := false            # testmodus met hoge snelheid: geen gebaren (alles meteen)
 
 func setup(p_view) -> void:
@@ -21,6 +36,7 @@ func setup(p_view) -> void:
 		_next_glance.append(rng.randf_range(0.5, 3.0))
 		_folded.append(false)
 		_invested.append(0)
+	idle.setup(view.seats.size(), rng.randi() | 1)
 
 func actor(i: int):
 	return view.seats[i].get("actor")
@@ -30,6 +46,9 @@ func gestures_on() -> bool:
 
 func _bot(i: int) -> bool:
 	return view.is_bot_seat(i)
+
+func _visible(i: int) -> bool:
+	return view.seats[i]["avatar"].visible
 
 # ------------------------------------------------------------------ kijken
 
@@ -46,41 +65,110 @@ func _own_cards_point(i: int) -> Vector3:
 	var d: Dictionary = view.seats[i]
 	return view.ship.to_global((d["card_pos"][0] + d["card_pos"][1]) * 0.5)
 
-func _look(i: int, pos: Vector3, secs: float) -> void:
-	var a = actor(i)
-	if a != null:
-		a.look_at_point(pos, secs)
+func _own_stack_point(i: int) -> Vector3:
+	return view.ship.to_global(view.seats[i]["stack_pos"] + Vector3(0, 0.03, 0))
 
-func glance_all(pos: Vector3, secs: float, chance := 1.0, except := -1) -> void:
+func _look(i: int, pos: Vector3, secs: float, prio := 1, delay := 0.0) -> void:
+	var a = actor(i)
+	if a == null:
+		return
+	if delay > 0.0 and a.has_method("look_later"):
+		a.look_later(pos, secs, delay, prio)
+	else:
+		a.look_at_point(pos, secs, prio)
+
+## Iedereen (met kans `chance`) kijkt naar `pos`, elk met een eigen reactietijd (niet als een zwerm tegelijk).
+func glance_all(pos: Vector3, secs: float, chance := 1.0, except := -1, prio := 1, react := 0.35) -> void:
 	for i in view.seats.size():
-		if i == except or not view.seats[i]["avatar"].visible:
+		if i == except or not _visible(i):
 			continue
 		if rng.randf() <= chance:
-			_look(i, pos, secs * rng.randf_range(0.8, 1.3))
+			_look(i, pos, secs * rng.randf_range(0.8, 1.3), prio, rng.randf_range(0.04, react))
 
 func tick(delta: float) -> void:
 	_t += delta
-	_tick_drinks()
+	_tick_idles()
 	for i in view.seats.size():
 		if _t < _next_glance[i]:
 			continue
 		var a = actor(i)
-		if a == null or not view.seats[i]["avatar"].visible:
+		if a == null or not _visible(i):
 			_next_glance[i] = _t + 1.0
 			continue
 		_next_glance[i] = _t + rng.randf_range(1.6, 4.5) * (a.glance_scale() if a.has_method("glance_scale") else 1.0)
 		var r := rng.randf()
 		var n: int = view.seats.size()
-		if r < 0.34:
-			a.look_at_point(_pot_point(), rng.randf_range(0.8, 1.8))
-		elif r < 0.52 and not view.board_cards.is_empty():
-			a.look_at_point(_board_point(), rng.randf_range(0.8, 1.6))
-		elif r < 0.78:
+		var in_hand: bool = not _folded[i] and view.seats[i]["cards"].size() > 0
+		# rondkijken (prioriteit 0): het meest naar wie aan de beurt is, verder pot, bord, de anderen, eigen spul
+		if r < 0.3 and _turn >= 0 and _turn != i:
+			a.look_at_point(_seat_head(_turn), rng.randf_range(1.0, 2.2), 0)
+		elif r < 0.45:
+			a.look_at_point(_pot_point(), rng.randf_range(0.8, 1.8), 0)
+		elif r < 0.57 and not view.board_cards.is_empty():
+			a.look_at_point(_board_point(), rng.randf_range(0.8, 1.6), 0)
+		elif r < 0.76:
 			var j: int = (i + 1 + rng.randi() % maxi(n - 1, 1)) % n
-			a.look_at_point(_seat_head(j), rng.randf_range(0.7, 1.6))
-		elif r < 0.9:
-			a.look_at_point(_own_cards_point(i), rng.randf_range(0.6, 1.3))
+			if _visible(j):
+				a.look_at_point(_seat_head(j), rng.randf_range(0.7, 1.6), 0)
+		elif r < 0.85 and in_hand:
+			a.look_at_point(_own_cards_point(i), rng.randf_range(0.6, 1.3), 0)
+		elif r < 0.92:
+			a.look_at_point(_own_stack_point(i), rng.randf_range(0.6, 1.2), 0)
 		# anders: rustblik
+
+# ------------------------------------------------------------------ tells
+
+## De tells van een bot (vast per personage); null voor mensen of zonder actor.
+func tells_for(i: int):
+	if not _bot(i):
+		return null
+	var a = actor(i)
+	if a == null or not a.has_method("set_calm"):
+		return null
+	var person := ""
+	if a.avatar != null:
+		person = String(a.avatar.get_meta("person", ""))
+	if person == "":
+		person = "seat%d" % i
+	var key := "%d:%s" % [i, person]
+	if not tells.has(i) or tells[i].get_meta("key", "") != key:
+		var t = Tells.new()
+		t.setup(person, a.temper, 0)
+		t.set_meta("key", key)
+		tells[i] = t
+	return tells[i]
+
+## Handsterkte (0..1) van stoel i zoals die op tafel ligt (eigen kaarten + zichtbaar bord); -1 als de kaarten hier
+## niet bekend zijn (netwerk) of er geen zijn.
+func strength(i: int) -> float:
+	var hole: Array = []
+	for c in view.seats[i]["cards"]:
+		if not is_instance_valid(c) or int(c.card) < 0:
+			return -1.0
+		hole.append(int(c.card))
+	if hole.size() < 2:
+		return -1.0
+	var board: Array = []
+	for c in view.board_cards:
+		if is_instance_valid(c) and int(c.card) >= 0:
+			board.append(int(c.card))
+	return Bot.hand_strength(hole, board)
+
+func _read_tell(i: int, aggressive: bool):
+	var t = tells_for(i)
+	if t == null or _folded[i]:
+		return null
+	var s := strength(i)
+	if s < 0.0:
+		return null
+	var r: Dictionary = t.read(s, aggressive)
+	_log("TELL stoel %d %s %s sterkte=%.2f toont=%s" % [i, t.person, str(t.kinds), s, r["shown"]])
+	return r
+
+## Testmodus: wat het leven aan tafel doet, in het log (TELL/IDLE), om na te gaan of het klopt.
+func _log(msg: String) -> void:
+	if view.ctrl.get("log_tempo") == true:
+		GameLog.info(msg)
 
 # ------------------------------------------------------------------ spelgebeurtenissen
 
@@ -111,7 +199,9 @@ func on_hand_started(hand) -> void:
 			var delay := 1.4 + rng.randf() * 2.8
 			view.get_tree().create_timer(delay / maxf(view.spd(), 0.1)).timeout.connect(func():
 				var ac = actor(seat_i)
-				if ac != null and not view.seats[seat_i]["folded"] and view.seats[seat_i]["cards"].size() > 0 and view.ctrl.hand != null:
+				if ac != null and not view.seats[seat_i]["folded"] and view.seats[seat_i]["cards"].size() > 0 \
+						and view.ctrl.hand != null:
+					idle.cancel(seat_i, _t)
 					ac.gesture_peek(_local(seat_i, _own_cards_point(seat_i))))
 
 func _local(i: int, world_pos: Vector3) -> Vector3:
@@ -119,10 +209,18 @@ func _local(i: int, world_pos: Vector3) -> Vector3:
 
 func on_turn_started(seat: int, _is_human: bool) -> void:
 	_turn = seat
+	idle.cancel(seat, _t)
 	var a = actor(seat)
 	if a != null:
 		a.set_active(true)
-		a.look_at_point(_own_cards_point(seat) if rng.randf() < 0.55 else _pot_point(), 1.4)
+		var tl = _read_tell(seat, false)
+		if tl != null:
+			a.set_calm(tl["calm"], 7.0)
+		if tl != null and tl["chip_stare"] > 0.0:
+			# tell: met een sterke hand stil en lang naar de eigen fiches kijken
+			a.look_at_point(_own_stack_point(seat), tl["chip_stare"], 2)
+		else:
+			a.look_at_point(_own_cards_point(seat) if rng.randf() < 0.55 else _pot_point(), 1.4)
 	glance_all(_seat_head(seat), 1.8, 0.65, seat)
 
 func on_turn_ended(seat: int) -> void:
@@ -138,9 +236,11 @@ func on_action(seat: int, entry: Dictionary) -> void:
 	if kind == "fold":
 		_folded[seat] = true
 	_invested[seat] += int(entry.get("amount", 0))
+	idle.cancel(seat, _t)
 	# stemmingen
 	var big: int = view.ctrl.big_blind
-	if kind == "raise" or kind == "allin" or kind == "bet":
+	var aggressive := kind == "raise" or kind == "allin" or kind == "bet"
+	if aggressive:
 		if a != null and _bot(seat) and rng.randf() < 0.5:
 			a.set_temp_mood(Social.CONFIDENT, 6.0)
 		for i in view.seats.size():
@@ -149,9 +249,21 @@ func on_action(seat: int, entry: Dictionary) -> void:
 				o.set_temp_mood(Social.FOCUSED if kind != "allin" else Social.IRRITATED if rng.randf() < 0.25 else Social.FOCUSED, 5.0)
 	elif kind == "fold" and a != null and _bot(seat) and _invested[seat] >= big * 6:
 		a.set_temp_mood(Social.DISAPPOINTED, 5.0)
-	glance_all(view.ship.to_global(view.seats[seat]["bet_pos"]), 1.0, 0.45, seat)
+	# wie inzet, krijgt de blikken (prioriteit boven rondkijken)
+	glance_all(view.ship.to_global(view.seats[seat]["bet_pos"]), 1.0, 0.45 if not aggressive else 0.75, seat)
+	if aggressive:
+		glance_all(_seat_head(seat), 1.4, 0.4, seat, 1, 0.9)
+	# tells na de beslissing (niet bij blinds of fold)
+	var tl = null
+	if a != null and not kind.begins_with("post_") and kind != "fold":
+		tl = _read_tell(seat, aggressive)
+	if tl != null:
+		a.set_calm(tl["calm"], 8.0)
+		if aggressive or kind == "call":
+			a.next_gesture_speed(tl["speed"])
+		_after_tell(seat, tl, aggressive)
 	# gebaren
-	if a == null or not gestures_on() or not view.seats[seat]["avatar"].visible:
+	if a == null or not gestures_on() or not _visible(seat):
 		return
 	var d: Dictionary = view.seats[seat]
 	var stack_l: Vector3 = d["root"].to_local(view.ship.to_global(d["stack_pos"]))
@@ -162,21 +274,58 @@ func on_action(seat: int, entry: Dictionary) -> void:
 		"allin": a.gesture_allin(stack_l, bet_l)
 		"call", "bet", "raise", "post_sb", "post_bb": a.gesture_bet(stack_l, bet_l)
 
+## Na het inzetten: wegkijken (bluf) of de volgende speler aankijken (sterk), of een slokje nemen.
+func _after_tell(seat: int, tl: Dictionary, aggressive: bool) -> void:
+	var a = actor(seat)
+	var spd := maxf(view.spd(), 0.1)
+	var look: String = tl["look_after"]
+	if look == "away" and aggressive:
+		var side := 1.0 if rng.randf() < 0.5 else -1.0
+		view.get_tree().create_timer(rng.randf_range(1.4, 2.0) / spd).timeout.connect(func():
+			if is_instance_valid(a) and _turn != seat:
+				a.look_out(side, rng.randf_range(2.0, 3.2)))
+	elif look == "stare":
+		view.get_tree().create_timer(rng.randf_range(1.5, 2.1) / spd).timeout.connect(func():
+			var nx := _next_after(seat)
+			if is_instance_valid(a) and _turn != seat and nx >= 0:
+				a.look_at_point(_seat_head(nx), rng.randf_range(2.2, 3.4), 2))
+	if aggressive and tl["sip"] > 0.0 and gestures_on() and rng.randf() < tl["sip"]:
+		view.get_tree().create_timer(rng.randf_range(2.4, 3.4) / spd).timeout.connect(func():
+			if is_instance_valid(a) and not _busy(seat) and idle.active_count(_t) < Idle.MAX_ACTIVE and a.gesture_drink():
+				idle.started(seat, "drink", _t))
+
+## De eerstvolgende speler na `seat` die nog meedoet (-1 als er geen is).
+func _next_after(seat: int) -> int:
+	var n: int = view.seats.size()
+	for k in range(1, n):
+		var j := (seat + k) % n
+		if not _folded[j] and view.seats[j]["cards"].size() > 0 and _visible(j):
+			return j
+	return -1
+
 func on_board(_phase: int, _cards: Array) -> void:
-	glance_all(_board_point(), 1.5, 0.85)
-	# na nieuwe kaarten: sommigen kijken hun eigen kaarten nog eens na (nerveus vaker dan zelfverzekerd)
+	idle.hush(_t, 2.5)
+	glance_all(_board_point(), 1.5, 0.85, -1, 1, 0.3)
+	# na nieuwe kaarten: sommigen kijken hun eigen kaarten nog eens na (nerveus vaker dan zelfverzekerd; met een tell
+	# vaker bij een zwakke of trekkende hand, nooit bij een sterke)
 	if not gestures_on():
 		return
 	for i in range(1, view.seats.size()):
 		var a = actor(i)
-		if a == null or not _bot(i) or _folded[i] or not view.seats[i]["avatar"].visible or not a.has_method("recheck_chance"):
+		if a == null or not _bot(i) or _folded[i] or not _visible(i) or not a.has_method("recheck_chance"):
 			continue
-		if rng.randf() < a.recheck_chance():
+		var chance: float = a.recheck_chance()
+		var tl = _read_tell(i, false)
+		if tl != null:
+			chance = clampf(chance + tl["recheck"], 0.0, 0.9)
+			a.set_calm(tl["calm"] * 0.6, 5.0)
+		if rng.randf() < chance:
 			var seat_i := i
 			view.get_tree().create_timer(rng.randf_range(1.2, 3.0) / maxf(view.spd(), 0.1)).timeout.connect(func():
 				var ac = actor(seat_i)
 				if ac != null and not view.seats[seat_i]["folded"] and view.seats[seat_i]["cards"].size() > 0 \
 						and view.ctrl.hand != null and not _busy(seat_i):
+					idle.cancel(seat_i, _t)
 					ac.gesture_peek(_local(seat_i, _own_cards_point(seat_i))))
 
 ## Is iemand nu aan de beurt of met de handen bezig (gebaar)?
@@ -186,35 +335,50 @@ func _busy(i: int) -> bool:
 		return true
 	return maxf(a.gw_r, a.gw_l) > 0.01 or _turn == i
 
-# ------------------------------------------------------------------ drinken
+# ------------------------------------------------------------------ idle-leven
 
-var _next_drink: Array = []
-var _turn := -1
-
-## Af en toe een slokje, niet als je aan de beurt bent of net iets doet; nooit twee tegelijk.
-func _tick_drinks() -> void:
-	if _next_drink.size() != view.seats.size():
-		_next_drink.clear()
-		for i in view.seats.size():
-			var a = actor(i)
-			_next_drink.append(_t + rng.randf_range(8.0, 40.0) + (a.drink_interval() * 0.3 if a != null and a.has_method("drink_interval") else 0.0))
+## Wachtende bots doen af en toe iets kleins (zie avatar_idle.gd): hooguit twee tegelijk, nooit wie aan de beurt is of
+## de volgende, en niet tijdens gebaren.
+func _tick_idles() -> void:
 	if not gestures_on():
 		return
-	for i in range(1, view.seats.size()):
-		if _t < _next_drink[i]:
-			continue
+	var n: int = view.seats.size()
+	var eligible: Array = []
+	var tempers: Array = []
+	for i in n:
 		var a = actor(i)
-		if a == null or not a.has_method("gesture_drink") or not view.seats[i]["avatar"].visible:
-			_next_drink[i] = _t + 30.0
-			continue
-		if _busy(i) or _next_to_act(i):
-			_next_drink[i] = _t + rng.randf_range(3.0, 8.0)
-			continue
-		_next_drink[i] = _t + a.drink_interval()
-		a.gesture_drink()
+		var ok: bool = i != 0 and a != null and _bot(i) and _visible(i) and a.has_method("gesture_stack") \
+				and not _busy(i) and not _next_to_act(i)
+		eligible.append(ok)
+		tempers.append(a.temper if a != null and "temper" in a else -1)
+	var pick: Dictionary = idle.pick(_t, eligible, tempers)
+	if pick.is_empty():
 		return
+	var seat: int = pick["seat"]
+	var a2 = actor(seat)
+	var ok2 := false
+	match pick["kind"]:
+		"drink":
+			ok2 = a2.gesture_drink()
+		"stack", "riffle":
+			if a2.stack_local != null:
+				if pick["kind"] == "stack":
+					a2.gesture_stack(a2.stack_local)
+				else:
+					a2.gesture_riffle(a2.stack_local)
+				ok2 = true
+		"view":
+			a2.look_out(1.0 if rng.randf() < 0.5 else -1.0, rng.randf_range(3.0, 5.0))
+			ok2 = true
+		"arms":
+			ok2 = a2.shift_arms()
+	if ok2:
+		idle.started(seat, pick["kind"], _t)
+		_log("IDLE stoel %d %s (bezig: %d)" % [seat, pick["kind"], idle.active_count(_t)])
+	else:
+		idle.skipped(seat, _t)
 
-## Is deze stoel binnenkort aan de beurt (de volgende)? Dan geen slokje.
+## Is deze stoel binnenkort aan de beurt (de volgende)? Dan geen idle.
 func _next_to_act(i: int) -> bool:
 	if _turn < 0 or _folded[i]:
 		return false
@@ -225,14 +389,18 @@ func _next_to_act(i: int) -> bool:
 			return j == i
 	return false
 
+# ------------------------------------------------------------------ showdown en einde
+
 func on_showdown(hands: Dictionary) -> void:
-	var first := true
+	idle.hush(_t, 4.0)
+	# iedereen kijkt de getoonde kaarten een voor een na, in de volgorde waarin ze open gaan
+	var k := 0
 	for i in hands:
-		if first:
-			glance_all(_own_cards_point(i), 2.0, 0.7)
-			first = false
+		glance_all(_own_cards_point(i), 1.2, 0.75 if k == 0 else 0.5, -1, 2, 0.3 + k * 0.9)
+		k += 1
 
 func on_hand_finished(result: Dictionary) -> void:
+	idle.hush(_t, 3.0)
 	var payouts: Array = result["payouts"]
 	var big: int = view.ctrl.big_blind
 	var showdown: bool = result.get("showdown", false)
@@ -240,6 +408,10 @@ func on_hand_finished(result: Dictionary) -> void:
 	for i in payouts.size():
 		if payouts[i] > payouts[best]:
 			best = i
+	# de winnaar krijgt de blikken; de winnaar zelf kijkt naar de pot
+	if payouts.size() > 0 and payouts[best] > 0 and best < view.seats.size():
+		glance_all(_seat_head(best), rng.randf_range(1.6, 2.4), 0.8, best, 2, 0.7)
+		_look(best, _pot_point(), 1.5, 2)
 	for i in payouts.size():
 		var a = actor(i)
 		if a == null:
@@ -250,16 +422,18 @@ func on_hand_finished(result: Dictionary) -> void:
 			# de pot harken: TableView start dat zelf als de fiches voor de winnaar liggen (zie wants_rake)
 		elif showdown and not _folded[i] and _bot(i) and _invested[i] > 0:
 			a.set_temp_mood(Social.DISAPPOINTED if rng.randf() < 0.7 else Social.IRRITATED, 7.0)
-			if gestures_on() and view.seats[i]["avatar"].visible and rng.randf() < 0.65:
+			if gestures_on() and _visible(i) and rng.randf() < 0.65:
 				var who = a
 				view.get_tree().create_timer(rng.randf_range(0.3, 1.2)).timeout.connect(func():
 					if is_instance_valid(who):
 						who.gesture_lose())
+		if a.has_method("set_calm"):
+			a.set_calm(0.0, 0.0)
 	# een grote pot: iemand applaudisseert of knikt
 	if payouts[best] >= big * 15 and gestures_on():
 		var cands: Array = []
 		for i in view.seats.size():
-			if i != best and _bot(i) and view.seats[i]["avatar"].visible and actor(i) != null:
+			if i != best and _bot(i) and _visible(i) and actor(i) != null:
 				cands.append(i)
 		if not cands.is_empty() and rng.randf() < 0.55:
 			var who: int = cands[rng.randi() % cands.size()]
@@ -281,4 +455,4 @@ func on_emote(seat: int, e: int) -> void:
 
 ## Harkt de winnaar de pot zelf binnen (met beide handen), in plaats van dat de fiches naar de stapel vliegen?
 func wants_rake(i: int, amount: int) -> bool:
-	return actor(i) != null and gestures_on() and view.seats[i]["avatar"].visible and amount >= view.ctrl.big_blind * 4
+	return actor(i) != null and gestures_on() and _visible(i) and amount >= view.ctrl.big_blind * 4

@@ -55,3 +55,28 @@ func test_handhint() -> void:
 	assert_eq(HandHint.describe(_c("8s 9d"), _c("Jh Qc 2s 4h 3d"))[1], "", "river: geen draw meer")
 	assert_eq(HandHint.describe(_c("2c 3d"), _c("9h Tc Jd Qs"))[1], "", "straatdraw alleen op het bord telt niet")
 	assert_eq(HandHint.describe([-1, -1], []), ["", ""])
+
+const NAMES := ["You", "Casper", "Charlotte", "Dolores", "Victor", "Isa"]
+
+func test_banner_zijpot_is_geen_split_pot() -> void:
+	var res := {"payouts": [0, 91, 3048, 0, 0, 0], "showdown": true,
+		"pots": [{"amount": 3048, "winners": [2]}, {"amount": 91, "winners": [1]}]}
+	var b := HudText.win_banner(res, NAMES, 0, 20, {1: "Pair of Jacks", 2: "Flush"})
+	assert_true(b["show"], "banner wordt getoond")
+	assert_eq(b["title"], "Charlotte wins 3,048", "titel is de hoofdpot")
+	assert_eq(b["sub"], "Flush", "handnaam van de hoofdpot")
+	assert_eq(b["extra"], "Casper wins 91 (side pot)  ·  Pair of Jacks", "zijpot op een eigen regel")
+	assert_true(b["title"] != "Split pot", "geen Split pot")
+
+func test_banner_echte_split_pot() -> void:
+	var res := {"payouts": [0, 300, 300, 0, 0, 0], "showdown": true, "pots": [{"amount": 600, "winners": [1, 2]}]}
+	var b := HudText.win_banner(res, NAMES, 0, 20, {1: "Straight", 2: "Straight"})
+	assert_eq(b["title"], "Split pot")
+	assert_true(b["sub"].contains("Straight"), "handnaam in de subregel")
+	assert_eq(b["extra"], "")
+
+func test_banner_zonder_potinfo_en_verschillende_handen() -> void:
+	var res := {"payouts": [0, 91, 3048, 0, 0, 0], "showdown": true}
+	var b := HudText.win_banner(res, NAMES, 0, 20, {1: "Pair of Jacks", 2: "Flush"})
+	assert_eq(b["title"], "Charlotte wins 3,048", "LAN-client: grootste uitbetaling is de titel")
+	assert_true(b["extra"].contains("Casper wins 91"))

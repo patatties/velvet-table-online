@@ -1,5 +1,6 @@
 extends Node
-## Korte automatische camerashots (dolly/orbit met scherptediepte) bij all-in, showdown en een grote pot.
+## Korte automatische camerashots (dolly met scherptediepte) bij all-in en een grote pot zonder showdown.
+## De showdown en de all-in-runout gebruiken geen shot maar het bovenaanzicht (TableView.auto_overview).
 ## Altijd overslaanbaar (klik of toets), uit te zetten in de instellingen, en weg zodra de mens aan de beurt is.
 
 const Settings = preload("settings.gd")
@@ -18,6 +19,7 @@ var _attr: CameraAttributesPractical
 var _focus := Vector3.ZERO
 var _last_end_ms := -100000
 var _kind := ""
+var _low: Array = []            # actors die tijdens het shot hun handen laag houden
 
 func setup(v) -> void:
 	view = v
@@ -51,17 +53,6 @@ func request_allin(seat: int) -> void:
 		return _look_at(p0.lerp(p1, w), tgt0.lerp(tgt1, w)),
 		func(w: float) -> Vector3: return tgt0.lerp(tgt1, w), 3.6, seat)
 
-func request_showdown() -> void:
-	if not enabled() or not _cooldown_ok():
-		return
-	var c := Vector3(0, 0.8, 0.02)
-	_play("showdown", func(w: float) -> Transform3D:
-		var a := lerpf(deg_to_rad(-32), deg_to_rad(34), w)
-		var r := lerpf(2.25, 1.75, w)
-		var h := lerpf(1.75, 1.38, w)
-		return _look_at(Vector3(sin(a) * r, h, cos(a) * r + 0.05), c + Vector3(0, 0, -0.05)),
-		func(_w: float) -> Vector3: return c, 4.4, -1)
-
 func request_win(seat: int, amount: int) -> void:
 	if not enabled():
 		return
@@ -71,14 +62,26 @@ func request_win(seat: int, amount: int) -> void:
 		return
 	var d: Dictionary = view.seats[seat]
 	var sp: Vector3 = d["stack_pos"]
-	var inward := Vector3(-sp.x, 0, -sp.z).normalized()
-	var base_a := atan2(sp.x, sp.z)
-	var tgt := sp + Vector3(0, 0.03, 0)
+	var rp: Vector3 = (d["root"] as Node3D).position
+	_lower_neighbour_hands(seat, sp)
+	var tgt: Vector3 = win_path(sp, rp, 0.0)[1]
 	_play("win", func(w: float) -> Transform3D:
-		var a := base_a + lerpf(deg_to_rad(-55), deg_to_rad(30), w)
-		var r := lerpf(0.78, 0.52, w)
-		return _look_at(Vector3(sp.x + sin(a) * r, sp.y + lerpf(0.36, 0.25, w), sp.z + cos(a) * r), tgt),
+		var pt: Array = win_path(sp, rp, w)
+		return _look_at(pt[0], pt[1]),
 		func(_w: float) -> Vector3: return tgt, 3.6, seat)
+
+## Baan van het win-shot: [camerapositie, kijkpunt] op moment w (0..1). `sp` = stack van de winnaar, `root_pos` = zijn
+## stoel. De camera blijft aan de tafelkant van de stack (richting het midden) en kijkt naar buiten, naar de stack met
+## de winnaar erachter. Vroeger liep de boog om de stack heen langs de buitenkant en vloog hij bij een grote pot dwars
+## door het personage van de winnaar.
+static func win_path(sp: Vector3, root_pos: Vector3, w: float) -> Array:
+	var inward := Vector3(-sp.x, 0, -sp.z).normalized()
+	var base_a := atan2(inward.x, inward.z)
+	var head := root_pos + Vector3(0, 1.18, 0)
+	var tgt := sp.lerp(head, 0.45)         # stack onderin beeld, het gezicht van de winnaar erboven
+	var a := base_a + lerpf(deg_to_rad(-30), deg_to_rad(20), w)
+	var r := lerpf(1.05, 0.85, w)        # niet te dichtbij: de winnaar harkt de pot naar zich toe
+	return [Vector3(sp.x + sin(a) * r, sp.y + lerpf(0.40, 0.30, w), sp.z + cos(a) * r), tgt]
 
 ## Voor schermafbeeldingen en tests: speel een shot ongeacht de instellingen.
 func play_demo() -> void:
@@ -139,6 +142,7 @@ func _finish() -> void:
 	view.rig.transform = view.base_transform()
 	view.show_human_avatar(view.overview)
 	view.camera.attributes = null
+	_release_hands()
 	_last_end_ms = Time.get_ticks_msec()
 	_set_active(false)
 
@@ -154,6 +158,19 @@ func _apply_dof() -> void:
 		view.camera.attributes = _attr
 		_attr.dof_blur_far_enabled = true
 		_attr.dof_blur_near_enabled = true
+	else:
+		view.camera.attributes = null
+
+## Opwarmen (TableView._warm_up): een paar frames scherptediepte aan onder de fade-in, zodat de eerste shot niet hapert.
+func warm_up(on: bool) -> void:
+	if active:
+		return
+	if on and Graphics.dof_allowed and DisplayServer.get_name() != "headless":
+		_attr.dof_blur_far_enabled = true
+		_attr.dof_blur_near_enabled = true
+		_attr.dof_blur_far_distance = 3.0
+		_attr.dof_blur_near_distance = 0.3
+		view.camera.attributes = _attr
 	else:
 		view.camera.attributes = null
 
@@ -177,3 +194,24 @@ func _unhandled_input(event: InputEvent) -> void:
 	if press:
 		skip()
 		get_viewport().set_input_as_handled()
+
+## Win-shot: de handen van de buren (alle stoelen binnen NEIGHBOUR_RANGE van de stack van de winnaar) gaan naar hun
+## schoot, zodat er geen losse handen onderin of aan de rand van het beeld hangen. Na het shot weer normaal.
+const NEIGHBOUR_RANGE := 1.9
+func _lower_neighbour_hands(seat: int, sp: Vector3) -> void:
+	_release_hands()
+	for j in view.seats.size():
+		if j == seat:
+			continue
+		var a = view.seats[j].get("actor")
+		if a == null or not is_instance_valid(a) or not a.has_method("hands_low"):
+			continue
+		if (view.seats[j]["stack_pos"] as Vector3).distance_to(sp) < NEIGHBOUR_RANGE:
+			a.hands_low(true)
+			_low.append(a)
+
+func _release_hands() -> void:
+	for a in _low:
+		if is_instance_valid(a):
+			a.hands_low(false)
+	_low.clear()

@@ -135,13 +135,13 @@ static func _corner(c: Control, label: String, suit: int, col: Color) -> void:
 	# grote, vette hoekindex (jumbo-index): op tafel ligt de kaart plat en zie je hem schuin, dus de index moet
 	# veel groter en dikker zijn dan op een gewone kaart (anders onleesbaar vanuit de stoel)
 	var font := Mats.serif_bold()
-	var fs := 100 if label.length() == 1 else 76
+	var fs := 112 if label.length() == 1 else 80
 	var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var cx := 47.0
-	var at := Vector2(cx - w * 0.5, 100)
-	c.draw_string_outline(font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, col)
+	var at := Vector2(cx - w * 0.5, 106)
+	c.draw_string_outline(font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 7, col)
 	c.draw_string(font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
-	_suit(c, suit, Vector2(cx, 140), 25.0, col, false)
+	_suit(c, suit, Vector2(cx, 150), 27.0, col, false)
 
 static func _pips(c: Control, rank: int, suit: int, col: Color) -> void:
 	var layouts := {
@@ -155,7 +155,7 @@ static func _pips(c: Control, rank: int, suit: int, col: Color) -> void:
 		9: [[0, 0.0], [1, 0.0], [0, 0.333], [1, 0.333], [0.5, 0.5], [0, 0.667], [1, 0.667], [0, 1.0], [1, 1.0]],
 		10: [[0, 0.0], [1, 0.0], [0.5, 0.167], [0, 0.333], [1, 0.333], [0, 0.667], [1, 0.667], [0.5, 0.833], [0, 1.0], [1, 1.0]],
 	}
-	var area := Rect2(96, 70, CW - 192, CH - 140)   # iets naar binnen: ruimte voor de grote hoekindex
+	var area := Rect2(104, 70, CW - 208, CH - 140)   # iets naar binnen: ruimte voor de grote hoekindex
 	for p in layouts[rank]:
 		var pos := Vector2(area.position.x + float(p[0]) * area.size.x, area.position.y + float(p[1]) * area.size.y)
 		var flip: bool = p[1] > 0.5

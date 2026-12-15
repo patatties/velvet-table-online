@@ -17,6 +17,30 @@ static func action(kind: String, who: String, you: bool, amount: int, to: int) -
 		"allin": return (_t("You are all-in (%d)") % amount) if you else (_t("%s is all-in (%d)") % [who, amount])
 	return ""
 
+## Kort actielabel bij de speler (naamplaatje): "Call 20", "Raise to 80", "Bet 40", "Check", "Fold", "All-in".
+## amount = wat er bij komt, to = het totaal van de inzet (bet/raise).
+static func label(kind: String, amount: int, to: int) -> String:
+	match kind:
+		"post_sb": return _t("Small blind %s") % _amt(amount)
+		"post_bb": return _t("Big blind %s") % _amt(amount)
+		"fold": return _t("Fold")
+		"check": return _t("Check")
+		"call": return _t("Call %s") % _amt(amount)
+		"bet": return _t("Bet %s") % _amt(to if to > 0 else amount)
+		"raise": return _t("Raise to %s") % _amt(to if to > 0 else amount)
+		"allin": return _t("All-in")
+	return ""
+
+## 12500 -> "12,500" (zelfde notatie als de fiches, ChipStack.format_amount).
+static func _amt(v: int) -> String:
+	var s := str(v)
+	var out := ""
+	for i in s.length():
+		if i > 0 and (s.length() - i) % 3 == 0:
+			out += ","
+		out += s[i]
+	return out
+
 static func shows(who: String, you: bool, cards: String, hand_name: String) -> String:
 	return (_t("You show %s (%s)") % [cards, hand_name]) if you else (_t("%s shows %s (%s)") % [who, cards, hand_name])
 

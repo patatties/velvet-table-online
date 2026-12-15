@@ -13,12 +13,16 @@ const SHADOW_LIFT := 0.035     # hoger dan dit boven het vilt: geen schaduw meer
 static var _mesh: QuadMesh = null
 static var _shadow_mesh: QuadMesh = null
 static var _shadow_mat: ShaderMaterial = null
+static var _halo_mesh: QuadMesh = null
+static var _halo_mat: ShaderMaterial = null
+const HALO_SCALE := 1.7
 
 var card := -1
 var table_shadow := true     # uit voor kaarten die niet direct in de scheepsruimte liggen (bv. bovenop de dealerstapel)
 var _front: MeshInstance3D
 var _back: MeshInstance3D
 var _shadow: MeshInstance3D
+var _halo: MeshInstance3D
 
 static func _get_mesh() -> QuadMesh:
 	if _mesh == null:
@@ -60,6 +64,15 @@ func _init() -> void:
 	_shadow.top_level = true
 	_shadow.visible = false
 	add_child(_shadow)
+	var hl := _get_halo()
+	_halo = MeshInstance3D.new()
+	_halo.mesh = hl[0]
+	_halo.material_override = hl[1]
+	_halo.rotation.x = -PI / 2.0
+	_halo.position.y = 0.0012
+	_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_halo.visible = false
+	add_child(_halo)
 
 func _process(_delta: float) -> void:
 	var p := get_parent() as Node3D
@@ -89,6 +102,19 @@ func is_open() -> bool:
 ## Showdown: winnende kaart licht op (0..1), andere kaarten worden iets donkerder.
 func set_glow(g: float) -> void:
 	_front.set_instance_shader_parameter("glow", g)
+	_halo.set_instance_shader_parameter("glow", g)
+	_halo.visible = g > 0.01
 
 func set_dim(d: float) -> void:
 	_front.set_instance_shader_parameter("dim", d)
+
+static func _get_halo() -> Array:
+	if _halo_mesh == null:
+		_halo_mesh = QuadMesh.new()
+		_halo_mesh.size = SIZE * HALO_SCALE
+		_halo_mat = ShaderMaterial.new()
+		_halo_mat.shader = load("res://game/shaders/card_halo.gdshader")
+		_halo_mat.set_shader_parameter("aspect", SIZE.y / SIZE.x)
+		_halo_mat.set_shader_parameter("scale", HALO_SCALE)
+		_halo_mat.render_priority = 2
+	return [_halo_mesh, _halo_mat]

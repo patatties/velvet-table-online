@@ -37,3 +37,24 @@ func test_menselijke_stoel_via_hud_knoppen() -> void:
 	assert_eq(r["code"], 0, "exitcode van human_flow: " + r["text"].right(600))
 	assert_true(r["text"].contains("HUMANFLOW OK"), "human-flow gelukt: " + r["text"].right(600))
 	assert_true(_no_errors(r["text"]), "geen fouten in de uitvoer: " + r["text"].right(600))
+
+func test_fold_door_tijd_en_inzetlabels() -> void:
+	var r := _run(["--script", "res://tests/drivers/timeout_flow.gd"])
+	assert_eq(r["code"], 0, "exitcode van timeout_flow: " + r["text"].right(600))
+	assert_true(r["text"].contains("TIMEOUTFLOW OK"), "fold door tijd = gewone fold, geen inzetlabels bij de showdown: " + r["text"].right(600))
+
+func test_maxtime_stopt_ook_buiten_autoplay() -> void:
+	# hoofdmenu (geen autoplay, geen hud-demo): --maxtime moet het proces toch stoppen
+	var t0 := Time.get_ticks_msec()
+	var r := _run(["--", "--test", "--windowed", "--mute", "--no-input-capture", "--no-update", "--maxtime", "2"])
+	assert_eq(r["code"], 3, "exitcode 3 na --maxtime in het hoofdmenu: " + r["text"].right(400))
+	assert_true(r["text"].contains("maximale testtijd"), "melding in het log")
+	assert_true(Time.get_ticks_msec() - t0 < 30000, "binnen redelijke tijd gestopt")
+
+## Showdown en all-in-runout schakelen het bovenaanzicht in (TableView.auto_overview); met korte stacks komen beide vaak voor.
+func test_autoplay_korte_stacks_showdown_en_runout_zonder_fouten() -> void:
+	var r := _run(["--", "--test", "--windowed", "--mute", "--no-input-capture", "--autoplay", "10",
+		"--fast", "--seed", "5", "--bots", "3", "--stack", "100", "--maxtime", "90"])
+	assert_eq(r["code"], 0, "exitcode van autoplay")
+	assert_true(r["text"].contains("\"ok\":true"), "fiches kloppen")
+	assert_true(_no_errors(r["text"]), "geen fouten in de uitvoer: " + r["text"].right(600))

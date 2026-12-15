@@ -46,8 +46,9 @@ func test_stapels_zien_eruit_als_echte_stapels() -> void:
 	assert_true(n >= 20, "965 = minstens 20 fiches (%d)" % n)
 
 func test_stapels_groeien_met_het_bedrag() -> void:
+	# tot het plafond (MAX_COLUMN x MAX_COLUMNS) meer fiches; daarboven hogere waarden (zie test_win_chips.gd)
 	var prev := 0
-	for v in [35, 350, 1000, 5000, 20000, 100000]:
+	for v in [35, 350, 1000, 2000, 3500]:
 		var n := 0
 		for pair in ChipStack.display_breakdown(v):
 			n += pair[1]
@@ -66,16 +67,56 @@ func test_tafel_en_stoelen_per_aantal_spelers() -> void:
 		v.B = sz.y
 		var th: Array = v.seat_thetas(n)
 		assert_eq(th.size(), n, "%d stoelen" % n)
-		assert_true(absf(th[0]) < 0.001, "stoel 0 midden op de lange zijde")
-		# gelijke afstanden tussen buren (geen gaten): gelijke boog langs de omtrek; de koorden (rechte afstanden) verschillen hooguit 25%
+		assert_true(absf(th[0]) < 0.001, "stoel 0 (de speler) midden op de lange zijde, tegenover de dealer")
+		# rondgang: spelers en de dealer (op DEALER_THETA, tegenover stoel 0) als één rij plekken langs de omtrek
+		var ring: Array = th.duplicate()
+		ring.append(v.DEALER_THETA)
+		ring.sort()
+		var pos := func(t: float) -> Vector3:
+			return Vector3((v.A + Dims.SEAT_RIM) * sin(t), 0, (v.B + Dims.SEAT_RIM) * cos(t))
 		var dmin := 99.0
 		var dmax := 0.0
-		for i in n:
-			var pa := Vector3((v.A + Dims.SEAT_RIM) * sin(th[i]), 0, (v.B + Dims.SEAT_RIM) * cos(th[i]))
-			var pb := Vector3((v.A + Dims.SEAT_RIM) * sin(th[(i + 1) % n]), 0, (v.B + Dims.SEAT_RIM) * cos(th[(i + 1) % n]))
-			var d := pa.distance_to(pb)
+		var dealer_gap := 99.0
+		for i in ring.size():
+			var ta: float = ring[i]
+			var tb: float = ring[(i + 1) % ring.size()]
+			var d: float = pos.call(ta).distance_to(pos.call(tb))
 			dmin = minf(dmin, d)
 			dmax = maxf(dmax, d)
-		if n >= 3:
-			assert_true(dmax <= dmin * 1.25, "%d spelers: stoelen gelijk verdeeld (%.2f - %.2f m)" % [n, dmin, dmax])
+			if is_equal_approx(ta, v.DEALER_THETA) or is_equal_approx(tb, v.DEALER_THETA):
+				dealer_gap = minf(dealer_gap, d)
+		for t in th:
+			assert_true(absf(angle_difference(t, v.DEALER_THETA)) > 0.3, "%d spelers: geen stoel op de plek van de dealer" % n)
+		# geen gaten en geen gedrang: de afstanden tussen buren (dealer meegeteld) verschillen hooguit 60%
+		assert_true(dmax <= dmin * 1.6, "%d spelers: stoelen + dealer gelijk verdeeld (%.2f - %.2f m)" % [n, dmin, dmax])
+		assert_true(dealer_gap >= 0.6, "%d spelers: ruimte naast de dealer (%.2f m)" % [n, dealer_gap])
+		v.free()
+
+## Stoelindex i+1 zit van bovenaf gezien (camera boven, +X rechts, +Z naar beneden in beeld, dus -Y de kijkrichting)
+## met de klok mee naast stoel i, ook met de dealer als plek in de rij. Delen, dealerknop en beurten volgen de
+## stoelindex en gaan zo met de klok mee (links van de dealer eerst).
+func test_stoelen_lopen_met_de_klok_mee() -> void:
+	var TableView = load("res://game/table_view.gd")
+	for n in range(2, 7):
+		var sz: Vector2 = Dims.table_size(n)
+		var v = TableView.new()
+		v.A = sz.x
+		v.B = sz.y
+		var th: Array = v.seat_thetas(n)
+		var pts: Array = []
+		for t in th:
+			var place: Array = v._seat_place(t)
+			var p: Vector3 = place[0]
+			pts.append(Vector2(p.x, p.z))     # beeld van bovenaf: x rechts, z omlaag
+		assert_true(pts[0].y > 0.0 and absf(pts[0].x) < 0.01, "%d spelers: stoel 0 onderaan in beeld (camerakant)" % n)
+		# beeldhoek (y omlaag: groter = met de klok mee) vanaf stoel 0, genormaliseerd naar 0..TAU: strikt oplopend per stoel
+		var prev := -1.0
+		for i in n:
+			var ang := fposmod(pts[i].angle() - pts[0].angle(), TAU)
+			assert_true(ang > prev, "%d spelers: stoel %d komt na stoel %d met de klok mee (%.2f rad)" % [n, i, i - 1, ang])
+			prev = ang
+		# de dealer zit recht tegenover stoel 0 (halve ronde); de hoogste stoel zit dus niet voorbij de dealer langs de klok
+		var dplace: Array = v._seat_place(v.DEALER_THETA)
+		var dang := fposmod(Vector2(dplace[0].x, dplace[0].z).angle() - pts[0].angle(), TAU)
+		assert_true(absf(dang - PI) < 0.05, "%d spelers: dealer tegenover stoel 0 (%.2f rad)" % [n, dang])
 		v.free()

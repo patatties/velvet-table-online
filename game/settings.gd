@@ -11,6 +11,7 @@ const WINDOW_BORDERLESS := 1
 const WINDOW_FULLSCREEN := 2
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3440, 1440), Vector2i(3840, 2160)]
 const FPS_CAPS := [0, 30, 60, 120, 144, 240]   # 0 = ongecapt
+const RENDER_SCALES := [0.0, 1.0, 0.85, 0.77, 0.67, 0.5]   # "Render scale"; 0.0 = Auto (lager bij hoge resoluties, zie Graphics.auto_scale)
 const VSYNC_MODES := [DisplayServer.VSYNC_ENABLED, DisplayServer.VSYNC_DISABLED, DisplayServer.VSYNC_ADAPTIVE]
 
 static var window_mode := WINDOW_WINDOWED
@@ -21,13 +22,19 @@ static var volume := 0.8             # master
 static var music_volume := 0.45       # lounge-muziek
 static var sfx_volume := 0.8          # fiches, kaarten, interface
 static var amb_volume := 0.6          # zee, wind, meeuwen, kraken
+static var voice_volume := 0.9        # stemmen van de personages
+static var voice_mode := 0            # 0 handelingen + tafelpraat, 1 alleen handelingen, 2 uit
+static var dealer_mode := 1           # dealerstem: 0 uit, 1 kaarten en jouw beurt, 2 ook alle handelingen en de winnaar
 static var fast_anim := false         # snelle animaties (alles korter)
 static var camera_shake := true       # kleine camerabeweging bij all-in
 static var card_preview := true       # eigen kaarten ook groot in de HUD
 static var hud_width := 0              # HUD-vlak: 0 = 16:9 rond het midden, 1 = 21:9, 2 = hele scherm
 static var log_collapsed := false      # actielog ingeklapt
-static var tempo_index := 1   # 0 snel, 1 normaal, 2 rustig
+static var tempo_index := 1   # "Game speed": 0 snel, 1 normaal, 2 rustig (= Pacing.Speed; denktijd van bots en pauzes)
+static var after_fold := 1    # "After I fold": 0 kijken, 1 versneld afspelen, 2 door naar de volgende hand (= Pacing.AfterFold)
 static var quality_index := 2          # 0 Laag, 1 Middel, 2 Hoog, 3 Ultra
+static var render_scale_index := 0     # "Render scale": index in RENDER_SCALES (0 = Auto)
+static var upscaler_index := 0         # "Upscaling": 0 FSR 1.0 (scherp, licht), 1 FSR 2.2 (temporeel, eigen anti-aliasing)
 static var ship_sway := true           # schommelen van het schip (uit tegen bewegingsziekte)
 static var cinematic := true           # automatische filmische shots
 static var time_mode := 0              # 0 langzaam, 1 sneller, 2 bevroren
@@ -35,7 +42,8 @@ static var start_time_index := 0       # 0 gouden uur, 1 zonsondergang, 2 blauw 
 static var breathing := true           # subtiele ademhaling van de stoelcamera
 static var player_name := ""           # spelersnaam voor LAN (leeg = vragen / "Player")
 static var last_address := ""          # laatst gebruikte ip:poort bij "Verbinden met IP"
-static var defer_updates := false      # "updates uitstellen": niet op nieuwe versies controleren
+static var check_on_startup := true    # "Check for updates on startup" (uit = updates uitstellen, AGENTS 6.6)
+static var last_update_check := 0      # unix-tijd van de laatste geslaagde update-controle (0 = nooit)
 
 static func load_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -49,13 +57,19 @@ static func load_settings() -> void:
 	music_volume = clampf(float(cfg.get_value("audio", "music", music_volume)), 0.0, 1.0)
 	sfx_volume = clampf(float(cfg.get_value("audio", "sfx", sfx_volume)), 0.0, 1.0)
 	amb_volume = clampf(float(cfg.get_value("audio", "ambience", amb_volume)), 0.0, 1.0)
+	voice_volume = clampf(float(cfg.get_value("audio", "voices", voice_volume)), 0.0, 1.0)
+	voice_mode = clampi(int(cfg.get_value("audio", "voice_mode", voice_mode)), 0, 2)
+	dealer_mode = clampi(int(cfg.get_value("audio", "dealer_mode", dealer_mode)), 0, 2)
 	fast_anim = bool(cfg.get_value("game", "fast_anim", fast_anim))
 	camera_shake = bool(cfg.get_value("graphics", "camera_shake", camera_shake))
 	card_preview = bool(cfg.get_value("game", "hud_cards", card_preview))
 	hud_width = clampi(int(cfg.get_value("game", "hud_width", hud_width)), 0, 2)
 	log_collapsed = bool(cfg.get_value("game", "log_collapsed", log_collapsed))
 	tempo_index = clampi(int(cfg.get_value("game", "tempo", tempo_index)), 0, 2)
+	after_fold = clampi(int(cfg.get_value("game", "after_fold", after_fold)), 0, 2)
 	quality_index = clampi(int(cfg.get_value("graphics", "quality", quality_index)), 0, 3)
+	render_scale_index = clampi(int(cfg.get_value("graphics", "render_scale", render_scale_index)), 0, RENDER_SCALES.size() - 1)
+	upscaler_index = clampi(int(cfg.get_value("graphics", "upscaler", upscaler_index)), 0, 1)
 	ship_sway = bool(cfg.get_value("graphics", "ship_sway", ship_sway))
 	cinematic = bool(cfg.get_value("graphics", "cinematic", cinematic))
 	time_mode = clampi(int(cfg.get_value("graphics", "time_mode", time_mode)), 0, 2)
@@ -63,7 +77,11 @@ static func load_settings() -> void:
 	breathing = bool(cfg.get_value("graphics", "breathing", breathing))
 	player_name = str(cfg.get_value("player", "name", player_name)).left(20)
 	last_address = str(cfg.get_value("player", "last_address", last_address)).left(80)
-	defer_updates = bool(cfg.get_value("updates", "defer", defer_updates))
+	if cfg.has_section_key("updates", "check_on_startup"):
+		check_on_startup = bool(cfg.get_value("updates", "check_on_startup", check_on_startup))
+	elif cfg.has_section_key("updates", "defer"):      # oudere instelling "Defer updates"
+		check_on_startup = not bool(cfg.get_value("updates", "defer", false))
+	last_update_check = maxi(int(cfg.get_value("updates", "last_check", last_update_check)), 0)
 
 static func save_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -75,13 +93,19 @@ static func save_settings() -> void:
 	cfg.set_value("audio", "music", music_volume)
 	cfg.set_value("audio", "sfx", sfx_volume)
 	cfg.set_value("audio", "ambience", amb_volume)
+	cfg.set_value("audio", "voices", voice_volume)
+	cfg.set_value("audio", "voice_mode", voice_mode)
+	cfg.set_value("audio", "dealer_mode", dealer_mode)
 	cfg.set_value("game", "fast_anim", fast_anim)
 	cfg.set_value("graphics", "camera_shake", camera_shake)
 	cfg.set_value("game", "hud_cards", card_preview)
 	cfg.set_value("game", "hud_width", hud_width)
 	cfg.set_value("game", "log_collapsed", log_collapsed)
 	cfg.set_value("game", "tempo", tempo_index)
+	cfg.set_value("game", "after_fold", after_fold)
 	cfg.set_value("graphics", "quality", quality_index)
+	cfg.set_value("graphics", "render_scale", render_scale_index)
+	cfg.set_value("graphics", "upscaler", upscaler_index)
 	cfg.set_value("graphics", "ship_sway", ship_sway)
 	cfg.set_value("graphics", "cinematic", cinematic)
 	cfg.set_value("graphics", "time_mode", time_mode)
@@ -89,13 +113,11 @@ static func save_settings() -> void:
 	cfg.set_value("graphics", "breathing", breathing)
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("player", "last_address", last_address)
-	cfg.set_value("updates", "defer", defer_updates)
+	cfg.set_value("updates", "check_on_startup", check_on_startup)
+	cfg.set_value("updates", "last_check", last_update_check)
 	var err := cfg.save(Paths.config_file())
 	if err != OK:
 		GameLog.warn("instellingen opslaan mislukt (%d)" % err)
-
-static func tempo_factor() -> float:
-	return [0.5, 1.0, 1.6][tempo_index]
 
 ## Past alles toe. In testmodus blijft het venster klein en windowed.
 static func apply(test_mode := false) -> void:
@@ -130,6 +152,17 @@ static func _apply_volume() -> void:
 	Audio.set_bus_linear(Audio.BUS_MUSIC, music_volume)
 	Audio.set_bus_linear(Audio.BUS_SFX, sfx_volume)
 	Audio.set_bus_linear(Audio.BUS_AMB, amb_volume)
+	Audio.set_bus_linear(Audio.BUS_VOICE, voice_volume)
+
+static func dealer_mode_names() -> Array:
+	return [TranslationServer.translate("Off"), TranslationServer.translate("Cards and your turn"), TranslationServer.translate("Everything (cards, actions, winner)")]
+
+## "After I fold" in de volgorde van Pacing.AfterFold.
+static func after_fold_names() -> Array:
+	return [TranslationServer.translate("Watch"), TranslationServer.translate("Fast-forward"), TranslationServer.translate("Skip to next hand")]
+
+static func voice_mode_names() -> Array:
+	return [TranslationServer.translate("Actions and table talk"), TranslationServer.translate("Actions only"), TranslationServer.translate("Off")]
 
 ## Factor voor de duur van tafelanimaties (snelle animaties = korter).
 static func anim_factor() -> float:
@@ -154,6 +187,14 @@ static func apply_test_mode(mute: bool) -> void:
 
 static func quality_names() -> Array:
 	return [TranslationServer.translate("Low"), TranslationServer.translate("Medium"), TranslationServer.translate("High"), TranslationServer.translate("Ultra")]
+## "Render scale" in de volgorde van RENDER_SCALES.
+static func render_scale_names() -> Array:
+	var out: Array = [TranslationServer.translate("Auto (lower at high resolutions)")]
+	for i in range(1, RENDER_SCALES.size()):
+		out.append("%d%%" % roundi(RENDER_SCALES[i] * 100.0))
+	return out
+static func upscaler_names() -> Array:
+	return [TranslationServer.translate("FSR 1.0 (sharp, fastest)"), TranslationServer.translate("FSR 2.2 (temporal)")]
 static func time_mode_names() -> Array:
 	return [TranslationServer.translate("Slow (about 45 min)"), TranslationServer.translate("Faster (about 10 min)"), TranslationServer.translate("Frozen")]
 static func start_time_names() -> Array:

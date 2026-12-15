@@ -3,7 +3,7 @@ extends "case_base.gd"
 ## --join, beide met --autoplay (eigen stoel via bot-logica). Controleert exitcodes, chipbehoud bij de host
 ## en dat de client geen afwijkingen zag. Stil, zonder venster, zonder input te vangen.
 
-const PORT := 47695
+## Poort willekeurig en vrij (free_udp_port), zodat parallelle Godot-runs niet botsen; het spel zelf houdt 47610.
 
 func _spawn(args: Array) -> Dictionary:
 	var full := ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--"] + args
@@ -21,12 +21,14 @@ func _drain(p: Dictionary, out: Array) -> void:
 			out[0] += buf.get_string_from_utf8()
 
 func test_host_en_client_als_aparte_processen() -> void:
+	var port := free_udp_port()
 	var common := ["--test", "--windowed", "--mute", "--no-input-capture", "--fast", "--maxtime", "90"]
-	var host := _spawn(common + ["--host", "--port", str(PORT), "--bind", "127.0.0.1", "--min-players", "2",
+	var host := _spawn(common + ["--host", "--port", str(port), "--bind", "127.0.0.1", "--min-players", "2",
 		"--autoplay", "6", "--bots", "1", "--seed", "21", "--name", "Hester"])
 	assert_true(host.has("pid"), "host gestart")
 	OS.delay_msec(1500)
-	var client := _spawn(common + ["--join", "127.0.0.1:%d" % PORT, "--autoplay", "6", "--name", "Joris"])
+	# de client speelt na een eigen fold versneld af ("After I fold": alleen lokale weergave, de host bepaalt het tempo)
+	var client := _spawn(common + ["--join", "127.0.0.1:%d" % port, "--autoplay", "6", "--name", "Joris", "--after-fold", "skip"])
 	assert_true(client.has("pid"), "client gestart")
 	var hout := [""]
 	var cout := [""]
@@ -47,6 +49,7 @@ func test_host_en_client_als_aparte_processen() -> void:
 	assert_true(hout[0].contains("\"violations\":0") and hout[0].contains("\"hands\":6"), "host: 6 handen, geen chip-schendingen")
 	assert_true(cout[0].contains("\"desyncs\":0") and cout[0].contains("\"invalid\":0"), "client: zelfde publieke toestand, geen rommel")
 	assert_true(cout[0].contains("welkom, stoel 1"), "client kreeg stoel 1")
+	assert_true(cout[0].contains("FASTFORWARD x"), "client foldde en speelde de rest van de hand versneld af (zonder afwijkingen)")
 	for line in (hout[0] + cout[0]).split("\n"):
 		if line.contains("ERROR") or line.contains("SCRIPT ERROR"):
 			assert_true(false, "fout in uitvoer: " + line)

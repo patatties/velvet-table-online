@@ -14,6 +14,8 @@ const GameLog = preload("game_log.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
+const Pacing = preload("res://core/pacing.gd")
+const Showdown = preload("res://core/showdown.gd")
 
 static var BOT_NAMES: Array = AvatarAppearance.preset_names()   # = namen van de personage-presets
 
@@ -32,6 +34,7 @@ signal human_decided(choice: Dictionary)
 signal appearance_changed(seat: int)
 signal mood_changed(seat: int, mood: int)
 signal emote_played(seat: int, emote: int)
+signal fast_forward_changed(mult: float)                # na een eigen fold: weergave versneld (1.0 = normaal)
 
 var table
 var hand
@@ -42,8 +45,24 @@ var num_bots := 3
 var start_stack := 1000
 var small_blind := 5
 var big_blind := 10
-var think_min := 0.7
-var think_max := 1.8
+var tempo: int = Pacing.Speed.NORMAL   # "Game speed" (Settings.tempo_index): denktijd van bots en pauzes
+## Wacht na elke handeling en bordkaart tot stem en gebaar (grotendeels) klaar zijn (presentation_busy), zodat
+## niets door elkaar loopt. Uit bij autoplay/--fast/tests: dan de oude vaste, korte pauzes.
+var wait_for_presentation := false
+var presentation_busy := Callable()     # () -> bool, zie TableView.presentation_busy
+var payout_busy := Callable()            # () -> bool: gaat de pot nog naar de winnaar(s) (WinChips.busy)
+var log_tempo := false                  # testmodus: per handeling de tijd sinds de vorige in het log ("TEMPO")
+var _last_act_ms := 0
+## "After I fold" (Pacing.AfterFold): na een eigen fold de rest van de hand kijken, versneld of doorspoelen.
+var after_fold: int = Pacing.AfterFold.FAST_FORWARD
+var ff_in_autoplay := false             # tests: ook bij autoplay de eigen (bot)stoel als "ik" behandelen
+var ff_mult := 1.0                      # huidige versnelling van de weergave (TableView.spd leest dit ook)
+var _skip_requested := false
+var _hand_live := false                 # hand wordt nog afgespeeld (tot hand_finished)
+var _hand_t0 := 0
+## Tot wanneer (ms) de volgende handeling nog op stem en gebaar van de vorige mag wachten. De bot die aan de beurt is,
+## denkt intussen al na: denktijd en het uitpraten van de vorige lopen gelijk op (niet meer na elkaar).
+var _busy_until := 0
 var hand_pause := 3.0
 var turn_time := 30.0
 var speed := 1.0
@@ -135,7 +154,7 @@ func is_human(i: int) -> bool:
 	return human_controlled and i == human_seat
 
 func _delay(sec: float) -> void:
-	await get_tree().create_timer(sec / maxf(speed, 0.01)).timeout
+	await get_tree().create_timer(sec / maxf(speed * ff_mult, 0.01)).timeout
 
 func _run() -> void:
 	await get_tree().process_frame
@@ -181,6 +200,10 @@ func _play_one_hand() -> void:
 		return
 	hands_played += 1
 	_log_idx = 0
+	_skip_requested = false
+	_hand_live = true
+	_set_ff(1.0)
+	_hand_t0 = Time.get_ticks_msec()
 	for i in table.seats.size():
 		disp_stack[i] = hand.start_stacks[i]
 		disp_bet[i] = 0
@@ -190,6 +213,9 @@ func _play_one_hand() -> void:
 	hand_started.emit(hand)
 	await _delay(0.9)
 	await _flush_log()
+	# de dealer deelt nog: de eerste bot denkt al na, maar handelt pas als de kaarten liggen; moet de mens als eerste,
+	# dan wacht het actiepaneel niet op de dealer (zijn kaarten staan al in de HUD)
+	_busy_until = 0 if _human_up_next() else Time.get_ticks_msec() + 4000
 	var guard := 0
 	while not hand.is_over():
 		guard += 1
@@ -202,18 +228,24 @@ func _play_one_hand() -> void:
 			choice = await _human_turn(i)
 		else:
 			turn_started.emit(i, false, 0.0)
-			await _delay(_ui_rng.randf_range(think_min, think_max))
 			while hold:
 				await get_tree().process_frame
+			# eerst beslissen (de toestand verandert niet terwijl de bot nadenkt), dan zo lang nadenken als bij die
+			# beslissing past: een check gaat snel, een grote inzet duurt langer
 			choice = bots[i].decide(hand, i)
 			if not _legal(i, choice):
 				choice = {"action": "check" if hand.legal_actions(i)["can_check"] else "fold"}
+			await _delay(think_time(i, choice))
+			await _await_presentation()       # wat er nog te horen/zien is van de vorige handeling
+			while hold:
+				await get_tree().process_frame
 		turn_ended.emit(i)
 		if not hand.act(i, choice.get("action", "fold"), choice.get("amount", 0)):
 			GameLog.warn("ongeldige actie van %s: %s (%s)" % [seat_name(i), str(choice), hand.last_error])
 			if not hand.act(i, "check"):
 				hand.act(i, "fold")
 		await _flush_log()
+	await _await_presentation()
 	await _finish_hand()
 
 func _flush_log() -> void:
@@ -223,15 +255,68 @@ func _flush_log() -> void:
 		match e["t"]:
 			"post_sb", "post_bb", "fold", "check", "call", "bet", "raise", "allin":
 				_apply_entry(e)
+				if log_tempo:
+					var now := Time.get_ticks_msec()
+					GameLog.info("TEMPO stoel %d %s na %.2f s" % [e["seat"], e["t"], (now - _last_act_ms) / 1000.0])
+					_last_act_ms = now
 				action_taken.emit(e["seat"], e)
 				log_line.emit(_describe(e))
-				await _delay(0.45)
+				if e["t"] == "fold" and e["seat"] == human_seat:
+					_on_own_fold()
+				if wait_for_presentation and _human_up_next():
+					_busy_until = 0
+					await _delay(Pacing.human_next_pause(e["t"]))      # de mens is aan de beurt: niet op stem/gebaar wachten
+				elif wait_for_presentation and not e["t"].begins_with("post_"):
+					await _delay(Pacing.action_pause(e["t"], tempo))
+					_busy_until = Time.get_ticks_msec() + int(Pacing.settle_cap(false, tempo) * 1000.0)
+				elif wait_for_presentation:
+					await _delay(Pacing.action_pause(e["t"], tempo))     # blinds: kort, terwijl de dealer deelt
+				else:
+					await _delay(0.45)
 			"street":
+				_busy_until = 0       # het vegen wacht zelf op de vorige handeling
 				_sweep()
-				await _delay(0.5)
+				if wait_for_presentation and _human_up_next():
+					await _delay(0.5)            # vegen loopt door terwijl de mens al kan kiezen
+				elif wait_for_presentation:
+					await _settle(0.45, 1.1)     # de dealer veegt de inzetten naar de pot
+				else:
+					await _delay(0.5)
 				board_dealt.emit(e["phase"], e["cards"])
 				log_line.emit("%s: %s" % [_street_name(e["phase"]), _board_text(e["phase"])])
-				await _delay(1.0 if e["cards"].size() == 3 else 0.8)
+				if wait_for_presentation and _human_up_next():
+					await _delay(Pacing.human_board_pause(e["cards"].size()))
+				elif wait_for_presentation:
+					# de dealer noemt de kaarten; de volgende bot denkt intussen al na
+					await _delay(Pacing.board_pause(e["cards"].size(), tempo))
+					_busy_until = Time.get_ticks_msec() + int(Pacing.settle_cap(true, tempo) * 1000.0)
+				else:
+					await _delay(1.0 if e["cards"].size() == 3 else 0.8)
+
+## Denktijd van een bot voor deze beslissing (Pacing.think_time), met het temperament van de bot.
+func think_time(i: int, choice: Dictionary) -> float:
+	var style: int = bots[i].style if bots.has(i) else -1
+	return Pacing.think_time(choice, hand.legal_actions(i), hand.pot_total(), hand.seats[i].stack, big_blind, style, _ui_rng, tempo,
+		Pacing.checks_this_street(hand.action_log))
+
+## Wacht (hooguit tot _busy_until) tot stem en gebaar van de vorige handeling klaar zijn.
+func _await_presentation() -> void:
+	var until := _busy_until
+	_busy_until = 0
+	if not wait_for_presentation or not presentation_busy.is_valid() or ff_mult > 1.0:
+		return
+	while presentation_busy.call() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+
+## Minstens `min_sec` wachten, en daarna (als dat aan staat) tot stem en gebaar klaar zijn, hooguit `cap` seconden.
+func _settle(min_sec: float, cap: float) -> void:
+	if min_sec > 0.0:
+		await _delay(min_sec)
+	if not wait_for_presentation or not presentation_busy.is_valid() or ff_mult > 1.0:
+		return      # versneld (na een eigen fold): niet op stemmen wachten, de oudste vallen vanzelf weg
+	var t0 := Time.get_ticks_msec()
+	while presentation_busy.call() and (Time.get_ticks_msec() - t0) < cap * 1000.0:
+		await get_tree().process_frame
 
 func _board_text(phase: int) -> String:
 	var n := 3 if phase == 2 else (4 if phase == 3 else 5)
@@ -275,14 +360,17 @@ func _finish_hand() -> void:
 	await _delay(0.5)
 	var res: Dictionary = hand.result
 	if res.get("showdown", false):
-		var hands := {}
+		var hands := {}      # in showvolgorde: laatste agressor eerst, dan met de klok mee
+		var active: Array = []
 		for i in table.seats.size():
 			if table.seats[i].active():
-				hands[i] = table.seats[i].hole.duplicate()
+				active.append(i)
+		for i in Showdown.order(active, table.seats.size(), hand.button, hand.last_aggressor):
+			hands[i] = table.seats[i].hole.duplicate()
 		showdown.emit(hands)
 		for i in hands:
 			log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(hands[i]), res["descriptions"].get(i, "")))
-		await _delay(1.6)
+		await _delay(Showdown.duration(hands.size()) + 0.3)
 	var payouts: Array = res["payouts"]
 	for i in payouts.size():
 		if payouts[i] > 0:
@@ -293,12 +381,29 @@ func _finish_hand() -> void:
 	for i in payouts.size():
 		disp_stack[i] += payouts[i]
 	disp_pot = 0
+	_hand_live = false
+	# na een eigen fold (fast-forward/skip) gaat ook de uitbetaling versneld; daarna weer het gewone tempo
+	var ff_payout := ff_mult > 1.0
+	if not ff_payout:
+		_set_ff(1.0)
 	hand_finished.emit(res)
 	if table.total_chips() != expected_total:
 		chip_violations += 1
 		GameLog.error("fiches kloppen niet: %d, verwacht %d" % [table.total_chips(), expected_total])
 	GameLog.info("hand %d klaar: payouts=%s stacks=%s" % [hands_played, str(payouts), str(_stacks())])
+	if log_tempo:
+		GameLog.info("HANDDUUR hand %d: %.1f s (tot de uitslag)" % [hands_played, (Time.get_ticks_msec() - _hand_t0) / 1000.0])
+	if ff_payout:
+		# wachten tot de (versnelde) uitbetaling klaar is; zonder payout_busy op de hele presentatie, korter
+		var busy: Callable = payout_busy if payout_busy.is_valid() else presentation_busy
+		var cap := 4000 if payout_busy.is_valid() else 1500
+		var t0 := Time.get_ticks_msec()
+		while busy.is_valid() and busy.call() and Time.get_ticks_msec() - t0 < cap:
+			await get_tree().process_frame
+		_set_ff(1.0)        # de pauze tot de volgende hand weer in het gewone tempo
 	await _delay(hand_pause)
+	# de pot gaat nog naar de winnaar(s) (TableView.presentation_busy): de volgende hand wacht daarop, met een bovengrens
+	await _settle(0.0, 3.0)
 	while hold:
 		await get_tree().process_frame
 
@@ -310,6 +415,40 @@ func _stacks() -> Array:
 
 # ------------------------------------------------------------------ de mens
 
+## Is de mens als volgende aan de beurt, zonder dat er nog iets (bordkaarten) tussen zit?
+func _human_up_next() -> bool:
+	if hand == null or hand.is_over() or _log_idx < hand.action_log.size():
+		return false
+	return is_human(hand.current)
+
+## Heeft de eigen stoel deze hand gefold?
+func own_folded() -> bool:
+	return hand != null and human_seat < hand.seats.size() and hand.seats[human_seat].folded \
+		and (human_controlled or ff_in_autoplay)
+
+func _on_own_fold() -> void:
+	if human_controlled or ff_in_autoplay:
+		_set_ff(Pacing.view_mult(after_fold, true, _skip_requested))
+
+## "Skip to next hand" (knop of toets N): alleen na een eigen fold; de rest van de hand speelt in een flits uit.
+func skip_hand() -> void:
+	if not own_folded() or finished or not _hand_live:
+		return
+	_skip_requested = true
+	_set_ff(Pacing.view_mult(after_fold, true, true))
+
+## Kan "Skip to next hand" nu (gefold, hand loopt nog, nog niet aan het doorspoelen)?
+func can_skip() -> bool:
+	return own_folded() and _hand_live and ff_mult < Pacing.SKIP_SPEED
+
+func _set_ff(m: float) -> void:
+	if is_equal_approx(m, ff_mult):
+		return
+	ff_mult = m
+	if log_tempo:
+		GameLog.info("FASTFORWARD x%.1f" % m)
+	fast_forward_changed.emit(m)
+
 func _human_turn(i: int) -> Dictionary:
 	_awaiting_human = true
 	_turn_token += 1
@@ -319,6 +458,7 @@ func _human_turn(i: int) -> Dictionary:
 	timer.timeout.connect(func():
 		if _awaiting_human and token == _turn_token:
 			var can_check: bool = hand.legal_actions(i)["can_check"]
+			GameLog.info("tijd om voor %s: automatisch %s (fase %d)" % [seat_name(i), "check" if can_check else "fold", hand.phase])
 			log_line.emit(tr("Time is up: automatic check") if can_check else tr("Time is up: automatic fold"))
 			human_decided.emit({"action": "check" if can_check else "fold"}))
 	var choice: Dictionary = await human_decided

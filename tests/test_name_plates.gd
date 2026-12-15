@@ -1,0 +1,70 @@
+extends "case_base.gd"
+## Naamplaatjes: nooit over een gezicht, de eigen kaarten of een HUD-paneel, en niet over elkaar
+## (2-6 spelers, 16:9, 21:9 en 32:9; plaatjes bewust eerst precies op het gezicht gezet).
+
+const NamePlates = preload("res://game/name_plates.gd")
+
+const RESOLUTIONS := [Vector2(1920, 1080), Vector2(3440, 1440), Vector2(5120, 1440)]
+
+func test_plaatjes_vallen_niet_over_gezichten() -> void:
+	for vp in RESOLUTIONS:
+		for n in range(2, 7):
+			for phase in [0.0, 0.4, 1.1]:
+				_check_layout(vp, n, phase)
+
+func _check_layout(vp: Vector2, n: int, phase: float) -> void:
+	var centre := Vector2(vp.x * 0.5, vp.y * 0.5)
+	var rx := vp.y * 0.62
+	var ry := vp.y * 0.30
+	var r := vp.y * 0.05
+	var faces: Array = []
+	var vis: Array = []
+	var holders: Array = []
+	for i in n:
+		var a := phase + TAU * i / n
+		var head := centre + Vector2(cos(a) * rx, sin(a) * ry - vp.y * 0.06)
+		faces.append(Rect2(head.x - r * 1.15, head.y - r * 1.7, r * 2.3, r * 3.2))
+	for i in n:
+		var head: Vector2 = (faces[i] as Rect2).get_center()
+		var sz := Vector2(124, 52 + 18)
+		var c := Control.new()
+		c.position = head - sz * 0.5      # slechtste geval: midden op het gezicht
+		holders.append(c)
+		vis.append([c, sz, false])
+	var obstacles: Array = faces.duplicate()
+	var hud := Rect2(vp.x * 0.5 - 160.0 * vp.y / 1080.0, vp.y - 285.0 * vp.y / 1080.0, 320.0 * vp.y / 1080.0, 285.0 * vp.y / 1080.0)
+	obstacles.append(hud)
+	NamePlates.avoid(vis, obstacles, vp)
+	var tag := "%dx%d, %d spelers, fase %.1f" % [vp.x, vp.y, n, phase]
+	var rects: Array = []
+	for k in vis.size():
+		var c: Control = vis[k][0]
+		assert_true(c.visible, "plaatje %d blijft zichtbaar (%s)" % [k, tag])
+		if not c.visible:
+			continue
+		var pr := Rect2(c.position, vis[k][1])
+		rects.append(pr)
+		for o in obstacles:
+			assert_true(not (o as Rect2).intersects(pr), "plaatje %d raakt een gezicht of HUD-paneel (%s)" % [k, tag])
+		assert_true(Rect2(Vector2.ZERO, vp).encloses(pr), "plaatje %d valt binnen beeld (%s)" % [k, tag])
+	for a in rects.size():
+		for b in range(a + 1, rects.size()):
+			assert_true(not (rects[a] as Rect2).intersects(rects[b]), "plaatjes %d en %d overlappen (%s)" % [a, b, tag])
+	for c in holders:
+		c.free()
+
+func test_plaatje_blijft_buiten_het_tafelpolygoon() -> void:
+	var vp := Vector2(1920, 1080)
+	var poly := PackedVector2Array()
+	for k in 32:
+		var t := TAU * k / 32.0
+		poly.append(Vector2(960 + cos(t) * 440, 520 + sin(t) * 190))
+	var sz := Vector2(124, 70)
+	for start in [Vector2(900, 480), Vector2(700, 420), Vector2(1100, 560), Vector2(500, 500)]:
+		var c := Control.new()
+		c.position = start
+		NamePlates.avoid([[c, sz, false]], [], vp, [poly])
+		assert_true(c.visible, "plaatje blijft zichtbaar")
+		var rp := PackedVector2Array([c.position, c.position + Vector2(sz.x, 0), c.position + sz, c.position + Vector2(0, sz.y)])
+		assert_true(Geometry2D.intersect_polygons(rp, poly).is_empty(), "plaatje van %s staat buiten het vilt" % str(start))
+		c.free()

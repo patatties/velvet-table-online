@@ -3,6 +3,9 @@ extends RefCounted
 ## Deze basisklasse doet niets; HttpTransport is de echte implementatie.
 
 var cancelled := false
+## Voortgang van de lopende download (voor een voortgangsbalk); het transport werkt dit bij.
+var bytes_done := 0
+var bytes_total := 0   # 0 = onbekend
 
 ## -> {ok: bool, code: int, body: String, error: String}
 func get_text(_url: String, _timeout_s: float) -> Dictionary:

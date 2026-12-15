@@ -11,6 +11,8 @@ const LogText = preload("res://game/log_text.gd")
 const HandNames = preload("res://core/hand_names.gd")
 const GameLog = preload("game_log.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+const Pacing = preload("res://core/pacing.gd")
+const Showdown = preload("res://core/showdown.gd")
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)
@@ -26,6 +28,7 @@ signal invalid_action(message: String)
 signal appearance_changed(seat: int)
 signal mood_changed(seat: int, mood: int)
 signal emote_played(seat: int, emote: int)
+signal fast_forward_changed(mult: float)        # zie TableController: na een eigen fold de weergave versnellen
 
 var is_network := true
 
@@ -36,6 +39,17 @@ var human_seat := 0
 var human_controlled := true
 var speed := 1.0
 var hand_pause := 3.0
+var tempo: int = Pacing.Speed.NORMAL     # alleen voor de lokale pauzes; het echte tempo bepaalt de host
+var wait_for_presentation := false      # zie TableController: op stem en gebaar wachten (niet bij autoplay/--fast)
+var presentation_busy := Callable()
+var log_tempo := false
+## "After I fold" (Pacing.AfterFold), alleen lokale weergave: de host bepaalt het echte tempo, dus versneld afspelen
+## haalt hooguit de achterstand op de host in. Doorspoelen naar de volgende hand kan in LAN niet (geen knop).
+var after_fold: int = Pacing.AfterFold.FAST_FORWARD
+var ff_in_autoplay := false
+var ff_mult := 1.0
+var _hand_live := false
+var _busy_until := 0      # zie TableController: tot wanneer de volgende handeling nog op stem/gebaar mag wachten
 var max_hands := 0
 var small_blind := 5
 var big_blind := 10
@@ -137,8 +151,11 @@ func pot_display_total() -> int:
 
 func _delay(sec: float) -> void:
 	# loopt de presentatie achter (veel berichten in de wachtrij), dan inhalen
-	var f := 8.0 if client.queue.size() > 6 else 1.0
-	await get_tree().create_timer(sec / maxf(speed * f, 0.01)).timeout
+	await get_tree().create_timer(sec / maxf(_rate(), 0.01)).timeout
+
+## Afspeeltempo: speed, versneld na een eigen fold, en inhalen als er veel berichten wachten.
+func _rate() -> float:
+	return speed * ff_mult * (8.0 if client.queue.size() > 6 else 1.0)
 
 func _run() -> void:
 	await get_tree().process_frame
@@ -159,14 +176,19 @@ func _handle(msg: Dictionary) -> void:
 			_on_hand(msg)
 			await _delay(Protocol.PACE_HAND_START)
 		"act":
+			if table.d(msg["s"]) != 0:
+				await _await_presentation()      # eigen handeling meteen tonen; die van een ander na de vorige stem
 			await _on_act(msg)
 		"board":
+			await _await_presentation()
 			await _on_board(msg)
 		"turn":
 			_on_turn(msg)
 		"show":
+			await _await_presentation()
 			await _on_show(msg)
 		"result":
+			await _await_presentation()
 			await _on_result(msg)
 		"nack":
 			invalid_action.emit(msg["reason"])
@@ -214,6 +236,8 @@ func _on_hand(msg: Dictionary) -> void:
 		disp_stack[i] = table.seats[i].stack
 		disp_bet[i] = 0
 	disp_pot = 0
+	_hand_live = true
+	_set_ff(1.0)
 	log_line.emit(tr("--- Hand %d, button: %s ---") % [hands_played, seat_name(table.button)])
 	hand_started.emit(hand)
 
@@ -234,16 +258,66 @@ func _on_act(msg: Dictionary) -> void:
 	disp_bet[i] += msg["n"]
 	action_taken.emit(i, e)
 	log_line.emit(_describe(e))
-	await _delay(Protocol.PACE_ACTION)
+	if i == 0 and e["t"] == "fold" and (human_controlled or ff_in_autoplay):
+		_set_ff(Pacing.view_mult(after_fold, true))
+	if wait_for_presentation and not str(e["t"]).begins_with("post_"):
+		await _settle(Pacing.action_pause(e["t"], tempo), 0.0)
+		_busy_until = 0 if my_turn_queued() else Time.get_ticks_msec() + int(Pacing.settle_cap(false, tempo) * 1000.0)
+	elif wait_for_presentation:
+		await _delay(Pacing.action_pause(e["t"], tempo))
+	else:
+		await _delay(Protocol.PACE_ACTION)
 
 func _on_board(msg: Dictionary) -> void:
 	_sweep()
-	await _delay(Protocol.PACE_SWEEP)
+	if wait_for_presentation:
+		await _settle(Protocol.PACE_SWEEP, 1.5)
+	else:
+		await _delay(Protocol.PACE_SWEEP)
 	table.apply(msg)
 	board_dealt.emit(msg["ph"], msg["c"])
 	var n := 3 if msg["ph"] == 2 else (4 if msg["ph"] == 3 else 5)
 	log_line.emit("%s: %s" % [["", "", tr("Flop"), tr("Turn"), tr("River")][clampi(msg["ph"], 0, 4)], Card.list_to_str(table.board.slice(0, n))])
-	await _delay(Protocol.PACE_FLOP if msg["c"].size() == 3 else Protocol.PACE_STREET)
+	if wait_for_presentation:
+		await _settle(Pacing.board_pause(msg["c"].size(), tempo), 0.0)
+		_busy_until = 0 if my_turn_queued() else Time.get_ticks_msec() + int(Pacing.settle_cap(true, tempo) * 1000.0)
+	else:
+		await _delay(Protocol.PACE_FLOP if msg["c"].size() == 3 else Protocol.PACE_STREET)
+
+## Minstens `min_sec` wachten en daarna tot stem en gebaar klaar zijn (hooguit `cap` s). Loopt de presentatie achter op
+## de host (berichten in de wachtrij), dan niet extra wachten: de host bepaalt het tempo.
+## Staat de eigen beurt al klaar in de wachtrij, dan niet wachten: het actiepaneel verschijnt meteen (na een heel korte
+## pauze), stem en gebaar lopen door. Na een eigen fold (versneld) ook niet op stemmen wachten.
+func _settle(min_sec: float, cap: float) -> void:
+	var t0 := Time.get_ticks_msec()
+	while true:
+		var el := (Time.get_ticks_msec() - t0) / 1000.0
+		var min_t := min_sec / maxf(_rate(), 0.01)
+		if my_turn_queued() and el >= minf(min_t, Pacing.HUMAN_NEXT_PAUSE / maxf(speed, 0.01)):
+			return
+		if el >= min_t:
+			if not presentation_busy.is_valid() or ff_mult > 1.0 or client.queue.size() > 2:
+				return
+			if not presentation_busy.call() or el - min_t >= cap:
+				return
+		await get_tree().process_frame
+
+## Vóór de volgende handeling: wachten tot stem en gebaar van de vorige klaar zijn (hooguit tot _busy_until), maar niet
+## als er al veel berichten wachten (de host bepaalt het tempo) of als de weergave versneld is.
+func _await_presentation() -> void:
+	var until := _busy_until
+	_busy_until = 0
+	if not wait_for_presentation or not presentation_busy.is_valid() or ff_mult > 1.0:
+		return
+	while presentation_busy.call() and Time.get_ticks_msec() < until and client.queue.size() <= 2:
+		await get_tree().process_frame
+
+## Is het volgende bericht in de wachtrij de beurt van de eigen stoel?
+func my_turn_queued() -> bool:
+	if not human_controlled or client.queue.is_empty():
+		return false
+	var m: Dictionary = client.queue[0]
+	return m.get("t", "") == "turn" and m.get("s", -1) == table.my_seat
 
 func _on_turn(msg: Dictionary) -> void:
 	if hand == null:
@@ -255,6 +329,8 @@ func _on_turn(msg: Dictionary) -> void:
 		turn_ended.emit(_turn_seat)
 	_turn_seat = i
 	_awaiting = mine and human_controlled
+	if _awaiting:
+		_busy_until = 0
 	turn_started.emit(i, mine and human_controlled, msg["ms"] / 1000.0 if msg["ms"] > 0 else 0.0)
 
 var _shown_desc := {}    # zitplaats (weergave-index) -> handnaam, lokaal vertaald
@@ -272,7 +348,7 @@ func _on_show(msg: Dictionary) -> void:
 		_shown_desc[i] = dtxt
 		log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(h["c"]), dtxt))
 	showdown.emit(hands)
-	await _delay(Protocol.PACE_SHOWDOWN)
+	await _delay(Showdown.duration(hands.size()) + 0.3)
 
 func _on_result(msg: Dictionary) -> void:
 	_sweep()
@@ -285,6 +361,7 @@ func _on_result(msg: Dictionary) -> void:
 	for i in _shown_desc:
 		desc_r[i] = _shown_desc[i]
 	_shown_desc.clear()
+	_hand_live = false
 	table.apply(msg)
 	for i in payouts.size():
 		if payouts[i] > 0:
@@ -301,6 +378,8 @@ func _on_result(msg: Dictionary) -> void:
 	hand = null
 	_turn_seat = -1
 	hand_finished.emit({"payouts": payouts, "showdown": msg["showdown"], "descriptions": descr, "board": table.board.duplicate()})
+	# na een eigen fold is de uitbetaling (TableView/WinChips, net gestart) ook versneld; daarna weer het gewone tempo
+	_set_ff(1.0)
 	GameLog.info("nethand %d klaar: stacks=%s afwijkingen=%d" % [hands_played, str(msg["stacks"]), table.desyncs])
 
 func _sweep() -> void:
@@ -341,6 +420,25 @@ func _describe(e: Dictionary) -> String:
 	return LogText.action(e["t"], seat_name(s), s == human_seat, e.get("amount", 0), e.get("to", e.get("amount", 0)))
 
 # ------------------------------------------------------------------ de speler
+
+## Heeft de eigen stoel deze hand gefold?
+func own_folded() -> bool:
+	return _hand_live and hand != null and table.seats.size() > 0 and table.seats[0].folded and (human_controlled or ff_in_autoplay)
+
+## In LAN geen doorspoelknop: de host bepaalt het tempo ("After I fold" versnelt alleen de eigen weergave).
+func can_skip() -> bool:
+	return false
+
+func skip_hand() -> void:
+	pass
+
+func _set_ff(m: float) -> void:
+	if is_equal_approx(m, ff_mult):
+		return
+	ff_mult = m
+	if log_tempo:
+		GameLog.info("FASTFORWARD x%.1f" % m)
+	fast_forward_changed.emit(m)
 
 ## Door de HUD aangeroepen. Alleen een intentie: de host beslist (en kan weigeren met "nack").
 func submit_human(choice: Dictionary) -> void:

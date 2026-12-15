@@ -19,6 +19,7 @@ var phase := Phase.NOT_STARTED
 var current := -1
 var current_bet := 0
 var last_raise := 0
+var last_aggressor := -1    # laatste bettor/raiser van de laatste inzetronde met actie: toont bij de showdown als eerste
 var action_log: Array = []
 var result: Dictionary = {}
 var last_error := ""
@@ -192,6 +193,7 @@ func act(i: int, action: String, amount: int = 0) -> bool:
 					return _err("onder minimale raise (%d)" % lg["min_raise_to"])
 				var added: int = to - s.bet
 				_raise_to(s, to)
+				last_aggressor = i
 				action_log.append({"t": "allin" if s.all_in else action, "seat": i, "amount": added, "to": to})
 		_:
 			return _err("onbekende actie " + action)
@@ -274,6 +276,7 @@ func _end_round() -> void:
 			_deal_street()
 		_showdown()
 		return
+	last_aggressor = -1
 	current = _find_next(button)
 
 func _deal_street() -> void:

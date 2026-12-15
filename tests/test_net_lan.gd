@@ -9,10 +9,13 @@ const NetHost = preload("res://net/net_host.gd")
 const NetClient = preload("res://net/net_client.gd")
 const Enet = preload("res://net/enet_transport.gd")
 
-const PORT := 47681
-const DISC_PORT := 47682
+## Poorten per test willekeurig en vrij (free_udp_port), zodat parallelle Godot-runs niet botsen.
+var _port := 0
+var _disc := 0
 
-var _port := PORT
+func _pick_ports() -> void:
+	_port = free_udp_port()
+	_disc = free_udp_port([_port])
 
 func _factory() -> Callable:
 	var port := _port
@@ -20,7 +23,7 @@ func _factory() -> Callable:
 		var t := Enet.new()
 		t.bind_address = "127.0.0.1"
 		t.port = port
-		t.discovery_port = DISC_PORT
+		t.discovery_port = _disc
 		return t
 
 ## Laat host en clients draaien (echte tijd) tot until() waar is of max_s verstreken is.
@@ -111,7 +114,7 @@ func _check_no_leaks(c, host) -> int:
 	return leaks
 
 func test_lan_host_twee_clients_spelen_handen_met_reconnect() -> void:
-	_port = PORT
+	_pick_ports()
 	var host = _make_host(1)
 	var me = _client("Host")
 	me.connect_local(host)
@@ -127,13 +130,13 @@ func test_lan_host_twee_clients_spelen_handen_met_reconnect() -> void:
 		assert_eq(lob["name"], "Testtafel")
 		assert_eq(lob["game"], Protocol.GAME_ID)
 		assert_true(lob["compatible"], "zelfde proto")
-		assert_eq(lob["id"], "127.0.0.1:%d" % PORT)
+		assert_eq(lob["id"], "127.0.0.1:%d" % _port)
 	finder.stop_discovery()
 
 	var a = _client("Anna")
 	var b = _client("Bram")
-	assert_eq(a.connect_remote("127.0.0.1:%d" % PORT, _factory()), OK)
-	assert_eq(b.connect_remote("127.0.0.1:%d" % PORT, _factory()), OK)
+	assert_eq(a.connect_remote("127.0.0.1:%d" % _port, _factory()), OK)
+	assert_eq(b.connect_remote("127.0.0.1:%d" % _port, _factory()), OK)
 	var clients := [me, a, b]
 	var joined := _pump(host, clients, 6.0, func(): return host.human_count() == 3 and a.status == "waiting" and b.status == "waiting")
 	assert_true(joined, "beide clients in de wachtkamer (status a=%s b=%s)" % [a.status, b.status])
@@ -178,7 +181,7 @@ func test_lan_host_twee_clients_spelen_handen_met_reconnect() -> void:
 		c.leave()
 
 func test_lan_reconnect_verloopt_en_stoel_komt_vrij() -> void:
-	_port = PORT + 10
+	_pick_ports()
 	var host = _make_host(3, 5)
 	host.reconnect_time = 1.5
 	var me = _client("Host")
@@ -219,7 +222,7 @@ func test_lan_reconnect_verloopt_en_stoel_komt_vrij() -> void:
 	assert_true(c.closed_reason.contains("closed"), "duidelijke melding: " + c.closed_reason)
 
 func test_lan_ander_proto_en_rommel_worden_geweigerd() -> void:
-	_port = PORT + 20
+	_pick_ports()
 	var host = _make_host(2)
 	var raw = _factory().call()
 	var got: Array = []
@@ -266,7 +269,7 @@ func test_lan_ander_proto_en_rommel_worden_geweigerd() -> void:
 	host.close()
 
 func test_lan_host_valt_weg_client_stopt_met_melding() -> void:
-	_port = PORT + 30
+	_pick_ports()
 	var host = _make_host(1)
 	var me = _client("Host")
 	me.connect_local(host)

@@ -15,10 +15,13 @@ const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Audio = preload("res://game/audio.gd")
 const MenuBackdrop = preload("res://game/menu_backdrop.gd")
 const Fade = preload("res://game/fade.gd")
+const UpdatesPanel = preload("res://scenes/updates_panel.gd")
 
 const STACKS := [500, 1000, 2000, 5000, 10000]
+## "Game speed" in weergavevolgorde (rustig, normaal, snel). Settings.tempo_index telt andersom (0 snel ... 2 rustig),
+## zo blijft een bestaande settings.cfg geldig: weergave-index = 2 - tempo_index.
 static func tempo_names() -> Array:
-	return [TranslationServer.translate("Fast"), TranslationServer.translate("Normal"), TranslationServer.translate("Relaxed")]
+	return [TranslationServer.translate("Relaxed"), TranslationServer.translate("Normal"), TranslationServer.translate("Fast")]
 const LOGO := "res://assets/brand/logo_menu.png"
 const LOGO_H := 258.0
 
@@ -39,6 +42,7 @@ func _ready() -> void:
 	if not _args_done:
 		_args_done = true
 		Session.parse_args(Session.cmdline_options())
+		Session.arm_max_time(get_tree())
 		if Session.avatar_name != "":
 			var pr = AvatarAppearance.preset_by_name(Session.avatar_name)
 			if pr != null:
@@ -50,6 +54,11 @@ func _ready() -> void:
 		Settings.apply(true)
 	else:
 		Settings.apply()
+		if Session.mute:
+			# --mute geldt ook buiten de testmodus: muziek, effecten en stemmen blijven stil
+			var master := AudioServer.get_bus_index("Master")
+			if master >= 0:
+				AudioServer.set_bus_mute(master, true)
 	Audio.music(true, 3.0)
 	UpdateManager.start_once(get_tree())
 	if Session.screen == "lineup":
@@ -235,13 +244,14 @@ func _build_setup() -> void:
 	_stack_option.select(maxi(0, STACKS.find(Session.start_stack)) if STACKS.has(Session.start_stack) else 1)
 	_stack_option.custom_minimum_size.x = 260
 	r2.add_child(_stack_option)
-	var r3 := _row(v, tr("Bot speed"))
+	var r3 := _row(v, tr("Game speed"))
 	var tempo := OptionButton.new()
 	for n in tempo_names():
 		tempo.add_item(n)
-	tempo.select(Settings.tempo_index)
+	tempo.select(2 - Settings.tempo_index)
 	tempo.custom_minimum_size.x = 260
-	tempo.item_selected.connect(func(i): Settings.tempo_index = i; Settings.save_settings())
+	tempo.tooltip_text = tr("How long the other players think and how long the table pauses after each action")
+	tempo.item_selected.connect(func(i): Settings.tempo_index = 2 - i; Settings.save_settings())
 	r3.add_child(tempo)
 	var info := UiTheme.label("", 15, UiTheme.GOLD_DIM)
 	v.add_child(info)
@@ -272,9 +282,12 @@ func _build_settings() -> void:
 	_title(_settings_box, tr("Settings"), 46)
 	var panel := PanelContainer.new()
 	_settings_box.add_child(panel)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 10)
+	panel.add_child(body)
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 44)
-	panel.add_child(cols)
+	body.add_child(cols)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 5)
 	cols.add_child(v)
@@ -298,28 +311,48 @@ func _build_settings() -> void:
 		Settings.sfx_volume = x
 		Audio.play("chip_stack", -4.0))
 	_volume(v, tr("Ambience (sea, wind)"), Settings.amb_volume, func(x): Settings.amb_volume = x)
+	_volume(v, tr("Voices"), Settings.voice_volume, func(x): Settings.voice_volume = x)
+	_option(v, tr("Character voices"), Settings.voice_mode_names(), Settings.voice_mode, func(i): Settings.voice_mode = i)
+	_option(v, tr("Dealer announces"), Settings.dealer_mode_names(), Settings.dealer_mode, func(i): Settings.dealer_mode = i)
 	v2.add_child(UiTheme.label(tr("Scene and Camera"), 18, UiTheme.GOLD_DIM))
 	_option(v2, tr("Graphics quality"), Settings.quality_names(), Settings.quality_index, func(i): Settings.quality_index = i)
+	_option(v2, tr("Render scale"), Settings.render_scale_names(), Settings.render_scale_index, func(i): Settings.render_scale_index = i)
+	_option(v2, tr("Upscaling"), Settings.upscaler_names(), Settings.upscaler_index, func(i): Settings.upscaler_index = i)
 	_option(v2, tr("Time of day"), Settings.time_mode_names(), Settings.time_mode, func(i): Settings.time_mode = i)
 	_option(v2, tr("Start time"), Settings.start_time_names(), Settings.start_time_index, func(i): Settings.start_time_index = i)
 	_check(v2, tr("Ship sway"), Settings.ship_sway, func(on): Settings.ship_sway = on)
 	_check(v2, tr("Cinematic camera shots"), Settings.cinematic, func(on): Settings.cinematic = on)
 	_check(v2, tr("Camera breathing (subtle)"), Settings.breathing, func(on): Settings.breathing = on)
 	v2.add_child(UiTheme.label(tr("Game"), 18, UiTheme.GOLD_DIM))
+	_option(v2, tr("Game speed"), tempo_names(), 2 - Settings.tempo_index, func(i): Settings.tempo_index = 2 - i)
+	_option(v2, tr("After I fold"), Settings.after_fold_names(), Settings.after_fold, func(i): Settings.after_fold = i)
 	_check(v2, tr("Fast animations"), Settings.fast_anim, func(on): Settings.fast_anim = on)
 	_check(v2, tr("Camera reacts to all-in"), Settings.camera_shake, func(on): Settings.camera_shake = on)
 	_check(v2, tr("Own cards in the HUD"), Settings.card_preview, func(on): Settings.card_preview = on)
 	_option(v2, tr("HUD width"), [tr("16:9 (centred)"), tr("21:9"), tr("Full screen")], Settings.hud_width, func(i): Settings.hud_width = i)
-	v2.add_child(UiTheme.label(tr("Updates"), 18, UiTheme.GOLD_DIM))
-	_check(v2, tr("Defer updates"), Settings.defer_updates, func(on): Settings.defer_updates = on)
+	_check(v, tr("Check for updates on startup"), Settings.check_on_startup, func(on): Settings.check_on_startup = on)
 	var hint := UiTheme.label(tr("Turning off ship sway and camera breathing helps against motion sickness."), 14, UiTheme.GOLD_DIM)
 	v2.add_child(hint)
+	body.add_child(UpdatesPanel.new())
 	var bx := HBoxContainer.new()
 	bx.alignment = BoxContainer.ALIGNMENT_CENTER
 	_settings_box.add_child(bx)
 	_btn(bx, tr("Save and Back"), func():
 		Settings.save_settings()
 		_show(_menu_box)).custom_minimum_size.x = 260
+	_settings_box.resized.connect(_fit_settings)
+	resized.connect(_fit_settings)
+	_fit_settings.call_deferred()
+
+## Het instellingenscherm past bij elk formaat: is het hoger dan het scherm, dan wordt het (alleen dan) iets verkleind.
+func _fit_settings() -> void:
+	if _settings_box == null:
+		return
+	var h := _settings_box.get_combined_minimum_size().y
+	var s := minf(1.0, (size.y - 16.0) / maxf(h, 1.0))
+	_settings_box.pivot_offset = _settings_box.size / 2.0
+	_settings_box.scale = Vector2(s, s)
+
 
 const SET_CAP_W := 250
 const SET_CTRL_W := 230
@@ -382,6 +415,7 @@ func _start_cmdline_net() -> void:
 			"max_players": 6, "stack": Session.start_stack, "bots": Session.num_bots if Session.autoplay > 0 else 0,
 			"player_name": name, "port": Session.net_port, "bind": Session.net_bind, "autoplay": Session.autoplay > 0,
 			"max_hands": Session.autoplay, "seed": Session.rng_seed, "speed": 25.0 if Session.fast else 1.0,
+			"tempo": 0 if Session.autoplay > 0 else Settings.tempo_index,
 			"hand_pause": 1.2 if Session.autoplay > 0 else 3.0}
 		err = NetSession.host_table(get_tree(), cfg)
 		if err == "" and Session.min_players > 0 and (Session.autoplay > 0 or Session.test_mode):
@@ -404,7 +438,3 @@ func _start_cmdline_net() -> void:
 			if not NetSession.current or not NetSession.current.client.started:
 				GameLog.error("LAN gestopt voor de start: " + reason)
 				get_tree().quit(4))
-	if Session.max_time > 0.0:
-		get_tree().create_timer(Session.max_time).timeout.connect(func():
-			GameLog.error("maximale testtijd bereikt; afgebroken")
-			get_tree().quit(3))

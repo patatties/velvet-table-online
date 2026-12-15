@@ -70,7 +70,7 @@ func test_platformsleutel() -> void:
 func test_versielabel() -> void:
 	assert_eq(BuildInfo.format_version("0.1.0", true, "abc1234"), "v0.1.0")
 	assert_eq(BuildInfo.format_version("0.1.0", false, "abc1234"), "v0.1.0-dev+abc1234")
-	assert_eq(BuildInfo.version(), "0.2.0", "versie komt uit project.godot")
+	assert_eq(BuildInfo.version(), "0.3.4", "versie komt uit project.godot")
 
 # ------------------------------------------------------------------ hulp voor end-to-end
 
@@ -246,23 +246,23 @@ func _srv_end() -> void:
 func test_end_to_end_via_lokale_http_server() -> void:
 	var tmp := _tmp()
 	_write(tmp.path_join("app/Velvet Table.exe"), OLD_BYTES)
-	var zip := tmp.path_join("srv/VelvetTable-0.3.0-windows-x64.zip")
+	var zip := tmp.path_join("srv/VelvetTable-0.3.3-windows-x64.zip")
 	DirAccess.make_dir_recursive_absolute(zip.get_base_dir())
 	_make_zip(zip)
 	var port := _srv_start()
 	var base := "http://127.0.0.1:%d" % port
-	var rel := {"tag_name": "v0.3.0", "assets": [
-		{"name": "VelvetTable-0.3.0-windows-x64.zip", "browser_download_url": base + "/dl/VelvetTable-0.3.0-windows-x64.zip", "size": 1},
+	var rel := {"tag_name": "v0.3.3", "assets": [
+		{"name": "VelvetTable-0.3.3-windows-x64.zip", "browser_download_url": base + "/dl/VelvetTable-0.3.3-windows-x64.zip", "size": 1},
 		{"name": "checksums.txt", "browser_download_url": base + "/checksums.txt", "size": 1}]}
 	_srv_files["/api/latest"] = JSON.stringify(rel).to_utf8_buffer()
-	_srv_files["/checksums.txt"] = ("%s  VelvetTable-0.3.0-windows-x64.zip\n" % FileAccess.get_sha256(zip)).to_utf8_buffer()
-	_srv_files["/files/VelvetTable-0.3.0-windows-x64.zip"] = FileAccess.get_file_as_bytes(zip)
+	_srv_files["/checksums.txt"] = ("%s  VelvetTable-0.3.3-windows-x64.zip\n" % FileAccess.get_sha256(zip)).to_utf8_buffer()
+	_srv_files["/files/VelvetTable-0.3.3-windows-x64.zip"] = FileAccess.get_file_as_bytes(zip)
 	var cfg := _cfg(tmp, base + "/api/latest")
 	var r := Updater.run(HttpTransport.new(), cfg)
 	_srv_end()
 	assert_eq(r["state"], "installed", str(r["log"]))
 	assert_eq(FileAccess.get_file_as_string(cfg["exe_path"]), NEW_BYTES)
-	assert_true(_srv_hits.has("/files/VelvetTable-0.3.0-windows-x64.zip"), "asset via redirect opgehaald: " + str(_srv_hits))
+	assert_true(_srv_hits.has("/files/VelvetTable-0.3.3-windows-x64.zip"), "asset via redirect opgehaald: " + str(_srv_hits))
 	_rm(tmp)
 
 func test_http_transport_offline_en_time_out() -> void:
@@ -276,3 +276,43 @@ func test_http_transport_offline_en_time_out() -> void:
 	assert_eq(HttpTransport.parse_url("https://api.github.com/repos/x")["port"], 443)
 	assert_eq(HttpTransport.parse_url("http://127.0.0.1:8080/a?b=1")["path"], "/a?b=1")
 	assert_eq(HttpTransport.resolve_location(HttpTransport.parse_url("https://a.b/x/y"), "/z"), "https://a.b:443/z")
+
+func test_cleanup_ruimt_ook_reservenamen_op() -> void:
+	var tmp := _tmp()
+	var exe := tmp.path_join("Velvet Table.exe")
+	_write(exe, OLD_BYTES)
+	_write(exe + ".old", OLD_BYTES)
+	_write(exe + ".old.1", OLD_BYTES)
+	_write(exe + ".old.notes", "blijft")      # geen reservenaam: niet aanraken
+	assert_eq(Updater.old_files(exe).size(), 2, "twee oude exe's gevonden")
+	assert_true(Updater.cleanup_old(exe), "alles opgeruimd")
+	assert_true(not FileAccess.file_exists(exe + ".old") and not FileAccess.file_exists(exe + ".old.1"))
+	assert_true(FileAccess.file_exists(exe + ".old.notes") and FileAccess.file_exists(exe), "andere bestanden blijven")
+	assert_true(Updater.cleanup_old(exe), "niets meer te doen is ook goed")
+	_rm(tmp)
+
+func test_vergrendelde_old() -> void:
+	var tmp := _tmp()
+	var exe := tmp.path_join("Velvet Table.exe")
+	var nieuw := tmp.path_join("nieuw.exe")
+	_write(exe, OLD_BYTES)
+	_write(nieuw, NEW_BYTES)
+	_write(exe + ".old", "VORIGE")
+	# de .old is nog open (vorig proces): opruimen lukt nu niet, maar later wel (UpdateManager probeert opnieuw)
+	var lock := FileAccess.open(exe + ".old", FileAccess.READ)
+	var locked := FileAccess.file_exists(exe + ".old") and DirAccess.remove_absolute(exe + ".old") != OK
+	if locked:
+		assert_true(not Updater.cleanup_old(exe), "vergrendeld: nog niet opgeruimd")
+		var r := Updater.replace_exe(nieuw, exe)
+		assert_true(not r["ok"], "niet hernoembaar en niet verwijderbaar: update niet toegepast")
+		assert_eq(FileAccess.get_file_as_string(exe), OLD_BYTES, "huidige exe blijft intact")
+	lock = null
+	assert_true(Updater.cleanup_old(exe), "na het loslaten opgeruimd")
+	assert_eq(Updater.old_files(exe).size(), 0)
+	# een opzij gezette .old.<n> (hernoemd omdat hij vastzat) gaat bij de volgende poging ook weg
+	_write(exe + ".old.3", "VORIGE")
+	var r2 := Updater.replace_exe(nieuw, exe)
+	assert_true(r2["ok"], str(r2))
+	assert_true(Updater.cleanup_old(exe))
+	assert_eq(Updater.old_files(exe).size(), 0, "ook .old en .old.3 weg")
+	_rm(tmp)

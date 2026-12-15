@@ -11,6 +11,7 @@ const NetTableController = preload("res://game/net_table_controller.gd")
 const NetSession = preload("res://net/net_session.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Fade = preload("res://game/fade.gd")
+const Pacing = preload("res://core/pacing.gd")
 
 var ctrl
 var view
@@ -32,6 +33,9 @@ func _ready() -> void:
 	view.name = "TableView"
 	add_child(view)
 	view.setup(ctrl)
+	ctrl.presentation_busy = view.presentation_busy
+	if "payout_busy" in ctrl:
+		ctrl.payout_busy = func() -> bool: return view.win_chips != null and view.win_chips.busy()
 	hud = Hud.new()
 	hud.name = "Hud"
 	add_child(hud)
@@ -56,10 +60,17 @@ func _ready() -> void:
 		view.plates.hide()
 	if Session.screenshot_path != "" and Session.view_mode == "auto:result":
 		ctrl.hand_finished.connect(_on_result_shot)
+	elif Session.screenshot_path != "" and Session.view_mode == "auto:reveal":
+		ctrl.showdown.connect(_on_reveal_shots)
+	elif Session.screenshot_path != "" and Session.view_mode in ["auto:showdown", "auto:runout"]:
+		view.auto_overview_started.connect(_on_overview_shot)
 	elif Session.screenshot_path != "" and Session.view_mode.begins_with("auto:"):
 		view.cinema.state_changed.connect(_on_cine_state)
 	elif Session.screenshot_path != "":
-		ctrl.turn_started.connect(_maybe_screenshot)
+		if Session.shot_at != "":
+			_connect_shot_at()
+		else:
+			ctrl.turn_started.connect(_maybe_screenshot)
 		view.set_camera(Session.view_mode == "overview", true)
 		if Session.view_mode == "low":
 			view.debug_pose = view._cam_transform(Vector3(2.6, 0.55, 2.4), Vector3(0, 0.55, 0))
@@ -103,8 +114,6 @@ func _ready() -> void:
 			var cam_pos := mid.lerp(Vector3(0, 1.62, 0), 0.6)
 			view.debug_pose = view._cam_transform(cam_pos, mid)
 			view.rig.transform = view.debug_pose
-	if Session.max_time > 0.0:
-		get_tree().create_timer(Session.max_time).timeout.connect(_on_max_time)
 	GameLog.info("tafel gestart: %s bots=%d stack=%d blinds=%d/%d autoplay=%d" % ["LAN" if ctrl.get("is_network") == true else "lokaal", Session.num_bots, Session.start_stack, ctrl.small_blind, ctrl.big_blind, Session.autoplay])
 	ctrl.start()
 
@@ -117,9 +126,10 @@ func _make_local_controller() -> void:
 	ctrl.num_bots = Session.num_bots
 	ctrl.start_stack = Session.start_stack
 	ctrl.rng_seed = Session.rng_seed
-	var tempo := Settings.tempo_factor() if Session.autoplay == 0 else 1.0
-	ctrl.think_min = 0.7 * tempo
-	ctrl.think_max = 1.8 * tempo
+	if Session.turn_time > 0.0:
+		ctrl.turn_time = Session.turn_time
+	# "Game speed": denktijd van bots en pauzes; autoplay (tests) speelt snel en wacht niet op stemmen en gebaren
+	ctrl.tempo = Settings.tempo_index if (Session.autoplay == 0 or Session.paced) else Pacing.Speed.FAST
 	if Session.autoplay > 0:
 		ctrl.human_controlled = false
 		ctrl.max_hands = Session.autoplay
@@ -128,12 +138,16 @@ func _make_local_controller() -> void:
 		ctrl.speed = 25.0
 	if Session.speed_override > 0.0:
 		ctrl.speed = Session.speed_override
+	ctrl.wait_for_presentation = (Session.autoplay == 0 or Session.paced) and ctrl.speed < 4.0
+	ctrl.log_tempo = Session.test_mode
+	_apply_after_fold()
 
 ## LAN-tafel: dezelfde HUD en TableView, maar de host bepaalt wat er gebeurt (zie net/).
 func _make_net_controller(net) -> void:
 	ctrl = NetTableController.new()
 	ctrl.name = "NetTableController"
 	ctrl.client = net.client
+	ctrl.tempo = Settings.tempo_index
 	if Session.autoplay > 0:
 		ctrl.human_controlled = false
 		ctrl.max_hands = Session.autoplay
@@ -141,16 +155,15 @@ func _make_net_controller(net) -> void:
 		ctrl.speed = 25.0
 	if Session.speed_override > 0.0:
 		ctrl.speed = Session.speed_override
+	ctrl.wait_for_presentation = Session.autoplay == 0 and ctrl.speed < 4.0
+	ctrl.log_tempo = Session.test_mode
+	_apply_after_fold()
 
 func _to_menu() -> void:
 	if NetSession.current != null:
 		NetSession.current.shutdown()
 	var tree := get_tree()
 	Fade.out_then(tree, func(): tree.change_scene_to_file("res://scenes/main.tscn"), 0.4)
-
-func _on_max_time() -> void:
-	GameLog.error("maximale testtijd bereikt; afgebroken")
-	get_tree().quit(3)
 
 func _on_session_finished(summary: Dictionary) -> void:
 	if Session.autoplay > 0:
@@ -166,6 +179,39 @@ func _on_session_finished(summary: Dictionary) -> void:
 			net.shutdown()
 			await get_tree().create_timer(0.8).timeout
 		get_tree().quit(0 if ok else 2)
+
+## --shot-at deal|board|sweep|push[:sec[:n]]: screenshot(s) `sec` seconden na de n-de keer (vanaf 1) dat de dealer
+## deelt, bordkaarten legt, inzetten veegt of de pot schuift (camera volgens --view). Voor de dealergebaren.
+var _shot_at_n := 0
+func _connect_shot_at() -> void:
+	var p := Session.shot_at.split(":")
+	var sig: Signal
+	match p[0]:
+		"deal": sig = ctrl.hand_started
+		"board": sig = ctrl.board_dealt
+		"sweep": sig = ctrl.bets_swept
+		_: sig = ctrl.hand_finished
+	var delay := float(p[1]) if p.size() > 1 else 0.5
+	var nth := int(p[2]) if p.size() > 2 else 1
+	sig.connect(func(_a = null, _b = null):
+		_shot_at_n += 1
+		if _shot_at_n != nth or _shot_done:
+			return
+		_shot_done = true
+		await get_tree().create_timer(delay / maxf(view.spd(), 0.1)).timeout
+		for k in Session.shots:
+			if k > 0:
+				await get_tree().create_timer(Session.shot_interval).timeout
+			await RenderingServer.frame_post_draw
+			if DisplayServer.get_name() != "headless":
+				var path := Session.screenshot_path
+				if Session.shots > 1:
+					path = path.get_basename() + "_%d.png" % k
+				DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+				get_viewport().get_texture().get_image().save_png(path)
+				GameLog.info("screenshot (%s) %s" % [Session.shot_at, path])
+		if Session.screenshot_quit:
+			get_tree().quit(0))
 
 func _maybe_screenshot(_seat: int, _is_human: bool, _secs: float) -> void:
 	if (Session.shot_turn == "human" and not _is_human) or (Session.shot_turn == "other" and _is_human):
@@ -188,10 +234,27 @@ func _maybe_screenshot(_seat: int, _is_human: bool, _secs: float) -> void:
 	if Session.gesture_demo != "":
 		view.demo_gesture(Session.gesture_demo)
 		wait = 0.25
+	if Session.win_demo != "":
+		view.demo_win(Session.win_demo)
+		wait = 2.6 if view.cinema.active else (1.2 if Session.win_demo in ["split", "side"] else 0.05)    # filmisch win-shot (--win-demo big): midden in het shot
 	if Session.view_mode == "cine":
 		view.cinema.play_demo()
 		wait = 3.6
 	await get_tree().create_timer(wait).timeout
+	if Session.spot_demo >= -1:
+		# vergelijken (--spot N): eerst een beeld zonder spot (<naam>_uit.png), dan met de spot vast op stoel N
+		# (-1 = alleen uit), meteen op volle sterkte
+		view.yacht.set_active_seat(null)
+		view.yacht._seat_k = 0.0
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		if DisplayServer.get_name() != "headless":
+			get_viewport().get_texture().get_image().save_png(Session.screenshot_path.get_basename() + "_uit.png")
+		var sn: int = Session.spot_demo
+		view.yacht.set_active_seat(view.seats[sn]["root"] if sn >= 0 and sn < view.seats.size() else null)
+		view.yacht._seat_k = 1.0 if sn >= 0 else 0.0
+		await get_tree().process_frame
+		await get_tree().process_frame
 	for k in Session.shots:
 		if k > 0:
 			await get_tree().create_timer(Session.shot_interval).timeout
@@ -214,11 +277,16 @@ var _fps_t := 0.0
 var _fps_frames := 0
 var _fps_max_dt := 0.0
 var _fps_min_fps := 9999.0
+var _fps_demo_next := 4.0
 
 func _process(dt: float) -> void:
 	if not Session.fps_report:
 		return
 	_fps_t += dt
+	# --fps-report met --win-demo: steeds opnieuw een uitbetaling, zodat er tijdens de hele meting fiches bewegen
+	if Session.win_demo != "" and _fps_t >= _fps_demo_next:
+		_fps_demo_next += 4.0
+		view.demo_win(Session.win_demo)
 	if _fps_t < 6.0:
 		return          # opwarmen (shaders, kaartatlas, wolken)
 	_fps_frames += 1
@@ -246,6 +314,19 @@ func _on_result_shot(result: Dictionary) -> void:
 	GameLog.info("screenshot (resultaat) %s %dx%d" % [Session.screenshot_path, img.get_width(), img.get_height()])
 	get_tree().quit(0)
 
+## --view auto:reveal : reeks van --shots K beelden (elke --shot-interval s) vanaf het begin van de eerste showdown (volgorde van omdraaien).
+func _on_reveal_shots(_hands: Dictionary) -> void:
+	if _shot_done:
+		return
+	_shot_done = true
+	for k in Session.shots:
+		await get_tree().create_timer(Session.shot_interval).timeout
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		img.save_png(Session.screenshot_path.get_basename() + "_%d.png" % k)
+	GameLog.info("screenshot (reveal) %s_0..%d" % [Session.screenshot_path.get_basename(), Session.shots - 1])
+	get_tree().quit(0)
+
 ## --view auto:allin|showdown|win : screenshot midden in het eerste echte filmische shot van dat soort.
 func _on_cine_state(active: bool) -> void:
 	if not active or _shot_done:
@@ -262,3 +343,22 @@ func _on_cine_state(active: bool) -> void:
 	img.save_png(Session.screenshot_path)
 	GameLog.info("screenshot (shot %s) %s %dx%d" % [want, Session.screenshot_path, img.get_width(), img.get_height()])
 	get_tree().quit(0)
+
+## --view auto:showdown | auto:runout : screenshot in het bovenaanzicht dat het spel bij de showdown (pot onderweg naar
+## de winnaar) of bij de all-in-runout (bord wordt uitgedeeld) zelf kiest.
+func _on_overview_shot(reason: String) -> void:
+	if _shot_done or reason != Session.view_mode.substr(5):
+		return
+	_shot_done = true
+	await get_tree().create_timer(2.2 if reason == "showdown" else 1.8).timeout
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	DirAccess.make_dir_recursive_absolute(Session.screenshot_path.get_base_dir())
+	img.save_png(Session.screenshot_path)
+	GameLog.info("screenshot (overzicht %s) %s %dx%d" % [reason, Session.screenshot_path, img.get_width(), img.get_height()])
+	get_tree().quit(0)
+
+## "After I fold" (Settings.after_fold, of --after-fold voor een testrun; dan ook bij autoplay).
+func _apply_after_fold() -> void:
+	ctrl.after_fold = Session.after_fold if Session.after_fold >= 0 else Settings.after_fold
+	ctrl.ff_in_autoplay = Session.after_fold >= 0 and Session.autoplay > 0

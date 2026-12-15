@@ -1,5 +1,11 @@
 extends Node3D
 ## Pokerfiches in kolommen per denominatie, met een bedraglabel erboven.
+## De stapel toont de echte grootte: meer geld = merkbaar meer fiches (wortel van het bedrag in grote blinds), tot een
+## plafond van MAX_COLUMNS kolommen van MAX_COLUMN; daarboven wisselen de kleuren naar hogere waarden.
+## grow_to(): fiches (bv. een gewonnen pot) springen een voor een op de stapel en wiebelen even na.
+
+signal chip_landed(local_pos: Vector3, n: int)   # tijdens grow_to: een fiche landt (n = hoeveelste)
+signal grown                                     # grow_to is klaar (alle fiches liggen stil)
 
 const DENOMS := [100000, 25000, 5000, 1000, 500, 100, 25, 5, 1]
 const COLORS := {
@@ -14,17 +20,27 @@ const CHIP_H := 0.0034          # 3,4 mm dik
 const MAX_COLUMN := 20          # casino: kolommen van 20
 const MAX_COLUMNS := 8
 const PER_ROW := 4
+const CHIPS_PER_SQRT := 2.6     # aantal fiches ~ 2,6 x wortel(bedrag in tienden van de grote blind): 100 bb ~ 82 fiches
+const WOBBLE := 0.45            # zo lang wiebelt een gelande fiche na (s)
 const EMBLEM := "res://assets/brand/chip_emblem.png"   # wit masker van het embleem (tools/brand/make_brand.gd)
 
 static var _mesh: ArrayMesh = null
 static var _mats := {}
+static var unit := 10           # grote blind van de tafel (TableView zet hem per hand): stapelgrootte t.o.v. het spel
 
 var amount := 0
 var show_label := true
+var label_muted := false        # tijdelijk geen label (inzet onderweg naar de pot); weer aan bij de volgende set_amount
 var pile := false               # pot: stapels los door elkaar in plaats van in een nette rij
+var anim_speed := 1.0           # tempo van grow_to (TableView.spd())
 var _height := 0.0
 var _label: Label3D
 var _holder: Node3D
+var _mmis := {}                 # denominatie -> MultiMeshInstance3D
+var _xfs := {}                  # denominatie -> [Transform3D] (lokaal)
+var _cur := {}                  # denominatie -> [Transform3D]: wat er nu getoond wordt (ook tijdens grow_to)
+var _anim = null                # Dictionary tijdens grow_to
+var _fly_root: Node3D
 
 func _init(p_label := true) -> void:
 	show_label = p_label
@@ -44,6 +60,7 @@ func _init(p_label := true) -> void:
 	_label.position = Vector3(0, 0.1, 0)
 	_label.visible = false
 	add_child(_label)
+	set_process(false)
 
 static func _ensure() -> void:
 	if _mesh != null:
@@ -82,18 +99,59 @@ static func breakdown(value: int) -> Array:
 	return out
 
 func set_amount(value: int) -> void:
+	label_muted = false
 	if value == amount and _holder.get_child_count() > 0:
 		_update_label()
 		return
+	if _anim != null:
+		_anim_finish()
 	amount = value
 	_ensure()
 	for c in _holder.get_children():
 		c.queue_free()
 		_holder.remove_child(c)
+	_mmis = {}
+	_xfs = {}
+	_cur = {}
 	_height = 0.0
 	if value <= 0:
 		_update_label()
 		return
+	for e in layout(value, pile):
+		var denom: int = e[0]
+		var xf: Transform3D = e[1]
+		_height = maxf(_height, xf.origin.y + CHIP_H * 0.5)
+		if not _xfs.has(denom):
+			_xfs[denom] = []
+		_xfs[denom].append(xf)
+	for denom in _xfs:
+		var list: Array = _xfs[denom]
+		var mmi := _make_mmi(denom, list.size())
+		for q in list.size():
+			mmi.multimesh.set_instance_transform(q, list[q])
+		_holder.add_child(mmi)
+		_mmis[denom] = mmi
+		_cur[denom] = list.duplicate()
+	_update_label()
+
+static func _make_mmi(denom: int, count: int) -> MultiMeshInstance3D:
+	_ensure()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _mesh
+	mm.instance_count = count
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = _mats[denom]
+	return mmi
+
+## Waar elke fiche van een stapel met waarde `value` ligt (lokale ruimte van de stapel): [[denominatie, Transform3D], ...],
+## kolom na kolom, in elke kolom van onder naar boven. Kolommen in rijen van PER_ROW naast elkaar, volgende rij ervoor
+## (-z = naar het midden van de tafel). `p_pile`: pot (net niet in het gelid, zoals de dealer ze bij elkaar schuift).
+static func layout(value: int, p_pile := false) -> Array:
+	var out: Array = []
+	if value <= 0:
+		return out
 	var cols: Array = []   # [denom, hoogte]
 	for pair in display_breakdown(value):
 		var left: int = pair[1]
@@ -103,60 +161,51 @@ func set_amount(value: int) -> void:
 			left -= h
 	cols = cols.slice(0, MAX_COLUMNS)
 	var n := cols.size()
-	# kolommen in rijen van PER_ROW naast elkaar, volgende rij ervoor (-z = naar het midden van de tafel)
 	var per_row := mini(n, PER_ROW)
-	var xf_by_denom := {}
 	for k in n:
 		var row := k / per_row
 		var col_in_row := k % per_row
 		var in_this_row := mini(per_row, n - row * per_row)
 		var x := (col_in_row - (in_this_row - 1) / 2.0) * (CHIP_R * 2.08)
 		var z := -row * (CHIP_R * 2.06)
-		if pile:
-			# pot: nette kolommen per waarde, net niet in het gelid (zoals de dealer ze bij elkaar schuift)
+		if p_pile:
 			x += _jit(k, 31) * CHIP_R * 0.25
 			z += _jit(k, 47) * CHIP_R * 0.25 + (n / per_row) * CHIP_R
 		var denom: int = cols[k][0]
 		var height: int = cols[k][1]
-		_height = maxf(_height, CHIP_H * height)
-		if not xf_by_denom.has(denom):
-			xf_by_denom[denom] = []
 		for j in height:
-			var lean := 0.0007 if pile else 0.0004
+			var lean := 0.0007 if p_pile else 0.0004
 			var p := Vector3(x + _jit(k, j) * lean * 2.0, CHIP_H * (j + 0.5), z + _jit(k, j + 7) * lean * 2.0)
-			xf_by_denom[denom].append(Transform3D(Basis(Vector3.UP, _jit(k + 3, j + 11) * TAU), p))
-	for denom in xf_by_denom:
-		var list: Array = xf_by_denom[denom]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = _mesh
-		mm.instance_count = list.size()
-		for q in list.size():
-			mm.set_instance_transform(q, list[q])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		mmi.material_override = _mats[denom]
-		_holder.add_child(mmi)
-	_update_label()
+			out.append([denom, Transform3D(Basis(Vector3.UP, _jit(k + 3, j + 11) * TAU), p)])
+	return out
+
+## Hoeveel fiches een stapel met deze waarde laat zien: groeit met de wortel van het bedrag (in verhouding tot de grote
+## blind, `unit`), zodat een dubbele stack zo'n 40% meer fiches heeft; plafond MAX_COLUMN x MAX_COLUMNS.
+static func target_chips(value: int) -> int:
+	if value <= 0:
+		return 0
+	var vn := float(value) * 10.0 / float(maxi(unit, 1))
+	return clampi(int(round(CHIPS_PER_SQRT * sqrt(vn))), 1, MAX_COLUMN * MAX_COLUMNS)
 
 ## Aantallen per denominatie zoals een echte stapel eruitziet. Begint bij zo weinig mogelijk fiches (breakdown()) en wisselt
 ## dan steeds een fiche van de grootste waarde om in kleinere (zoals een speler kleingeld heeft), tot het aantal fiches
-## past bij het bedrag: het aantal groeit zichtbaar mee (logaritmisch: 35 ~ 19 fiches, 1.000 ~ 34, 20.000 ~ 47) en de
-## stapel bestaat uit een paar kleuren. Hoogstens MAX_COLUMNS kolommen van MAX_COLUMN.
+## bij het bedrag past (target_chips: 100 bb ~ 82 fiches, 200 bb ~ 116, 400 bb ~ 160 = het plafond). Boven het plafond
+## stoppen het wisselen eerder: de stapel krijgt dan steeds hogere waarden (andere kleuren) in plaats van meer fiches.
+## Hoogstens MAX_COLUMNS kolommen van MAX_COLUMN.
 static func display_breakdown(value: int) -> Array:
 	if value <= 0:
 		return []
-	var counts := {}
+	var counts_d := {}
 	for pair in breakdown(value):
-		counts[pair[0]] = pair[1]
-	var target := clampi(int(round(4.0 + 10.0 * log(float(value)) / log(10.0))), 1, MAX_COLUMN * MAX_COLUMNS)
+		counts_d[pair[0]] = pair[1]
+	var target := target_chips(value)
 	for _guard in 400:
 		var total := 0
-		for d in counts:
-			total += counts[d]
+		for d in counts_d:
+			total += counts_d[d]
 		var big := -1
 		for d in DENOMS:
-			if d > DENOMS[-1] and counts.get(d, 0) > 0:
+			if d > DENOMS[-1] and counts_d.get(d, 0) > 0:
 				big = d
 				break
 		if big < 0:
@@ -167,7 +216,7 @@ static func display_breakdown(value: int) -> Array:
 			add += pair[1]
 		if total - 1 + add > target:
 			break
-		var trial := counts.duplicate()
+		var trial := counts_d.duplicate()
 		trial[big] -= 1
 		if trial[big] == 0:
 			trial.erase(big)
@@ -178,12 +227,26 @@ static func display_breakdown(value: int) -> Array:
 			cols += ceili(trial[d] / float(MAX_COLUMN))
 		if cols > MAX_COLUMNS:
 			break
-		counts = trial
+		counts_d = trial
 	var out: Array = []
 	for d in DENOMS:
-		if counts.get(d, 0) > 0:
-			out.append([d, counts[d]])
+		if counts_d.get(d, 0) > 0:
+			out.append([d, counts_d[d]])
 	return out
+
+## Aantal fiches per denominatie zoals de stapel ze toont.
+static func counts(value: int) -> Dictionary:
+	var c := {}
+	for pair in display_breakdown(value):
+		c[pair[0]] = pair[1]
+	return c
+
+## Totaal aantal fiches dat een stapel met deze waarde toont.
+static func chip_count(value: int) -> int:
+	var n := 0
+	for pair in display_breakdown(value):
+		n += pair[1]
+	return n
 
 ## Wisselgeld voor één fiche van waarde `d` in de eerstvolgende kleinere waarden (bv. 25 -> 5 x 5, 1000 -> 2 x 500).
 static func breakdown_below(d: int) -> Array:
@@ -198,13 +261,19 @@ static func breakdown_below(d: int) -> Array:
 			rest -= n * e
 	return out
 
-func _jit(a: int, b: int) -> float:
+static func _jit(a: int, b: int) -> float:
 	return fposmod(sin(a * 12.9898 + b * 78.233) * 43758.5453, 1.0) - 0.5
 
 func _update_label() -> void:
-	_label.visible = show_label and amount > 0
+	_label.visible = show_label and amount > 0 and not label_muted
 	_label.text = format_amount(amount)
 	_label.position.y = _height + 0.045
+
+## Label meteen verbergen (bv. zodra de inzet naar de pot schuift).
+func mute_label() -> void:
+	label_muted = true
+	if _label != null:
+		_update_label()
 
 static func format_amount(v: int) -> String:
 	var s := str(v)
@@ -214,3 +283,234 @@ static func format_amount(v: int) -> String:
 			out += ","
 		out += s[i]
 	return out
+
+# ------------------------------------------------------------------ fiches erbij (gewonnen pot)
+
+## Alle fiches van deze stapel in wereldruimte: [[denominatie, Transform3D], ...] (bv. de pot die naar een stack gaat).
+func chip_transforms_global() -> Array:
+	var out: Array = []
+	var g := global_transform if is_inside_tree() else transform
+	for d in _xfs:
+		for xf in _xfs[d]:
+			out.append([d, g * (xf as Transform3D)])
+	return out
+
+func animating() -> bool:
+	return _anim != null
+
+## Groeit naar `value`: de fiches uit `sources` ([[denominatie, Transform3D in wereldruimte], ...], bv. de pot die net
+## voor de speler ligt) springen een voor een in een boogje op de stapel, de bovenste van de pot eerst, en wiebelen bij
+## het landen even na. Per waarde komen ze bovenop de kolommen; zijn er meer potfiches dan de stapel er laat zien (een
+## grotere stapel wisselt naar hogere waarden), dan vallen de overige bovenop een kolom en gaan erin op.
+## opts: "spread" (factor op de tijd waarin alle fiches vertrekken, bv. 1,4 bij een grote pot).
+## Geeft de duur terug in animatieseconden (deel door anim_speed voor echte seconden).
+func grow_to(value: int, sources: Array, opts := {}) -> float:
+	if _anim != null:
+		_anim_finish()
+	var old := counts(amount)
+	set_amount(value)
+	if value <= 0:
+		grown.emit()
+		return 0.0
+	# 1. welke fiches komen erbij: per waarde de bovenste van de nieuwe stapel
+	var arrivals: Array = []      # [denom, q]
+	var taken := {}
+	for d in _xfs:
+		var order := _top_first(_xfs[d])
+		var need := mini(maxi(0, order.size() - int(old.get(d, 0))), order.size())
+		for k in need:
+			arrivals.append([d, order[k]])
+			taken["%d:%d" % [d, order[k]]] = true
+	# altijd een paar fiches die zichtbaar binnenkomen, ook als de stapel alleen van kleur wisselt
+	var min_arrive := mini(chip_count(value), clampi(sources.size(), 6, 24))
+	if arrivals.size() < min_arrive:
+		var rest: Array = []
+		for d in _xfs:
+			for q in _xfs[d].size():
+				if not taken.has("%d:%d" % [d, q]):
+					rest.append([d, q])
+		rest.sort_custom(func(a, b): return _xfs[a[0]][a[1]].origin.y > _xfs[b[0]][b[1]].origin.y)
+		for e in rest:
+			if arrivals.size() >= min_arrive:
+				break
+			arrivals.append(e)
+	# per waarde van onder naar boven (zo wordt een kolom nooit van boven gevuld)
+	arrivals.sort_custom(func(a, b):
+		var pa: Vector3 = _xfs[a[0]][a[1]].origin
+		var pb: Vector3 = _xfs[b[0]][b[1]].origin
+		if absf(pa.y - pb.y) > 0.0001:
+			return pa.y < pb.y
+		return pa.x < pb.x)
+	# 2. waar ze vandaan komen: de potfiches per waarde, de bovenste eerst
+	var inv := (global_transform if is_inside_tree() else transform).affine_inverse()
+	var buckets := {}
+	for s in sources:
+		var sd: int = s[0]
+		if not buckets.has(sd):
+			buckets[sd] = []
+		buckets[sd].append(inv * (s[1] as Transform3D))
+	for sd in buckets:
+		buckets[sd].sort_custom(func(a, b): return a.origin.y > b.origin.y)
+	var flyers: Array = []
+	var unmatched: Array = []
+	for a in arrivals:
+		var d: int = a[0]
+		if buckets.has(d) and not buckets[d].is_empty():
+			flyers.append({"rd": d, "src": buckets[d].pop_front(), "d": d, "q": a[1]})
+		else:
+			unmatched.append(a)
+	var left: Array = []          # overgebleven potfiches [denom, Transform3D], bovenste eerst
+	for sd in buckets:
+		for xf in buckets[sd]:
+			left.append([sd, xf])
+	left.sort_custom(func(a, b): return a[1].origin.y > b[1].origin.y)
+	var fallback := Transform3D(Basis(), Vector3(0.0, CHIP_H * 0.5, -0.14))
+	for a in unmatched:
+		if not left.is_empty():
+			var s: Array = left.pop_front()
+			flyers.append({"rd": s[0], "src": s[1], "d": a[0], "q": a[1]})
+		else:
+			flyers.append({"rd": a[0], "src": fallback, "d": a[0], "q": a[1]})
+			fallback = fallback.translated(Vector3(0, CHIP_H, 0))
+	# de rest valt bovenop een kolom en gaat erin op
+	var tops := _column_tops()
+	var r := 0
+	for s in left:
+		flyers.append({"rd": s[0], "src": s[1], "d": -1, "q": -1, "dst": tops[r % tops.size()]})
+		r += 1
+	# 3. vertrekvolgorde: de bovenste potfiche eerst (de potkolommen slinken van boven af)
+	flyers.sort_custom(func(a, b):
+		var ya: float = a["src"].origin.y
+		var yb: float = b["src"].origin.y
+		if absf(ya - yb) > 0.0001:
+			return ya > yb
+		return a["src"].origin.x < b["src"].origin.x)
+	var n := flyers.size()
+	var spread: float = clampf(0.03 * n, 0.25, 0.8) * float(opts.get("spread", 1.0))
+	_fly_root = Node3D.new()
+	_fly_root.name = "Flying"
+	add_child(_fly_root)
+	var per_denom := {}
+	for f in flyers:
+		per_denom[f["rd"]] = per_denom.get(f["rd"], 0) + 1
+	var fly_mmis := {}
+	var fill := {}
+	for d in per_denom:
+		var mmi := _make_mmi(d, per_denom[d])
+		_fly_root.add_child(mmi)
+		fly_mmis[d] = mmi
+		fill[d] = 0
+	var end := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(value) ^ n
+	for k in n:
+		var f: Dictionary = flyers[k]
+		if f["q"] >= 0:
+			f["dst"] = _xfs[f["d"]][f["q"]]
+			_set_xf(f["d"], f["q"], _hidden(f["dst"].origin))
+		var src: Transform3D = f["src"]
+		var dst: Transform3D = f["dst"]
+		var flat := Vector3(dst.origin.x - src.origin.x, 0.0, dst.origin.z - src.origin.z)
+		var dist := flat.length()
+		f["fq"] = fill[f["rd"]]
+		fill[f["rd"]] += 1
+		f["mmi"] = fly_mmis[f["rd"]]
+		f["t0"] = spread * (float(k) / maxf(n - 1, 1)) * (0.85 + 0.3 * rng.randf())
+		f["dur"] = 0.2 + dist * 0.6 + rng.randf() * 0.04
+		f["h"] = 0.018 + dist * 0.16 + maxf(0.0, dst.origin.y - src.origin.y) * 0.5
+		var side := Vector3(-flat.z, 0.0, flat.x).normalized() if dist > 0.001 else Vector3.RIGHT
+		f["axis"] = side
+		f["spin"] = rng.randf_range(0.25, 0.55) * (1.0 if rng.randf() < 0.5 else -1.0)
+		var wob_a := rng.randf() * TAU
+		f["wob_axis"] = Vector3(cos(wob_a), 0.0, sin(wob_a))
+		f["landed"] = false
+		f["mmi"].multimesh.set_instance_transform(f["fq"], src)
+		end = maxf(end, f["t0"] + f["dur"])
+	_anim = {"t": 0.0, "flyers": flyers, "end": end + WOBBLE, "landed": 0}
+	set_process(true)
+	return end + WOBBLE
+
+func _set_xf(d: int, q: int, xf: Transform3D) -> void:
+	_mmis[d].multimesh.set_instance_transform(q, xf)
+	_cur[d][q] = xf
+
+static func _hidden(at: Vector3) -> Transform3D:
+	return Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), at)
+
+## Indexen van de lijst, de hoogste fiche eerst.
+static func _top_first(list: Array) -> Array:
+	var idx: Array = range(list.size())
+	idx.sort_custom(func(a, b): return list[a].origin.y > list[b].origin.y)
+	return idx
+
+## Bovenste fiche van elke kolom (lokaal).
+func _column_tops() -> Array:
+	var tops := {}
+	for d in _xfs:
+		for xf in _xfs[d]:
+			var key := "%d_%d" % [roundi(xf.origin.x * 100.0), roundi(xf.origin.z * 100.0)]
+			if not tops.has(key) or xf.origin.y > tops[key].origin.y:
+				tops[key] = xf
+	var out: Array = tops.values()
+	if out.is_empty():
+		out.append(Transform3D(Basis(), Vector3(0, CHIP_H * 0.5, 0)))
+	return out
+
+func _process(delta: float) -> void:
+	if _anim == null:
+		set_process(false)
+		return
+	var a: Dictionary = _anim
+	a["t"] += delta * anim_speed
+	var t: float = a["t"]
+	for f in a["flyers"]:
+		var w: float = (t - f["t0"]) / f["dur"]
+		if w <= 0.0:
+			continue
+		var src: Transform3D = f["src"]
+		var dst: Transform3D = f["dst"]
+		if w < 1.0:
+			var e := w * w * (3.0 - 2.0 * w)
+			var p := src.origin.lerp(dst.origin, e)
+			p.y = lerpf(src.origin.y, dst.origin.y, w) + f["h"] * 4.0 * w * (1.0 - w)
+			var b := src.basis.slerp(dst.basis, e)
+			b = Basis(f["axis"], sin(w * PI) * f["spin"]) * b
+			f["mmi"].multimesh.set_instance_transform(f["fq"], Transform3D(b, p))
+			continue
+		if not f["landed"]:
+			f["landed"] = true
+			f["mmi"].multimesh.set_instance_transform(f["fq"], _hidden(dst.origin))
+			a["landed"] += 1
+			chip_landed.emit(dst.origin, a["landed"])
+		if f["q"] < 0:
+			continue
+		# geland: even nawiebelen (kantelen dat snel uitdooft, een heel klein stuitertje)
+		var tl: float = t - f["t0"] - f["dur"]
+		var xf := dst
+		if tl < WOBBLE:
+			var damp := exp(-9.0 * tl)
+			var tilt := 0.11 * damp * sin(34.0 * tl)
+			xf = Transform3D(Basis(f["wob_axis"], tilt) * dst.basis, dst.origin + Vector3(0, absf(sin(34.0 * tl)) * 0.0011 * exp(-12.0 * tl), 0))
+		_set_xf(f["d"], f["q"], xf)
+	if t >= a["end"]:
+		_anim_finish()
+
+## grow_to meteen afronden: alles op zijn plek, vliegende fiches weg.
+func _anim_finish() -> void:
+	if _anim == null:
+		return
+	var a: Dictionary = _anim
+	_anim = null
+	set_process(false)
+	for f in a["flyers"]:
+		if f["q"] >= 0 and _mmis.has(f["d"]):
+			_set_xf(f["d"], f["q"], f["dst"])
+	if _fly_root != null and is_instance_valid(_fly_root):
+		_fly_root.queue_free()
+		remove_child(_fly_root)
+	_fly_root = null
+	grown.emit()
+
+## Lopende grow_to nu afronden (bv. bij een nieuwe hand).
+func finish_now() -> void:
+	_anim_finish()

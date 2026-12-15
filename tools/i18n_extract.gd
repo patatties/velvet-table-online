@@ -9,10 +9,10 @@ extends SceneTree
 const POT_PATH := "res://localization/velvet_table.pot"
 const SKIP_DIRS := ["tests", "tools", ".godot", "localization", "assets", "work"]
 
-## msgid -> Array van "bestand:regel"
+## msgid -> Array van "bestand:regel". Ook _t("...") (vertaalhulp in game/log_text.gd).
 static func collect() -> Dictionary:
 	var found := {}
-	var re_tr := RegEx.create_from_string("(?:\\btr|TranslationServer\\.translate)\\(\"((?:[^\"\\\\]|\\\\.)*)\"")
+	var re_tr := RegEx.create_from_string("(?:\\btr|\\b_t|TranslationServer\\.translate)\\(\"((?:[^\"\\\\]|\\\\.)*)\"")
 	var re_desc := RegEx.create_from_string("\"desc\": \"((?:[^\"\\\\]|\\\\.)*)\"")
 	for path in _scripts("res://"):
 		var lines := FileAccess.get_file_as_string(path).split("\n")

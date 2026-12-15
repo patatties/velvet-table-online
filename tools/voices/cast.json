@@ -1,0 +1,126 @@
+{
+ "_note": "Stemmen van Velvet Table: zelf ontworpen met ElevenLabs Voice Design (eleven_ttv_v4), geen nabootsing van bestaande personen. voice_id = ElevenLabs-stem in het account van de maker. m1..m6 en f1..f6 horen bij de presets (game/voice.gd PRESET_VOICES). Opnamen maken en knippen: build_voices.py.",
+ "model": "eleven_v4",
+ "voices": [
+  {
+   "id": "m1",
+   "gender": "m",
+   "label": "Smooth baritone",
+   "voice_id": "azfREmT4GLmEfO6oFWph",
+   "design": "Man around 40, smooth rich baritone, confident and charming, transatlantic English"
+  },
+  {
+   "id": "m2",
+   "gender": "m",
+   "label": "Deep",
+   "voice_id": "He5iAvOgUmmFpIl5rl9X",
+   "design": "Stocky man around 50, deep and slightly gravelly, laid-back, light Mediterranean accent"
+  },
+  {
+   "id": "m3",
+   "gender": "m",
+   "label": "Light",
+   "voice_id": "Epowt0j5YjUONu7WrgWJ",
+   "design": "Young man around 27, light clear tenor, a little cocky, British English"
+  },
+  {
+   "id": "m4",
+   "gender": "m",
+   "label": "Bright",
+   "voice_id": "EZbEIqtycnq9thaECBq4",
+   "design": "Man in his early thirties, bright and precise, American English with a very light Japanese accent"
+  },
+  {
+   "id": "m5",
+   "gender": "m",
+   "label": "Warm",
+   "voice_id": "7NqDjy6VCHzlG50DUXNR",
+   "design": "Man in his mid thirties, warm friendly baritone, light West African lilt"
+  },
+  {
+   "id": "m6",
+   "gender": "m",
+   "label": "Low and measured",
+   "voice_id": "hUavRntVYhX0970QDqQl",
+   "design": "Older gentleman around 65, low and measured, light French accent"
+  },
+  {
+   "id": "m7",
+   "gender": "m",
+   "label": "Easy-going",
+   "voice_id": "ZnT23sF6fru0qVtPMqGk",
+   "design": "Man in his forties, relaxed and good-humoured, Australian English"
+  },
+  {
+   "id": "m8",
+   "gender": "m",
+   "label": "Crisp tenor",
+   "voice_id": "t4VrPBMXHUv5rQ8DU0UD",
+   "design": "Man around 45, crisp clear tenor, brisk, Scottish English"
+  },
+  {
+   "id": "f1",
+   "gender": "f",
+   "label": "Low and husky",
+   "voice_id": "leS2GJoLDrVALDxRIxWp",
+   "design": "Woman around 45, low husky alto, wry, light French accent"
+  },
+  {
+   "id": "f2",
+   "gender": "f",
+   "label": "Clear",
+   "voice_id": "QhaBjqNszPkNAV2QIW9A",
+   "design": "Young woman around 26, clear and bright, direct, American English"
+  },
+  {
+   "id": "f3",
+   "gender": "f",
+   "label": "Calm alto",
+   "voice_id": "qz6zksoXqGm8ubhLBXne",
+   "design": "Woman around 40, calm rich alto, composed, light Spanish accent"
+  },
+  {
+   "id": "f4",
+   "gender": "f",
+   "label": "Lively",
+   "voice_id": "1wJa2v4O41vFcs1ng6QB",
+   "design": "Woman around 30, lively and warm, British English with a light Middle Eastern lilt"
+  },
+  {
+   "id": "f5",
+   "gender": "f",
+   "label": "Bright",
+   "voice_id": "Lesolpiz4ct8I4Y4sns0",
+   "design": "Woman around 28, bright and poised, upper-class English"
+  },
+  {
+   "id": "f6",
+   "gender": "f",
+   "label": "Soft",
+   "voice_id": "wZ2V6eqO8Z6CPWfzOdKB",
+   "design": "Woman around 35, soft and gentle, light Italian accent"
+  },
+  {
+   "id": "f7",
+   "gender": "f",
+   "label": "Warm",
+   "voice_id": "355nvBw6AvnAALfqZmzC",
+   "design": "Woman in her fifties, warm and sharp-witted, Irish English"
+  },
+  {
+   "id": "f8",
+   "gender": "f",
+   "label": "Light",
+   "voice_id": "XSJbWRpRS3CV2GucBtV1",
+   "design": "Young woman around 24, light and cheerful, Canadian English"
+  },
+  {
+   "id": "dealer",
+   "gender": "d",
+   "label": "Dealer",
+   "dealer": true,
+   "voice_id": "5PAtW9YVgM7D7SFShqWc",
+   "design": "Poised woman, late thirties, refined international English, calm and discreet"
+  }
+ ]
+}

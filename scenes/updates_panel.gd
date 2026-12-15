@@ -1,0 +1,161 @@
+extends VBoxContainer
+## Instellingen > Updates: huidige versie, "Check for updates", status, "Download & install" met voortgang,
+## "Restart to update", het vinkje "Check for updates on startup" en het tijdstip van de laatste controle.
+## De logica zit in UpdateManager (en daaronder Updater); dit is alleen de weergave.
+
+const UpdateManager = preload("res://game/update_manager.gd")
+const BuildInfo = preload("res://game/build_info.gd")
+const UiTheme = preload("res://game/ui_theme.gd")
+const Settings = preload("res://game/settings.gd")
+const Session = preload("res://game/session.gd")
+const GameLog = preload("res://game/game_log.gd")
+
+const CTRL_W := 220
+
+var manager: Node
+var _status: Label
+var _last: Label
+var _check_btn: Button
+var _action_btn: Button
+var _bar: ProgressBar
+
+func _ready() -> void:
+	add_theme_constant_override("separation", 5)
+	manager = UpdateManager.get_instance(get_tree())
+	_build()
+	manager.changed.connect(_refresh)
+	_refresh()
+	if Session.update_hook:
+		_run_hook.call_deferred()
+
+func _build() -> void:
+	# een compacte rij onder de twee kolommen: kop, versie, laatste controle, knoppen, voortgang, status
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 22)
+	add_child(h)
+	var head := UiTheme.label(tr("Updates"), 18, UiTheme.GOLD_DIM)
+	head.custom_minimum_size.x = 80
+	h.add_child(head)
+	h.add_child(_pair(tr("Version"), BuildInfo.version_string(), UiTheme.GOLD, null))
+	_last = UiTheme.label("", 18, UiTheme.GOLD_DIM)
+	h.add_child(_pair(tr("Last checked"), "", UiTheme.GOLD_DIM, _last))
+	_check_btn = _button(h, tr("Check for updates"), _on_check)
+	_action_btn = _button(h, tr("Download & install"), _on_action)
+	_bar = ProgressBar.new()
+	_bar.custom_minimum_size = Vector2(120, 14)
+	_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_bar.max_value = 1.0
+	_bar.step = 0.001
+	_bar.show_percentage = false
+	_bar.visible = false
+	h.add_child(_bar)
+	_status = UiTheme.label("", 18, UiTheme.CREAM)
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status.custom_minimum_size = Vector2(200, 0)
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(_status)
+
+## Bijschrift + waarde naast elkaar. Is `value_label` gegeven, dan wordt dat label gebruikt (later te vullen).
+func _pair(caption: String, value: String, col: Color, value_label: Label) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	h.add_child(UiTheme.label(caption, 20))
+	var l := value_label if value_label != null else UiTheme.label(value, 18, col)
+	l.text = value if value_label == null else l.text
+	h.add_child(l)
+	return h
+
+func _button(parent: Control, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.add_theme_font_size_override("font_size", 18)
+	b.custom_minimum_size = Vector2(CTRL_W, 40)
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+func _on_check() -> void:
+	manager.check()
+
+func _on_action() -> void:
+	if manager.state == UpdateManager.S.AVAILABLE:
+		manager.install()
+	elif manager.state == UpdateManager.S.INSTALLED:
+		manager.restart()
+
+## Tijdstip van de laatste geslaagde controle, in lokale tijd.
+static func format_last_check(unix: int) -> String:
+	if unix <= 0:
+		return TranslationServer.translate("never")
+	var bias := int(Time.get_time_zone_from_system().get("bias", 0)) * 60
+	return Time.get_datetime_string_from_unix_time(unix + bias, true).substr(0, 16)
+
+## Tekst bij de huidige toestand van de UpdateManager (Engels, voor de speler).
+func status_text() -> String:
+	var S = UpdateManager.S
+	match manager.state:
+		S.IDLE: return ""
+		S.CHECKING: return tr("Checking…")
+		S.UP_TO_DATE: return tr("You're up to date (v%s)") % manager.latest_version
+		S.AVAILABLE:
+			var t := tr("Update v%s available") % manager.latest_version
+			match manager.install_block_reason():
+				"editor": t += "\n" + tr("(can't be installed from the editor)")
+				"test": t += "\n" + tr("(installing is off in test mode)")
+			return t
+		S.DOWNLOADING: return tr("Downloading v%s… %d%%") % [manager.latest_version, int(manager.progress * 100.0)]
+		S.INSTALLED: return tr("v%s installed. Restart to update.") % manager.latest_version
+		S.OFFLINE: return tr("Can't reach the update server. Check your internet connection.")
+		S.UNSUPPORTED: return tr("Updates are installed automatically on Windows.")
+	match manager.code:
+		"bad_reply": return tr("The update server sent an unreadable answer.")
+		"no_package": return tr("The latest release has no download for this platform.")
+		"not_writable": return tr("The game folder isn't writable, so the update can't be installed.")
+		"checksums", "no_checksum": return tr("The update's checksums are missing. Nothing was installed.")
+		"download": return tr("Download failed. Nothing was installed.")
+		"checksum_mismatch": return tr("Checksum (SHA-256) mismatch. The download was discarded; nothing was installed.")
+		"extract": return tr("The update package is damaged. Nothing was installed.")
+		"replace": return tr("Couldn't replace the game file. The old version was kept.")
+	return tr("Update failed. Nothing was installed.")
+
+func _refresh() -> void:
+	var S = UpdateManager.S
+	var st: int = manager.state
+	_status.text = status_text()
+	_last.text = format_last_check(Settings.last_update_check)
+	_check_btn.disabled = manager.is_busy() or st == S.INSTALLED
+	_bar.visible = st == S.DOWNLOADING
+	_bar.value = manager.progress
+	_action_btn.visible = st == S.AVAILABLE or st == S.DOWNLOADING or st == S.INSTALLED
+	if st == S.INSTALLED:
+		_action_btn.text = tr("Restart to update")
+		_action_btn.disabled = false
+	else:
+		_action_btn.text = tr("Download & install")
+		_action_btn.disabled = st != S.AVAILABLE or manager.install_block_reason() != ""
+
+## --update-hook: drukt zelf op de knoppen (controleren, installeren) en sluit af. Alleen voor tests.
+func _run_hook() -> void:
+	GameLog.info("update-hook: start (versie %s)" % BuildInfo.version())
+	manager.changed.connect(_hook_step)
+	_check_btn.pressed.emit()
+
+func _hook_step() -> void:
+	var S = UpdateManager.S
+	match manager.state:
+		S.AVAILABLE:
+			GameLog.info("update-hook: update v%s gevonden; installeren" % manager.latest_version)
+			if not _action_btn.disabled:
+				_action_btn.pressed.emit()
+		S.INSTALLED:
+			GameLog.info("update-hook: v%s geinstalleerd (%s)" % [manager.latest_version, manager.message])
+			_hook_quit(0)
+		S.UP_TO_DATE, S.OFFLINE, S.ERROR, S.UNSUPPORTED:
+			GameLog.info("update-hook: eind zonder installatie (state=%d code=%s): %s" % [manager.state, manager.code, manager.message])
+			_hook_quit(1 if manager.state != S.UP_TO_DATE else 0)
+
+func _hook_quit(code: int) -> void:
+	manager.changed.disconnect(_hook_step)
+	GameLog.info("update-hook: klaar (exitcode %d)" % code)
+	get_tree().quit(code)

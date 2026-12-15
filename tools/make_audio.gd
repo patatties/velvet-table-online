@@ -28,7 +28,26 @@ func _initialize() -> void:
 	for v in 2:
 		_out("card_flip_%d" % v, func(): return [_card_flip(450 + v)])
 	_out("card_slide", func(): return [_card_slide(470)])
-	_out("shuffle", func(): return [_shuffle(480)])
+	for v in 3:
+		_out("shuffle_%d" % v, func(): return [_shuffle(480 + v * 7)])
+	# --- geluidslagen (branch audio-layers): fiches-foley, kaarten, beurt-cue, ambience-lagen
+	for v in 3:
+		_out("chip_bet_%d" % v, func(): return [_chip_bet(1100 + v)])
+	for v in 2:
+		_out("chip_call_%d" % v, func(): return [_chip_call(1120 + v)])
+	_out("chip_push", func(): return [_chip_push(1140)])
+	for v in 3:
+		_out("chips_land_%d" % v, func(): return [_chips_land(1150 + v)])
+	for v in 2:
+		_out("chip_pile_%d" % v, func(): return [_chip_pile(1170 + v)])
+	for v in 2:
+		_out("card_muck_%d" % v, func(): return [_card_muck(1180 + v)])
+	_out("turn_cue", func(): return [_turn_cue(1200)])
+	_out("time_warn", func(): return [_time_warn(1210)])
+	_out("time_tick", func(): return [_time_tick(1220)])
+	_out("amb_hull", func(): return _hull(1300))
+	_out("amb_rigging", func(): return _rigging(1310))
+	_out("amb_lounge", func(): return _lounge(1320))
 	for v in 3:
 		_out("knock_%d" % v, func(): return [_knock(490 + v)])
 	_out("ui_hover", func(): return [_ui_hover()])
@@ -405,6 +424,248 @@ func _lantern(seed_v: int) -> PackedFloat32Array:
 		t += -log(maxf(s.rng.randf(), 0.001)) / 5.0
 	Synth.filt(b, "hp", 60.0)
 	return Synth.normalize(Synth.make_loop(b, 1.0), -1.0)
+
+# ------------------------------------------------------------------ geluidslagen (audio-layers)
+
+## Inzet: twee tot vier fiches die zacht op de stapel schuiven (lichter dan chip_stack).
+func _chip_bet(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.4)
+	var sl := s.pink(int(0.1 * SR))
+	Synth.filt(sl, "bp", 1100.0, 0.7)
+	Synth.env_hump(sl, 1.4, 0.4)
+	Synth.mix_into(b, sl, 0, 0.5)
+	var at := int(0.06 * SR)
+	var amp := 1.0
+	for k in s.rng.randi_range(2, 4):
+		_click_into(s, b, at, amp)
+		at += int(s.rng.randf_range(0.03, 0.07) * SR)
+		amp *= s.rng.randf_range(0.55, 0.8)
+	_felt_thud(s, b, int(0.05 * SR), 0.3)
+	Synth.filt(b, "hp", 150.0)
+	return Synth.normalize(Synth.fade(b, 0.0, 0.05), -1.0)
+
+## Callen: twee korte tikken, de ene fiche valt precies op de ander (rustiger dan een inzet).
+func _chip_call(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.3)
+	_click_into(s, b, 0, 0.9)
+	_click_into(s, b, int(s.rng.randf_range(0.075, 0.11) * SR), 0.7)
+	_felt_thud(s, b, int(0.002 * SR), 0.25)
+	Synth.filt(b, "hp", 200.0)
+	return Synth.normalize(Synth.fade(b, 0.0, 0.05), -1.0)
+
+## All-in: een hele stapel (een grote schuif) die over het vilt naar voren wordt geduwd, met een zware landing.
+func _chip_push(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(1.5)
+	var scrape := s.pink(int(0.9 * SR))
+	Synth.filt(scrape, "bp", 750.0, 0.5)
+	Synth.filt(scrape, "lp", 2400.0)
+	Synth.env_hump(scrape, 1.1, 0.45)
+	Synth.mix_into(b, scrape, 0, 2.0)
+	var at := int(0.04 * SR)
+	while at < int(0.95 * SR):
+		var x := float(at) / (0.95 * SR)
+		_click_into(s, b, at, s.rng.randf_range(0.1, 0.4) * (0.5 + 0.5 * sin(x * PI)))
+		at += int(s.rng.randf_range(0.012, 0.045) * SR)
+	# aankomst: de stapel valt tegen elkaar aan
+	var land := int(0.95 * SR)
+	_felt_thud(s, b, land, 0.9)
+	for k in 9:
+		_click_into(s, b, land + int(s.rng.randf_range(0.0, 0.3) * SR), s.rng.randf_range(0.2, 0.7) * (1.0 - k * 0.07))
+	Synth.filt(b, "hp", 100.0)
+	return Synth.normalize(Synth.fade(b, 0.004, 0.2), -1.0)
+
+## Fiches die op een stapel landen (pot naar de winnaar, "chips_land").
+func _chips_land(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.9)
+	_felt_thud(s, b, 0, 0.55)
+	var at := int(0.005 * SR)
+	var n := s.rng.randi_range(8, 13)
+	for k in n:
+		_click_into(s, b, at, s.rng.randf_range(0.25, 0.8) * (1.0 - 0.6 * float(k) / n))
+		at += int(s.rng.randf_range(0.02, 0.075) * SR)
+	Synth.filt(b, "hp", 120.0)
+	return Synth.normalize(Synth.fade(b, 0.0, 0.12), -1.0)
+
+## Stapelen: vier tot zes fiches die vlot op elkaar gezet worden, ritmisch en zacht.
+func _chip_pile(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.6)
+	var at := 0
+	var gap := s.rng.randf_range(0.07, 0.1)
+	for k in s.rng.randi_range(4, 6):
+		_click_into(s, b, at, 0.55 + 0.1 * k)
+		at += int((gap + s.rng.randf_range(-0.012, 0.012)) * SR)
+	Synth.filt(b, "hp", 300.0)
+	return Synth.normalize(Synth.fade(b, 0.0, 0.08), -1.0)
+
+## Mucken: de kaarten schuiven dichtgeklapt naar de dealer, een lichte trilling erachteraan.
+func _card_muck(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := s.pink(int(0.38 * SR))
+	var f0 := s.rng.randf_range(1400.0, 2000.0)
+	Synth.filt_sweep(b, "bp", func(t): return lerpf(f0, f0 * 0.6, t / 0.38), 0.8)
+	Synth.env_hump(b, 1.3, 0.3)
+	var out := Synth.buf(0.5)
+	Synth.mix_into(out, b, 0, 1.0)
+	var at := int(0.3 * SR)
+	for k in 3:
+		s.burst(out, at + int(k * 0.018 * SR), 0.0009, 0.3 - 0.08 * k)
+	Synth.filt(out, "hp", 300.0)
+	return Synth.normalize(Synth.fade(out, 0.003, 0.06), -1.0)
+
+## Jouw beurt: warme houten tik met twee zachte klokjes erbovenop; duidelijk, niet schel.
+func _turn_cue(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var bell := _bells([659.3, 987.8], 0.14, 0.9, seed_v)
+	var b := Synth.buf(bell.size() / float(SR) + 0.05)
+	Synth.mix_into(b, bell, int(0.03 * SR), 0.9)
+	var th := s.white(int(0.04 * SR))
+	Synth.filt(th, "lp", 700.0)
+	Synth.env_ad(th, 0.001, 0.01)
+	Synth.mix_into(b, th, 0, 1.2)
+	Synth.mode(b, 0, 196.0, 0.06, 0.8)
+	Synth.mode(b, 0, 392.0, 0.04, 0.35)
+	return Synth.normalize(Synth.fade(b, 0.0, 0.3), -1.0)
+
+## Tijd bijna op: twee lage, zachte houten tikken (geen alarm).
+func _time_warn(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.75)
+	for k in 2:
+		var at := int(k * 0.22 * SR)
+		var th := s.white(int(0.03 * SR))
+		Synth.filt(th, "lp", 800.0)
+		Synth.env_ad(th, 0.0008, 0.006)
+		Synth.mix_into(b, th, at, 1.0)
+		Synth.mode(b, at, 330.0, 0.045, 0.7)
+		Synth.mode(b, at, 495.0, 0.03, 0.3)
+		Synth.mode(b, at, 880.0, 0.02, 0.1)
+	var wet := Synth.reverb(b.duplicate(), 0.6, 0.5)
+	Synth.mix_into(b, wet, 0, 0.35)
+	return Synth.normalize(Synth.fade(b, 0.0, 0.2), -1.0)
+
+func _time_tick(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.18)
+	Synth.mode(b, 0, 440.0, 0.03, 0.6)
+	Synth.mode(b, 0, 1100.0, 0.012, 0.2)
+	s.burst(b, 0, 0.0006, 0.25)
+	Synth.filt(b, "hp", 200.0)
+	return Synth.normalize(Synth.fade(b, 0.0, 0.05), -1.0)
+
+## Golven die tegen de romp kabbelen: holle, lage klotsen met borrelend water ertussen (loop).
+func _hull_channel(s: Synth, secs: float) -> PackedFloat32Array:
+	var n := int(secs * SR)
+	var out := Synth.buf(secs)
+	var body := s.brown(n)
+	Synth.filt(body, "lp", 260.0)
+	for i in n:
+		out[i] = body[i] * (0.5 + 0.5 * _swell(float(i) / SR, 1.3)) * 1.4
+	var t := 0.4
+	while t < secs - 1.0:
+		var f := s.rng.randf_range(85.0, 170.0)
+		var amp := s.rng.randf_range(0.35, 1.0)
+		var slap := s.white(int(0.5 * SR))
+		Synth.filt(slap, "bp", s.rng.randf_range(300.0, 700.0), 1.2)
+		Synth.env_hump(slap, 1.8, 0.12)
+		Synth.mix_into(out, slap, int(t * SR), amp * 0.55)
+		Synth.mode(out, int(t * SR), f, s.rng.randf_range(0.09, 0.2), amp * 0.9)
+		# borrelend water erachteraan
+		var g := s.white(int(0.6 * SR))
+		Synth.filt_sweep(g, "bp", func(tt): return 500.0 + 1200.0 * tt * tt + 150.0 * sin(tt * 40.0), 2.0)
+		Synth.env_hump(g, 1.5, 0.25)
+		Synth.mix_into(out, g, int((t + 0.08) * SR), amp * 0.2)
+		t += s.rng.randf_range(1.6, 4.2)
+	return out
+
+func _hull(seed_v: int) -> Array:
+	var secs := 36.0
+	var l := Synth.make_loop(_hull_channel(Synth.new(seed_v), secs + 4.0), 4.0)
+	var r := Synth.make_loop(_hull_channel(Synth.new(seed_v + 1), secs + 4.0), 4.0)
+	return _norm_pair(l, r, -3.0)
+
+## Tuigage: af en toe een tikje van een val tegen de mast, zacht touwkraken en een heel lichte ruis (loop).
+func _rigging_channel(s: Synth, secs: float) -> PackedFloat32Array:
+	var n := int(secs * SR)
+	var out := Synth.buf(secs)
+	var hiss := s.pink(n)
+	Synth.filt(hiss, "bp", 2400.0, 0.6)
+	for i in n:
+		out[i] = hiss[i] * (0.03 + 0.05 * _swell(float(i) / SR, 2.1))
+	var t := s.rng.randf_range(0.5, 2.0)
+	while t < secs - 1.5:
+		var base := s.rng.randf_range(0.8, 1.25)
+		var at := t
+		for k in s.rng.randi_range(1, 3):
+			var ai := int(at * SR)
+			var amp := s.rng.randf_range(0.4, 1.0) * (1.0 - 0.25 * k)
+			s.burst(out, ai, 0.0004, amp * 0.3)
+			Synth.mode(out, ai, 2900.0 * base, 0.05, amp * 0.5)
+			Synth.mode(out, ai, 4450.0 * base, 0.035, amp * 0.3)
+			Synth.mode(out, ai, 1450.0 * base, 0.07, amp * 0.25)
+			at += s.rng.randf_range(0.13, 0.4)
+		t += s.rng.randf_range(2.5, 6.0)
+	# een enkel zacht touwkrakend geluid
+	var ct := s.rng.randf_range(6.0, 12.0)
+	while ct < secs - 3.0:
+		var cr := _creak(s.rng.randi())
+		Synth.scale(cr, 0.35)
+		Synth.filt(cr, "lp", 1800.0)
+		Synth.mix_into(out, cr, int(ct * SR), 1.0)
+		ct += s.rng.randf_range(12.0, 22.0)
+	return out
+
+func _rigging(seed_v: int) -> Array:
+	var secs := 40.0
+	var l := Synth.make_loop(_rigging_channel(Synth.new(seed_v), secs + 4.0), 4.0)
+	var r := Synth.make_loop(_rigging_channel(Synth.new(seed_v + 1), secs + 4.0), 4.0)
+	return _norm_pair(l, r, -3.0)
+
+## Lounge: gedempt gemurmel van gesprekken in de verte, een laag kamertoontje en af en toe glas (loop).
+func _lounge_channel(s: Synth, secs: float) -> PackedFloat32Array:
+	var n := int(secs * SR)
+	var out := Synth.buf(secs)
+	for v in 4:
+		# elke "stem" is ruis door twee formanten, in lettergreepritme aan en uit
+		var src := s.pink(n)
+		var a := src.duplicate()
+		Synth.filt(a, "bp", s.rng.randf_range(450.0, 750.0), 2.0)
+		var b2 := src.duplicate()
+		Synth.filt(b2, "bp", s.rng.randf_range(1300.0, 2100.0), 2.5)
+		var gate := s.brown(n)
+		Synth.filt(gate, "lp", 3.0, 0.7)
+		var gm := 0.0001
+		for i in n:
+			gm = maxf(gm, absf(gate[i]))
+		var per := s.rng.randf_range(0.0, 6.0)
+		for i in n:
+			var g := clampf(gate[i] / gm * 1.6 + 0.3, 0.0, 1.0)
+			var syl := 0.5 + 0.5 * sin(TAU * (3.2 + v * 0.4) * i / SR + per)
+			out[i] += (a[i] + b2[i] * 0.5) * g * g * (0.25 + 0.75 * syl)
+	var hum := s.brown(n)
+	Synth.filt(hum, "lp", 140.0)
+	for i in n:
+		out[i] += hum[i] * 0.9
+	Synth.filt(out, "lp", 3200.0)
+	# glas dat aanstoot, ver weg
+	var t := s.rng.randf_range(2.0, 6.0)
+	while t < secs - 2.0:
+		var ai := int(t * SR)
+		var f := s.rng.randf_range(2300.0, 3600.0)
+		Synth.mode(out, ai, f, 0.35, 0.07)
+		Synth.mode(out, ai, f * 2.76, 0.18, 0.03)
+		t += s.rng.randf_range(7.0, 16.0)
+	return out
+
+func _lounge(seed_v: int) -> Array:
+	var secs := 36.0
+	var l := Synth.make_loop(_lounge_channel(Synth.new(seed_v), secs + 4.0), 4.0)
+	var r := Synth.make_loop(_lounge_channel(Synth.new(seed_v + 1), secs + 4.0), 4.0)
+	return _norm_pair(l, r, -3.0)
 
 # ------------------------------------------------------------------ muziek
 

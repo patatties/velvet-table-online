@@ -29,8 +29,52 @@ const PRESETS := [
 	},
 ]
 
+const Settings = preload("settings.gd")
+const Session = preload("session.gd")
+
+## "Render scale" Auto: zoveel pixels rendert de 3D-scene hoogstens (daarboven schaalt FSR op naar de schermresolutie).
+## Hoog: ~1,15x 1080p (3440x1440 -> 69%, 2560x1440 -> 80%, 4K -> 53%); 1080p en kleiner blijven 100%.
+## Ultra mag tot 2560x1440 native. Gemeten in work\notes\perf2.md.
+const AUTO_BUDGET := [1.6e6, 2.1e6, 2.4e6, 3.7e6]
+const AUTO_MIN := 0.5
+## Boven zoveel gerenderde pixels SSAO op halve resolutie (bij die pixeldichtheid niet te zien, scheelt ~0,7 ms op 3440x1440).
+const SSAO_HALF_ABOVE := 2.3e6
+
 static var current := 2
 static var dof_allowed := true
+static var _vp: Viewport
+static var _last_logged := -1.0
+static var _resize_cb := Callable()
+
+## Gevraagde 3D-schaal: 0 = Auto, anders de vaste waarde uit de instellingen (of --render-scale).
+static func scale_setting() -> float:
+	if Session.render_scale >= 0.0:
+		return Session.render_scale
+	return Settings.RENDER_SCALES[Settings.render_scale_index]
+
+static func upscaler_setting() -> int:
+	return Session.upscaler if Session.upscaler >= 0 else Settings.upscaler_index
+
+## Auto-schaal voor een uitvoerresolutie: 1.0 tot het pixelbudget van de preset, daarboven zo dat de gerenderde
+## pixels ongeveer het budget zijn (afgerond op 0,01).
+static func auto_scale(size: Vector2i, quality: int) -> float:
+	var px := float(maxi(size.x, 1) * maxi(size.y, 1))
+	var budget: float = AUTO_BUDGET[clampi(quality, 0, AUTO_BUDGET.size() - 1)]
+	if px <= budget:
+		return 1.0
+	return clampf(floorf(sqrt(budget / px) * 100.0) / 100.0, AUTO_MIN, 1.0)
+
+## Uiteindelijke 3D-schaal en upscaler voor deze preset en uitvoerresolutie: [schaal, Viewport.Scaling3DMode].
+static func resolve_scale(quality: int, size: Vector2i) -> Array:
+	var p: Dictionary = PRESETS[clampi(quality, 0, PRESETS.size() - 1)]
+	var want := scale_setting()
+	var s: float = minf(p["scale"], auto_scale(size, quality)) if want <= 0.0 else want
+	if s >= 0.999:
+		return [1.0, Viewport.SCALING_3D_MODE_BILINEAR]
+	var mode: int = Viewport.SCALING_3D_MODE_FSR2 if upscaler_setting() == 1 else Viewport.SCALING_3D_MODE_FSR
+	if want <= 0.0 and s >= p["scale"] - 0.001 and p["scale"] < 1.0:
+		mode = p["scale_mode"]      # Laag/Middel: hun eigen upscaler, tenzij Auto nog lager uitkomt
+	return [s, mode]
 
 static func apply(quality: int, yacht, viewport: Viewport) -> void:
 	current = clampi(quality, 0, PRESETS.size() - 1)
@@ -46,17 +90,37 @@ static func apply(quality: int, yacht, viewport: Viewport) -> void:
 	RenderingServer.camera_attributes_set_dof_blur_quality(RenderingServer.DOF_BLUR_QUALITY_MEDIUM if current < 3 else RenderingServer.DOF_BLUR_QUALITY_HIGH, true)
 	RenderingServer.environment_set_volumetric_fog_volume_size(p["vol_size"], p["vol_depth"])
 	RenderingServer.environment_set_volumetric_fog_filter_active(p["vol_fog"] and current >= 2)
-	if p["ssao"] >= 0:
-		RenderingServer.environment_set_ssao_quality(p["ssao"], current < 2, 0.5, 2, 50.0, 300.0)
 	if p["ssil"] >= 0:
 		RenderingServer.environment_set_ssil_quality(p["ssil"], true, 0.5, 4, 50.0, 300.0)
 	viewport.positional_shadow_atlas_size = p["pos_atlas"]
-	viewport.scaling_3d_mode = p["scale_mode"]
-	viewport.scaling_3d_scale = p["scale"]
-	viewport.msaa_3d = p["msaa"]
-	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if p["fxaa"] else Viewport.SCREEN_SPACE_AA_DISABLED
 	viewport.anisotropic_filtering_level = {2: Viewport.ANISOTROPY_2X, 4: Viewport.ANISOTROPY_4X, 8: Viewport.ANISOTROPY_8X, 16: Viewport.ANISOTROPY_16X}[p["aniso"]]
+	_vp = viewport
+	_apply_scale()
+	# Auto-schaal volgt de venstermaat (venster vergroten, borderless, fullscreen)
+	if not _resize_cb.is_valid():
+		_resize_cb = func(): _apply_scale()
+	if not viewport.size_changed.is_connected(_resize_cb):
+		viewport.size_changed.connect(_resize_cb)
 	_apply_resources(p, yacht)
+
+## 3D-schaal, upscaler, anti-aliasing en SSAO-resolutie voor de huidige viewportmaat.
+static func _apply_scale() -> void:
+	if _vp == null or not is_instance_valid(_vp):
+		return
+	var p: Dictionary = PRESETS[current]
+	var size: Vector2i = _vp.size if _vp is Window else Vector2i(_vp.get_visible_rect().size)
+	var r := resolve_scale(current, size)
+	_vp.scaling_3d_scale = r[0]
+	_vp.scaling_3d_mode = r[1]
+	# FSR 2 doet zelf temporele anti-aliasing: MSAA kost dan alleen tijd
+	_vp.msaa_3d = Viewport.MSAA_DISABLED if r[1] == Viewport.SCALING_3D_MODE_FSR2 else p["msaa"]
+	_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if p["fxaa"] else Viewport.SCREEN_SPACE_AA_DISABLED
+	var rendered: float = float(size.x * size.y) * r[0] * r[0]
+	if p["ssao"] >= 0:
+		RenderingServer.environment_set_ssao_quality(p["ssao"], current < 2 or rendered > SSAO_HALF_ABOVE, 0.5, 2, 50.0, 300.0)
+	if r[0] != _last_logged:
+		_last_logged = r[0]
+		print_verbose("Graphics: %s -> 3D-schaal %.2f %s" % [str(size), r[0], ["bilinear", "FSR 1", "FSR 2"][clampi(r[1], 0, 2)]])
 
 static func _apply_resources(p: Dictionary, yacht) -> void:
 	if yacht == null:

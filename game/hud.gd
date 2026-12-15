@@ -17,6 +17,7 @@ const Mats = preload("materials.gd")
 const HudText = preload("hud_text.gd")
 const HandHint = preload("hand_hint.gd")
 const PreAction = preload("pre_action.gd")
+const PacingRef = preload("res://core/pacing.gd")
 const TurnRing = preload("turn_ring.gd")
 const IconButton = preload("icon_button.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
@@ -44,6 +45,7 @@ var my_bet_label: Label
 var log_panel: PanelContainer
 var log_box: RichTextLabel
 var log_toggle: Button
+var last_action: RichTextLabel   # bovenaan het log: de laatste handeling, groot (ook als het log ingeklapt is)
 var btn_fold: Button
 var btn_call: Button
 var btn_raise: Button
@@ -53,6 +55,9 @@ var presets: Array = []
 var action_panel: Control
 var pre_panel: Control
 var pre_buttons: Dictionary = {}   # PreAction-modus -> Button
+var ff_panel: PanelContainer       # na een eigen fold: "Fast-forward" en "Skip to next hand"
+var ff_label: Label
+var btn_skip: Button
 var me_panel: PanelContainer
 var me_ring: Control
 var hint_label: Label
@@ -63,6 +68,7 @@ var emote_panel: PanelContainer
 var banner: PanelContainer
 var banner_title: Label
 var banner_sub: Label
+var banner_extra: Label
 var _banner_tw: Tween
 var preview: HBoxContainer
 var _preview_cards: Array = []
@@ -71,6 +77,7 @@ var _lg: Dictionary = {}
 var _shown: Dictionary = {}
 var pre := PreAction.new()
 var _me_in := false            # eigen stoel speelt nog mee in deze hand (niet gefold, niet all-in)
+var _folded := false           # eigen stoel heeft gefold (zelf, voor-actie of tijdsoverschrijding): kaarten gedimd, geen handhint
 var _hole: Array = []
 var _board: Array = []
 var _hand_on := false
@@ -98,6 +105,7 @@ func setup(controller) -> void:
 	_build_me()
 	_build_actions()
 	_build_pre_actions()
+	_build_ff_panel()
 	_build_end_panel()
 	_build_emote_menu()
 	_build_banner()
@@ -118,11 +126,22 @@ func setup(controller) -> void:
 	ctrl.turn_ended.connect(_on_turn_ended)
 	ctrl.showdown.connect(_on_showdown)
 	ctrl.hand_finished.connect(_on_hand_finished)
+	if view != null and view.get("win_chips") != null:
+		# eigen stack telt mee op terwijl de gewonnen fiches binnenkomen, met een korte opbloei
+		view.win_chips.stack_counted.connect(func(seat: int, v: int):
+			if seat == ctrl.human_seat:
+				stack_label.text = ChipStack.format_amount(v))
+		view.win_chips.stack_bloom.connect(func(seat: int, s: float):
+			if seat == ctrl.human_seat:
+				_bloom_stack(s))
 	ctrl.log_line.connect(_on_log)
 	ctrl.invalid_action.connect(func(m): _on_log("! " + m))
 	ctrl.session_finished.connect(_on_session_finished)
+	if ctrl.has_signal("fast_forward_changed"):
+		ctrl.fast_forward_changed.connect(func(_m): _refresh_ff())
 	_set_buttons_enabled(false)
 	_refresh_pre()
+	_refresh_ff()
 
 ## Breedte van het veilige vlak: 16:9 (standaard), 21:9 of het hele scherm (instelling).
 func _layout_safe() -> void:
@@ -145,6 +164,7 @@ func _build_top() -> void:
 	var panel := PanelContainer.new()
 	panel.name = "PotPanel"
 	pot_panel = panel
+	pot_panel.add_to_group("plate_avoid")
 	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.position.y = 8
@@ -217,6 +237,7 @@ func _build_log() -> void:
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	safe.add_child(col)
 	log_panel = PanelContainer.new()
+	log_panel.add_to_group("plate_avoid")
 	var sb := UiTheme.glow_box(Color(0.05, 0.038, 0.042, 0.7), Color(UiTheme.GOLD_DIM, 0.45), Color(0, 0, 0, 0.3), 8, 1, 9, 10)
 	sb.content_margin_top = 4
 	log_panel.add_theme_stylebox_override("panel", sb)
@@ -237,6 +258,19 @@ func _build_log() -> void:
 	log_toggle.tooltip_text = tr("Show or hide the table log (L)")
 	log_toggle.pressed.connect(_toggle_log)
 	v.add_child(log_toggle)
+	last_action = RichTextLabel.new()
+	last_action.name = "LastAction"
+	last_action.bbcode_enabled = true
+	last_action.fit_content = true
+	last_action.scroll_active = false
+	last_action.custom_minimum_size = Vector2(290, 0)
+	last_action.add_theme_font_override("normal_font", Mats.ui(600))
+	last_action.add_theme_font_override("bold_font", Mats.ui(700))
+	last_action.add_theme_font_size_override("normal_font_size", 18)
+	last_action.add_theme_font_size_override("bold_font_size", 18)
+	last_action.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	last_action.visible = false
+	v.add_child(last_action)
 	log_box = RichTextLabel.new()
 	log_box.scroll_following = true
 	log_box.bbcode_enabled = true
@@ -266,6 +300,7 @@ func _apply_log_collapsed() -> void:
 func _build_me() -> void:
 	me_panel = PanelContainer.new()
 	me_panel.name = "MePanel"
+	me_panel.add_to_group("plate_avoid")
 	me_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	me_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	me_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -333,6 +368,7 @@ func _build_me() -> void:
 ## Actieknoppen rechtsonder, alleen zichtbaar als je aan de beurt bent.
 func _build_actions() -> void:
 	action_panel = PanelContainer.new()
+	action_panel.add_to_group("plate_avoid")
 	action_panel.name = "ActionPanel"
 	action_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	action_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -475,6 +511,56 @@ func _refresh_pre() -> void:
 	for m in pre_buttons:
 		pre_buttons[m].set_pressed_no_signal(pre.mode == m)
 
+## Na een eigen fold, op de plek van de voor-acties: "Fast-forward ▸▸" als de hand versneld uitspeelt, en de knop
+## "Skip to next hand" (N). In LAN bepaalt de host het tempo: daar alleen de versnelde weergave, geen doorspoelknop.
+func _build_ff_panel() -> void:
+	ff_panel = PanelContainer.new()
+	ff_panel.name = "FoldedPanel"
+	ff_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	ff_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ff_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	ff_panel.position = Vector2(-12, -12)
+	ff_panel.add_theme_stylebox_override("panel", _panel_style(0.7))
+	ff_panel.visible = false
+	safe.add_child(ff_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 5)
+	ff_panel.add_child(v)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	v.add_child(top)
+	top.add_child(_caption(tr("YOU FOLDED")))
+	ff_label = _caption("", UiTheme.GOLD)
+	ff_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ff_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	top.add_child(ff_label)
+	btn_skip = Button.new()
+	btn_skip.text = tr("Skip to next hand")
+	btn_skip.tooltip_text = tr("Play out the rest of this hand at once (N)")
+	btn_skip.focus_mode = Control.FOCUS_NONE
+	btn_skip.custom_minimum_size = Vector2(212, 40)
+	btn_skip.add_theme_font_size_override("font_size", 15)
+	btn_skip.pressed.connect(_on_skip)
+	v.add_child(btn_skip)
+
+func _refresh_ff() -> void:
+	if ff_panel == null:
+		return
+	var mult: float = ctrl.get("ff_mult") if ctrl.get("ff_mult") != null else 1.0
+	ff_panel.visible = _hand_on and _folded and ctrl.human_controlled
+	btn_skip.visible = ctrl.has_method("can_skip") and ctrl.can_skip()
+	if mult >= PacingRef.SKIP_SPEED:
+		ff_label.text = tr("Skipping") + "  ▸▸▸"
+	elif mult > 1.0:
+		ff_label.text = tr("Fast-forward") + "  ▸▸"
+	else:
+		ff_label.text = ""
+
+func _on_skip() -> void:
+	if ctrl.has_method("skip_hand"):
+		ctrl.skip_hand()
+	_refresh_ff()
+
 func _build_end_panel() -> void:
 	end_panel = PanelContainer.new()
 	end_panel.set_anchors_preset(Control.PRESET_CENTER)
@@ -553,23 +639,33 @@ func _build_banner() -> void:
 	sb.set_corner_radius_all(22)
 	banner.add_theme_stylebox_override("panel", sb)
 	root.add_child(banner)
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 12)
+	# twee regels: wie wint (en hoeveel), daaronder de handnaam groot en sierlijk
+	var h := VBoxContainer.new()
+	h.add_theme_constant_override("separation", -4)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	banner.add_child(h)
 	banner_title = UiTheme.heading("", 26, UiTheme.GOLD_BRIGHT, 700)
-	banner_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.add_child(banner_title)
-	banner_sub = UiTheme.label("", 15, UiTheme.CREAM)
-	banner_sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	banner_sub = UiTheme.heading("", 22, UiTheme.CREAM, 600)
+	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.add_child(banner_sub)
+	# zijpot-regel(s) onder de hoofdpot: kleiner en rustiger
+	banner_extra = UiTheme.heading("", 17, Color(UiTheme.CREAM, 0.85), 500)
+	banner_extra.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner_extra.visible = false
+	h.add_child(banner_extra)
 	banner.visible = false
+	banner.add_to_group("plate_avoid")      # naamplaatjes (en hun handnaam) niet onder de uitslag-banner
+	banner.set_meta("plate_margin", 70.0)    # de handnaam onder een plaatje is breder dan het plaatje zelf
 
 const BANNER_Y := 8.0
 
-func show_banner(title: String, sub: String, secs := 3.0) -> void:
+func show_banner(title: String, sub: String, secs := 3.0, extra := "") -> void:
+	banner_extra.text = extra
+	banner_extra.visible = extra != ""
 	banner_title.text = title
-	banner_sub.text = ("·  " + sub) if sub != "" else ""
+	banner_sub.text = sub
 	banner_sub.visible = sub != ""
 	banner.visible = true
 	banner.reset_size()
@@ -590,6 +686,27 @@ func show_banner(title: String, sub: String, secs := 3.0) -> void:
 	if pot_panel != null:
 		_banner_tw.parallel().tween_property(pot_panel, "modulate:a", 1.0, 0.6 / speed)
 	_banner_tw.tween_callback(func(): banner.visible = false)
+
+## De winst-banner blijft staan zolang de pot nog naar de winnaar(s) gaat (WinChips): eerst de uitslag, dan de fiches
+## en de optellende stack, en pas daarna verdwijnt de banner. Zonder dit was hij bij een grote pot (dealer schuift,
+## winnaar harkt) al weg voordat het getal begon op te tellen. Hoogstens 8 s extra.
+func _hold_banner_for_payout(secs: float) -> void:
+	var tw := _banner_tw
+	if tw == null or view == null or view.get("win_chips") == null:
+		return
+	var speed := 1.0 / Settings.anim_factor()
+	var fade_at := (0.45 + secs) / speed - 0.05     # net voor het uitfaden
+	var t0 := Time.get_ticks_msec()
+	while is_inside_tree() and tw == _banner_tw and tw.is_valid():
+		var busy: bool = view.win_chips.busy() and Time.get_ticks_msec() - t0 < int((secs + 8.0) * 1000.0)
+		if busy and tw.get_total_elapsed_time() >= fade_at:
+			tw.pause()
+		elif not tw.is_running():
+			tw.play()
+			return
+		elif not busy and tw.get_total_elapsed_time() >= fade_at:
+			return
+		await get_tree().process_frame
 
 ## Eigen kaarten in de HUD (instelling "Own cards in the HUD", standaard aan).
 func _set_preview(cards: Array) -> void:
@@ -614,7 +731,7 @@ func _set_preview(cards: Array) -> void:
 	create_tween().tween_property(preview, "modulate:a", 1.0, 0.4)
 
 func _update_hint() -> void:
-	if _hole.size() < 2 or _hole[0] < 0:
+	if _folded or _hole.size() < 2 or _hole[0] < 0:
 		hint_label.text = ""
 		draw_label.visible = false
 		return
@@ -642,6 +759,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				menu_requested.emit()
 		KEY_F: if _human_turn and not btn_fold.disabled: _press(btn_fold, _on_fold)
 		KEY_K: if _human_turn and not btn_call.disabled: _press(btn_call, _on_call)
+		KEY_N: if ff_panel.visible and btn_skip.visible: _press(btn_skip, _on_skip)
 		KEY_R: if _human_turn and not btn_raise.disabled: _press(btn_raise, _on_raise)
 		KEY_A: if _human_turn and not btn_allin.disabled: _press(btn_allin, _on_allin)
 		KEY_G, KEY_E: _toggle_emotes()
@@ -685,7 +803,7 @@ func _set_buttons_enabled(on: bool) -> void:
 
 func _update_pot() -> void:
 	pot_label.text = ChipStack.format_amount(ctrl.pot_display_total())
-	stack_label.text = ChipStack.format_amount(ctrl.disp_stack[ctrl.human_seat])
+	stack_label.text = ChipStack.format_amount(_my_stack())
 	var mine: int = ctrl.disp_bet[ctrl.human_seat] if ctrl.human_seat < ctrl.disp_bet.size() else 0
 	my_bet_cap.visible = mine > 0
 	my_bet_label.visible = mine > 0
@@ -697,6 +815,7 @@ func _on_hand_started(hand) -> void:
 	_shown = {}
 	_board = []
 	_hand_on = true
+	_folded = false
 	pre.new_hand()
 	var hs = hand.seats[ctrl.human_seat] if hand != null and hand.seats.size() > ctrl.human_seat else null
 	_me_in = hs != null and hs.in_hand and ctrl.human_controlled
@@ -708,11 +827,28 @@ func _on_hand_started(hand) -> void:
 		c.modulate = Color.WHITE
 	_update_hint()
 	_refresh_pre()
+	_refresh_ff()
 
 ## Testmodus (--hud-demo): preflop vanzelf "Call any", zodat screenshots een hand met eigen kaarten op de flop tonen.
 func _demo_pre() -> void:
-	if Session.hud_demo and _board.is_empty() and _me_in:
+	if Session.hud_demo and Session.turn_time <= 0.0 and _board.is_empty() and _me_in:
 		pre.mode = PreAction.CALL_ANY
+
+const FOLD_DIM := Color(0.42, 0.42, 0.42, 0.55)
+
+## Eigen fold, op welke manier ook (knop, sneltoets, voor-actie of "Time is up"): kaarten duidelijk gedimd, geen
+## handnaam of trekkans meer (ook niet als er daarna nog bordkaarten komen).
+func mark_folded() -> void:
+	_folded = true
+	_me_in = false
+	for c in _preview_cards:
+		c.modulate = FOLD_DIM
+	_update_hint()
+	_refresh_pre()
+	_refresh_ff()
+
+func is_folded() -> bool:
+	return _folded
 
 func _on_action(seat: int, entry: Dictionary) -> void:
 	_update_pot()
@@ -722,9 +858,7 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 			_me_in = false
 			pre.new_hand()
 			if t == "fold":
-				for c in _preview_cards:
-					c.modulate = Color(0.55, 0.55, 0.55, 0.6)
-				draw_label.visible = false
+				mark_folded()
 	elif pre.on_bet_changed(_display_to_call()):
 		pass
 	_refresh_pre()
@@ -753,6 +887,8 @@ func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
 	me_ring.start(seconds)
 	_lg = ctrl.hand.legal_actions(seat)
 	var auto := pre.decide(_lg)
+	if auto.is_empty():
+		auto = PreAction.demo_auto(_lg, _board.size(), Session.hud_demo and Session.turn_time <= 0.0, Session.shot_turn)
 	if not auto.is_empty():
 		# voor-actie: kort tonen, dan de normale actie versturen (lokaal en LAN gelijk)
 		_refresh_pre()
@@ -829,44 +965,41 @@ func _on_allin() -> void:
 
 func _on_hand_finished(result: Dictionary) -> void:
 	# de pot blijft staan tot de volgende hand (wat er gewonnen is), alleen de eigen stack telt bij
-	stack_label.text = ChipStack.format_amount(ctrl.disp_stack[ctrl.human_seat])
+	stack_label.text = ChipStack.format_amount(_my_stack())
 	turn_label.text = ""
 	_hand_on = false
 	_me_in = false
 	_refresh_pre()
-	var payouts: Array = result.get("payouts", [])
-	var winners: Array = []
-	for i in payouts.size():
-		if payouts[i] > 0:
-			winners.append(i)
-	if winners.is_empty():
+	_refresh_ff()
+	var names: Array = []
+	for i in (result.get("payouts", []) as Array).size():
+		names.append(ctrl.seat_name(i))
+	var bn := HudText.win_banner(result, names, ctrl.human_seat, ctrl.big_blind, view.hand_texts if view != null else {})
+	if not bn["show"]:
 		return
-	var showdown: bool = result.get("showdown", false)
-	var texts: Dictionary = view.hand_texts if view != null else {}
-	var hand_name: String = texts.get(winners[0], "")
-	if winners.size() == 1:
-		var w: int = winners[0]
-		var who: String = tr("You win") if w == ctrl.human_seat else tr("%s wins") % ctrl.seat_name(w)
-		var sub := hand_name if showdown and hand_name != "" else (tr("Everyone folded") if not showdown else "")
-		if showdown or w == ctrl.human_seat or payouts[w] >= ctrl.big_blind * 10:
-			show_banner("%s %s" % [who, ChipStack.format_amount(payouts[w])], sub)
-	else:
-		var names: Array = []
-		var amounts: Array = []
-		for w in winners:
-			names.append(tr("you") if w == ctrl.human_seat else ctrl.seat_name(w))
-			amounts.append(ChipStack.format_amount(payouts[w]))
-		var who2: String = ", ".join(names.slice(0, names.size() - 1)) + tr(" and ") + names[names.size() - 1]
-		var same := true
-		for a in amounts:
-			same = same and a == amounts[0]
-		var sub2 := tr("%s get %s each") % [who2, amounts[0]] if same else "%s: %s" % [who2, " / ".join(amounts)]
-		if hand_name != "":
-			sub2 += "  ·  " + hand_name
-		show_banner(tr("Split pot"), sub2[0].to_upper() + sub2.substr(1), 3.6)
+	show_banner(bn["title"], bn["sub"], bn["secs"], bn["extra"])
+	_hold_banner_for_payout(bn["secs"])
 
 func _on_log(text: String) -> void:
 	log_box.append_text(HudText.log_bbcode(text) + "\n")
+	_show_last(text)
+
+## Laatste handeling groot bovenaan het log ("Malik raises to 80"), met een korte opflits als hij verandert.
+const LAST_KINDS := ["fold", "check", "call", "bet", "raise", "allin", "board", "show", "win"]
+func _show_last(text: String) -> void:
+	if last_action == null:
+		return
+	var kind := HudText.classify(text)
+	if kind == "header":
+		last_action.visible = false
+		return
+	if not LAST_KINDS.has(kind):
+		return
+	last_action.text = HudText.log_bbcode(text, kind)
+	last_action.visible = true
+	last_action.modulate = Color(1.6, 1.4, 1.0, 0.0)
+	var tw := last_action.create_tween()
+	tw.tween_property(last_action, "modulate", Color(1, 1, 1, 1), 0.35)
 
 func _on_session_finished(summary: Dictionary) -> void:
 	_set_buttons_enabled(false)
@@ -917,3 +1050,18 @@ func _build_chat() -> void:
 	var col: Control = log_panel.get_parent()
 	col.add_child(chat_input)
 	col.move_child(chat_input, 0)
+
+## Eigen stack zoals hij nu getoond wordt (tijdens de uitbetaling de optellende tussenstand, zie WinChips).
+func _my_stack() -> int:
+	if view != null and view.has_method("shown_stack"):
+		return view.shown_stack(ctrl.human_seat)
+	return ctrl.disp_stack[ctrl.human_seat]
+
+## Korte opbloei van het eigen stack-getal (winst): even groter en lichter goud.
+func _bloom_stack(strength: float) -> void:
+	stack_label.pivot_offset = stack_label.size * 0.5
+	var t := stack_label.create_tween()
+	t.tween_property(stack_label, "scale", Vector2.ONE * (1.0 + 0.16 * minf(strength, 1.7)), 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(stack_label, "modulate", Color(1.25, 1.18, 1.0), 0.14)
+	t.tween_property(stack_label, "scale", Vector2.ONE, 0.5 + 0.3 * strength).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	t.parallel().tween_property(stack_label, "modulate", Color.WHITE, 0.5 + 0.3 * strength)

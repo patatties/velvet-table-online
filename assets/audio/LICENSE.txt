@@ -8,10 +8,15 @@ Opnieuw maken (vanuit mod\):
 
 Bestanden (alle: eigen synthese, valt onder de licentie van dit project):
   chip_click_0..3, chip_stack_0..2, chip_slide, chip_collect   fiches (klei-tikken, vilt)
-  card_deal_0..2, card_flip_0..1, card_slide, shuffle            kaarten
+  card_deal_0..2, card_flip_0..1, card_slide, shuffle_0..2       kaarten
+  card_muck_0..1                                                 kaarten mucken (dichtgeschoven naar de dealer)
+  chip_bet_0..2, chip_call_0..1, chip_push, chips_land_0..2,     inzet, callen, all-in-schuif, fiches die landen
+  chip_pile_0..1                                                 (pot naar winnaar), fiches stapelen
+  turn_cue, time_warn, time_tick                                 jouw beurt, tijd bijna op (zacht), laatste seconden
   knock_0..2                                                     knokkels op de tafelrand (check)
   ui_hover, ui_click, ui_turn, ui_win, allin                     interface en momenten
   amb_sea, amb_wind, lantern                                     omgeving (loops)
+  amb_hull, amb_rigging, amb_lounge                              golven tegen de romp, tuigage, lounge-gemurmel (loops)
   gull_0..2, creak_0..2                                          verre meeuwen, kraken van het jacht
   music_lounge                                                   rustige lounge-loop (FM-piano, bas, brushes)
 

@@ -1,6 +1,11 @@
 extends Node
-## Start de update-controle bij het opstarten, in een achtergrond-thread (blokkeert nooit het spel),
-## logt de status en toont na een geslaagde update een melding met een herstart-knop.
+## Update-controle en -installatie in een achtergrond-thread (blokkeert nooit het spel).
+## Twee manieren om het te gebruiken:
+##  - automatisch bij het starten (start_once): controleren, installeren, melding met herstart-knop;
+##  - handmatig via Instellingen > Updates (scenes/updates_panel.gd): check(), install(), restart().
+## Beide delen dezelfde instantie en dezelfde Updater-functies (check/install).
+
+signal changed
 
 const Updater = preload("res://game/updater.gd")
 const HttpTransport = preload("res://game/http_transport.gd")
@@ -11,23 +16,58 @@ const Session = preload("res://game/session.gd")
 const BuildInfo = preload("res://game/build_info.gd")
 const UiTheme = preload("res://game/ui_theme.gd")
 
-static var _started := false
+enum S { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, DOWNLOADING, INSTALLED, OFFLINE, ERROR, UNSUPPORTED }
 
+static var _started := false
+static var instance: Node = null
+
+var state: int = S.IDLE
+var latest_version := ""        # nieuwste versie (bij AVAILABLE/DOWNLOADING/INSTALLED), anders de huidige
+var code := ""                  # korte sleutel bij OFFLINE/ERROR (zie Updater.check/install)
+var message := ""               # log-tekst (Nederlands, voor het log)
+var progress := 0.0             # 0..1 tijdens DOWNLOADING
+var transport                   # vervangbaar (tests); standaard HttpTransport
+var cfg_override: Dictionary = {}   # tests: vervangt de standaardconfig (api_url, exe_path, ...)
+var persist := true             # tijdstip van de laatste controle in de instellingen opslaan
+
+var _pick: Dictionary = {}
+var _auto := false
+var _exe_path := ""
 var _thread: Thread
-var _transport
+var _op := ""
 var _result: Dictionary = {}
 var _done := false
 
-## Waarom er niet bijgewerkt wordt; "" = wel bijwerken.
+## De gedeelde instantie (wordt aangemaakt als hij er nog niet is).
+static func get_instance(tree: SceneTree) -> Node:
+	if instance == null or not is_instance_valid(instance):
+		var m := new()
+		m.name = "UpdateManager"
+		instance = m
+		tree.root.add_child.call_deferred(m)
+	return instance
+
+## Waarom er niet automatisch bijgewerkt wordt; "" = wel bijwerken.
 static func skip_reason() -> String:
 	if Session.test_mode:
 		return "testmodus"
 	if Session.no_update:
 		return "--no-update"
-	if Settings.defer_updates:
-		return "updates uitgesteld (instelling)"
+	if not Settings.check_on_startup:
+		return "controle bij start uit (instelling)"
 	if OS.has_feature("editor"):
 		return "ontwikkelomgeving (editor)"
+	return ""
+
+## Waarom een handmatige installatie geblokkeerd is: "" = mag, "editor" of "test".
+## Controleren mag altijd. Een test-hook (--update-hook) of een testconfig mag testmodus/--no-update negeren.
+func install_block_reason() -> String:
+	if not cfg_override.is_empty() or Session.update_hook:
+		return ""
+	if OS.has_feature("editor"):
+		return "editor"
+	if Session.test_mode or Session.no_update:
+		return "test"
 	return ""
 
 ## Eenmalig vanuit het hoofdmenu aanroepen.
@@ -36,50 +76,166 @@ static func start_once(tree: SceneTree) -> void:
 		return
 	_started = true
 	if not OS.has_feature("editor"):
-		Updater.cleanup_old(OS.get_executable_path())
+		cleanup_with_retry(tree, OS.get_executable_path())
 	var why := skip_reason()
 	if why != "":
 		GameLog.info("update: overgeslagen (%s)" % why)
 		return
-	var m := new()
-	m.name = "UpdateManager"
-	tree.root.add_child.call_deferred(m)
+	var m := get_instance(tree)
+	m._auto = true
+	m.check.call_deferred()
 
-func _ready() -> void:
-	_transport = HttpTransport.new()
-	var cfg := {
+## Oude exe('s) van een vorige update opruimen: meteen, en lukt dat niet (het vorige proces houdt de .old nog vast,
+## bv. vlak na "Restart now"), dan opnieuw na Updater.CLEANUP_RETRY seconden, tot het gelukt is. Ook in testmodus
+## en met uitgestelde updates. Geeft true als het meteen gelukt is.
+static func cleanup_with_retry(tree: SceneTree, exe_path: String, delays: Array = Updater.CLEANUP_RETRY) -> bool:
+	if Updater.old_files(exe_path).is_empty():
+		return true
+	if Updater.cleanup_old(exe_path):
+		GameLog.info("update: oude exe opgeruimd")
+		return true
+	GameLog.info("update: oude exe nog vergrendeld; straks opnieuw")
+	_retry_cleanup(tree, exe_path, delays, 0)
+	return false
+
+static func _retry_cleanup(tree: SceneTree, exe_path: String, delays: Array, k: int) -> void:
+	if tree == null or k >= delays.size():
+		if k >= delays.size():
+			GameLog.warn("update: oude exe kon niet worden opgeruimd; volgende start opnieuw")
+		return
+	var wait: float = delays[k] - (delays[k - 1] if k > 0 else 0.0)
+	tree.create_timer(maxf(wait, 0.05), true, false, true).timeout.connect(func():
+		if Updater.cleanup_old(exe_path):
+			GameLog.info("update: oude exe opgeruimd (poging %d)" % (k + 2))
+		else:
+			_retry_cleanup(tree, exe_path, delays, k + 1))
+
+func is_busy() -> bool:
+	return state == S.CHECKING or state == S.DOWNLOADING
+
+func _config() -> Dictionary:
+	if not cfg_override.is_empty():
+		return cfg_override
+	return {
 		"api_url": Updater.RELEASES_API,
 		"current_version": BuildInfo.version(),
 		"platform": Updater.platform_key(),
 		"cache_dir": Paths.sub_dir("cache").path_join("update"),
 		"exe_path": OS.get_executable_path(),
+		"check_timeout": 8.0,
 	}
+
+func _set_state(s: int) -> void:
+	state = s
+	changed.emit()
+
+## Controleert of er een nieuwere release is (geen download). Meerdere keren aanroepen terwijl het loopt doet niets.
+func check() -> void:
+	if is_busy():
+		return
+	if transport == null:
+		transport = HttpTransport.new()
+	transport.cancelled = false
+	var cfg := _config()
+	_exe_path = cfg["exe_path"]
+	code = ""
+	message = ""
+	latest_version = ""
+	_pick = {}
+	_op = "check"
+	_done = false
+	_set_state(S.CHECKING)
 	_thread = Thread.new()
 	_thread.start(_work.bind(cfg))
+	set_process(true)
+
+## Downloadt en installeert de gevonden update (alleen na check() met resultaat AVAILABLE; nooit zonder SHA-256-controle).
+func install() -> void:
+	if state != S.AVAILABLE or _pick.is_empty():
+		return
+	if install_block_reason() != "":
+		GameLog.info("update: installeren geblokkeerd (%s)" % install_block_reason())
+		return
+	var cfg := _config()
+	_exe_path = cfg["exe_path"]
+	transport.bytes_done = 0
+	transport.bytes_total = 0
+	progress = 0.0
+	_op = "install"
+	_done = false
+	_set_state(S.DOWNLOADING)
+	_thread = Thread.new()
+	_thread.start(_work.bind(cfg))
+	set_process(true)
 
 func _work(cfg: Dictionary) -> void:
-	var r: Dictionary = Updater.run(_transport, cfg)
-	_result = r
+	if _op == "check":
+		_result = Updater.check(transport, cfg)
+	else:
+		_result = Updater.install(transport, cfg, _pick)
 	_done = true
 
 func _process(_dt: float) -> void:
 	if not _done:
+		if state == S.DOWNLOADING and transport != null:
+			var total: int = transport.bytes_total if transport.bytes_total > 0 else int(_pick.get("size", 0))
+			progress = clampf(float(transport.bytes_done) / float(total), 0.0, 1.0) if total > 0 else 0.0
+			changed.emit()
 		return
 	set_process(false)
 	_thread.wait_to_finish()
+	_done = false
 	for line in _result.get("log", []):
 		GameLog.info("update: %s" % line)
+	code = str(_result.get("code", ""))
+	message = str(_result.get("message", ""))
 	var st: String = _result.get("state", "error")
+	if _op == "check":
+		_finish_check(st)
+	else:
+		_finish_install(st)
+
+func _finish_check(st: String) -> void:
+	var auto := _auto
+	_auto = false      # blijft alleen aan als dit een automatische controle is die daarna installeert
+	if st == "uptodate" or st == "available":
+		Settings.last_update_check = int(Time.get_unix_time_from_system())
+		if persist:
+			Settings.save_settings()
+	latest_version = str(_result.get("version", ""))
+	match st:
+		"uptodate": _set_state(S.UP_TO_DATE)
+		"available":
+			_pick = _result.get("pick", {})
+			_set_state(S.AVAILABLE)
+			if auto and install_block_reason() == "":
+				_auto = true
+				install()
+		"offline": _set_state(S.OFFLINE)
+		"unsupported": _set_state(S.UNSUPPORTED)
+		_:
+			GameLog.warn("update: %s" % message)
+			_set_state(S.ERROR)
+
+func _finish_install(st: String) -> void:
+	var auto := _auto
+	_auto = false
 	if st == "installed":
-		_show_notice(str(_result.get("version", "")))
-	elif st == "error":
-		GameLog.warn("update: %s" % _result.get("message", "onbekende fout"))
+		progress = 1.0
+		_set_state(S.INSTALLED)
+		if auto:
+			_show_notice(latest_version)
+	else:
+		GameLog.warn("update: %s" % message)
+		_set_state(S.ERROR)
 
 func _exit_tree() -> void:
 	if _thread != null and _thread.is_started():
-		if _transport != null:
-			_transport.cancelled = true
+		if transport != null:
+			transport.cancelled = true
 		_thread.wait_to_finish()
+	if instance == self:
+		instance = null
 
 func _show_notice(version: String) -> void:
 	var layer := CanvasLayer.new()
@@ -102,16 +258,22 @@ func _show_notice(version: String) -> void:
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_theme_constant_override("separation", 14)
 	v.add_child(h)
-	var restart := Button.new()
-	restart.text = tr("Restart now")
-	restart.pressed.connect(_restart)
-	h.add_child(restart)
+	var restart_btn := Button.new()
+	restart_btn.text = tr("Restart now")
+	restart_btn.pressed.connect(restart)
+	h.add_child(restart_btn)
 	var later := Button.new()
 	later.text = tr("Later")
 	later.pressed.connect(func(): layer.queue_free())
 	h.add_child(later)
 
-func _restart() -> void:
+## Herstart het spel zodat de nieuwe versie draait. Gebruikt het exe-pad van vlak voor de installatie
+## (de draaiende exe is daarna hernoemd naar .old). In de test-hook wordt alleen afgesloten.
+func restart() -> void:
+	if Session.update_hook:
+		GameLog.info("update: herstart overgeslagen (test-hook)")
+		get_tree().quit()
+		return
 	GameLog.info("update: herstarten na update")
-	OS.create_process(OS.get_executable_path(), OS.get_cmdline_args())
+	OS.create_process(_exe_path if _exe_path != "" else OS.get_executable_path(), OS.get_cmdline_args())
 	get_tree().quit()

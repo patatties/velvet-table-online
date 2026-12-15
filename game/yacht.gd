@@ -386,18 +386,23 @@ func _build_table_light() -> void:
 	seat_light.name = "ActiveSeatLight"
 	seat_light.light_color = Color(1.0, 0.93, 0.84)
 	seat_light.light_energy = 0.0
-	seat_light.light_specular = 0.35
-	seat_light.spot_range = 2.6
-	seat_light.spot_angle = 24.0
-	seat_light.spot_angle_attenuation = 1.4
+	seat_light.light_specular = 0.25
+	seat_light.spot_range = 3.0
+	seat_light.spot_angle = 21.0
+	seat_light.spot_angle_attenuation = 1.8   # zachte rand: een lichtpoel, geen harde cirkel
 	seat_light.shadow_enabled = false
 	seat_light.light_volumetric_fog_energy = 0.0
 	seat_light.visible = false
 	ship.add_child(seat_light)
 
-## Zet een subtiele spot/rim op de speler die aan de beurt is (stoelwortel uit table_view), of null = uit.
-## Het licht komt van schuin achter en boven het hoofd: een randje licht op haar en schouders, en een zachte
-## poel op zijn plek aan de tafel. Faden gebeurt in _process.
+## Zet een spot op de speler die aan de beurt is (stoelwortel uit table_view), of null = uit. Subtiel maar duidelijk:
+## het licht komt van schuin boven de tafel (zoals de hanglamp) op gezicht, schouders en handen, met een zachte
+## poel op zijn plek aan de tafel. Een licht van achteren (rim) viel weg voor de camera; deze valt op de kant die je
+## ziet. Overdag iets sterker dan bij schemer (de zon overstraalt hem anders). Faden gebeurt in _process.
+const SEAT_LIGHT_DAY := 3.4
+const SEAT_LIGHT_DUSK := 2.4
+var _seat_energy := SEAT_LIGHT_DAY
+
 func set_active_seat(seat_root: Node3D) -> void:
 	_seat_target = seat_root if is_instance_valid(seat_root) else null
 	if _seat_target != null:
@@ -407,9 +412,9 @@ func _place_seat_light() -> void:
 	var p := ship.to_local(_seat_target.global_position)
 	var out := Vector3(p.x, 0.0, p.z)
 	out = out.normalized() if out.length() > 0.01 else Vector3(0, 0, 1)
-	var head := Vector3(p.x, 1.2, p.z) - out * 0.12
-	var from := head + out * 0.75 + Vector3(0, 1.05, 0)
-	seat_light.transform = Transform3D(Basis.looking_at(head - from + Vector3(0, -0.15, 0) - out * 0.1, Vector3.UP), from)
+	var chest := Vector3(p.x, 1.0, p.z) - out * 0.12          # borst/schouders van het personage
+	var from := chest - out * 0.95 + Vector3(0, 1.15, 0)       # boven de tafelrand, richting het midden
+	seat_light.transform = Transform3D(Basis.looking_at(chest - from, Vector3.UP), from)
 
 func _update_seat_light(delta: float) -> void:
 	if seat_light == null:
@@ -419,7 +424,7 @@ func _update_seat_light(delta: float) -> void:
 	if want > 0.0 and _seat_k < 1.0:
 		_place_seat_light()
 	seat_light.visible = _seat_k > 0.001
-	seat_light.light_energy = 2.2 * smoothstep(0.0, 1.0, _seat_k)
+	seat_light.light_energy = _seat_energy * smoothstep(0.0, 1.0, _seat_k)
 
 # ------------------------------------------------------------------ tijd en schommelen
 
@@ -469,6 +474,7 @@ func apply_tod(t: float) -> void:
 	_set_lanterns(lan)
 	# de tafellamp brandt altijd, maar telt pas echt als het buiten donkerder wordt
 	table_spot.light_energy = lerpf(3.2, 5.0, dusk)
+	_seat_energy = lerpf(SEAT_LIGHT_DAY, SEAT_LIGHT_DUSK, dusk)
 	lamp_glow.emission_energy_multiplier = lerpf(1.6, 3.5, dusk)
 	table_fill.light_energy = lerpf(0.45, 0.6, dusk)
 
