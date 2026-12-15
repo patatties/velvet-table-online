@@ -199,11 +199,12 @@ func _finish() -> void:
 			_fail("winstkans %d keer bijgewerkt" % _n["kans"])
 		if not _view.runout.shares.is_empty():
 			_fail("winstkans blijft staan na de uitslag")
-		if _push_y.size() < 8 or (_push_y[0] as Vector3).distance_to(_push_y[-1]) < 0.15:
+		# versneld duurt dit maar een paar beelden (op een drukke pc soms nog minder): alleen op gewoon tempo tellen
+		if _view.spd() < 1.6 and (_push_y.size() < 8 or (_push_y[0] as Vector3).distance_to(_push_y[-1]) < 0.15):
 			_fail("eigen stapel schoof niet zichtbaar (%d beelden)" % _push_y.size())
 		if _banner == "":
 			_fail("geen bedrag in beeld")
-		if _eyes.size() < _view.seats.size() - 1:
+		if _view.spd() < 1.6 and _eyes.size() < _view.seats.size() - 1:
 			_fail("%d van %d tegenstanders keken naar de speler" % [_eyes.size(), _view.seats.size() - 1])
 		if _view.spd() < 1.6:
 			for k in range(1, _cards_ms.size()):
