@@ -17,6 +17,7 @@ const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
 const Winnings = preload("res://core/winnings.gd")
+const BigMoment = preload("res://core/big_moment.gd")
 
 
 signal hand_started(hand)
@@ -48,9 +49,11 @@ var big_blind := 10
 var tempo: int = Pacing.Speed.NORMAL   # "Game speed" (Settings.tempo_index): denktijd van bots en pauzes
 ## Wacht na elke handeling en bordkaart tot stem en gebaar (grotendeels) klaar zijn (presentation_busy), zodat
 ## niets door elkaar loopt. Uit bij autoplay/--fast/tests: dan de oude vaste, korte pauzes.
+const REWARD_CAP := 24.0           # vangnet: nooit langer wachten op het moment na een grote pot
 var wait_for_presentation := false
 var dealer_busy := Callable()          # () -> bool: de dealer moet nog bordkaarten of een melding uitspreken
 var presentation_busy := Callable()     # () -> bool, zie TableView.presentation_busy
+var reward_busy := Callable()      # het moment na een grote pot of uitschakeling loopt nog (RewardMoment)
 var payout_busy := Callable()            # () -> bool: gaat de pot nog naar de winnaar(s) (WinChips.busy)
 var log_tempo := false                  # testmodus: per handeling de tijd sinds de vorige in het log ("TEMPO")
 var _last_act_ms := 0
@@ -399,6 +402,8 @@ func _finish_hand() -> void:
 			log_line.emit(LogText.wins(seat_name(i), i == human_seat, won[i], how))
 		if refunds[i] > 0:
 			log_line.emit(LogText.returned(seat_name(i), i == human_seat, refunds[i]))
+	for i in BigMoment.busts(res, table.seats):
+		log_line.emit(LogText.out(seat_name(i), i == human_seat and human_controlled))
 	if table.total_chips() != expected_total:
 		chip_violations += 1
 		GameLog.error("fiches kloppen niet: %d, verwacht %d" % [table.total_chips(), expected_total])
@@ -416,6 +421,11 @@ func _finish_hand() -> void:
 	await _delay(hand_pause)
 	# de pot gaat nog naar de winnaar(s) (TableView.presentation_busy): de volgende hand wacht daarop, met een bovengrens
 	await _settle(0.0, 3.0)
+	# grote pot of uitschakeling: de volgende hand begint pas als het moment voorbij is en de banner weg is
+	var t_rw := 0.0
+	while wait_for_presentation and reward_busy.is_valid() and reward_busy.call() and t_rw < REWARD_CAP:
+		await get_tree().process_frame
+		t_rw += get_process_delta_time()
 	while hold:
 		await get_tree().process_frame
 

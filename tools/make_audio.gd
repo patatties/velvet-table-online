@@ -62,6 +62,9 @@ func _initialize() -> void:
 	for v in 3:
 		_out("creak_%d" % v, func(): return [_creak(800 + v)])
 	_out("lantern", func(): return [_lantern(900)])
+	_out("tension_drone", func(): return _tension_drone(1400))
+	_out("tension_heart", func(): return [_tension_heart(1410)])
+	_out("win_glow", func(): return _win_glow(1420))
 	_out("music_lounge", func(): return _music(1000))
 	print("klaar in %.1fs" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	quit()
@@ -74,6 +77,59 @@ func _out(name: String, fn: Callable) -> void:
 	var decim := 2 if name.begins_with("amb_") or name == "lantern" else 1
 	var err := Synth.write_wav(ProjectSettings.globalize_path(OUT + name + ".wav"), chans, decim)
 	print("%-16s %5.2fs %s %dms err=%d" % [name, chans[0].size() / float(SR), "stereo" if chans.size() == 2 else "mono", Time.get_ticks_msec() - t, err])
+
+# ------------------------------------------------------------------ spanning (game/tension.gd)
+
+## Lage toon onder een spannende hand: een open kwint (A en E) met trage zweving en wat donkere lucht. Lus van 12 s:
+## alle frequenties passen een heel aantal keer in de lus, dus hij sluit zonder tik.
+func _tension_drone(seed_v: int) -> Array:
+	var n := 12 * SR
+	var out: Array = []
+	for ch in 2:
+		var b := Synth.buf(12.0)
+		var parts := [[55.0, 0.5], [55.25 + ch * 0.08333333, 0.4], [82.5, 0.26], [82.66666667, 0.2], [110.0, 0.16], [164.91666667, 0.06], [220.08333333, 0.03]]
+		for p in parts:
+			var f: float = round(float(p[0]) * 12.0) / 12.0
+			for i in n:
+				b[i] += float(p[1]) * sin(TAU * f * i / SR + ch * 0.7) * (0.8 + 0.2 * sin(TAU * i / n + f))
+		var s := Synth.new(seed_v + ch)
+		var air := Synth.make_loop(Synth.filt(s.brown(13 * SR), "lp", 240.0), 1.0)
+		Synth.normalize(air, -20.0)
+		Synth.mix_into(b, air, 0)
+		out.append(Synth.normalize(b, -9.0))
+	return out
+
+## Rustige hartslag (58 per minuut), twee doffe slagen per keer. Op kleine luidsprekers hoorbaar door wat boventoon.
+func _tension_heart(seed_v: int) -> PackedFloat32Array:
+	var beat := 60.0 / 58.0
+	var b := Synth.buf(beat * 8.0)
+	var s := Synth.new(seed_v)
+	for k in 8:
+		for hit in [[0.04, 1.0, 58.0], [0.33, 0.62, 70.0]]:
+			var at := int((k * beat + float(hit[0])) * SR)
+			var amp: float = float(hit[1]) * s.rng.randf_range(0.92, 1.06)
+			for i in int(0.26 * SR):
+				if at + i >= b.size():
+					break
+				var t := float(i) / SR
+				var env := (1.0 - exp(-t / 0.006)) * exp(-t / 0.055)
+				var f: float = float(hit[2]) * (1.0 + 0.5 * exp(-t / 0.02))
+				b[at + i] += amp * env * (sin(TAU * f * t) + 0.32 * sin(TAU * f * 2.02 * t) + 0.12 * sin(TAU * f * 3.1 * t))
+	return Synth.normalize(b, -8.0)
+
+## De ontlading bij een grote winst: een zacht, warm akkoord dat opkomt en lang uitsterft (A-groot met none).
+func _win_glow(_seed_v: int) -> Array:
+	var out: Array = []
+	for ch in 2:
+		var b := Synth.buf(4.2)
+		for p in [[110.0, 0.5], [164.81, 0.34], [220.0, 0.3], [277.18, 0.24], [329.63, 0.18], [493.88, 0.1]]:
+			for k in 2:
+				var f: float = float(p[0]) * (1.0 + (k * 2 - 1) * (0.0012 + ch * 0.0004))
+				for i in b.size():
+					var t := float(i) / SR
+					b[i] += float(p[1]) * 0.5 * sin(TAU * f * t + ch) * (1.0 - exp(-t / 0.22)) * exp(-t / 1.15)
+		out.append(Synth.normalize(Synth.fade(b, 0.01, 0.6), -9.0))
+	return out
 
 # ------------------------------------------------------------------ fiches
 

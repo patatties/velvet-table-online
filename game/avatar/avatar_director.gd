@@ -460,7 +460,7 @@ func on_hand_finished(result: Dictionary) -> void:
 			if _bot(i):
 				a.set_temp_mood(Social.CONFIDENT, 8.0)
 			# de pot harken: TableView start dat zelf als de fiches voor de winnaar liggen (zie wants_rake)
-		elif showdown and not _folded[i] and _bot(i) and _invested[i] > 0:
+		elif showdown and not _folded[i] and _bot(i) and _invested[i] > 0 and not view.reward.owns(i):
 			a.set_temp_mood(Social.DISAPPOINTED if rng.randf() < 0.7 else Social.IRRITATED, 7.0)
 			if gestures_on() and _visible(i) and rng.randf() < 0.65:
 				var who = a
@@ -470,7 +470,7 @@ func on_hand_finished(result: Dictionary) -> void:
 		if a.has_method("set_calm"):
 			a.set_calm(0.0, 0.0)
 	# een grote pot: iemand applaudisseert of knikt
-	if payouts[best] >= big * 15 and gestures_on():
+	if payouts[best] >= big * 15 and gestures_on() and not view.reward.was_moment:
 		var cands: Array = []
 		for i in view.seats.size():
 			if i != best and _bot(i) and _visible(i) and actor(i) != null:

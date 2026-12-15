@@ -14,6 +14,7 @@ const OWN_CHIPS := [0.5, 1.3]
 const OWN_LOSER := [2.3, 3.1]
 const BOT_CHIPS := [0.1, 0.4]
 const BOT_LOSER := [1.5, 2.0]
+const QUICK := 1.7               # na een eigen fold: een enkel kort shot
 const LEAVE := 3.2             # iemand staat op en verlaat de tafel
 const RETURN := 0.9            # camera terug
 
@@ -42,6 +43,15 @@ static func read(result: Dictionary, invested: Array, stacks: Array, big_blind: 
 			most = weight
 			out["loser"] = i
 	return out
+
+## Stoelen die met deze uitslag hun laatste fiches kwijt zijn. `seats`: Seat's met total en stack.
+static func busts(result: Dictionary, seats: Array) -> Array:
+	var put: Array = []
+	var stacks: Array = []
+	for s in seats:
+		put.append(s.total)
+		stacks.append(s.stack)
+	return read(result, put, stacks, 1)["busts"]
 
 static func is_moment(m: Dictionary) -> bool:
 	return m["big"] or not m["busts"].is_empty()

@@ -15,6 +15,7 @@ const Settings = preload("settings.gd")
 const Session = preload("session.gd")
 const Mats = preload("materials.gd")
 const HudText = preload("hud_text.gd")
+const SessionStats = preload("session_stats.gd")
 const Winnings = preload("res://core/winnings.gd")
 const HandHint = preload("hand_hint.gd")
 const PreAction = preload("pre_action.gd")
@@ -68,6 +69,9 @@ var me_ring: Control
 var hint_label: Label
 var draw_label: Label
 var end_panel: PanelContainer
+var end_info: Label
+var end_again: Button
+var stats := SessionStats.new()
 var end_label: Label
 var emote_panel: PanelContainer
 var banner: PanelContainer
@@ -598,7 +602,12 @@ func _build_end_panel() -> void:
 	end_label = UiTheme.heading("", 34, UiTheme.GOLD)
 	end_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(end_label)
+	end_info = UiTheme.label("", 19)
+	end_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	end_info.visible = false
+	v.add_child(end_info)
 	var b1 := Button.new()
+	end_again = b1
 	b1.text = tr("New Session")
 	b1.visible = ctrl.get("is_network") != true      # netwerk: alleen de host start een nieuwe tafel
 	b1.pressed.connect(func(): restart_requested.emit())
@@ -811,6 +820,17 @@ func show_banner(title: String, sub: String, secs := 3.0, extra := "") -> void:
 		_banner_tw.parallel().tween_property(pot_panel, "modulate:a", 1.0, 0.6 / speed)
 	_banner_tw.tween_callback(func(): banner.visible = false)
 
+## Nieuwe hand: een banner die nog staat gaat vlot weg (geen tekst van de vorige hand over de nieuwe kaarten).
+func fade_banner() -> void:
+	if not banner.visible:
+		return
+	if _banner_tw != null:
+		_banner_tw.kill()
+	_banner_tw = create_tween()
+	_banner_tw.tween_property(banner, "modulate:a", 0.0, 0.25)
+	_banner_tw.parallel().tween_property(pot_panel, "modulate:a", 1.0, 0.25)
+	_banner_tw.tween_callback(func(): banner.visible = false)
+
 ## De winst-banner blijft staan zolang de pot nog naar de winnaar(s) gaat (WinChips): eerst de uitslag, dan de fiches
 ## en de optellende stack, en pas daarna verdwijnt de banner. Zonder dit was hij bij een grote pot (dealer schuift,
 ## winnaar harkt) al weg voordat het getal begon op te tellen. Hoogstens 8 s extra.
@@ -822,7 +842,7 @@ func _hold_banner_for_payout(secs: float) -> void:
 	var fade_at := (0.45 + secs) / speed - 0.05     # net voor het uitfaden
 	var t0 := Time.get_ticks_msec()
 	while is_inside_tree() and tw == _banner_tw and tw.is_valid():
-		var busy: bool = view.win_chips.busy() and Time.get_ticks_msec() - t0 < int((secs + 8.0) * 1000.0)
+		var busy: bool = view.reward.holds_banner() or (view.win_chips.busy() and Time.get_ticks_msec() - t0 < int((secs + 8.0) * 1000.0))
 		if busy and tw.get_total_elapsed_time() >= fade_at:
 			tw.pause()
 		elif not tw.is_running():
@@ -985,6 +1005,7 @@ func _on_hand_started(hand) -> void:
 	_own_shown = false
 	preview.visible = false
 	_hand_on = true
+	fade_banner()
 	_folded = false
 	pre.new_hand()
 	var hs = hand.seats[ctrl.human_seat] if hand != null and hand.seats.size() > ctrl.human_seat else null
@@ -1157,6 +1178,8 @@ func _on_allin() -> void:
 	ctrl.submit_human({"action": "allin"})
 
 func _on_hand_finished(result: Dictionary) -> void:
+	if ctrl.human_controlled:
+		stats.add(result, ctrl.human_seat)
 	# de pot blijft staan tot de volgende hand (wat er gewonnen is), alleen de eigen stack telt bij
 	stack_label.text = ChipStack.format_amount(_my_stack())
 	turn_cap.clear()
@@ -1197,7 +1220,7 @@ func _add_log(text: String) -> void:
 	_show_last(text)
 
 ## Laatste handeling groot bovenaan het log ("Malik raises to 80"), met een korte opflits als hij verandert.
-const LAST_KINDS := ["fold", "check", "call", "bet", "raise", "allin", "board", "show", "win"]
+const LAST_KINDS := ["fold", "check", "call", "bet", "raise", "allin", "board", "show", "win", "out"]
 func _show_last(text: String) -> void:
 	if last_action == null:
 		return
@@ -1225,6 +1248,10 @@ func _on_session_finished(summary: Dictionary) -> void:
 		"uitgeschakeld": end_label.text = tr("You have been eliminated")
 		"gesloten": end_label.text = summary.get("message", tr("The table has stopped."))
 		_: end_label.text = tr("Session over")
+	end_info.visible = summary.get("reason", "") != "gesloten"
+	end_info.text = stats.lines(summary)
+	if summary.get("reason", "") in ["winnaar", "uitgeschakeld"]:
+		end_again.text = tr("Play Again")
 	end_panel.visible = true
 
 # ------------------------------------------------------------------ filmische shots
@@ -1245,8 +1272,14 @@ func set_cinematic(on: bool) -> void:
 		_skip_hint.add_theme_constant_override("shadow_offset_y", 1)
 		add_child(_skip_hint)
 		_skip_hint.visible = false
-	root.visible = not on
+	# bij een grote pot blijven de uitslag en je oplopende stack in beeld
+	root.visible = not on or (view != null and view.reward != null and view.reward.running)
 	_skip_hint.visible = on
+	# staat de HUD er nog (grote pot), dan rechtsonder in plaats van over je eigen kaarten
+	var corner: bool = on and root.visible
+	_skip_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT if corner else Control.PRESET_CENTER_BOTTOM)
+	_skip_hint.grow_horizontal = Control.GROW_DIRECTION_BEGIN if corner else Control.GROW_DIRECTION_BOTH
+	_skip_hint.position += Vector2(-24 if corner else 0, -22)
 
 # ------------------------------------------------------------------ chat (alleen netwerk)
 

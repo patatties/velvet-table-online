@@ -9,6 +9,7 @@ const Graphics = preload("graphics.gd")
 const GameLog = preload("game_log.gd")
 
 signal state_changed(active: bool)
+signal skipped                      # de speler klikte het shot weg
 
 const COOLDOWN_MS := 4500
 
@@ -167,6 +168,7 @@ func next_player(seat: int) -> void:
 
 func skip() -> void:
 	abort(true)
+	skipped.emit()
 
 func _return_to_base(secs: float) -> void:
 	returning = true

@@ -14,6 +14,7 @@ const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
 const Winnings = preload("res://core/winnings.gd")
+const BigMoment = preload("res://core/big_moment.gd")
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)
@@ -398,6 +399,8 @@ func _on_result(msg: Dictionary) -> void:
 			log_line.emit(LogText.wins(seat_name(i), i == human_seat, won[i], desc_r[i] if msg["showdown"] else ""))
 		if refunds[i] > 0:
 			log_line.emit(LogText.returned(seat_name(i), i == human_seat, refunds[i]))
+	for i in BigMoment.busts(res, table.seats):
+		log_line.emit(LogText.out(seat_name(i), i == human_seat and human_controlled))
 	# na een eigen fold is de uitbetaling (TableView/WinChips, net gestart) ook versneld; daarna weer het gewone tempo
 	_set_ff(1.0)
 	GameLog.info("nethand %d klaar: stacks=%s afwijkingen=%d" % [hands_played, str(msg["stacks"]), table.desyncs])

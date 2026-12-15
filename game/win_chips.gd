@@ -292,7 +292,9 @@ func _pump(i: int, gen: int) -> void:
 		_bloom(i, 0.3 if quiet else (0.55 if not big else 0.9))
 		st["busy"] = false
 		_pump(i, gen), CONNECT_ONE_SHOT)
-	var dur := stack.grow_to(to, sources, {"spread": 1.45 if big else 1.0})
+	# een echt grote winst (RewardMoment) groeit langer door: fiche na fiche
+	var more: float = 0.9 * float(view.reward.plan.get("size", 0.0)) if big and view.get("reward") != null and view.reward.running else 0.0
+	var dur := stack.grow_to(to, sources, {"spread": 1.45 + more if big else 1.0})
 	# het getal telt mee terwijl de fiches landen (iets voor het nawiebelen klaar): op het naamplaatje via
 	# NamePlates.count_stack (zelfde teller als elders), de eigen stack in de HUD via het signaal stack_counted
 	var count_t := maxf(0.2, dur - ChipStack.WOBBLE * 0.7)

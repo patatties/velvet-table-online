@@ -276,7 +276,7 @@ func _process(delta: float) -> void:
 	var vp_size: Vector2 = cam.get_viewport().get_visible_rect().size
 	var cine: bool = view.cinema != null and view.cinema.active
 	# in het win-shot blijft het plaatje van de winnaar staan: je ziet zijn stack oplopen ("wins X") terwijl de fiches landen
-	var cine_seat: int = view.cinema.shot_seat if (cine and view.cinema._kind == "win") else -1
+	var cine_seat: int = view.cinema.shot_seat if (cine and view.cinema._kind in ["win", "reward"]) else -1
 	var vis: Array = []
 	for i in plates.size():
 		var p: Dictionary = plates[i]
@@ -401,6 +401,7 @@ func _process(delta: float) -> void:
 		var pd: Dictionary = v[3]
 		if not hd.visible:
 			pd.erase("sm")
+			pd.erase("xf")      # verborgen midden in een sprong: straks gewoon opnieuw beginnen
 			continue
 		pd["tgt"] = hd.position      # de plek die avoid() koos: overlapt nooit met de doelplek van een ander
 		_smooth_plate(hd, pd, delta)

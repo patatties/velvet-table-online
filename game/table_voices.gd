@@ -354,6 +354,10 @@ func _on_hand_finished(result: Dictionary) -> void:
 	_dealer_winner(result)
 	if not enabled() or not chatter():
 		return
+	if view.get("reward") != null:
+		view.reward.prepare(result)
+		if view.reward.was_moment:
+			return      # wie wat zegt na een grote pot: RewardMoment
 	var payouts: Array = Winnings.won(result)
 	var showdown: bool = result.get("showdown", false)
 	var winners: Array = []
