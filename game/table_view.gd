@@ -553,6 +553,7 @@ func _build_seats() -> void:
 		d["action"] = ""
 		d["folded"] = false
 		seats.append(d)
+	_spread_bet_spots()
 	# dealer button
 	dealer_button = Node3D.new()
 	var puck := MeshInstance3D.new()
@@ -579,6 +580,18 @@ func _build_seats() -> void:
 	dealer.setup(self, dplace[0], dplace[1], _seat_models())
 	_place_side_tables()
 	_build_guests()
+
+## In de smalle bocht ligt de inzet van de een bijna tegen de stapel van de buur: daar schuift de inzetplek er vandaan,
+## zodat de hand bij het inzetten niet door andermans fiches gaat.
+const BET_CLEAR := 0.27
+func _spread_bet_spots() -> void:
+	for d in seats:
+		for o in seats:
+			var away: Vector3 = d["bet_pos"] - o["stack_pos"]
+			away.y = 0.0
+			if o != d and away.length() < BET_CLEAR and away.length() > 0.01:
+				d["bet_pos"] += away.normalized() * (BET_CLEAR - away.length())
+		d["bet"].position = d["bet_pos"]
 
 ## Bijzettafeltjes (yacht_dressing.add_seat_side, rechts van elke stoel) tussen de stoelen en iets naar achteren, zodat
 ## ze ook bij dicht op elkaar zittende spelers niet tegen de buurstoel staan. Het tafeltje van de speler naast de
@@ -981,6 +994,8 @@ func _refresh_seat(i: int) -> void:
 	# tijdens de uitbetaling (WinChips) groeit de stack zelf en telt het getal op: dan de tussenstand tonen
 	if not d.get("stack_lock", false):
 		d["stack"].set_amount(stack)
+		if director != null:
+			director.update_stack(i)
 	var shown: int = d.get("plate_stack", stack)
 	var out_of_game: bool = stack == 0 and d["cards"].is_empty()
 	var state := "normal"
@@ -1149,6 +1164,8 @@ func _knock(seat: int) -> void:
 func _on_action(seat: int, entry: Dictionary) -> void:
 	_clock_token += 1
 	var d: Dictionary = seats[seat]
+	if is_instance_valid(d["actor"]) and d["actor"].has_method("finish_events"):
+		d["actor"].finish_events()      # een vorig gebaar eerst afmaken, voor de fiches van deze actie klaarstaan
 	# actielabel bij de speler: "Call 20", "Raise to 80", "Fold" ... (blijft staan tot de inzetten naar de pot gaan)
 	d["action"] = LogText.label(entry["t"], int(entry.get("amount", 0)), int(entry.get("to", 0)))
 	d["act_kind"] = entry["t"]
@@ -1194,12 +1211,16 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 				d["wait"]["stack"] = 0        # van de stapel, in de hand
 				_refresh_seat(seat)
 			if gesture and is_instance_valid(d["actor"]) and d["actor"].has_method("grip_point"):
-				# de fiches zitten in de hand (of worden met twee handen geschoven) tot het gebaar ze loslaat
+				# de fiches zitten in de hand (of worden met twee handen geschoven) tot het gebaar ze loslaat; het bedrag
+				# verschijnt pas als ze op het vilt liggen
+				d["bet"].mute_label()
 				_hold(seat, d["bet"], "RL" if entry["t"] == "allin" else "R", "chips_release", func():
 					var t3 := _tween()
 					t3.tween_property(d["bet"], "position", d["bet_pos"], 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 					t3.tween_callback(func():
 						Audio.event_at(ship, d["bet_pos"], bet_ev)
+						if d.get("bet_want", 0) == bet:
+							d["bet"].set_amount(bet)
 						_act_seen(seat, wid, true)))
 				return
 			var t2 := _tween()
@@ -1446,7 +1467,7 @@ func _on_turn_started(seat: int, is_human: bool, secs: float) -> void:
 		var d: Dictionary = seats[seat]
 		if not is_human and is_bot_seat(seat) and director.gestures_on() and d["avatar"].visible and randf() < 0.3:
 			get_tree().create_timer(0.2 / maxf(spd(), 0.1)).timeout.connect(func():
-				if _turn_seat == seat and is_instance_valid(d["actor"]):
+				if _turn_seat == seat and is_instance_valid(d["actor"]) and not d["actor"].hands_busy():
 					d["actor"].gesture_fiddle(d["root"].to_local(ship.to_global(d["stack_pos"]))))
 
 ## Stack zoals hij nu getoond wordt: tijdens de uitbetaling de optellende tussenstand, anders de echte stack.

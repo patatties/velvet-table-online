@@ -189,6 +189,8 @@ func on_hand_started(hand) -> void:
 		if a != null and "stack_local" in a:
 			# de eigen fiches: daar leggen de handen zich niet op (rusthouding schuift opzij)
 			a.stack_local = _local(i, view.ship.to_global(view.seats[i]["stack_pos"]))
+			_col_amt.erase(i)
+			update_stack(i)
 		if a == null or not _bot(i):
 			continue
 		var st: int = hand.seats[i].stack + hand.seats[i].bet
@@ -199,11 +201,48 @@ func on_hand_started(hand) -> void:
 			var seat_i := i
 			var delay := 1.4 + rng.randf() * 2.8
 			view.get_tree().create_timer(delay / maxf(view.spd(), 0.1)).timeout.connect(func():
-				var ac = actor(seat_i)
-				if ac != null and not view.seats[seat_i]["folded"] and view.seats[seat_i]["cards"].size() > 0 \
-						and view.ctrl.hand != null:
-					idle.cancel(seat_i, _t)
-					ac.gesture_peek(_local(seat_i, _own_cards_point(seat_i))))
+				_peek(seat_i, hand))
+
+## Eigen kaarten bekijken. Is iemand net zijn blind of inzet aan het neerleggen, dan daarna (een afgebroken inzet liet
+## de fiches aan de hand hangen); duurt dat te lang of is het een andere hand geworden, dan niet.
+func _peek(i: int, hand, tries := 12) -> void:
+	var a = actor(i)
+	if a == null or tries <= 0 or view.ctrl.hand != hand or view.seats[i]["folded"] or view.seats[i]["cards"].is_empty():
+		return
+	if a.has_method("hands_busy") and a.hands_busy():
+		view.get_tree().create_timer(0.25 / maxf(view.spd(), 0.1)).timeout.connect(func(): _peek(i, hand, tries - 1))
+		return
+	idle.cancel(i, _t)
+	a.gesture_peek(_local(i, _own_cards_point(i)))
+
+## De stapel van stoel i is veranderd: geef iedereen die er met de handen bij kan de kolommen door (zijn eigen fiches en
+## die van zijn buren), zodat rustende handen ernaast liggen (HandGuard.aside).
+func update_stack(i: int) -> void:
+	var amt: int = view.seats[i]["stack"].amount if is_instance_valid(view.seats[i]["stack"]) else 0
+	if _col_amt.get(i, -1) == amt:
+		return
+	_col_amt[i] = amt
+	for k in view.seats.size():
+		var a = actor(k)
+		if a == null or not "stack_cols" in a:
+			continue
+		var inv: Transform3D = view.seats[k]["root"].global_transform.affine_inverse()
+		if k != i and (inv * view.ship.to_global(view.seats[i]["stack_pos"])).length() > 0.85:
+			continue
+		var out: Array = []
+		for n in view.seats.size():
+			var st = view.seats[n]["stack"]
+			if not is_instance_valid(st):
+				continue
+			var xf: Transform3D = inv * st.global_transform
+			if n != k and Vector2(xf.origin.x, xf.origin.z).length() > 0.85:
+				continue
+			for c in st.columns():
+				var p: Vector3 = xf * Vector3(c[0], c[2], c[1])
+				out.append([p.x, p.z, p.y])
+		a.stack_cols = out
+
+var _col_amt := {}             # stoel -> stapel waarvoor de kolommen zijn doorgegeven
 
 func _local(i: int, world_pos: Vector3) -> Vector3:
 	return view.seats[i]["root"].to_local(world_pos)
@@ -454,6 +493,7 @@ func on_emote(seat: int, e: int) -> void:
 		a.play_emote(e)
 		glance_all(_seat_head(seat), 1.6, 0.6, seat)
 
-## Harkt de winnaar de pot zelf binnen (met beide handen), in plaats van dat de fiches naar de stapel vliegen?
+## Harkt de winnaar de pot zelf binnen (met beide handen), in plaats van dat de fiches naar de stapel vliegen? Ook een
+## kleine pot: het reiken begint al tijdens het schuiven, dus het kost geen tijd.
 func wants_rake(i: int, amount: int) -> bool:
-	return actor(i) != null and gestures_on() and _visible(i) and amount >= view.ctrl.big_blind * 4
+	return actor(i) != null and gestures_on() and _visible(i) and amount > 0
