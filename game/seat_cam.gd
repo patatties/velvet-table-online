@@ -1,0 +1,57 @@
+extends RefCounted
+## Rustig basisbeeld van de stoelcamera: waar de tegenstanders zitten en hoe ver en breed de camera staat, zodat bij 2 t/m
+## 6 spelers iedereen met zijn gezicht in hetzelfde stilstaande beeld past (16:9 en ultrawide). Puur rekenwerk.
+
+enum { CALM, FOLLOW, OFF }       # Settings.turn_camera
+
+## Afstand (m, langs de stoelboog) tussen de tegenstanders onderling en met de dealer. Ze zitten als groep tegenover de
+## speler in plaats van gelijk verdeeld over de hele tafel: dan zit niemand naast de camera met zijn rug of arm in beeld.
+static func gap(players: int) -> float:
+	match clampi(players, 2, 6):
+		2, 3: return 1.0
+		4, 5: return 0.82
+		_: return 0.74
+
+## Extra ruimte (m) voor de buitenste van drie buren op rij: die zit het dichtst bij de camera en zou anders voor de
+## volgende zitten.
+const OUTER_EXTRA := 0.17
+
+## Verticale beeldhoek bij 16:9. Bij meer spelers iets wijder; horizontaal blijft dat onder de 96 graden die op ultrawide
+## al gold, dus de randen rekken niet uit.
+static func lens(players: int) -> float:
+	match clampi(players, 2, 6):
+		2, 3: return 54.0
+		4, 5: return 60.0
+		_: return 63.0
+
+const FIT_EDGE := 0.94           # een hoofd blijft binnen dit deel van de halve beeldbreedte
+const FIT_MAX := 1.0             # nooit verder dan dit naar achteren (m)
+
+## Kleinste extra terugschuif (m) langs `back_dir` waarbij alle `heads` binnen beeld vallen. `eye`: camera zonder die
+## schuif, `tan_h`: tangens van de halve horizontale beeldhoek.
+static func fit_back(heads: Array, eye: Vector3, back_dir: Vector3, tan_h: float) -> float:
+	var right := Vector3.UP.cross(back_dir).normalized()
+	var back := 0.0
+	for h: Vector3 in heads:
+		var d := eye - h
+		# |zijwaarts| <= FIT_EDGE * tan_h * (diepte + back)
+		back = maxf(back, absf(d.dot(right)) / maxf(FIT_EDGE * tan_h, 0.01) - d.dot(back_dir))
+	return minf(back, FIT_MAX)
+
+## Bij meer spelers staat de camera iets verder weg: de bordkaarten groeien mee, zodat ze even goed te lezen blijven.
+static func board_scale(players: int) -> float:
+	match clampi(players, 2, 6):
+		2, 3: return 1.45
+		4, 5: return 1.75
+		_: return 1.95
+
+## Hoe ver een speler hooguit voorover buigt om ergens bij te kunnen (rad). De stoelen het dichtst bij de camera buigen
+## minder diep: anders hangt hun hoofd voor dat van de buurman.
+static func reach_max(players: int, seat: int) -> float:
+	return 0.22 if players >= 5 and (seat == 1 or seat == players - 1) else 0.6
+
+const NUDGE := 0.06              # Calm: een duwtje van dit deel van de hoek naar de speler ...
+const NUDGE_MAX := 0.026         # ... tot hooguit 1,5 graad
+const NUDGE_SPEED := 0.05        # en nooit sneller dan 3 graden per seconde
+static func nudge(angle: float) -> float:
+	return clampf(angle * NUDGE, -NUDGE_MAX, NUDGE_MAX)

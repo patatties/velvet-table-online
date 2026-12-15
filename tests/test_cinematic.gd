@@ -31,3 +31,31 @@ func test_hands_low_zet_rusthouding_en_herstelt() -> void:
 	A.hands_low(false)
 	assert_eq(A.rest_kind, "rail", "zonder kaarten terug naar de rand")
 	A.free()
+
+## All-in-shot: bij elk aantal spelers en elke stoel ligt er niemand tussen de camera en het gezicht, en de camera staat ervoor.
+func test_allin_shot_heeft_vrij_zicht_op_het_gezicht() -> void:
+	var AllinShot = load("res://game/allin_shot.gd")
+	var TableView = load("res://game/table_view.gd")
+	var Dims = load("res://game/table_dims.gd")
+	for n in range(2, 7):
+		var v = TableView.new()
+		v.A = Dims.table_size(n).x
+		v.B = Dims.table_size(n).y
+		var places: Array = []
+		for t in v.seat_thetas(n) + [v.DEALER_THETA]:
+			places.append(v._seat_place(t))
+		for i in range(1, n):
+			var fwd := -Basis(Vector3.UP, places[i][1]).z
+			var head: Vector3 = places[i][0] + Vector3(0, 1.22, 0) + fwd * 0.08
+			var others: Array = []
+			for j in places.size():
+				if j != i:
+					others.append(places[j][0] + Vector3(0, 1.2, 0))
+			var pts: Array = AllinShot.path(head, fwd, others)
+			for w in [0.0, 0.5, 1.0]:
+				var cam: Vector3 = (pts[0] as Vector3).lerp(pts[1], w)
+				assert_true(AllinShot.blocked(cam, head, others) < 0.05, "%d spelers, stoel %d, w=%.1f: vrij zicht (%.2f)" % [n, i, w, AllinShot.blocked(cam, head, others)])
+				var to := cam - head
+				assert_true(rad_to_deg(Vector3(to.x, 0, to.z).angle_to(fwd)) < 62.0, "%d spelers, stoel %d: camera voor het gezicht" % [n, i])
+				assert_true(to.length() > 0.6 and to.length() < 1.5, "%d spelers, stoel %d: afstand %.2f m" % [n, i, to.length()])
+		v.free()

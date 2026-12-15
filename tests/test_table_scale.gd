@@ -87,8 +87,13 @@ func test_tafel_en_stoelen_per_aantal_spelers() -> void:
 				dealer_gap = minf(dealer_gap, d)
 		for t in th:
 			assert_true(absf(angle_difference(t, v.DEALER_THETA)) > 0.3, "%d spelers: geen stoel op de plek van de dealer" % n)
-		# geen gaten en geen gedrang: de afstanden tussen buren (dealer meegeteld) verschillen hooguit 60%
-		assert_true(dmax <= dmin * 1.6, "%d spelers: stoelen + dealer gelijk verdeeld (%.2f - %.2f m)" % [n, dmin, dmax])
+		# geen gedrang; de tegenstanders zitten als groep tegenover de speler (SeatCam.gap), onderling even ver uit elkaar.
+		# Alleen naast de speler zelf mag meer ruimte zijn: daar zou een buur naast de camera zitten.
+		assert_true(dmin >= 0.6, "%d spelers: elleboogruimte (%.2f m)" % [n, dmin])
+		assert_true(dmax <= 2.2, "%d spelers: geen overdreven gat (%.2f m)" % [n, dmax])
+		for i in range(1, ring.size() - 1):
+			var dd: float = pos.call(ring[i]).distance_to(pos.call(ring[i + 1]))
+			assert_true(dd <= dmin * 1.35, "%d spelers: groep gelijk verdeeld (%.2f, kleinste %.2f m)" % [n, dd, dmin])
 		assert_true(dealer_gap >= 0.6, "%d spelers: ruimte naast de dealer (%.2f m)" % [n, dealer_gap])
 		v.free()
 
