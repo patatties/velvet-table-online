@@ -123,7 +123,7 @@ func _run(gen: int, showdown: bool) -> void:
 		if gen != _gen: return
 		_lose(l, out)
 		_others(w, l)
-		await _sleep(BigMoment.loser_secs(own, plan["size"]) - (0.6 if out else 0.0))
+		await _sleep(BigMoment.BUST_WAIT if out else BigMoment.loser_secs(own, plan["size"]))
 		if gen != _gen: return
 	elif l >= 0:
 		# je verliest zelf: de winnaar kijkt je aan, een ander zegt iets; ben je alles kwijt, dan duurt dat iets langer
@@ -327,8 +327,8 @@ static func face_path(root_pos: Vector3, t: float, out: bool, rise: float, way :
 	var head := root_pos + Vector3(0, 1.16, 0)
 	var far := lerpf(1.3, 1.18, _ease(t, 3.0))
 	if out:
-		far = lerpf(1.45, 1.35, _ease(t, 3.0)) + 0.35 * rise
-	return [head + inward * far + side * 0.28 * way + Vector3(0, 0.1 + 0.12 * rise, 0), head + Vector3(0, -0.1 + 0.2 * rise, 0)]
+		far = lerpf(1.45, 1.35, _ease(t, 3.0)) + 0.12 * rise
+	return [head + inward * far + side * (0.42 if out else 0.28) * way + Vector3(0, 0.1 + 0.12 * rise, 0), head + Vector3(0, -0.1 + 0.2 * rise, 0)]
 
 # ------------------------------------------------------------------ reacties
 
@@ -344,7 +344,7 @@ func _lose(l: int, out: bool) -> void:
 		a.set_temp_mood(Social.DISAPPOINTED if out or randf() < 0.6 else Social.IRRITATED, 6.0)
 		a.gesture_lose()
 	if out:
-		_say(l, "bust", 0.9)
+		_say(l, "bust", 0.5)
 	else:
 		_say(l, "unlucky_1" if randf() < 0.5 else "nice_hand", 0.3)
 

@@ -14,6 +14,7 @@ const OWN_CHIPS := [0.5, 1.3]
 const OWN_LOSER := [2.3, 3.1]
 const BOT_CHIPS := [0.1, 0.4]
 const BOT_LOSER := [1.5, 2.0]
+const BUST_WAIT := 1.6           # wie eruit ligt: zo lang balen en groeten voor hij opstaat
 const QUICK := 1.7               # na een eigen fold: een enkel kort shot
 const LEAVE := 3.2             # iemand staat op en verlaat de tafel
 const RETURN := 0.9            # camera terug
@@ -73,9 +74,9 @@ static func estimate(m: Dictionary, own: bool) -> float:
 		return 0.0
 	var t := 3.0 + RETURN           # uitbetalen en terug
 	if m["big"]:
-		t += chips_secs(own, m["size"])
-		if m["loser"] >= 0:
-			t += loser_secs(own, m["size"])
+		t += 0.8 + chips_secs(own, m["size"])
+		if m["loser"] >= 0 and m["busts"].is_empty():
+			t += loser_secs(own, m["size"]) + 0.5
 	if not m["busts"].is_empty():
-		t += LEAVE
+		t += 0.5 + BUST_WAIT + LEAVE
 	return t
