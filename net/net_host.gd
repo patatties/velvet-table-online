@@ -8,6 +8,7 @@ extends RefCounted
 const Protocol = preload("protocol.gd")
 const PokerTable = preload("res://core/poker_table.gd")
 const Bot = preload("res://core/bot.gd")
+const BotProfiles = preload("res://core/bot_profiles.gd")
 const CryptoRng = preload("res://core/crypto_rng.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
@@ -172,18 +173,20 @@ func start_game() -> bool:
 	var names := AvatarAppearance.bot_names(human_models)     # niet de look van een mens en niet die van de dealer
 	if rng_seed < 0:
 		names.shuffle()
+	names = BotProfiles.varied(names)       # zo verschillend mogelijke speelstijlen
 	var bots_left := mini(num_bots, max_players - human_count())
 	for i in meta.size():
 		var m: Dictionary = meta[i]
 		if m["kind"] == "empty" and bots_left > 0:
 			bots_left -= 1
 			m["kind"] = "bot"
-			m["name"] = _unique_name(names[bots.size() % names.size()])
+			var person: String = names[bots.size() % names.size()]
+			m["name"] = _unique_name(person)
 			m["app"] = _bot_look(m["name"])
 			m["conn"] = true
 			var r := RandomNumberGenerator.new()
 			r.seed = (rng_seed * 31 + i) if rng_seed >= 0 else randi()
-			bots[i] = Bot.new(bots.size() % 3, r)
+			bots[i] = Bot.new(bots.size() % 3, r, person)
 		var occupied: bool = m["kind"] != "empty"
 		table.add_seat(m["name"], start_stack if occupied else 0)
 	expected_total = table.total_chips()
