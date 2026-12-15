@@ -18,6 +18,8 @@ const Audio = preload("audio.gd")
 const Winnings = preload("res://core/winnings.gd")
 
 const WAVE_GAP := 0.55         # tussen het uitbetalen van twee potten (s)
+const SHUFFLE_WAIT := 1.6      # zo lang na het (laatste) uitbetalen schudt de dealer (s)
+const REFUND_ASIDE := 0.06     # wie ook wint, krijgt zijn teruggave naast de pot geschoven (m)
 const SPLIT_GAP := 0.14        # tussen de stromen van een gedeelde pot
 const POT_SPREAD := 0.085      # zijpotten liggen zoveel naast elkaar (m)
 const CLICK_GAP_MS := 38       # hoogstens zo vaak een tikje per stack
@@ -95,6 +97,19 @@ static func streams(result: Dictionary) -> Array:
 				out.append({"seat": i, "amount": won[i], "wave": 1 if any_refund else 0, "refund": false})
 	return out
 
+## Hoeveel potten na elkaar uitbetaald worden. Een golf met alleen een teruggegeven inzet telt niet: die schuift
+## gelijk met de eerste pot mee en maakt de uitbetaling niet langer.
+static func pot_waves(list: Array) -> int:
+	var real := {}
+	for s in list:
+		if not s.get("refund", false):
+			real[s["wave"]] = true
+	return maxi(1, real.size())
+
+## Seconden (spelsnelheid 1) na de uitslag waarop de dealer het pak pakt voor de volgende hand: na zijn laatste schuifgebaar.
+static func shuffle_at(list: Array, showdown: bool) -> float:
+	return (SHOW_WAIT if showdown else FOLD_WAIT) + SHUFFLE_WAIT + (pot_waves(list) - 1) * WAVE_GAP
+
 ## Is dit een grote pot (iets extra's)? Zelfde maat als de filmische camera (Cinematic.request_win).
 static func is_big(amount: int, big_blind: int, total: int) -> bool:
 	return amount >= maxi(big_blind, 1) * 30 or (total > 0 and amount >= int(total * 0.25))
@@ -121,7 +136,7 @@ func start(result: Dictionary, wait: float) -> void:
 			var got: int = int(payouts[i]) if i < payouts.size() else s["amount"]
 			var shown: int = maxi(0, int(view.ctrl.disp_stack[i]) - got)
 			var won: int = int(won_list[i]) if i < won_list.size() else got      # een teruggegeven inzet maakt de uitbetaling niet "groot"
-			_seat[i] = {"queue": [], "busy": false, "shown": shown, "pending": 0, "big": is_big(won, bb, total),
+			_seat[i] = {"queue": [], "busy": false, "shown": shown, "pending": 0, "won": won > 0, "big": is_big(won, bb, total),
 				"raked": false, "click": 0}
 			d["stack_lock"] = true          # TableView._refresh_seat laat de 3D-stack en het getal nu aan ons
 			d["plate_stack"] = shown
@@ -209,6 +224,8 @@ func _slide(s: Dictionary, gen: int) -> void:
 		return
 	var d: Dictionary = view.seats[i]
 	var to: Vector3 = d["bet_pos"]
+	if s.get("refund", false) and _seat.get(i, {}).get("won", false):
+		to += Vector3(-to.z, 0.0, to.x).normalized() * REFUND_ASIDE      # herkenbaar als eigen stapeltje naast de pot
 	var dist: float = pile.position.distance_to(to)
 	var dur := slide_duration(dist)
 	Audio.event_at(view.ship, pile.position, "chip_sweep", -1.0)
@@ -258,22 +275,32 @@ func _pump(i: int, gen: int) -> void:
 		if st["pending"] <= 0:
 			_release(i)
 		return
+	# de winnaar krijgt ook een niet-gecallde inzet terug: wacht even op zijn pot (die komt vlak erna aan) en laat beide
+	# stapeltjes samen opspringen. Na elkaar zou de volgende hand er een hele stapelgroei langer op wachten.
+	if st["won"] and st["queue"][0][2] and st["queue"].size() == 1 and st["pending"] > 1:
+		return
 	st["busy"] = true
-	st["pending"] -= 1
-	var e: Array = st["queue"].pop_front()
-	var pile = e[0]
-	var amount: int = e[1]
+	var batch: Array = [st["queue"].pop_front()]
+	if batch[0][2] and not st["queue"].is_empty():
+		batch.append(st["queue"].pop_front())
+	st["pending"] -= batch.size()
+	var amount := 0
+	var quiet := true          # alleen een teruggegeven inzet: rustig, zonder glans of grote opbloei
+	for e in batch:
+		amount += int(e[1])
+		quiet = quiet and e[2]
 	var d: Dictionary = view.seats[i]
 	var stack: ChipStack = d["stack"]
 	var from: int = st["shown"]
 	var to: int = from + amount
 	st["shown"] = to
 	var sources: Array = []
-	if is_instance_valid(pile):
-		sources = pile.chip_transforms_global()
-		_piles.erase(pile)
-		pile.queue_free()
-	var quiet: bool = e.size() > 2 and e[2]      # teruggegeven inzet: rustig, zonder glans of grote opbloei
+	for e in batch:
+		var pile = e[0]
+		if is_instance_valid(pile):
+			sources.append_array(pile.chip_transforms_global())
+			_piles.erase(pile)
+			pile.queue_free()
 	var big: bool = st["big"] and not quiet
 	if not st.get("labelled", false):
 		st["labelled"] = true

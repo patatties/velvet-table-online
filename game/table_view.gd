@@ -1689,9 +1689,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 	# pot naar de winnaar(s): even wachten zodat de winnende kaarten gezien worden; dan schuift de dealer elke pot naar
 	# zijn winnaar(s) en springen de fiches op de stack (WinChips: zijpotten en gedeelde potten als eigen stromen)
 	var wait: float = WinChips.SHOW_WAIT if showdown else WinChips.FOLD_WAIT
-	var waves := 1
-	for s in WinChips.streams(result):
-		waves = maxi(waves, int(s["wave"]) + 1)
+	var shuffle_at := WinChips.shuffle_at(WinChips.streams(result), showdown)
 	_win_text.clear()
 	win_chips.start(result, wait)
 	for i in winners:
@@ -1712,10 +1710,13 @@ func _on_hand_finished(result: Dictionary) -> void:
 	if ctrl.human_controlled and won.size() > ctrl.human_seat and won[ctrl.human_seat] > 0:
 		get_tree().create_timer((wait + 0.3) / maxf(spd(), 0.1)).timeout.connect(func(): Audio.event("win"))
 	# dealer schudt alvast voor de volgende hand (na het laatste schuifgebaar)
-	get_tree().create_timer((wait + 1.6 + (waves - 1) * WinChips.WAVE_GAP) / maxf(spd(), 0.1)).timeout.connect(func():
+	get_tree().create_timer(shuffle_at / maxf(spd(), 0.1)).timeout.connect(func():
 		if is_inside_tree():
 			Audio.event_at(ship, DECK_POS, "shuffle")
-			if dealer != null:
+			# het schudgebaar mag de volgende hand niet ophouden: alleen als het voor die tijd klaar is
+			var pause = ctrl.get("hand_pause")
+			var moment = get("reward")      # RewardMoment (grote pot): dan is er tijd genoeg
+			if dealer != null and ((moment != null and moment.running) or DealerScript.shuffle_fits(shuffle_at, float(pause) if pause != null else 3.0)):
 				dealer.shuffle())
 	var best := 0
 	for i in won.size():
