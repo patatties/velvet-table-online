@@ -352,3 +352,60 @@ func test_stand_na_een_hand_en_meteen_weg() -> void:
 	for e in ["", ".bak"]:
 		DirAccess.remove_absolute(f + e)
 	_end()
+
+# ------------------------------------------------------------------ acht botten per punt
+
+## Kleding met acht botten: lengte en schouders verschuiven elk punt naar zijn weging, en sieraden op die stof wegen samen 1.
+func test_acht_botten_met_schuiven_en_accessoires() -> void:
+	var Cat = load("res://game/avatar/creator_catalog.gd")
+	var B = load("res://game/avatar/creator_avatar_builder.gd")
+	var Body = load("res://game/avatar/creator_body.gd")
+	var Head = load("res://game/avatar/creator_head.gd")
+	if not B.creator_available():
+		assert_true(true, "geen MetaHuman-bestanden: overgeslagen")
+		return
+	var d: Dictionary = Head.data("body_m")
+	var seen := false
+	for id in ["m_tux", "m_blazer"]:
+		for u in Head.data("outfit_" + id)["surf"]:
+			var n: int = u["pos"][1].size()
+			var per: int = u["bones"].size() / n
+			seen = seen or per == 8
+			var f: Dictionary = Cat.unpack(Cat.default_face(3))
+			f["shoulders"] = 100
+			var st: Dictionary = Body._stature(f, d, Body.build_mix(int(f["build"])))
+			var p: PackedVector3Array = u["pos"][1]
+			var q: PackedVector3Array = Body._restate(p, u["bones"], u["weights"], st)
+			assert_eq(u["weights"].size(), n * per)
+			var most := 0.0
+			for i in range(0, n, 7):
+				var sum := 0.0
+				var arm := 0.0
+				for j in per:
+					sum += u["weights"][i * per + j]
+					arm += u["weights"][i * per + j] * absf(st["arm"][u["bones"][i * per + j]])
+				assert_true(absf(sum - 1.0) < 0.02, "%s punt %d weegt %.3f" % [id, i, sum])
+				var dx := absf(q[i].x - p[i].x)
+				most = maxf(most, dx)
+				if arm > 0.99:
+					assert_true(absf(dx - Body.SHOULDER) < 0.0006, "%s: mouw schuift helemaal mee (%.4f)" % [id, dx])
+				assert_true(dx <= Body.SHOULDER + 0.0006, "nooit verder dan de schouder")
+			assert_true(u["bones"].size() == n * per and most >= 0.0)
+	assert_true(seen, "kleding met acht botten gevonden")
+	for id in [["necklace", "necklace_riviere"], ["brooch", "brooch_star"], ["bracelet", "bracelet_tennis"], ["watch", "watch_gold"]]:
+		var a = App.new()
+		var f: Dictionary = Cat.unpack(Cat.default_face(0))
+		f["shoulders"] = 100
+		f["height"] = 0
+		a.face = Cat.pack(f)
+		a.set_extra(id[0], Items.by_id(id[1])["n"])
+		var root: Node3D = B.new().build(a)
+		var mi: MeshInstance3D = root.get_meta("rig").skel.get_node_or_null("Wear")
+		assert_true(mi != null, id[1])
+		if mi != null:
+			var we: PackedFloat32Array = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_WEIGHTS]
+			var off := 0.0
+			for i in range(0, we.size(), 4):
+				off = maxf(off, absf(we[i] + we[i + 1] + we[i + 2] + we[i + 3] - 1.0))
+			assert_true(off < 0.01, "%s: gewichten samen 1 (afwijking %.3f)" % [id[1], off])
+		root.free()

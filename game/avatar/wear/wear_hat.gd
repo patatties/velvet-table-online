@@ -298,7 +298,7 @@ static func _press(fit, mi: MeshInstance3D, h: Dictionary, only: Array) -> Array
 					for sh in shapes:
 						sh[Mesh.ARRAY_VERTEX][i] += dv
 			a[Mesh.ARRAY_VERTEX] = v
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, shapes, MhBuilder._lods(src, s))
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, shapes, MhBuilder._lods(src, s), src.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
 		out.surface_set_name(s, src.surface_get_name(s))
 		out.surface_set_material(s, src.surface_get_material(s))
 	return out

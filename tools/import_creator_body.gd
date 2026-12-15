@@ -73,7 +73,7 @@ static func _finish(pos: PackedVector3Array, nrm: PackedVector3Array, uv: Packed
 	a[Mesh.ARRAY_BONES] = bones
 	a[Mesh.ARRAY_WEIGHTS] = weights
 	var im := ImporterMesh.new()
-	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, a)
+	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, null, "", Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if bones.size() == pos.size() * 8 else 0)
 	im.generate_lods(60.0, 25.0, [])
 	var lods := {}
 	for l in im.get_surface_lod_count(0):
@@ -138,7 +138,10 @@ func _body(pack: String, sx: String, steps: Array) -> void:
 				u["pos"].append(_v3(e[m + "/pos_" + b]))
 				u["nrm"].append(_v3(e[m + "/nrm_" + b]))
 			if (f.contains("gown") or e["_h"].get("bare", false)) and not m in ["shoes", "sole"]:
-				_follow_head(u, d, t, hmap)
+				if f.contains("gown") and m == "trim" and not o["surf"].is_empty():
+					_follow_cloth(u, o["surf"][0], _v3(d["bone_regular"])[d["_h"]["bones"].find("head")].y - 0.3)
+				else:
+					_follow_head(u, d, t, hmap)
 			var col := PackedColorArray()
 			for x in e[m + "/ao"]:
 				col.append(Color(x, 0, 0))
@@ -188,6 +191,7 @@ static func _sew(o: Dictionary, t: Dictionary, ix: PackedInt32Array) -> void:
 		map.append(maxi(Array(o["names"]).find(t["bones"][c]) if c >= 0 else 0, 0))
 	var edges := _rim(sf["index"], hp[1]).filter(func(e): return hp[1][e[0]].y < o["bone_pos"][1][hd].y - 0.05)
 	var per: int = sf["weights"].size() / hp[1].size()
+	var own: int = o["weights"].size() / o["pos"][1].size()      # 4 of 8 botten per punt
 	var todo := {}
 	for e in _rim(ix, o["pos"][1]):
 		todo[e[0]] = true
@@ -225,14 +229,48 @@ static func _sew(o: Dictionary, t: Dictionary, ix: PackedInt32Array) -> void:
 				w[b2] = w.get(b2, 0.0) + x
 		var l := w.keys()
 		l.sort_custom(func(x, y): return w[x] > w[y])
-		l = l.slice(0, 4)
+		l = l.slice(0, own)
 		var sum := 0.0
 		for b2 in l:
 			sum += w[b2]
-		for j in 4:
-			o["bones"][v * 4 + j] = l[j] if j < l.size() else 0
-			o["weights"][v * 4 + j] = w[l[j]] / sum if j < l.size() else 0.0
+		for j in own:
+			o["bones"][v * own + j] = l[j] if j < l.size() else 0
+			o["weights"][v * own + j] = w[l[j]] / sum if j < l.size() else 0.0
 	print("  hals: %d randpunten op %d hoofdranden genaaid, grootste stap %.1f mm" % [n, edges.size(), far * 1000.0])
+
+## De bies ligt op de stof van `on`: zelfde beweging, anders komt de stof er hier en daar bovenuit.
+static func _follow_cloth(u: Dictionary, on: Dictionary, low: float) -> void:
+	var own: int = u["weights"].size() / u["pos"][1].size()
+	var cand := PackedInt32Array()
+	for i in on["pos"][1].size():
+		if on["pos"][1][i].y > low - 0.02:
+			cand.append(i)
+	for v in u["pos"][1].size():
+		var p: Vector3 = u["pos"][1][v]
+		if p.y < low:
+			continue
+		var near := []
+		for i in cand:
+			var q := p.distance_squared_to(on["pos"][1][i])
+			if q < 0.0004:
+				near.append([q, i])
+		if near.is_empty():
+			continue
+		near.sort_custom(func(x, y): return x[0] < y[0])
+		var w := {}
+		for x in near.slice(0, 4):
+			for j in own:
+				var b: int = on["bones"][x[1] * own + j]
+				w[b] = w.get(b, 0.0) + float(on["weights"][x[1] * own + j]) / (x[0] + 1e-6)
+		var l := w.keys()
+		l.sort_custom(func(x, y): return w[x] > w[y])
+		l = l.slice(0, own)
+		var sum := 0.0
+		for b in l:
+			sum += w[b]
+		for j in own:
+			u["bones"][v * own + j] = l[j] if j < l.size() else 0
+			u["weights"][v * own + j] = w[l[j]] / sum if j < l.size() else 0.0
 
 ## Schouderbandjes liggen deels op het hoofdmodel (dat loopt door tot de schouders) en dat heeft een eigen weging: die
 ## overnemen, anders prikt de huid door het bandje zodra de arm naar voren gaat.
@@ -242,6 +280,7 @@ static func _follow_head(u: Dictionary, d: Dictionary, t: Dictionary, hmap: Arra
 	var hp := _v3(d["h_pos_regular"])
 	var sf: Dictionary = t["surf"][0]
 	var per: int = sf["weights"].size() / int(sf["n"])
+	var own: int = u["weights"].size() / u["pos"][1].size()
 	var map := PackedInt32Array()
 	for b in t["bones"].size():
 		var c: int = b
@@ -272,9 +311,9 @@ static func _follow_head(u: Dictionary, d: Dictionary, t: Dictionary, hmap: Arra
 		near.sort_custom(func(x, y): return x[0] < y[0])
 		var k := 1.0 - smoothstep(0.012, 0.028, sqrt(near[0][0]))
 		var w := {}
-		for j in 4:
-			var b: int = u["bones"][v * 4 + j]
-			w[b] = w.get(b, 0.0) + float(u["weights"][v * 4 + j]) * (1.0 - k)
+		for j in own:
+			var b: int = u["bones"][v * own + j]
+			w[b] = w.get(b, 0.0) + float(u["weights"][v * own + j]) * (1.0 - k)
 		near = near.slice(0, 4)
 		var sum := 0.0
 		for x in near:
@@ -285,13 +324,13 @@ static func _follow_head(u: Dictionary, d: Dictionary, t: Dictionary, hmap: Arra
 				w[b] = w.get(b, 0.0) + float(sf["weights"][x[1] * per + j]) * k / (x[0] + 1e-6) / sum
 		var l := w.keys()
 		l.sort_custom(func(x, y): return w[x] > w[y])
-		l = l.slice(0, 4)
+		l = l.slice(0, own)
 		sum = 0.0
 		for b in l:
 			sum += w[b]
-		for j in 4:
-			u["bones"][v * 4 + j] = l[j] if j < l.size() else 0
-			u["weights"][v * 4 + j] = w[l[j]] / sum if j < l.size() else 0.0
+		for j in own:
+			u["bones"][v * own + j] = l[j] if j < l.size() else 0
+			u["weights"][v * own + j] = w[l[j]] / sum if j < l.size() else 0.0
 		done += 1
 	print("    bandjes: %d punten volgen het hoofdmodel" % done)
 

@@ -211,15 +211,29 @@ func surface(mi: MeshInstance3D, s: int) -> Array:
 	for k in v.size():
 		var p := Vector3.ZERO
 		var lo := 0
+		var sum := 0.0
 		for j in nb:
 			var w: float = we[k * nb + j]
 			if w <= 0.0:
 				continue
 			p += ((mats[bo[k * nb + j]] as Transform3D) * v[k]) * w
+			var at := lo
 			if lo < 4:
-				b4[k * 4 + lo] = ids[bo[k * nb + j]]
-				w4[k * 4 + lo] = w
 				lo += 1
+			else:                           # kleding met acht botten per punt: de vier zwaarste houden
+				at = 0
+				for q in range(1, 4):
+					if w4[k * 4 + q] < w4[k * 4 + at]:
+						at = q
+				if w4[k * 4 + at] >= w:
+					continue
+				sum -= w4[k * 4 + at]
+			b4[k * 4 + at] = ids[bo[k * nb + j]]
+			w4[k * 4 + at] = w
+			sum += w
+		if sum > 0.0:                       # samen weer 1, anders zakt een sieraad naar de oorsprong
+			for q in 4:
+				w4[k * 4 + q] /= sum
 		out[k] = p
 	return [out, a[Mesh.ARRAY_INDEX], b4, w4]
 
