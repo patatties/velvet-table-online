@@ -12,7 +12,6 @@ uniform float skin_min_bright = 0.12; // donkerder dan dit is geen huid (haar op
 uniform float skin_sss = 0.5;
 uniform float albedo_gain = 1.0;
 uniform vec3 tint : source_color = vec3(1.0);   // tint van kleding (niet op huid)
-uniform float dark_neutral = 0.0;     // donkere stof ontkleuren (textuur met een kleurzweem, zie de MetaHuman-hybride)
 uniform float glow = 0.0;             // gloed als de speler aan de beurt is
 uniform vec3 glow_color : source_color = vec3(0.55, 0.40, 0.12);
 
@@ -31,11 +30,6 @@ float skin_mask(vec3 c) {
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb * albedo_gain;
 	float sk = skin_mask(c);
-	if (dark_neutral > 0.0) {
-		float mx = max(c.r, max(c.g, c.b));
-		vec3 g = vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.96, 0.98, 1.06);
-		c = mix(c, g, dark_neutral * (1.0 - sk) * (1.0 - smoothstep(0.03, 0.1, mx)));
-	}
 	ALBEDO = mix(c * tint, c, sk);
 	float s = texture(spec_tex, UV).r;
 #ifndef LITE

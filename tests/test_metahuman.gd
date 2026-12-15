@@ -157,3 +157,31 @@ func test_hybride_gezicht_en_manchet() -> void:
 	assert_gt(lods, 0, "hoofd heeft LOD's")
 	root.remove_child(a)
 	a.free()
+
+func test_beurtgloed_gelijk_aan_rocketbox() -> void:
+	var id := MhCatalog.first_available()
+	if id == "" or String(MhCatalog.entry(id).get("body", "")) == "":
+		return
+	var App = load("res://game/avatar/avatar_appearance.gd")
+	var RbB = load("res://game/avatar/rocketbox_avatar_builder.gd")
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var seen := []
+	for av in [MhBuilder.new().build_for_table(null, id, ""), RbB.new().build(App.preset_by_name("Victor"))]:
+		var a := Actor.new()
+		root.add_child(a)
+		a.setup(av, true, 7)
+		a.set_active(true)
+		for i in 80:
+			a._update(0.05)
+		assert_gt(a.rig.cloth_mats.size(), 0, "kleding met beurtgloed")
+		var m: ShaderMaterial = a.rig.cloth_mats[0]
+		var on := float(m.get_shader_parameter("glow"))
+		seen.append([snappedf(on, 0.01), m.get_shader_parameter("glow_color"), m.shader.code.contains("rocketbox_common")])
+		a.set_active(false)
+		for i in 80:
+			a._update(0.05)
+		assert_true(float(m.get_shader_parameter("glow")) < 0.005, "gloed weg als hij niet aan de beurt is")
+		root.remove_child(a)
+		a.free()
+	assert_eq(seen[0], seen[1], "MH01 aan zet gloeit even sterk en in dezelfde kleur als een Rocketbox-speler")
+	assert_gt(seen[0][0], 0.45, "gloed aan")

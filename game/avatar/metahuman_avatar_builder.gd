@@ -402,10 +402,6 @@ const GRAFT_BONES := {
 const GRAFT_SCALE_MIN := 0.94
 const GRAFT_SCALE_MAX := 1.06
 
-## Kleur van de "aan de beurt"-rand op het pak. De standaardkleur (goud) geeft op dit gladde, zwarte pak een brede
-## geelbruine gloed; een zwakke, neutrale rand leest als licht van de beurtspot (yacht.set_active_seat).
-const TURN_RIM := Color(0.3, 0.29, 0.28)
-
 static var _grafts := {}          # "mh|rb" -> {"parts": [[naam, ArrayMesh]], "attach": [[naam, Mesh, Transform3D]], "eyes": {...}}
 static var _culled := {}          # rb-id -> ArrayMesh (lichaam zonder hoofd)
 
@@ -466,8 +462,6 @@ func build_hybrid(app, id: String, rb_id: String) -> Node3D:
 	var lite := q <= 0
 	var rbm: Dictionary = RbBuilder._materials(idx, lite)
 	var body_mat: ShaderMaterial = rbm["body"].duplicate()
-	body_mat.set_shader_parameter("dark_neutral", 1.0)      # bm01 is in de textuur olijfgroen: naast een echt zwart pak valt dat op
-	body_mat.set_shader_parameter("glow_color", TURN_RIM)
 	body.set_surface_override_material(0, body_mat)
 	body.lod_bias = 0.6 if lite else 1.0
 	var mats := _materials(id, lite)
