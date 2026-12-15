@@ -4,6 +4,7 @@ extends "case_base.gd"
 
 const Cat = preload("res://game/avatar/creator_catalog.gd")
 const Head = preload("res://game/avatar/creator_head.gd")
+const Body = preload("res://game/avatar/creator_body.gd")
 const Builder = preload("res://game/avatar/creator_avatar_builder.gd")
 const App = preload("res://game/avatar/avatar_appearance.gd")
 const Store = preload("res://game/avatar/avatar_store.gd")
@@ -31,6 +32,9 @@ func test_catalogus_klopt_met_bereiken() -> void:
 	assert_eq(top["b"], Cat.FACES.size() - 1)
 	for s in ["hair", "brows", "beard", "moustache"]:
 		assert_eq(top[s], Cat.list_of(s).size() - 1, s)
+	for fr in Cat.OUTFITS:
+		assert_eq(top["outfit"], Cat.OUTFITS[fr].size(), "outfits " + fr)
+	assert_eq(top["outfit_color"], Cat.OUTFIT_COLORS.size() - 1)
 	assert_eq(top["hair_color"], Cat.HAIR_COLORS.size() - 1)
 	assert_eq(top["tone"], Cat.SKIN_TONES.size() - 1)
 	assert_eq(top["eye_color"], Cat.EYE_COLORS.size() - 1)
@@ -132,7 +136,7 @@ func test_lan_ongeldig_gezicht_wordt_rocketbox() -> void:
 	var neg: Array = good["mc"].duplicate()
 	neg[1] = -1
 	var ver: Array = good["mc"].duplicate()
-	ver[0] = 2
+	ver[0] = 99
 	for bad in [long, over, neg, ver, "res://x", {"a": 1}, [], [1, "x"]]:
 		var w := good.duplicate(true)
 		w["mc"] = bad
@@ -223,7 +227,9 @@ func test_elk_lichaam_met_elk_geslacht() -> void:
 	var Rb = load("res://game/avatar/rocketbox_catalog.gd")
 	for i in Rb.count():
 		var a = App.preset_for_model(i)
-		a.face = Cat.default_face(0 if a.frame == "f" else 3)
+		var f := Cat.unpack(Cat.default_face(0 if a.frame == "f" else 3))
+		f["outfit"] = 0                  # klassiek: de kleding van het Rocketbox-lichaam
+		a.face = Cat.pack(f)
 		var n: Node3D = Builder.new().build(a)
 		var mesh: ArrayMesh = n.find_child("Body", true, false).mesh
 		assert_eq(mesh.get_surface_count(), 1, "lichaam van model %d" % i)
@@ -286,3 +292,98 @@ func test_wortels_ook_op_laag() -> void:
 			var want := 0.0 if h == 0 else (0.42 if h == 1 else 1.0)
 			var got = m.get_shader_parameter("roots")
 			assert_true(absf((float(got) if got != null else 0.0) - want) < 0.001, "%s laag=%s" % [Cat.HAIRS[h]["desc"], lite])
+
+## Zoals de vorige versie (v1) een gezicht opsloeg en verstuurde: zonder kleding en lichaamsbouw.
+func _v1(face: Array) -> Array:
+	var o := face.slice(0, 1 + Cat.V1_FIELDS)
+	o[0] = 1
+	return o
+
+func test_vorige_versie_houdt_zijn_rocketbox_kleding() -> void:
+	var f := Cat.random_face(_rng(21))
+	var up := Cat.clean(_v1(f))
+	assert_eq(up.size(), f.size(), "aangevuld")
+	assert_eq(up.slice(1, 1 + Cat.V1_FIELDS), f.slice(1, 1 + Cat.V1_FIELDS), "gezicht onveranderd")
+	assert_eq(Cat.unpack(up)["outfit"], 0, "kleding van het Rocketbox-personage")
+	assert_eq(Cat.clean(up), up)
+	# over het netwerk (medespeler met de vorige versie)
+	var w: Dictionary = _look(f).to_wire()
+	w["mc"] = _v1(f)
+	assert_eq(App.from_wire(Protocol.validate(_hello(w), false)["app"]).face, up)
+	# uit een opgeslagen bestand van de vorige versie
+	assert_true(Store.save(_look(f), CFG))
+	var c := ConfigFile.new()
+	c.load(CFG)
+	c.set_value("creator", "version", 1)
+	for k in ["outfit", "build", "outfit_color"]:
+		c.erase_section_key("creator", k)
+	c.save(CFG)
+	assert_eq(Store.load_current(CFG).face, up, "bestand van de vorige versie")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(CFG))
+
+func test_elk_outfit_op_elk_lichaam() -> void:
+	if not Body.available("m", 1):
+		assert_true(true, "geen MetaHuman-lichamen: overgeslagen")
+		return
+	for i in [0, 3]:
+		var fr: String = Cat.FACES[i]["frame"]
+		for k in Cat.OUTFITS[fr].size():
+			var wide := []
+			for b in [0, 50, 100]:
+				var f := Cat.unpack(Cat.default_face(i))
+				f["outfit"] = k + 1
+				f["build"] = b
+				f["outfit_color"] = 4
+				var n: Node3D = Builder.new().build(_look(Cat.pack(f)))
+				var what: String = "%s bouw %d" % [Cat.OUTFITS[fr][k]["id"], b]
+				assert_eq(n.get_meta("creator_body", false), true, what)
+				var sk: Skeleton3D = n.find_child("Skeleton3D", true, false)
+				for part in ["Body", "Outfit"]:
+					var mi := sk.get_node_or_null(part) as MeshInstance3D
+					assert_true(mi != null and mi.mesh.get_surface_count() > 0, what + " " + part)
+				for bn in ["hand_l", "hand_r", "index_03_l", "thumb_03_r", "pinky_03_r"]:
+					assert_true(sk.find_bone(bn) >= 0, what + " heeft " + bn)
+				wide.append(sk.get_node("Body").mesh.get_aabb().size.z)
+				n.free()
+			assert_true(wide[0] < wide[1] and wide[1] < wide[2], "bouw maakt verschil: %s" % [wide])
+
+func test_zonder_lichamen_rocketbox_kleding() -> void:
+	if not Builder.creator_available():
+		assert_true(true, "geen MetaHuman-bestanden: overgeslagen")
+		return
+	Body.hide = true
+	var n: Node3D = Builder.new().build(_look(Cat.default_face(3)))
+	Body.hide = false
+	assert_eq(n.get_meta("metahuman", false), true, "eigen gezicht blijft")
+	assert_eq(n.get_meta("creator_body", false), false, "op het Rocketbox-lichaam")
+	n.free()
+
+func test_handen_blijven_uit_de_tafel() -> void:
+	if not Body.available("m", 1):
+		assert_true(true, "geen MetaHuman-lichamen: overgeslagen")
+		return
+	for i in [0, 3]:
+		var a = Actor.new()
+		a.setup(Builder.new().build(_look(Cat.default_face(i))), true, 7)
+		assert_true(a.guard != null, "handen worden bewaakt")
+		a.set_cards(Vector3(0.0, 0.76, -0.43))
+		var low := 1.0
+		var who := ""
+		for kind in ["rail", "fold", "cards"]:
+			a._switch_rest(kind)
+			a._rest_next = 1e9
+			for s in 150:
+				a._update(1.0 / 30.0)
+				a.rig.sync(1.0 / 30.0)
+				if s < 90:
+					continue
+				for sd in ["L", "R"]:
+					for e in a.guard._pts[sd]:
+						var p: Vector3 = a.guard.hand_xf[sd] * (e[0] as Vector3)
+						var h: float = a.table_surface(p.x, -p.z)
+						if h > 0.0 and p.y > 0.7 and p.y - h < low:
+							low = p.y - h
+							who = "%s %s" % [kind, sd]
+		assert_true(low > 0.004, "gezicht %d: laagste punt van de hand %.1f mm boven de tafel (%s)" % [i, low * 1000.0, who])
+		a.mocap._exit_tree()          # niet in de boom geweest: clips zelf teruggeven, anders houden andere tests ze bezet
+		a.free()

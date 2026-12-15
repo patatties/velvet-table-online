@@ -5,6 +5,7 @@ extends "metahuman_avatar_builder.gd"
 
 const CreatorHead = preload("creator_head.gd")
 const CreatorCat = preload("creator_catalog.gd")
+const CreatorBody = preload("creator_body.gd")
 const EYE_SHADER := "res://game/shaders/creator_eye.gdshader"
 const SKIN_LITE_SHADER := "res://game/shaders/metahuman_skin_lite.gdshader"
 ## Bewaarde hoofden (samen met hun lichaam); een tafel heeft er hooguit zes.
@@ -18,7 +19,12 @@ static func creator_available() -> bool:
 
 func build(app) -> Node3D:
 	if app != null and app.has_face() and creator_available():
-		var n := build_face(app)
+		var f := CreatorCat.unpack(app.face)
+		var n: Node3D = null
+		if CreatorBody.available(CreatorCat.frame_of(app.face), int(f["outfit"])):
+			n = build_body(app, f)
+		if n == null:                     # kleding van het model gekozen, of geen gegevens van dit kledingstuk
+			n = build_face(app)
 		if n != null:
 			return n
 		push_warning("gemaakt gezicht kon niet gebouwd worden, Rocketbox-personage gebruikt")
@@ -39,22 +45,104 @@ static func _shape_key(f: Dictionary) -> String:
 
 const CLOSED_NECK := ["bf02", "bm04", "bm05", "ma03"]      # coltrui of gekleurd overhemd: geen huid onder de hals
 
+static func _remember(key: String, ps: PackedScene) -> void:
+	while _heads.size() >= KEEP:
+		var old: String = _heads.keys()[0]
+		_heads.erase(old)
+		for g in _grafts.keys():
+			if String(g).begins_with(old + "|"):
+				_grafts.erase(g)
+	_heads[key] = ps
+
+## Het hele personage als MetaHuman: eigen lichaam, handen en kleding, met het gemengde hoofd erop.
+func build_body(app, f: Dictionary) -> Node3D:
+	var fr := CreatorCat.frame_of(app.face)
+	var key := _shape_key(f) + "o%d,%d" % [f["outfit"], f["build"]]
+	if not _heads.has(key):
+		var ps := CreatorBody.build_scene(f, fr)
+		if ps == null:
+			return null
+		_remember(key, ps)
+	var q := quality if quality >= 0 else Graphics.current
+	var lite := q <= 0
+	var mats := _face_mats(f, lite)
+	mats["body"] = _body_skin_mat(f, mats["head"], lite)
+	var cloth := CreatorBody.outfit_mats(f, fr)
+	var root := Node3D.new()
+	root.name = "Avatar_" + str(app.name)
+	var inst: Node3D = _heads[key].instantiate()
+	root.add_child(inst)
+	var skel: Skeleton3D = inst.get_node("Skeleton3D")
+	var skin := skel.create_skin_from_rest_transforms()
+	for mi: MeshInstance3D in skel.find_children("*", "MeshInstance3D", true, false):
+		mi.lod_bias = 0.6 if lite else 1.0
+		if mi.get_parent() == skel:
+			mi.skin = skin
+			mi.skeleton = NodePath("..")
+		if mi.name == "Outfit":
+			for s in mi.mesh.get_surface_count():
+				mi.set_surface_override_material(s, cloth[mi.mesh.surface_get_name(s)])
+			continue
+		_apply(mi, mats)
+		_shadow_mode(mi)
+		if mi.name == "Hair":                  # ook op Laag van dichtbij alle kaarten (zie build_face)
+			mi.lod_bias = 1.0
+		else:                                  # hals en handen krijgen hetzelfde licht als het gezicht: anders een naad
+			_on_face_layer(mi)
+	if not lite:
+		_face_lights(root)
+	var rig = MhRig.create_mh(root, skel, skel.get_node("Head"))
+	rig.set_eye_tuck(0.0015)
+	for s in cloth:
+		rig.cloth_mats.append(cloth[s])
+	root.set_meta("rig", rig)
+	root.set_meta("person", app.name)
+	root.set_meta("model_id", "creator")
+	root.set_meta("frame", fr)
+	root.set_meta("metahuman", true)
+	root.set_meta("creator_body", true)
+	var sync = RbRig.Sync.new()
+	sync.rig = rig
+	root.add_child(sync)
+	rig.set_stance(true)
+	rig.set_lids(0.82)
+	rig.set_brows(0.0, 0.0)
+	rig.set_mouth(0.15, 0.0, 0.0)
+	rig.sync()
+	if app.has_accessory("bril"):
+		var gl := RbBuilder.add_glasses(rig)
+		if gl != null:
+			gl.position.z -= _glasses_gap(root)
+	return root
+
+## Huid van hals, armen en handen: zelfde twee huiden, mengstand en tint als het gezicht, dus de naad in de hals valt weg.
+static func _body_skin_mat(f: Dictionary, head: ShaderMaterial, lite: bool) -> ShaderMaterial:
+	var m: ShaderMaterial = head.duplicate()
+	var da := _dir(f["a"])
+	var db := _dir(f["b"])
+	if lite and f["skin"] >= 50:
+		da = db
+	for t in ["color", "normal", "srmf"]:
+		m.set_shader_parameter(["albedo_tex", "normal_tex", "srmf_tex"][["color", "normal", "srmf"].find(t)], _tex(da, "body_" + t))
+	m.set_shader_parameter("roots", 0.0)
+	if not lite:
+		m.set_shader_parameter("albedo_b", _tex(db, "body_color"))
+		m.set_shader_parameter("normal_b", _tex(db, "body_normal"))
+		m.set_shader_parameter("scatter_tex", null)
+		m.set_shader_parameter("stubble", 0.0)
+		m.set_shader_parameter("micro_tiling", 150.0)
+	return m
+
 func build_face(app) -> Node3D:
 	var f := CreatorCat.unpack(app.face)
 	var rb_id: String = RbCatalog.entry(app.model)["id"]
 	var closed := rb_id in CLOSED_NECK
 	var key := _shape_key(f) + ("c" if closed else "")
 	if not _heads.has(key):
-		var ps := CreatorHead.build_scene(f, true, closed)
+		var ps: PackedScene = CreatorHead.build_scene(f, true, closed)
 		if ps == null:
 			return null
-		while _heads.size() >= KEEP:
-			var old: String = _heads.keys()[0]
-			_heads.erase(old)
-			for g in _grafts.keys():
-				if String(g).begins_with(old + "|"):
-					_grafts.erase(g)
-		_heads[key] = ps
+		_remember(key, ps)
 	var q := quality if quality >= 0 else Graphics.current
 	var root := _hybrid(app, key, _heads[key], _face_mats(f, q <= 0), rb_id)
 	if root == null:
@@ -83,7 +171,7 @@ static func _glasses_gap(root: Node3D) -> float:
 		return 0.0
 	var e := []
 	for n in ["Bip01 LEye", "Bip01 REye"]:
-		e.append(skel.get_bone_global_rest(skel.find_bone(n)).origin)
+		e.append(skel.get_bone_global_rest(root.get_meta("rig")._bi(n)).origin)
 	var need := 0.0
 	for v: Vector3 in head.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
 		for p: Vector3 in e:

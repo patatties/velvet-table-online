@@ -336,6 +336,8 @@ func _on_appearance_changed(i: int) -> void:
 	na.gesture_event.connect(func(kind): _on_gesture_event(i, kind))
 	na.visible = vis
 	d["avatar"] = na
+	if na.guard != null:
+		na.guard.stacks = [d["stack"]]
 	d["actor"] = na
 	d["look_key"] = look.key()
 	old.queue_free()
@@ -560,6 +562,8 @@ func _build_seats() -> void:
 		bt.rotation.y = yaw
 		ship.add_child(bt)
 		d["bet"] = bt
+		if actor.guard != null:
+			actor.guard.stacks = [st]
 		d["cards"] = []
 		d["action"] = ""
 		d["folded"] = false

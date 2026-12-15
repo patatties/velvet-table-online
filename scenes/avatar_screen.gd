@@ -468,7 +468,8 @@ func _build_creator() -> Control:
 		_panel.edited.connect(_on_face_edited)
 		_panel.section_changed.connect(_on_section)
 		v = _panel.outfit_box
-	v.add_child(_cap(tr("Character") if _panel == null else tr("Outfit")))
+	var mcap := _cap(tr("Character") if _panel == null else tr("Outfit"))
+	v.add_child(mcap)
 	var hint := UiTheme.label(tr("Pick a base character. Face, hair and clothing come with the model.") if _panel == null else tr("Body and clothing. Without your own face you get this character as is."), 14, UiTheme.GOLD_DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(hint)
@@ -497,6 +498,8 @@ func _build_creator() -> Control:
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(desc)
 	_controls["model_desc"] = desc
+	if _panel != null:
+		_panel.classic = [mcap, hint, nav, desc]
 	# accessoires die bij de realistische mensen goed ogen
 	v.add_child(_cap(tr("Accessories")))
 	for aid in AvatarAppearance.REAL_ACCESSORIES:

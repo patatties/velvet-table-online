@@ -27,7 +27,8 @@ static func load_current(path := "") -> RefCounted:
 		d["accessories"] = Array(d["accessories"])
 	if cfg.has_section("creator"):
 		var f: Array = [cfg.get_value("creator", "version", 0)]
-		for q in CreatorCatalog.PARAMS:
+		var old: bool = f[0] is int and f[0] == 1       # versie 1 had nog geen kleding en bouwvorm; clean() vult aan
+		for q in CreatorCatalog.PARAMS.slice(0, CreatorCatalog.V1_FIELDS if old else CreatorCatalog.PARAMS.size()):
 			f.append(cfg.get_value("creator", q[0], -1))
 		d["face"] = CreatorCatalog.clean(f)
 		if d["face"].is_empty():

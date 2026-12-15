@@ -131,25 +131,29 @@ static func _ctrl(h: Dictionary, field: PackedVector3Array) -> PackedVector3Arra
 	return o
 
 ## Bouwt de scene voor keuze `f` (zie CreatorCatalog.unpack). null zonder MetaHuman-bestanden.
-static func build_scene(f: Dictionary, with_shapes := true, closed := false) -> PackedScene:
-	var m = blend(f, with_shapes)
+## `on` (creator_body.gd): het hoofd op een eigen MetaHuman-lichaam. {"blend": hoofd met aangepaste hals, "skel": skelet,
+## "head": plek van het hoofdbot, "bones": bot van topo -> bot in het skelet, "cover": bedekte huid, "neck": aandeel hals}.
+## Met `raw` komt de wortel terug in plaats van een PackedScene.
+static func build_scene(f: Dictionary, with_shapes := true, closed := false, on := {}, raw := false):
+	var m = blend(f, with_shapes) if on.is_empty() else on["blend"]
 	if m == null:
 		return null
 	var t := data("topo")
-	var ho: Vector3 = t["head"]
+	var ho: Vector3 = t["head"] if on.is_empty() else on["head"]
 	var off := Transform3D(Basis.IDENTITY, ho)
 	var root := Node3D.new()
 	root.name = "Creator"
-	var sk := Skeleton3D.new()
-	sk.name = "Skeleton3D"
-	sk.rotation.y = t["yaw"]
+	var sk: Skeleton3D = Skeleton3D.new() if on.is_empty() else on["skel"]
 	root.add_child(sk)
 	sk.owner = root
-	for b in t["bones"].size():
-		sk.add_bone(t["bones"][b])
-	for b in t["bones"].size():
-		sk.set_bone_parent(b, t["parents"][b])
-		sk.set_bone_rest(b, t["rest"][b])
+	if on.is_empty():
+		sk.name = "Skeleton3D"
+		sk.rotation.y = t["yaw"]
+		for b in t["bones"].size():
+			sk.add_bone(t["bones"][b])
+		for b in t["bones"].size():
+			sk.set_bone_parent(b, t["parents"][b])
+			sk.set_bone_rest(b, t["rest"][b])
 	# oogbotten naar het gemengde gezicht
 	var hg := Transform3D.IDENTITY
 	var hb := sk.find_bone("head")
@@ -181,6 +185,11 @@ static func build_scene(f: Dictionary, with_shapes := true, closed := false) -> 
 				d[i] -= fit[i]
 			delta[fk] = d
 	var col := _colors(m["ao"], t, f)
+	if not on.is_empty():            # in de hals de schaduw van kraag en kleding, gelijk aan die op het lichaam
+		for i in col.size():
+			var w: float = on["neck"][i]
+			if w > 0.0:
+				col[i].r = lerpf(col[i].r, on["ao"][i] / 255.0, w)
 	var head := ArrayMesh.new()
 	head.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_RELATIVE
 	if with_shapes:
@@ -193,7 +202,7 @@ static func build_scene(f: Dictionary, with_shapes := true, closed := false) -> 
 		var a := []
 		a.resize(Mesh.ARRAY_MAX)
 		var sp := (m["pos"] as PackedVector3Array).slice(b, e)
-		if s["name"] == "head":                       # de borst wijkt naar binnen: kleding en eigen huid van het lichaam liggen ervoor
+		if s["name"] == "head" and on.is_empty():     # de borst wijkt naar binnen: kleding en eigen huid van het lichaam liggen ervoor
 			var ey: float = (m["eyes"][0] as Vector3).y
 			var ez: float = (m["eyes"][0] as Vector3).z
 			for i in sp.size():
@@ -203,16 +212,22 @@ static func build_scene(f: Dictionary, with_shapes := true, closed := false) -> 
 		a[Mesh.ARRAY_NORMAL] = (m["nrm"] as PackedVector3Array).slice(b, e)
 		a[Mesh.ARRAY_TANGENT] = (m["tan"] as PackedFloat32Array).slice(b * 4, e * 4)
 		a[Mesh.ARRAY_TEX_UV] = s["uv"]
-		a[Mesh.ARRAY_BONES] = s["bones"]
+		a[Mesh.ARRAY_BONES] = s["bones"] if on.is_empty() else _remap(s["bones"], on["bones"])
 		a[Mesh.ARRAY_WEIGHTS] = s["weights"]
 		a[Mesh.ARRAY_INDEX] = s["index"]
 		var lods: Dictionary = s["lods"]
 		if s["name"] == "head":
 			a[Mesh.ARRAY_COLOR] = col
-			if not _bust.has(closed):
-				_bust[closed] = _trim_bust(s, m, closed)
-			a[Mesh.ARRAY_INDEX] = _bust[closed][0]
-			lods = _bust[closed][1]
+			if on.is_empty():
+				if not _bust.has(closed):
+					_bust[closed] = _trim_bust(s, m, closed)
+				a[Mesh.ARRAY_INDEX] = _bust[closed][0]
+				lods = _bust[closed][1]
+			else:
+				a[Mesh.ARRAY_INDEX] = _uncovered(s["index"], on["cover"])
+				lods = {}
+				for l in s["lods"]:
+					lods[l] = _uncovered(s["lods"][l], on["cover"])
 		var is_eye: bool = Cat.EYE_SURFACES.has(s["name"])
 		var shapes := []
 		if with_shapes and not is_eye:
@@ -281,10 +296,26 @@ static func build_scene(f: Dictionary, with_shapes := true, closed := false) -> 
 			mi.transform = hg.affine_inverse() * off
 			ba.add_child(mi)
 			mi.owner = root
+	if raw:
+		return root
 	var ps := PackedScene.new()
 	ps.pack(root)
 	root.free()
 	return ps
+
+static func _remap(b: PackedInt32Array, to: PackedInt32Array) -> PackedInt32Array:
+	var o := b.duplicate()
+	for i in o.size():
+		o[i] = to[b[i]]
+	return o
+
+## Driehoeken die niet helemaal onder de kleding zitten.
+static func _uncovered(ix: PackedInt32Array, cover: PackedByteArray) -> PackedInt32Array:
+	var o := PackedInt32Array()
+	for q in range(0, ix.size(), 3):
+		if cover[ix[q]] == 0 or cover[ix[q + 1]] == 0 or cover[ix[q + 2]] == 0:
+			o.append_array([ix[q], ix[q + 1], ix[q + 2]])
+	return o
 
 ## De achterkant van de buste (onder de nek) prikt door de rug van een jasje: weg. Voor blijft hij, voor open halslijnen.
 const BUST_BACK := 0.175          # zoveel onder de ogen

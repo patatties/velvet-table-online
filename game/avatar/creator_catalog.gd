@@ -6,7 +6,8 @@ extends RefCounted
 ## Zo gaat het naar avatar.cfg en over het netwerk. Nieuwe keuzes: alleen ACHTERAAN in een lijst, want de
 ## nummers staan in opgeslagen profielen. Nieuwe velden: achteraan in PARAMS, VERSION ophogen en oude rijen in clean() aanvullen.
 
-const VERSION := 1
+const VERSION := 2
+const V1_FIELDS := 16            # versie 1 (zonder kleding en bouwvorm): wordt aangevuld met nullen
 const DIR := "res://assets_private/metahuman/creator/"
 
 ## Basishoofden (MetaHuman-presets van Epic, zelf opgebouwd in /Game/MH/Creator). frame: standaardlichaam en stem.
@@ -80,9 +81,32 @@ const SKIN_TONES := [{"desc": "Natural", "c": Color(0, 0, 0)}, {"desc": "Porcela
 const EYE_COLORS := [{"desc": "Natural", "c": Color(0, 0, 0)}, {"desc": "Dark brown", "c": Color(0.22, 0.12, 0.06)}, {"desc": "Brown", "c": Color(0.4, 0.23, 0.11)}, {"desc": "Amber", "c": Color(0.6, 0.38, 0.14)},
 	{"desc": "Hazel", "c": Color(0.46, 0.38, 0.18)}, {"desc": "Green", "c": Color(0.32, 0.46, 0.27)}, {"desc": "Blue", "c": Color(0.28, 0.46, 0.66)}, {"desc": "Light blue", "c": Color(0.5, 0.66, 0.78)}, {"desc": "Grey", "c": Color(0.5, 0.54, 0.57)}]
 
+## Eigen kleding op het MetaHuman-lichaam, per geslacht van gezicht A. Veld "outfit": 0 = de Rocketbox-kleding van het
+## gekozen model (zoals in versie 1), 1.. = deze lijst. mats: oppervlak -> [stof, eigen kleur]; main: krijgt de kleurkeuze.
+const OUTFITS := {
+	"m": [
+		{"id": "m_tux", "desc": "Black tie", "main": ["cloth", "trousers"], "mats": {"cloth": ["wool", Color(0.075, 0.075, 0.085)], "trim": ["satin", Color(0.05, 0.05, 0.055)],
+			"shirt": ["cotton", Color(0.9, 0.89, 0.86)], "button": ["pearl", Color(0.05, 0.05, 0.05)], "trousers": ["wool", Color(0.075, 0.075, 0.085)], "shoes": ["leather", Color(0.04, 0.035, 0.035)]}},
+		{"id": "m_blazer", "desc": "Velvet blazer", "main": ["cloth"], "mats": {"cloth": ["velvet", Color(0.12, 0.15, 0.27)], "trim": ["satin", Color(0.05, 0.05, 0.055)],
+			"knit": ["knit", Color(0.16, 0.16, 0.168)], "button": ["pearl", Color(0.08, 0.07, 0.06)], "trousers": ["wool", Color(0.09, 0.09, 0.095)], "shoes": ["leather", Color(0.05, 0.035, 0.03)]}},
+	],
+	"f": [
+		{"id": "f_gown", "desc": "Evening gown", "main": ["gown"], "mats": {"gown": ["crepe", Color(0.4, 0.04, 0.075)], "trim": ["satin", Color(0.3, 0.03, 0.06)],
+			"shoes": ["leather", Color(0.06, 0.05, 0.05)]}},
+		{"id": "f_blazer", "desc": "Dinner blazer", "main": ["cloth", "trousers"], "mats": {"cloth": ["wool", Color(0.085, 0.085, 0.095)], "trim": ["satin", Color(0.05, 0.05, 0.055)],
+			"silk": ["silk", Color(0.78, 0.72, 0.62)], "button": ["pearl", Color(0.05, 0.05, 0.05)], "trousers": ["wool", Color(0.085, 0.085, 0.095)], "shoes": ["leather", Color(0.04, 0.035, 0.035)]}},
+	],
+}
+## Kleuren voor de hoofdstof (sRGB). 0 = de eigen kleur van het kledingstuk.
+const OUTFIT_COLORS := [{"desc": "Original", "c": Color(0, 0, 0)}, {"desc": "Black", "c": Color(0.07, 0.07, 0.08)}, {"desc": "Charcoal", "c": Color(0.2, 0.2, 0.215)}, {"desc": "Midnight blue", "c": Color(0.09, 0.12, 0.24)},
+	{"desc": "Burgundy", "c": Color(0.36, 0.05, 0.09)}, {"desc": "Emerald", "c": Color(0.03, 0.23, 0.17)}, {"desc": "Plum", "c": Color(0.24, 0.09, 0.25)}, {"desc": "Chocolate", "c": Color(0.23, 0.14, 0.1)},
+	{"desc": "Champagne", "c": Color(0.72, 0.6, 0.45)}, {"desc": "Ivory", "c": Color(0.86, 0.82, 0.74)}]
+const DEFAULT_BUILD := {"m": 45, "f": 28}
+
 ## Velden na het versienummer: [naam, hoogste waarde]. Laagste waarde is altijd 0.
 const PARAMS := [["a", 5], ["b", 5], ["eyes", 100], ["nose", 100], ["mouth", 100], ["jaw", 100], ["head", 100], ["skin", 100],
-	["tone", 9], ["eye_color", 8], ["brows", 4], ["hair", 14], ["hair_color", 10], ["beard", 2], ["moustache", 1], ["stubble", 100]]
+	["tone", 9], ["eye_color", 8], ["brows", 4], ["hair", 14], ["hair_color", 10], ["beard", 2], ["moustache", 1], ["stubble", 100],
+	["outfit", 2], ["build", 100], ["outfit_color", 9]]
 ## Schuiven die bij "Blend" samen bewegen.
 const BLEND_KEYS := ["eyes", "nose", "mouth", "jaw", "head", "skin"]
 
@@ -129,6 +153,9 @@ static func unpack(a: Array) -> Dictionary:
 static func clean(v) -> Array:
 	if not (v is Array or v is PackedInt32Array or v is PackedInt64Array):
 		return []
+	if v.size() == V1_FIELDS + 1 and typeof(v[0]) in [TYPE_INT, TYPE_FLOAT] and v[0] == 1:      # gemaakt voor er eigen kleding was
+		v = [VERSION] + Array(v).slice(1) + [0, 0, 0]
+		v[V1_FIELDS + 2] = 50
 	if v.size() != PARAMS.size() + 1:
 		return []
 	var o: Array = []
@@ -156,6 +183,8 @@ static func default_face(i: int) -> Array:
 	var f: Dictionary = DEFAULTS[FACES[i]["id"]].duplicate()
 	f["a"] = i
 	f["b"] = i
+	f["outfit"] = 1
+	f["build"] = DEFAULT_BUILD[FACES[i]["frame"]]
 	return pack(f)
 
 const FEM_HAIR := [4, 5, 6, 8, 9, 10, 11, 12, 13, 14]
@@ -180,4 +209,7 @@ static func random_face(rng: RandomNumberGenerator) -> Array:
 		f["beard"] = rng.randi() % BEARDS.size() if rng.randf() < 0.4 else 0
 		f["moustache"] = 1 if f["beard"] == 1 or rng.randf() < 0.15 else 0
 		f["stubble"] = rng.randi() % 70
+	f["outfit"] = 1 + rng.randi() % OUTFITS[FACES[f["a"]]["frame"]].size()
+	f["build"] = clampi(int(rng.randfn(DEFAULT_BUILD[FACES[f["a"]]["frame"]], 22.0)), 0, 100)
+	f["outfit_color"] = rng.randi() % OUTFIT_COLORS.size() if rng.randf() < 0.6 else 0
 	return pack(f)

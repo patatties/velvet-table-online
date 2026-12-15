@@ -5,6 +5,7 @@ extends VBoxContainer
 
 const UiTheme = preload("res://game/ui_theme.gd")
 const Cat = preload("res://game/avatar/creator_catalog.gd")
+const Body = preload("res://game/avatar/creator_body.gd")
 const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
 
 ## Een wijziging begint (het scherm bewaart dan de stand van vóór de wijziging voor Undo).
@@ -25,6 +26,10 @@ var _blend: HSlider
 var _blend_val: Label
 var _own: CheckButton
 var _quiet := false
+var _wardrobe: VBoxContainer     # kledingkeuze, kleur en lichaamsbouw van het MetaHuman-lichaam
+var _wear: Array = []             # knoppen: 0 = klassiek (Rocketbox), 1.. = eigen outfits
+var _wear_more: Array = []        # alleen zinvol bij een eigen outfit (kleur, bouw)
+var classic: Array = []           # bediening van de Rocketbox-kleding (het scherm vult dit): alleen bij "Classic"
 var outfit_box: VBoxContainer    # het scherm zet hier de bestaande kleding- en accessoirekeuze in
 
 func build(p_screen) -> void:
@@ -58,6 +63,7 @@ func build(p_screen) -> void:
 	_build_face(_boxes[0])
 	_build_skin(_boxes[1])
 	_build_hair(_boxes[2])
+	_build_wardrobe(_boxes[3])
 	outfit_box = _boxes[3]
 	show_section(0)
 
@@ -127,6 +133,54 @@ func _build_hair(v: VBoxContainer) -> void:
 	_options(v, tr("Beard"), "beard", 3)
 	_options(v, tr("Moustache"), "moustache", 3)
 	_slider_row(v, tr("Stubble"), "stubble")
+
+## Eigen outfits op het MetaHuman-lichaam, of de klassieke Rocketbox-kleding.
+func _build_wardrobe(v: VBoxContainer) -> void:
+	_wardrobe = VBoxContainer.new()
+	_wardrobe.add_theme_constant_override("separation", 5)
+	v.add_child(_wardrobe)
+	_cap(_wardrobe, tr("Clothing"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	_wardrobe.add_child(row)
+	var most := 0
+	for fr in Cat.OUTFITS:
+		most = maxi(most, Cat.OUTFITS[fr].size())
+	for k in most + 1:
+		var i: int = (k + 1) % (most + 1)          # klassiek achteraan
+		var b := Button.new()
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.clip_text = true
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slim(b, 14)
+		b.set_meta("outfit", i)
+		b.pressed.connect(func(): _pick("outfit", i))
+		row.add_child(b)
+		_wear.append(b)
+	var more := VBoxContainer.new()
+	more.add_theme_constant_override("separation", 5)
+	_wardrobe.add_child(more)
+	_swatches(more, tr("Outfit color"), "outfit_color", Cat.OUTFIT_COLORS)
+	_slider_row(more, tr("Build"), "build")[0].tooltip_text = tr("Slim on the left, broad on the right.")
+	_wear_more.append(more)
+
+func _sync_wardrobe() -> void:
+	var own: bool = screen.current.has_face()
+	var fr: String = Cat.frame_of(screen.current.face) if own else ""
+	var any: bool = own and Body.available(fr, 1)
+	_wardrobe.visible = any
+	var cur := int(_face()["outfit"]) if own else 0
+	for b in _wear:
+		var i: int = b.get_meta("outfit")
+		b.visible = any and i <= Cat.OUTFITS[fr].size() and (i == 0 or Body.available(fr, i))
+		if b.visible:
+			b.text = tr("Classic") if i == 0 else tr(Cat.OUTFITS[fr][i - 1]["desc"])
+			b.set_pressed_no_signal(i == cur)
+	for c in _wear_more:
+		c.visible = any and cur > 0
+	for c in classic:
+		c.visible = not any or cur == 0
 
 func _slider_row(v: VBoxContainer, text: String, field: String) -> Array:
 	var h := HBoxContainer.new()
@@ -206,10 +260,10 @@ func _swatches(v: VBoxContainer, title: String, field: String, list: Array) -> v
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.tooltip_text = tr(list[i]["desc"])
-		var natural: bool = list[i]["desc"] == "Natural"
+		var natural: bool = list[i]["desc"] in ["Natural", "Original"]
 		b.custom_minimum_size = Vector2(78 if natural else 36, 34)
 		if natural:
-			b.text = tr("Natural")
+			b.text = tr(list[i]["desc"])
 			slim(b, 14)
 		else:
 			for st in ["normal", "hover", "pressed", "hover_pressed"]:
@@ -247,7 +301,7 @@ func _pick_face(side: String, i: int) -> void:
 			f["b"] = i
 		if Cat.FACES[i]["frame"] != was:
 			var d := Cat.unpack(Cat.default_face(i))
-			for k in ["hair", "brows", "beard", "moustache", "stubble"]:
+			for k in ["hair", "brows", "beard", "moustache", "stubble", "build"]:
 				f[k] = d[k]
 	elif alone and int(f["head"]) == 0:
 		for k in Cat.BLEND_KEYS:              # meteen iets zien
@@ -300,6 +354,7 @@ func sync() -> void:
 	_quiet = true
 	_own.button_pressed = own
 	_quiet = false
+	_sync_wardrobe()
 	for i in 3:
 		_tabs[i].disabled = not own
 	if not own:
