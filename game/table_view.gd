@@ -763,7 +763,7 @@ func toggle_camera(auto := false) -> void:
 		_cam_tween.kill()
 	var cur := rig.transform
 	_cam_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
-	_cam_tween.tween_method(func(w: float): rig.transform = cur.interpolate_with(target, w), 0.0, 1.0, 0.7)
+	_cam_tween.tween_method(func(w: float): rig.transform = Cinematic.blend(cur, target, w), 0.0, 1.0, 0.7)
 	if overview:
 		_cam_flags(true)
 	else:
@@ -833,6 +833,9 @@ func _process(delta: float) -> void:
 	var off := Vector3(sin(_t * 0.83) * 0.004, sin(_t * 1.21 + 0.8) * 0.005 + sin(_t * 0.37) * 0.003, sin(_t * 0.61 + 2.0) * 0.004) * amp
 	var rot := Vector3(sin(_t * 0.67 + 1.0) * 0.0013 * amp + _look.y * calm, sin(_t * 0.49) * 0.0017 * amp + _look.x * calm, sin(_t * 0.41) * 0.0009 * amp)
 	_fov = cam_fov() if _fov < 0.0 else lerpf(_fov, cam_fov(), 1.0 - exp(-6.0 * delta))
+	# bovenaanzicht op brede schermen: iets naar beneden kijken, zodat bovenin geen rand van de lounge (witte balk) in beeld komt
+	if overview and debug_pose == null and not (cinema != null and cinema.active):
+		rot.x -= overview_wide_tilt()
 	# all-in: korte, zachte schok en een kleine zoom (uit te zetten in de instellingen)
 	if _shake > 0.001:
 		_shake *= exp(-2.4 * delta)
@@ -1141,7 +1144,7 @@ func _on_hand_started(hand) -> void:
 			if _is_human_cards(i) and lift_human_cards:
 				# eigen kaarten: optillen naar de speler en omdraaien, groter en goed leesbaar
 				var side := -1.0 if r == 0 else 1.0
-				var lift := SEAT_CAM_POS + HUMAN_LIFT + Vector3(side * 0.033, 0.003 * r, 0.0)
+				var lift := SEAT_CAM_POS + (SEAT_CAM_POS - SEAT_CAM_TARGET).normalized() * (_seat_dolly() - SEAT_CAM_DOLLY) + HUMAN_LIFT + Vector3(side * 0.033, 0.003 * r, 0.0)
 				t.tween_interval(0.12)
 				t.tween_callback(func(): Audio.event_at(ship, lift, "card_flip", 1.0))
 				t.tween_property(card, "rotation:z", 0.0, 0.32).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -1823,12 +1826,17 @@ const SEAT_CAM_DOLLY := 0.16
 func cam_dolly() -> float:
 	if (cinema != null and cinema.active) or debug_pose != null:
 		return 0.0
-	var t := tan(deg_to_rad(SEAT_CAM_FOV) * 0.5)
-	var t2 := tan(deg_to_rad(fov_for_aspect()) * 0.5)
 	if overview:
 		return overview_frame().x
+	return _seat_dolly()
+
+## Terugschuif van de stoelcamera (m), ook als er net een shot of het bovenaanzicht in beeld is.
+func _seat_dolly() -> float:
+	var t := tan(deg_to_rad(SEAT_CAM_FOV) * 0.5)
+	var t2 := tan(deg_to_rad(fov_for_aspect()) * 0.5)
 	var dist := 2.0 * (B + SEAT_RIM) + SEAT_CAM_BACK     # ongeveer tot de overbuur
-	return SEAT_CAM_DOLLY + maxf(0.0, dist * (t / maxf(t2, 0.01) - 1.0)) + _fit_back(SEAT_CAM_DOLLY + maxf(0.0, dist * (t / maxf(t2, 0.01) - 1.0)))
+	var back := SEAT_CAM_DOLLY + maxf(0.0, dist * (t / maxf(t2, 0.01) - 1.0))
+	return back + _fit_back(back)
 
 ## Zo ver moet de stoelcamera daarbovenop nog terug tot iedereen in beeld past (verandert alleen met de beeldverhouding).
 var _fit := Vector2(-1.0, 0.0)     # [beeldverhouding, terugschuif]
@@ -1857,6 +1865,14 @@ func cam_fov() -> float:
 ## langs de kijkrichting tot de 16:9-hoogte weer past, maar nooit door het plafond van de hardtop. Wat dan nog
 ## ontbreekt, komt uit een iets bredere beeldhoek (horizontaal tot OVERVIEW_MAX_HFOV). -> (terugschuif m, verticale fov)
 const OVERVIEW_MAX_HFOV := 116.0
+const OVERVIEW_WIDE_TILT := 3.2         # graden extra omlaag vanaf 21:9 (zie overview_wide_tilt)
+
+## Extra kijkhoek omlaag (rad) van de overzichtscamera: 0 bij 16:9, vol vanaf ~21:9.
+func overview_wide_tilt() -> float:
+	var vp := get_viewport()
+	var sz := Vector2(1920, 1080) if vp == null else vp.get_visible_rect().size
+	var aspect := sz.x / maxf(sz.y, 1.0)
+	return deg_to_rad(OVERVIEW_WIDE_TILT) * clampf((aspect - 16.0 / 9.0) / (21.0 / 9.0 - 16.0 / 9.0), 0.0, 1.0)
 const OVERVIEW_CEIL_GAP := 0.3          # minimaal zoveel onder het plafond (Yacht.ROOF_Y) blijven
 func overview_frame() -> Vector2:
 	var base := fov_for_aspect()

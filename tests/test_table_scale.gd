@@ -93,7 +93,7 @@ func test_tafel_en_stoelen_per_aantal_spelers() -> void:
 		assert_true(dmax <= 2.2, "%d spelers: geen overdreven gat (%.2f m)" % [n, dmax])
 		for i in range(1, ring.size() - 1):
 			var dd: float = pos.call(ring[i]).distance_to(pos.call(ring[i + 1]))
-			assert_true(dd <= dmin * 1.35, "%d spelers: groep gelijk verdeeld (%.2f, kleinste %.2f m)" % [n, dd, dmin])
+			assert_true(dd <= dmin * 1.5, "%d spelers: groep gelijk verdeeld (%.2f, kleinste %.2f m)" % [n, dd, dmin])
 		assert_true(dealer_gap >= 0.6, "%d spelers: ruimte naast de dealer (%.2f m)" % [n, dealer_gap])
 		v.free()
 

@@ -59,3 +59,19 @@ func test_allin_shot_heeft_vrij_zicht_op_het_gezicht() -> void:
 				assert_true(rad_to_deg(Vector3(to.x, 0, to.z).angle_to(fwd)) < 62.0, "%d spelers, stoel %d: camera voor het gezicht" % [n, i])
 				assert_true(to.length() > 0.6 and to.length() < 1.5, "%d spelers, stoel %d: afstand %.2f m" % [n, i, to.length()])
 		v.free()
+
+## De overgang naar het win-shot (ook vanuit het bovenaanzicht, naar de andere kant van de tafel) houdt de horizon recht.
+func test_blend_kantelt_de_horizon_nooit() -> void:
+	var ov := Transform3D(Basis.looking_at(Vector3(0, 0.6, -0.08) - Vector3(0, 2.75, 1.8), Vector3.UP), Vector3(0, 2.75, 1.8))
+	for k in 12:
+		var ang := TAU * k / 12.0
+		var sp := Vector3(sin(ang) * 0.95, 0.78, cos(ang) * 0.6)
+		var root := Vector3(sin(ang) * 1.45, 0.0, cos(ang) * 1.1)
+		var pt: Array = Cinematic.win_path(sp, root, 0.0)
+		var first := Transform3D(Basis.looking_at(pt[1] - pt[0], Vector3.UP), pt[0])
+		for s in 11:
+			var w := s / 10.0
+			var t := Cinematic.blend(ov, first, w)
+			assert_true(absf(t.basis.x.y) < 0.001, "stoel %d, w=%.1f: geen roll (%.4f)" % [k, w, t.basis.x.y])
+	var same := Cinematic.blend(ov, ov, 0.5)
+	assert_true(same.origin.is_equal_approx(ov.origin) and same.basis.z.is_equal_approx(ov.basis.z), "gelijke standen blijven gelijk")

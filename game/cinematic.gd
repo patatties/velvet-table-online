@@ -133,6 +133,16 @@ func play_demo() -> void:
 
 # ------------------------------------------------------------------ afspelen
 
+## Overgang tussen twee camerastanden zonder kanteling: positie lineair, richting via draaihoek (yaw) en kijkhoek (pitch),
+## zonder roll. Transform3D.interpolate_with draait over de kortste boog en kantelde de horizon bij het aanvliegen
+## vanuit het bovenaanzicht naar het win-shot aan de andere kant van de tafel.
+static func blend(a: Transform3D, b: Transform3D, w: float) -> Transform3D:
+	var ea := a.basis.get_euler(EULER_ORDER_YXZ)
+	var eb := b.basis.get_euler(EULER_ORDER_YXZ)
+	var yaw := lerp_angle(ea.y, eb.y, w)
+	var pitch := lerpf(ea.x, eb.x, w)
+	return Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0.0), EULER_ORDER_YXZ), a.origin.lerp(b.origin, w))
+
 func _look_at(pos: Vector3, target: Vector3) -> Transform3D:
 	return Transform3D(Basis.looking_at(target - pos, Vector3.UP), pos)
 
@@ -160,7 +170,7 @@ func _play(kind: String, pose: Callable, focus: Callable, dur: float, seat: int)
 	_set_active(true)
 	var speed: float = view.spd()
 	_tween = create_tween()
-	_tween.tween_method(func(b: float): rig.transform = cur.interpolate_with(first, b), 0.0, 1.0, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween.tween_method(func(b: float): rig.transform = blend(cur, first, b), 0.0, 1.0, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_tween.tween_method(func(w: float):
 		rig.transform = pose.call(w)
 		_focus = focus.call(w), 0.0, 1.0, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -199,7 +209,7 @@ func _return_to_base(secs: float) -> void:
 		_tween.kill()
 	_tween = create_tween()
 	_tween.tween_method(func(b: float):
-		rig.transform = cur.interpolate_with(view.base_transform(), b)
+		rig.transform = blend(cur, view.base_transform(), b)
 		# de camera zelf kan door het meekijken (TableView._attn) wat van de rig af staan: de dichtste telt
 		var near := minf(rig.transform.origin.distance_to(view.SEAT_CAM_POS), (rig.transform * view.camera.position).distance_to(view.SEAT_CAM_POS))
 		if _human_shot and near < HUMAN_HIDE_DIST:

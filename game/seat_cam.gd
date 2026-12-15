@@ -10,11 +10,11 @@ static func gap(players: int) -> float:
 	match clampi(players, 2, 6):
 		2, 3: return 1.0
 		4, 5: return 0.82
-		_: return 0.74
+		_: return 0.68
 
 ## Extra ruimte (m) voor de buitenste van drie buren op rij: die zit het dichtst bij de camera en zou anders voor de
 ## volgende zitten.
-const OUTER_EXTRA := 0.17
+const OUTER_EXTRA := 0.25
 
 ## Verticale beeldhoek bij 16:9. Bij meer spelers iets wijder; horizontaal blijft dat onder de 96 graden die op ultrawide
 ## al gold, dus de randen rekken niet uit.
@@ -24,7 +24,7 @@ static func lens(players: int) -> float:
 		4, 5: return 60.0
 		_: return 63.0
 
-const FIT_EDGE := 0.94           # een hoofd blijft binnen dit deel van de halve beeldbreedte
+const FIT_EDGE := 0.92           # een hoofd blijft binnen dit deel van de halve beeldbreedte
 const FIT_MAX := 1.0             # nooit verder dan dit naar achteren (m)
 
 ## Kleinste extra terugschuif (m) langs `back_dir` waarbij alle `heads` binnen beeld vallen. `eye`: camera zonder die
