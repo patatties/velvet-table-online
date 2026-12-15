@@ -6,6 +6,7 @@ extends RefCounted
 ##              begrensde snelheid. Een doel dat gewoon beweegt wordt exact gevolgd, dus gebaren worden niet trager.
 ##   turn()     idem voor de draaiing: nooit in een beeld omklappen.
 ##   clear()    vingers uit het vilt en de rand: de hand kantelt iets op, en komt zo nodig omhoog.
+##   elbow()    onderarm uit de leren rand: de elleboog draait zover naar buiten en omhoog als de rand vraagt.
 ##   aside()    een hand die niets met de fiches doet ligt ernaast, niet erin; rustende handen niet door elkaar.
 ## Zuinig (zie tests/drivers/hands_cost.gd): wat niet beweegt wordt hergebruikt (STILL_*), een hand die nergens bij in de
 ## buurt is slaat de punten over, en buiten beeld wordt nog maar een op de OFF_EVERY beelden gerekend.
@@ -94,6 +95,14 @@ func settle(side: String, p: Vector3, goal: Basis, ws: float, dt: float) -> Arra
 	if timed:
 		cost += Time.get_ticks_usec() - t0
 	return r
+
+## Richting voor de elleboog: `pole`, zo nodig zover gedraaid dat de onderarm boven de leren rand blijft.
+func elbow(side: String, pole: Vector3, shoulder: Vector3, p: Vector3, dt: float) -> Vector3:
+	var t0 := Time.get_ticks_usec() if timed else 0
+	var out := _elbow(side, pole, shoulder, p, dt)
+	if timed:
+		cost += Time.get_ticks_usec() - t0
+	return out
 
 # ------------------------------------------------------------------
 
@@ -198,7 +207,7 @@ func _palm_points(s: String, inv: Transform3D) -> Array:
 	for d in dirs:
 		best.append([-9.0, Vector3.ZERO])
 	for mi in a.avatar.find_children("*", "MeshInstance3D", true, false):
-		if mi.skin == null or mi.mesh == null or not mi.visible:
+		if mi.skin == null or mi.mesh == null or not (mi.visible or mi.has_meta("own_body")):
 			continue
 		var bind := {}       # bindnummer -> huid naar handruimte, alleen voor de handpalm
 		for b in mi.skin.get_bind_count():
@@ -406,6 +415,61 @@ func route(side: String, goal: Vector3, ws: float, dt: float) -> Vector3:
 		p.y = maxf(p.y, minf(surf + a.WRIST_CLEAR * 0.9, maxf(goal.y, surf + 0.02)))
 	_pos[side] = p
 	return p
+
+const ARM_R := 0.036           # halve dikte van een onderarm met mouw (m)
+const SWING_STEP := 0.12       # rad
+const SWING_MAX := 1.6
+var _swing := {"R": 0.0, "L": 0.0}       # elleboog zover naar buiten en omhoog gedraaid (rad)
+var _swing_want := {"R": 0.0, "L": 0.0}
+
+## De elleboog ligt op een cirkel om de lijn schouder-pols. Zoek vanaf `pole` de kleinste draai naar buiten waarbij de
+## onderarm over de rand heen gaat, en loop daar rustig naartoe. Alleen armmaten en de rand: geldt voor elk skelet.
+func _elbow(side: String, pole: Vector3, shoulder: Vector3, p: Vector3, dt: float) -> Vector3:
+	var sw: float = _swing[side]
+	var over: bool = a.seated and -p.z > a.rim_at(p.x) - Dims.RAIL_R and p.y > Dims.TOP_Y
+	if not over and sw == 0.0:
+		return pole
+	# armen bewegen traag tegenover de beelden: in rust een op de acht beelden zoeken, en zonder draai niets rekenen
+	var every := OFF_EVERY if _off or maxf(a.gw_r, a.gw_l) < 0.02 else 4
+	var look := _n % every == (0 if side == "R" else every / 2) or dt <= 0.0
+	if not look and sw == 0.0 and _swing_want[side] == 0.0:
+		return pole
+	var v := p - shoulder
+	var l1: float = a.rig.dims["upper_len"]
+	var l2: float = a.rig.dims["fore_len"]
+	var dist := clampf(v.length(), 0.1, l1 + l2 - 0.002)
+	var dir := v.normalized()
+	var flat := (pole - dir * pole.dot(dir)).normalized()
+	var axis := dir * (1.0 if (dir.cross(flat)).dot(Vector3(-1.0 if side == "L" else 1.0, 0.6, 0.0)) > 0.0 else -1.0)
+	if look:
+		var want := 0.0
+		if over:
+			var along := (l1 * l1 - l2 * l2 + dist * dist) / (2.0 * dist)
+			var h := sqrt(maxf(l1 * l1 - along * along, 0.0))
+			var best := 9.0
+			var t := 0.0
+			while t <= SWING_MAX:
+				var d := _arm_depth(shoulder + dir * along + flat.rotated(axis, t) * h, p)
+				if d < best - 0.001:
+					best = d
+					want = t
+				if d <= 0.0:
+					break
+				t += SWING_STEP
+		_swing_want[side] = want
+	sw = _swing_want[side] if dt <= 0.0 else move_toward(sw, _swing_want[side], absf(_swing_want[side] - sw) * minf(dt * 7.0, 1.0) + 0.02 * dt)
+	_swing[side] = sw
+	return flat.rotated(axis, sw) if sw > 0.0 else pole
+
+## Hoe diep de onderarm van elleboog `e` naar pols `p` in de leren rand steekt (m; <= 0: erboven).
+func _arm_depth(e: Vector3, p: Vector3) -> float:
+	var worst := -1.0
+	for k in 5:
+		var q := p.lerp(e, 0.08 + 0.2 * k)
+		var u: float = -q.z - a.rim_at(q.x)
+		if absf(u) < Dims.RAIL_R:
+			worst = maxf(worst, Dims.RAIL_Y + Dims.RAIL_FLAT * sqrt(Dims.RAIL_R * Dims.RAIL_R - u * u) + ARM_R * (1.0 - 0.35 * (1.0 - 0.2 * k)) - q.y)
+	return worst
 
 ## Handstand volgen zonder omklappen.
 func turn(side: String, goal: Basis, ws: float, dt: float) -> Basis:

@@ -1232,7 +1232,7 @@ msgstr ""
 msgid "Show or hide the table log (L)"
 msgstr ""
 
-#: game/name_plates.gd:191, game/table_view.gd:1186
+#: game/name_plates.gd:191, game/table_view.gd:1187
 msgid "Sitting out"
 msgstr ""
 

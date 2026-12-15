@@ -692,7 +692,7 @@ func _face_rects(cam: Camera3D, others := false) -> Array:
 	var out: Array = []
 	var actors: Array = []
 	for j in view.seats.size():
-		if not (others and j == 0) and (view.seats[j]["root"] as Node3D).visible:
+		if (j > 0 or (not others and view.own_body.full())) and (view.seats[j]["root"] as Node3D).visible:
 			actors.append(view.seats[j].get("actor"))
 	if view.dealer != null:
 		actors.append(view.dealer.actor)      # ook het gezicht van de dealer blijft vrij
@@ -918,7 +918,7 @@ func _extra_obstacles(cam: Camera3D) -> Array:
 		var lrect := Rect2(sp - Vector2(w * 0.5, h * 0.6), Vector2(w, h))
 		out.append(lrect.grow(6.0))      # kleine marge: de breedte van het getal is een schatting
 		_label_rects.append(lrect)
-	if view.seats.size() > 0 and view.seats[0]["root"].visible:
+	if view.seats.size() > 0 and view.own_body.full():
 		var rect := Rect2()
 		var first := true
 		for card in view.seats[0]["cards"]:
@@ -961,7 +961,7 @@ func _body_rects(cam: Camera3D) -> Array:
 	var out: Array = []
 	var list: Array = []
 	for j in view.seats.size():
-		if (view.seats[j]["root"] as Node3D).visible:
+		if (j > 0 or view.own_body.full()) and (view.seats[j]["root"] as Node3D).visible:
 			list.append([j, view.seats[j].get("actor")])
 	if view.dealer != null:
 		list.append([-1, view.dealer.actor])
