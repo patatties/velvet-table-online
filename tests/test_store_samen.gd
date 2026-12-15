@@ -304,3 +304,51 @@ func test_ketting_alleen_bij_open_kraag() -> void:
 		assert_eq(root.get_meta("outfit", ""), q[0])
 		assert_eq(Wear.fits(root, "necklace"), q[1], q[0])
 		root.free()
+
+# ------------------------------------------------------------------ opslaan na een hand, buiten de hoofddraad
+
+const DiskWork = preload("res://game/store/disk_work.gd")
+
+func test_laurels_van_een_hand_in_een_keer_op_schijf() -> void:
+	_begin()
+	var p = Profile.new(_files[0])
+	p.save()
+	var seen := []
+	p.changed.connect(func(): seen.append(FileAccess.get_file_as_string(_files[0]).contains("balance=%d" % p.balance())))
+	for k in 30:
+		p.together(func():
+			p.earn(3, "hand")
+			p.set_stats({"lt_hands": k + 1})
+			p.earn(4, "goal"))
+	assert_eq(p.balance(), Profile.START_BALANCE + 210)
+	var q = Profile.new(_files[0])          # leest pas als het schrijven klaar is
+	assert_eq(q.balance(), p.balance(), "alles staat op schijf")
+	assert_eq(q.stat("lt_hands", 0), 30)
+	p.together(func(): p.earn(1, "hand"))
+	p.buy("emote_wave")                      # meteen erna gewoon opslaan: de oudere opdracht komt er niet overheen
+	DiskWork.settle()
+	q = Profile.new(_files[0])
+	assert_eq(q.balance(), p.balance())
+	assert_true(q.owns("emote_wave"))
+	_end()
+
+func test_stand_na_een_hand_en_meteen_weg() -> void:
+	_begin()
+	var f := ProjectSettings.globalize_path("user://test_samen_roster.cfg")
+	var r = Roster.new(f)
+	var id: String = r.active_id()
+	for k in 12:
+		assert_eq(r.table_open(id, "t%d" % k, 100), 100)
+		r.table_later(id, "t%d" % k, 60)
+		r.table_later(id, "t%d" % k, 150)
+		assert_eq(r.at_table(id), 150, "in het geheugen meteen goed")
+		if k % 2 == 0:
+			r.table_close(id, "t%d" % k)           # laatste stand: die van de hand die nog werd geschreven
+		else:
+			r.table_close(id, "t%d" % k, 50)
+	assert_eq(r.chips(id), Roster.START_CHIPS + 6 * 50 - 6 * 50)
+	assert_eq(Roster.new(f).chips(id), r.chips(id), "zelfde op schijf")
+	assert_eq(Roster.new(f)._find(id)["hands"], 24, "elke hand geteld")
+	for e in ["", ".bak"]:
+		DirAccess.remove_absolute(f + e)
+	_end()

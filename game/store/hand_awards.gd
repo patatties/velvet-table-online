@@ -15,6 +15,7 @@ const Goals = preload("res://game/store/goals.gd")
 const Evaluator = preload("res://core/hand_evaluator.gd")
 const Winnings = preload("res://core/winnings.gd")
 const GameLog = preload("res://game/game_log.gd")
+const DiskWork = preload("res://game/store/disk_work.gd")
 
 ## lines: [{reason, amount, text?, detail}] in de volgorde van de melding; total = wat er echt bij kwam; hand = handnummer.
 signal awarded(lines: Array, total: int, hand: int)
@@ -40,6 +41,9 @@ func _on_hand_finished(res: Dictionary) -> void:
 	_last_key = key
 	award(observe(ctrl, res))
 
+func _exit_tree() -> void:
+	DiskWork.settle()
+
 ## Handnummer van de tafel (lokaal en LAN allebei `hands_played`).
 func _hand_key() -> int:
 	return int(ctrl.hands_played) if "hands_played" in ctrl else -1
@@ -49,6 +53,10 @@ func award(o: Dictionary) -> Array:
 	var lines: Array = []
 	if not o.get("played", false) or not Profile.counts():
 		return lines
+	profile.together(_pay.bind(o, lines))
+	return lines
+
+func _pay(o: Dictionary, lines: Array) -> void:
 	var rec := Goals.record(profile, o)
 	o = o.duplicate()
 	o["hand_of_day"] = rec["hand_of_day"]
@@ -70,7 +78,6 @@ func award(o: Dictionary) -> Array:
 		parts.append("%s=%d" % [e["reason"], e["amount"]])
 	GameLog.info("LAURELS hand %d: +%d (%s) saldo %d" % [_hand_key(), got, ", ".join(parts), profile.balance()])
 	awarded.emit(lines, got, _hand_key())
-	return lines
 
 # ------------------------------------------------------------------ wat er gebeurd is
 

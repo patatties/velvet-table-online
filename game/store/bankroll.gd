@@ -42,7 +42,7 @@ static func hand_done(no: int, stack: int) -> void:
 	if stack <= 0:
 		leave(0)                          # alles kwijt: meteen verrekend, dan zijn de gratis fiches er ook
 		return
-	Roster.current().table_update(_seat["id"], _seat["sid"], _own(stack))
+	Roster.current().table_later(_seat["id"], _seat["sid"], _own(stack))
 
 ## stack = wat er nu voor hem staat (midden in een hand: zonder wat al is ingezet); -1 = de stand na de laatste hand.
 static func leave(stack := -1) -> void:

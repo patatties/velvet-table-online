@@ -16,6 +16,7 @@ const GameLog = preload("res://game/game_log.gd")
 const Session = preload("res://game/session.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const App = preload("res://game/avatar/avatar_appearance.gd")
+const DiskWork = preload("res://game/store/disk_work.gd")
 
 const VERSION := 1
 const MAX := 12                       # personages
@@ -228,16 +229,30 @@ func table_open(id: String, sid: String, want: int) -> int:
 
 ## Stand na een hand.
 func table_update(id: String, sid: String, stack: int) -> bool:
-	return _change(func():
-		var c := _find(id)
-		for t in c.get("tables", []):
-			if t["sid"] == sid:
-				t["stack"] = clampi(stack, 0, MAX_CHIPS)
-				t["at"] = int(Time.get_unix_time_from_system())
-				c["hands"] += 1
-				c["best"] = maxi(c["best"], t["stack"])
-				return true
-		return false)
+	return _change(func(): return _after_hand(_find(id), sid, stack))
+
+static func _after_hand(c: Dictionary, sid: String, stack: int) -> bool:
+	for t in c.get("tables", []):
+		if t["sid"] == sid:
+			t["stack"] = clampi(stack, 0, MAX_CHIPS)
+			t["at"] = int(Time.get_unix_time_from_system())
+			c["hands"] += 1
+			c["best"] = maxi(c["best"], t["stack"])
+			return true
+	return false
+
+## Als table_update(), maar het schrijven gebeurt buiten de hoofddraad, door een tweede verzameling op hetzelfde bestand (die
+## leest onder het slot, net als een tweede spel). Hier verandert meteen alleen het geheugen.
+func table_later(id: String, sid: String, stack: int) -> void:
+	if path == "" or _readonly:
+		table_update(id, sid, stack)
+		return
+	DiskWork.settle(path)
+	if not _after_hand(_find(id), sid, stack):
+		return
+	var file := path
+	DiskWork.later(path, func(): load("res://game/store/roster.gd").new(file).table_update(id, sid, stack))
+	changed.emit()
 
 ## Terug naar de balans: `stack`, of de laatst vastgelegde stand bij -1. Tweede keer: niets.
 func table_close(id: String, sid: String, stack := -1) -> bool:
@@ -286,6 +301,7 @@ static func _gone(t: Dictionary) -> bool:
 func _change(f: Callable) -> bool:
 	var disk := path != "" and not _readonly
 	if disk:
+		DiskWork.settle(path)
 		_lock()
 		_reload()
 	var before := [_chars.duplicate(true), _active]
@@ -341,6 +357,7 @@ func _save() -> bool:
 	return false
 
 func _load() -> void:
+	DiskWork.settle(path)
 	for p in ([path, path + ".bak"] if path != "" else []):
 		if not FileAccess.file_exists(p):
 			continue

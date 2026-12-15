@@ -17,6 +17,7 @@ const GameLog = preload("res://game/game_log.gd")
 const Session = preload("res://game/session.gd")
 const Items = preload("res://game/store/item_catalog.gd")
 const Social = preload("res://game/avatar/avatar_social.gd")
+const DiskWork = preload("res://game/store/disk_work.gd")
 
 const VERSION := 1
 const START_BALANCE := 500
@@ -175,23 +176,45 @@ func set_stats(d: Dictionary) -> void:
 # ------------------------------------------------------------------ bestand
 
 func _store() -> void:
-	save()
+	if _held:
+		_unsaved = true
+	else:
+		save()
 	changed.emit()
+
+var _held := false
+var _unsaved := false
+
+## Meer wijzigingen achter elkaar (het einde van een hand): een keer schrijven, en niet op de hoofddraad.
+func together(f: Callable) -> void:
+	_held = true
+	f.call()
+	_held = false
+	if _unsaved and not _readonly:
+		DiskWork.later(path, _write.bind(_file()))
+	_unsaved = false
 
 func save() -> bool:
 	if _readonly:
 		return false
+	DiskWork.settle(path)
+	return _write(_file())
+
+func _file() -> ConfigFile:
 	var c := ConfigFile.new()
 	c.set_value("profile", "version", VERSION)
 	c.set_value("profile", "balance", _balance)
-	c.set_value("profile", "owned", _owned)
-	c.set_value("profile", "loadout", _loadout)
+	c.set_value("profile", "owned", _owned.duplicate())
+	c.set_value("profile", "loadout", _loadout.duplicate())
 	c.set_value("profile", "celebration", _celebration)
-	c.set_value("profile", "uses", _uses)
+	c.set_value("profile", "uses", _uses.duplicate())
 	c.set_value("profile", "practice_day", _practice_day)
-	c.set_value("profile", "practice", _practice)
-	c.set_value("profile", "stats", _stats)
+	c.set_value("profile", "practice", _practice.duplicate())
+	c.set_value("profile", "stats", _stats.duplicate())
 	c.set_value("end", "complete", true)
+	return c
+
+func _write(c: ConfigFile) -> bool:
 	var err := c.save(path + ".tmp")
 	if err == OK and FileAccess.file_exists(path):
 		if FileAccess.file_exists(path + ".bak"):
@@ -200,10 +223,11 @@ func save() -> bool:
 	if err == OK:
 		err = DirAccess.rename_absolute(path + ".tmp", path)
 	if err != OK:
-		GameLog.warn("profiel opslaan mislukt (%d)" % err)
+		GameLog.warn.call_deferred("profiel opslaan mislukt (%d)" % err)
 	return err == OK
 
 func _load() -> void:
+	DiskWork.settle(path)
 	var damaged := false
 	for p in [path, path + ".bak"]:
 		if not FileAccess.file_exists(p):
