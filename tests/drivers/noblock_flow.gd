@@ -21,7 +21,7 @@ var _errors: Array = []
 var _ff_hand_ms := -1      # duur van de rest van de hand na een fold met fast-forward
 var _skip_hand_ms := -1
 var _fold_at := 0
-var _fold_mode := ""       # "ff" of "skip" in de hand waarin de mens foldt
+var _fold_mode := ""       # "ff", "skip" of "vrij" (zelf te duur gevonden) in de hand waarin de mens foldt
 var _skip_pressed := false
 var _panel_seen := false
 
@@ -85,6 +85,7 @@ func _on_turn(seat: int, is_human: bool, _secs: float) -> void:
 			elif lg["call_amount"] <= 60:
 				_hud._on_call()
 			else:
+				_fold_mode = "vrij"        # te duur: een gewone fold, ook dan loopt de rest versneld
 				_hud._on_fold()
 
 func _fold(_why: String) -> void:

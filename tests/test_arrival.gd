@@ -5,6 +5,7 @@ extends "case_base.gd"
 const Lineup = preload("res://game/lineup.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
+const BotProfiles = preload("res://core/bot_profiles.gd")
 
 func test_gekozen_tegenstanders_gaan_voor() -> void:
 	var allowed := ["A", "B", "C", "D", "E", "F"]
@@ -20,6 +21,34 @@ func test_keuze_is_geldig_en_elke_keer_anders() -> void:
 		assert_true(ok.has(n), n)
 	var b := Lineup.pick(a.slice(0, 2))
 	assert_true(not a.slice(0, 2).has(b[0]) and not a.slice(0, 2).has(b[1]), "andere gezichten na de knop")
+
+## De rij in het menu en de speelstijlen horen bij elkaar: wat je ziet zit aan tafel, met verschillende stijlen.
+func test_getoonde_tegenstanders_spelen_verschillend() -> void:
+	var styles := func(names: Array) -> Array:
+		var out: Array = []
+		for n in names:
+			var st := BotProfiles.style_of(n, -1)
+			assert_true(st >= 0, "%s heeft een speelstijl" % n)
+			if not out.has(st):
+				out.append(st)
+		return out
+	for k in 40:
+		var a := Lineup.pick()
+		assert_eq(styles.call(a).size(), 5, "vijf tegenstanders, vijf stijlen: %s" % [a])
+		assert_eq(styles.call(Lineup.pick(a.slice(0, 3)).slice(0, 3)).size(), 3, "andere tegenstanders: ook drie stijlen")
+	# een gekozen tegenstander valt weg (zelfde look als de speler): de vervanger speelt weer anders
+	assert_eq(Lineup.seat_names(["Casper", "Weg", "Isa"], ["Charlotte", "Dolores", "Casper", "Isa", "Kenji"], 3), ["Casper", "Isa", "Kenji"])
+
+func test_elke_stoel_speelt_de_stijl_van_zijn_naam() -> void:
+	var tc = load("res://game/table_controller.gd").new()
+	tc.num_bots = 5
+	tc.rng_seed = 5
+	tc.opponents = Lineup.pick()
+	tc.setup()
+	for i in 5:
+		assert_eq(tc.seat_name(i + 1), tc.opponents[i], "plaats %d uit het menu" % i)
+		assert_eq(tc.bots[i + 1].style, BotProfiles.style_of(tc.opponents[i], -1), "stijl van %s" % tc.opponents[i])
+	tc.free()
 
 func test_elk_personage_heeft_een_portret() -> void:
 	for n in AvatarAppearance.bot_names():

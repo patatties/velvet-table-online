@@ -6,6 +6,7 @@ extends Node
 
 const PokerTable = preload("res://core/poker_table.gd")
 const Bot = preload("res://core/bot.gd")
+const BotProfiles = preload("res://core/bot_profiles.gd")
 const CryptoRng = preload("res://core/crypto_rng.gd")
 const LogText = preload("res://game/log_text.gd")
 const Evaluator = preload("res://core/hand_evaluator.gd")
@@ -102,12 +103,13 @@ func setup() -> void:
 	table.add_seat(tr("You"), start_stack)
 	var me = AvatarStore.load_current()
 	var names := AvatarAppearance.bot_names([me.model])     # niet de look van de mens en niet die van de dealer
-	names.shuffle()
+	# gezaaid: dezelfde seed geeft dezelfde tegenstanders (hun speelstijl hoort bij hun naam), en zo verschillend mogelijk
+	names = BotProfiles.cast(names, _bot_rng(77))
 	if not opponents.is_empty():
-		names = Lineup.seat_names(opponents, names, names.size())
+		names = Lineup.seat_names(opponents, names, names.size())      # wie het menu liet zien, zit er ook echt
 	for i in num_bots:
 		var s: int = table.add_seat(names[i], start_stack)
-		bots[s] = Bot.new(i % 3, _bot_rng(i))
+		bots[s] = Bot.new(i % 3, _bot_rng(i), names[i])
 	if not human_controlled:
 		bots[0] = Bot.new(0, _bot_rng(99))
 	appearances = [me]
