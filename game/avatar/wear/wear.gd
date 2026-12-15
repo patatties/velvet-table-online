@@ -118,8 +118,10 @@ static func _key(skel: Skeleton3D, w: Dictionary) -> String:
 static func _body_id(root: Node3D) -> String:
 	return root.get_meta("outfit", root.get_meta("model_id", ""))
 
-static func _make(root: Node3D, rig, w: Dictionary) -> Dictionary:
-	var fit := Fit.new(rig)
+## `fit`: maten die al genomen zijn (de etalage in de store meet haar pop een keer).
+static func _make(root: Node3D, rig, w: Dictionary, fit = null) -> Dictionary:
+	if fit == null:
+		fit = Fit.new(rig)
 	var geo := Geo.new()
 	var top := Geo.new()
 	var fem: bool = root.get_meta("frame", "m") == "f"

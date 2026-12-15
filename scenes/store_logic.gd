@@ -115,13 +115,20 @@ static func departments(list: Array) -> Array:
 	return DEPARTMENTS.filter(func(d): return list.any(func(it): return valid(it) and _in_department(it, d["id"])))
 
 ## opts: {dept, mine: bool, fits: bool, down: bool (duurste eerst)}. In de oefenhoek liggen alleen eigen trucs.
+## De volgorde is eerst wat te koop is en past, dan wat dit personage niet kan dragen, en wat de speler al heeft achteraan;
+## binnen elke groep op prijs.
 static func pick(list: Array, opts: Dictionary, profile, app) -> Array:
 	var dept: String = opts.get("dept", "all")
 	var mine: bool = opts.get("mine", false) or dept == PRACTICE
 	var out := list.filter(func(it): return valid(it) and _in_department(it, dept) and (not mine or profile.owns(it["id"])) \
 		and (not opts.get("fits", false) or misfit(app, it) == ""))
+	var group := {}
+	for it in out:
+		group[it["id"]] = 2 if profile.owns(it["id"]) else (0 if misfit(app, it) == "" else 1)
 	var sg := -1 if opts.get("down", false) else 1
 	out.sort_custom(func(a, b):
+		if group[a["id"]] != group[b["id"]]:
+			return group[a["id"]] < group[b["id"]]
 		if price(a) != price(b):
 			return price(a) * sg < price(b) * sg
 		return int(a.get("n", 0)) < int(b.get("n", 0)))      # gelijke prijs: vaste volgorde

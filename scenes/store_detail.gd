@@ -25,6 +25,18 @@ func _ready() -> void:
 	_v.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_v.add_theme_constant_override("separation", 8)
 	sc.add_child(_v)
+	_v.minimum_size_changed.connect(_shrink, CONNECT_DEFERRED)
+
+var _max_h := 0.0
+
+## Niet hoger dan nodig: eronder blijft het personage vrij te zien.
+func fit(w: float, max_h: float) -> void:
+	_max_h = max_h
+	size.x = w
+	_shrink()
+
+func _shrink() -> void:
+	size.y = minf(_max_h, _v.get_combined_minimum_size().y + get_theme_stylebox("panel").get_minimum_size().y)
 
 func primary() -> void:
 	if _primary.is_valid():
@@ -52,8 +64,8 @@ func show_item(it: Dictionary) -> void:
 	var cap := VBoxContainer.new()
 	cap.add_theme_constant_override("separation", -2)
 	head.add_child(cap)
-	cap.add_child(UiTheme.label(L.kind_name(it), 15, Color(UiTheme.CREAM, 0.8)))
-	cap.add_child(UiTheme.label(L.tier_name(it), 15, Card.tier_color(it)))
+	cap.add_child(UiTheme.label(L.kind_name(it), 16, Color(UiTheme.CREAM, 0.8)))
+	cap.add_child(UiTheme.label(L.tier_name(it), 16, Card.tier_color(it)))
 	var n := UiTheme.heading(L.name_of(it), 28, UiTheme.GOLD_BRIGHT)
 	n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	n.add_theme_constant_override("line_spacing", -6)
@@ -71,20 +83,20 @@ func _intro() -> void:
 	_text(tr("Choose anything to try it on. Nothing changes on your character until you wear something that is yours."))
 	_text(tr("You earn Laurels by playing hands. They are only for this store and can't be bought."))
 	var gap := Control.new()
-	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	gap.custom_minimum_size.y = 8
 	_v.add_child(gap)
 	for r in [[tr("Drag"), tr("Turn your character")], [tr("Mouse wheel"), tr("Zoom")], [tr("Arrow keys"), tr("Browse")], [tr("Enter"), tr("Buy or use")],
 			[tr("Space"), tr("Play a move again")], [tr("Page Up/Down"), tr("Department")], [tr("Esc"), tr("Back")]]:
 		var h := HBoxContainer.new()
 		_v.add_child(h)
-		var k := UiTheme.label(r[0], 14, UiTheme.GOLD)
+		var k := UiTheme.label(r[0], 15, UiTheme.GOLD)
 		k.custom_minimum_size.x = 106
 		h.add_child(k)
-		h.add_child(UiTheme.label(r[1], 14, Color(UiTheme.CREAM, 0.8)))
+		h.add_child(UiTheme.label(r[1], 15, Color(UiTheme.CREAM, 0.8)))
 
 # ------------------------------------------------------------------ bouwstenen
 
-func _text(t: String, px := 16, col := UiTheme.CREAM) -> void:
+func _text(t: String, px := 17, col := UiTheme.CREAM) -> void:
 	if t == "":
 		return
 	var l := UiTheme.label(t, px, col)
@@ -97,7 +109,7 @@ func _price_row(p: int) -> void:
 	_v.add_child(h)
 	h.add_child(Icons.new("laurel", 26))
 	h.add_child(UiTheme.label(L.num(p), 24, UiTheme.GOLD_BRIGHT))
-	h.add_child(UiTheme.label(tr("Laurels"), 15, Color(UiTheme.CREAM, 0.8)))
+	h.add_child(UiTheme.label(tr("Laurels"), 16, Color(UiTheme.CREAM, 0.8)))
 
 func _button(t: String, cb: Callable, main := false) -> Button:
 	var b: Button = screen.small(Button.new(), 18 if main else 16)
@@ -114,7 +126,7 @@ func _buy_button(id: String, can_wear := true) -> void:
 	if L.price(Items.by_id(id)) > screen.profile.balance():
 		_text(screen.need_text(id), 17, UiTheme.GOLD_BRIGHT)
 		if can_wear:
-			_text(tr("You can try it for as long as you like."), 15, Color(UiTheme.CREAM, 0.75))
+			_text(tr("You can try it for as long as you like."), 16, Color(UiTheme.CREAM, 0.75))
 		_primary = func(): screen.toast(screen.need_text(id))
 		return
 	_button(tr("Buy"), func(): screen.dialog.confirm(id), true)
@@ -125,9 +137,9 @@ func _wearable(it: Dictionary, id: String, own: bool) -> void:
 	var why: String = L.misfit(screen.saved, it)
 	var fits_now: bool = L.misfit(screen.trying, it) == ""
 	if not fits_now:
-		_text(L.misfit_text(L.misfit(screen.trying, it)), 15, UiTheme.GOLD)
+		_text(L.misfit_text(L.misfit(screen.trying, it)), 16, UiTheme.GOLD)
 	elif not screen.stage.visible_on(it["kind"]):
-		_text(L.unseen_text(it["kind"]), 15, UiTheme.GOLD)
+		_text(L.unseen_text(it["kind"]), 16, UiTheme.GOLD)
 	if not own:
 		_buy_button(id, fits_now)
 	elif L.wears(screen.saved, it):
@@ -137,14 +149,14 @@ func _wearable(it: Dictionary, id: String, own: bool) -> void:
 	elif why == "":
 		_button(tr("Wear"), func(): screen.wear(id), true)
 	elif fits_now:            # past alleen bij iets anders dat je nu ook past (patroon op een outfit)
-		_text(tr("To wear this, first wear the outfit you are trying on."), 15, UiTheme.GOLD)
+		_text(tr("To wear this, first wear the outfit you are trying on."), 16, UiTheme.GOLD)
 
 # ------------------------------------------------------------------ wat je kunt
 
 func _move(it: Dictionary, id: String, own: bool) -> void:
 	var exists := L.emote_of(it) >= 0
 	if not exists:
-		_text(tr("There is no preview of this move yet."), 15, UiTheme.GOLD)
+		_text(tr("There is no preview of this move yet."), 16, UiTheme.GOLD)
 	var lv: int = screen.profile.mastery(id) if own else 1
 	_secondary = func(): screen.demo(lv)
 	if not own:
@@ -163,7 +175,7 @@ func _move(it: Dictionary, id: String, own: bool) -> void:
 			h.add_theme_constant_override("separation", 6)
 			_v.add_child(h)
 			for q in [[tr("Move"), func(): screen.dialog.wheel(id)], [tr("Take off wheel"), func(): screen.profile.set_loadout(at, "")]]:
-				var b: Button = screen.small(Button.new(), 15)
+				var b: Button = screen.small(Button.new(), 16)
 				b.text = q[0]
 				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				b.pressed.connect(q[1])
@@ -178,7 +190,7 @@ func _move(it: Dictionary, id: String, own: bool) -> void:
 func _practice(id: String, own: bool, lv: int, exists: bool) -> void:
 	_v.add_child(HSeparator.new())
 	_v.add_child(UiTheme.heading(tr("Practice corner"), 22))
-	_text(tr("Watch it at each level:"), 15, Color(UiTheme.CREAM, 0.85))
+	_text(tr("Watch it at each level:"), 16, Color(UiTheme.CREAM, 0.85))
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 5)
 	_v.add_child(h)
@@ -190,7 +202,7 @@ func _practice(id: String, own: bool, lv: int, exists: bool) -> void:
 		b.pressed.connect(screen.demo.bind(k + 1))
 		h.add_child(b)
 	if not own:
-		_text(tr("Once this trick is yours you start as a beginner, and get better by doing it."), 15, Color(UiTheme.CREAM, 0.8))
+		_text(tr("Once this trick is yours you start as a beginner, and get better by doing it."), 16, Color(UiTheme.CREAM, 0.8))
 		return
 	var p := L.practice(screen.profile, id)
 	_text(tr("Your level: %d of 3, %s") % [lv, L.level_name(lv)], 16, UiTheme.GOLD_BRIGHT)
@@ -207,6 +219,6 @@ func _practice(id: String, own: bool, lv: int, exists: bool) -> void:
 	var b2 := _button(tr("Practising...") if busy else tr("Practise"), screen.practise)
 	b2.disabled = busy or not exists
 	if p["next"] > 0:
-		_text(tr("Practice counted today: %d of %d") % [p["today"], p["per_day"]], 15, Color(UiTheme.CREAM, 0.85))
+		_text(tr("Practice counted today: %d of %d") % [p["today"], p["per_day"]], 16, Color(UiTheme.CREAM, 0.85))
 		_text(tr("That was enough for today. You can keep going for fun, and using it at the table still counts.") if p["today"] >= p["per_day"]
-			else tr("Using it at the table counts too."), 14, Color(UiTheme.CREAM, 0.65))
+			else tr("Using it at the table counts too."), 15, Color(UiTheme.CREAM, 0.65))

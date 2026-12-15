@@ -23,7 +23,7 @@ const CardGuards = preload("res://game/avatar/wear/card_guards.gd")
 signal move_done
 
 ## seat: aan tafel. at: waar de camera naar kijkt, een punt of een lichaamsdeel (+ off). yaw en pitch in radialen.
-## calm: handen stil op de rand, zodat pols en vingers goed te zien blijven.
+## light: deel van het studiolicht. calm: handen stil op de rand, zodat pols en vingers goed te zien blijven.
 const VIEWS := {
 	"figure": {"at": Vector3(0, 0.93, 0), "dist": 4.7, "yaw": -0.35, "pitch": 0.03},
 	"face": {"at": "eyes", "off": Vector3(0, -0.03, 0), "dist": 0.95, "yaw": -0.5, "pitch": 0.04},
@@ -31,15 +31,21 @@ const VIEWS := {
 	"ear": {"at": "eyes", "off": Vector3(0.05, -0.06, 0.11), "dist": 0.65, "yaw": 1.15, "pitch": 0.0},
 	"neck": {"at": "eyes", "off": Vector3(0, -0.2, 0.04), "dist": 0.95, "yaw": 0.0, "pitch": 0.1},
 	"chest": {"at": "eyes", "off": Vector3(-0.06, -0.28, 0), "dist": 0.95, "yaw": -0.45, "pitch": 0.07},
-	"wrist_l": {"hands": "L", "at": "LeftHand", "off": Vector3(0, 0, -0.01), "dist": 0.7, "yaw": 0.35, "pitch": 0.75},
-	"wrist_r": {"hands": "R", "at": "RightHand", "off": Vector3(0, 0, -0.01), "dist": 0.7, "yaw": -0.35, "pitch": 0.65},
-	"finger": {"hands": "R", "at": "RightHand", "off": Vector3(-0.01, 0, -0.07), "dist": 0.55, "yaw": -0.35, "pitch": 0.8},
-	"hands": {"hands": "LR", "at": "hands", "off": Vector3(0, 0, -0.05), "dist": 1.3, "yaw": 0.0, "pitch": 0.65},
+	"wrist_l": {"light": 0.75, "hands": "L", "at": "LeftHand", "off": Vector3(0, 0, -0.01), "dist": 0.7, "yaw": 0.35, "pitch": 0.75},
+	"wrist_r": {"light": 0.75, "hands": "R", "at": "RightHand", "off": Vector3(0, 0, -0.01), "dist": 0.7, "yaw": -0.35, "pitch": 0.65},
+	"finger": {"light": 0.75, "hands": "R", "at": "RightHand", "off": Vector3(-0.01, 0, -0.07), "dist": 0.55, "yaw": -0.35, "pitch": 0.8},
+	"hands": {"light": 0.55, "hands": "LR", "at": "hands", "off": Vector3(0, 0, -0.05), "dist": 1.3, "yaw": 0.0, "pitch": 0.65},
 	"guard": {"seat": true, "calm": true, "at": Vector3(0.03, 0.77, -(Dims.SEAT_RIM + 0.14)), "dist": 0.65, "yaw": 0.0, "pitch": 0.95},
 	"trick": {"seat": true, "at": Vector3(0.05, 1.0, -0.28), "dist": 1.95, "yaw": 0.2, "pitch": 0.16},
 	"felt": {"seat": true, "at": Vector3(-0.12, 0.93, -0.34), "dist": 1.6, "yaw": -0.1, "pitch": 0.34},
 	"emote": {"seat": true, "at": Vector3(0, 1.04, -0.2), "dist": 2.35, "yaw": 0.12, "pitch": 0.1},
 	"win": {"seat": true, "at": Vector3(0, 1.1, -0.2), "dist": 2.8, "yaw": 0.2, "pitch": 0.1},
+	# zelfde standen van dichterbij, voor de plaatjes op de kaarten (store_thumbs.gd)
+	"card_head": {"seat": true, "calm": true, "at": "eyes", "off": Vector3(0, -0.05, 0), "dist": 0.95, "yaw": -0.3, "pitch": 0.05},
+	"card_emote": {"seat": true, "at": Vector3(0, 1.15, -0.2), "dist": 1.35, "yaw": 0.12, "pitch": 0.08},
+	"card_win": {"seat": true, "at": Vector3(0, 1.2, -0.2), "dist": 1.7, "yaw": 0.2, "pitch": 0.08},
+	"card_trick": {"seat": true, "at": Vector3(0.06, 0.97, -0.32), "dist": 0.8, "yaw": 0.2, "pitch": 0.16},
+	"card_felt": {"seat": true, "at": Vector3(-0.16, 0.82, -0.42), "dist": 0.65, "yaw": -0.1, "pitch": 0.42},
 }
 const CALM_BASES := ["breathe", "neutral1"]
 const FOV := 28.0
@@ -60,6 +66,7 @@ var _tex: TextureRect
 var _studio: Node3D
 var _builder
 var _table: Node3D
+var _lamps := {}                   # lamp -> sterkte zoals de studio hem zet
 var _key := ""
 var _age := 0.0
 var _queue := []                   # [emote, niveau] wacht tot het personage zit
@@ -82,6 +89,8 @@ func _ready() -> void:
 	_vp.add_child(_studio)
 	_studio.build(true)
 	_studio.camera.fov = FOV
+	for l in [_studio.key, _studio.fill, _studio.rim_l, _studio.rim_r]:
+		_lamps[l] = l.light_energy
 	_tex = TextureRect.new()
 	_tex.texture = _vp.get_texture()
 	_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -136,6 +145,9 @@ func show_look(app, p_view: String) -> void:
 		_yaw_goal = VIEWS[view]["yaw"]
 		if _snap:
 			yaw = _yaw_goal
+	var light: float = VIEWS[view].get("light", 1.0)          # dicht op een witte handschoen is de volle studiolamp te veel
+	for l in _lamps:
+		l.light_energy = _lamps[l] * light
 	_calm(VIEWS[view].get("calm", false))
 	_show_hands(VIEWS[view].get("hands", ""))
 
@@ -363,7 +375,7 @@ func _process(dt: float) -> void:
 	cam.h_offset = -(area.get_center().x - size.x * 0.5) * per_px
 	cam.v_offset = (area.get_center().y - size.y * 0.5) * per_px
 	var gaze := pos + Vector3(sin(Time.get_ticks_msec() * 0.0007) * 0.2, 0.05, 0)
-	if view in ["trick", "felt", "guard"]:
+	if view in ["trick", "felt", "guard", "card_trick", "card_felt"]:
 		gaze = _studio.turntable.to_global(Vector3(0.05, Dims.TOP_Y, -0.75))
 	actor.set_rest_gaze(gaze)
 

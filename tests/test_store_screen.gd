@@ -124,8 +124,11 @@ func test_filter_en_volgorde() -> void:
 	var p = Profile.current()
 	var app = _faced(0)
 	var up := L.pick(Items.ITEMS, {"dept": "all"}, p, app)
+	var group := func(it): return 2 if p.owns(it["id"]) else (0 if L.misfit(app, it) == "" else 1)
 	for i in range(1, up.size()):
-		assert_true(L.price(up[i - 1]) <= L.price(up[i]))
+		var ga: int = group.call(up[i - 1])
+		var gb: int = group.call(up[i])
+		assert_true(ga < gb or (ga == gb and L.price(up[i - 1]) <= L.price(up[i])), "eerst te koop, dan niet passend, dan al van jou; per groep op prijs")
 	assert_eq(L.pick(Items.ITEMS, {"dept": "all", "down": true}, p, app)[0]["id"], "glasses_reading")
 	var mine := L.pick(Items.ITEMS, {"dept": "all", "mine": true}, p, app)
 	assert_true(mine.all(func(it): return p.owns(it["id"])))
@@ -392,4 +395,29 @@ func test_slepen_en_zoomen() -> void:
 	for i in 60:
 		s.stage._gui_input(b)
 	assert_true(s.stage.zoom < 0.5 and s.stage.zoom > 0.2, "inzoomen heeft een grens")
+	_end()
+
+## Elk stuk dat je draagt of neerlegt heeft een plaatje op zijn kaart, en elke beweging bestaat. Niets daarvan gaat naar schijf.
+func test_elk_item_heeft_een_plaatje() -> void:
+	_begin()
+	var T = load("res://scenes/store_thumbs.gd")
+	var t = T.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(t)
+	t.open(_faced(0))
+	t._build_vitrine()
+	for it in Items.ITEMS:
+		if L.is_move(it):
+			assert_true(L.emote_of(it) >= 0 and T.Stage.VIEWS.has(T._view(it)), it["id"])
+			continue
+		if it["kind"] in ["outfit", "pattern"] and not T.Head.available():
+			continue
+		var n: Node3D = t._make(it)
+		assert_true(n != null and not n.find_children("*", "MeshInstance3D", true, false).is_empty(), it["id"])
+		if n != null:
+			n.free()
+	t.close()
+	t.free()
+	var src := FileAccess.get_file_as_string("res://scenes/store_thumbs.gd")
+	for w in ["save_", "FileAccess", "ResourceSaver", "store_buffer"]:
+		assert_true(not src.contains(w), "plaatjes blijven in het geheugen: " + w)
 	_end()

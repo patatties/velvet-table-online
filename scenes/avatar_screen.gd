@@ -41,6 +41,7 @@ var _container: SubViewportContainer
 var _actor: Node3D
 var _builder
 var _left: PanelContainer
+var _mood_box: PanelContainer
 var _presets_box: Control
 var _creator_box: Control
 var _preset_buttons: Array = []
@@ -63,6 +64,7 @@ var _next_build := 0
 var _building := false
 var _shot_pending := false
 var _cam_tween: Tween
+var _lamps := {}                 # lamp -> sterkte zoals de studio hem zet
 var _mood_idx := 0
 var _angle := 0.0
 
@@ -96,6 +98,7 @@ func open(p_mode: int) -> void:
 
 ## Terug uit de store: wat de speler aan het maken was blijft staan; daar gekocht of aangetrokken telt mee.
 func resume() -> void:
+	_on_visibility()                      # de store zette de 3D van het menu bij het sluiten weer aan
 	saved_key = AvatarStore.load_current().key()
 	_sync_controls()
 	_status_update()
@@ -103,6 +106,11 @@ func resume() -> void:
 func _on_visibility() -> void:
 	if _viewport != null:
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
+	if is_inside_tree():                     # het jachtdek van het menu zit helemaal achter de studio
+		get_viewport().disable_3d = is_visible_in_tree()
+
+func _exit_tree() -> void:
+	get_viewport().disable_3d = false
 
 # ------------------------------------------------------------------ 3D-podium
 
@@ -110,7 +118,6 @@ func _build_stage() -> void:
 	_container = SubViewportContainer.new()
 	_container.stretch = true
 	_container.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_container.offset_left = 490
 	_container.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_container)
 	_viewport = SubViewport.new()
@@ -123,6 +130,8 @@ func _build_stage() -> void:
 	_viewport.add_child(_studio)
 	_studio.build(true)
 	_studio.camera.fov = 28.0
+	for l in [_studio.key, _studio.fill, _studio.rim_l, _studio.rim_r]:
+		_lamps[l] = l.light_energy
 	_apply_frame(false)
 	_container.gui_input.connect(_on_stage_input)
 
@@ -142,7 +151,16 @@ func _on_stage_input(ev: InputEvent) -> void:
 		_angle += ev.relative.x * 0.011
 		_studio.turntable.rotation.y = _angle
 
+## De studio vult het hele scherm; het personage staat midden in wat de panelen vrijlaten.
+func _center() -> void:
+	var cam: Camera3D = _studio.camera
+	var free := (_left.get_global_rect().end.x + _mood_box.get_global_rect().position.x) * 0.5
+	var per_px := 2.0 * cam.position.distance_to(_look_at) * tan(deg_to_rad(cam.fov * 0.5)) / maxf(size.y, 1.0)
+	cam.h_offset = -(free - size.x * 0.5) * per_px
+
 func _apply_frame(animate := true) -> void:
+	for l in _lamps:                            # dicht op een witte handschoen is de volle studiolamp te veel
+		l.light_energy = _lamps[l] * (0.6 if _frame == 3 else 1.0)
 	var cam: Camera3D = _studio.camera
 	var tgt := _cam_target()
 	var pos: Vector3 = [Vector3(0, 1.1, -5.0), Vector3(0, 1.5, -2.2), tgt + Vector3(0, 0.02, -1.02), tgt + Vector3(0, 0.42, -0.62)][_frame]
@@ -254,6 +272,7 @@ func _rebuild_actor(live := false) -> void:
 func _process(dt: float) -> void:
 	if _studio == null or not is_visible_in_tree():
 		return
+	_center()
 	if _dirty and Time.get_ticks_msec() >= _next_build:
 		_rebuild_actor(_live)
 	elif _old_fit and not _dirty and Time.get_ticks_msec() >= _still_at:
@@ -337,6 +356,7 @@ func _build_left() -> void:
 	_controls["save"] = bs
 	# stemming/emote-voorbeeld rechts (alleen weergave)
 	var mood_box := PanelContainer.new()
+	_mood_box = mood_box
 	mood_box.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	mood_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	mood_box.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -583,6 +603,8 @@ func _pick_preset(i: int) -> void:
 	_sync_controls()
 	_rebuild_actor()
 
+const PORTRAIT := Vector2i(460, 184)
+
 ## Kleine portretten van de presets (eenmalig, offscreen gerenderd).
 func _render_portraits_once() -> void:
 	if not _portraits.is_empty() or DisplayServer.get_name() == "headless":
@@ -590,7 +612,7 @@ func _render_portraits_once() -> void:
 	var presets := AvatarAppearance.presets()
 	var vp := SubViewport.new()
 	vp.own_world_3d = true
-	vp.size = Vector2i(300, 240)
+	vp.size = PORTRAIT
 	vp.msaa_3d = Viewport.MSAA_4X
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(vp)
@@ -598,14 +620,17 @@ func _render_portraits_once() -> void:
 	vp.add_child(st)
 	st.build(true)
 	st.camera.fov = 24.0
-	st.camera.position = Vector3(0, 1.5, -2.5)
-	st.camera.look_at(Vector3(0, 1.47, 0), Vector3.UP)
 	if _panel != null:
 		await _render_faces(vp, st)
+	st.camera.fov = 10.5
 	for i in presets.size():
 		var a := Actor.new()
 		st.turntable.add_child(a)
 		a.setup(_builder.build(presets[i]), false, 11)
+		var rig = Builder.rig_of(a.avatar)
+		var y: float = rig.eyes[0].global_position.y if rig != null and not rig.eyes.is_empty() else 1.6
+		st.camera.position = Vector3(0, y, -2.5)           # hoofd en schouders: op een kleine knop telt het gezicht
+		st.camera.look_at(Vector3(0, y - 0.05, 0), Vector3.UP)
 		a.set_rest_gaze(st.camera.global_position)
 		for k in 6:
 			await get_tree().process_frame
@@ -619,7 +644,6 @@ func _render_portraits_once() -> void:
 
 ## Portretten van de basisgezichten voor het creatorpaneel, een per paar frames zodat het scherm blijft reageren.
 func _render_faces(vp: SubViewport, st: Node3D) -> void:
-	var pos: Vector3 = st.camera.position
 	vp.size = Vector2i(150, 150)
 	for i in CreatorCatalog.FACES.size():
 		var look = AvatarAppearance.new()
@@ -641,9 +665,7 @@ func _render_faces(vp: SubViewport, st: Node3D) -> void:
 		for side in _panel.face_buttons:
 			_panel.face_buttons[side][i].icon = tex
 		a.queue_free()
-	vp.size = Vector2i(300, 240)
-	st.camera.position = pos
-	st.camera.look_at(Vector3(0, 1.47, 0), Vector3.UP)
+	vp.size = PORTRAIT
 
 # ------------------------------------------------------------------ creator
 

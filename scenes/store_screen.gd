@@ -19,6 +19,7 @@ const Card = preload("store_card.gd")
 const Icons = preload("store_icons.gd")
 const Stage = preload("store_stage.gd")
 const Detail = preload("store_detail.gd")
+const Thumbs = preload("store_thumbs.gd")
 const Dialog = preload("store_dialog.gd")
 
 signal back
@@ -38,6 +39,7 @@ var opts := {"dept": "all", "mine": false, "fits": false, "down": false}
 var stage: Control
 var detail: Control
 var dialog: Control
+var thumbs: Node
 var cards: Array = []
 var page := "shop"
 var practising := ""               # truc die nu geoefend wordt
@@ -91,6 +93,7 @@ func open() -> void:
 	get_viewport().disable_3d = true        # het jachtdek van het menu staat erachter en hoeft nu niet getekend
 	stage.set_running(true)
 	stage.show_look(trying, "figure")
+	thumbs.open(saved)
 	set_process(true)
 	_mine.set_pressed_no_signal(false)
 	_fits.set_pressed_no_signal(false)
@@ -109,6 +112,7 @@ func close() -> void:
 	_preview_in = -1.0
 	dialog.close()
 	stage.set_running(false)
+	thumbs.close()
 	if is_inside_tree():
 		get_viewport().disable_3d = false
 	trying = null
@@ -138,6 +142,8 @@ func show_page(p: String) -> void:
 	if stage != null and trying != null and p != was:
 		stage.stop()
 		stage.show_look(trying, _page_view())
+	if p == "shop" and p != was:
+		_want_pics()
 
 ## Eigenschap van het paneel op de open pagina (StorePages), of `fallback`.
 func _page_prop(prop: String, fallback):
@@ -185,6 +191,12 @@ func _build() -> void:
 	detail.screen = self
 	_shop.add_child(detail)
 	_build_strips()
+	thumbs = Thumbs.new()
+	thumbs.made.connect(func(id):
+		var i := index_of(id)
+		if i >= 0:
+			cards[i].refresh_pic())
+	add_child(thumbs)
 	dialog = Dialog.new()
 	dialog.screen = self
 	add_child(dialog)
@@ -285,7 +297,7 @@ func _build_left() -> void:
 	_fits = _filter(f, tr("Fits me"), tr("Only what your character can wear"), "fits")
 	_sort = OptionButton.new()
 	_sort.focus_mode = Control.FOCUS_NONE
-	_sort.add_theme_font_size_override("font_size", 15)
+	_sort.add_theme_font_size_override("font_size", 16)
 	_sort.add_item(tr("Price: low first"))
 	_sort.add_item(tr("Price: high first"))
 	_sort.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -296,6 +308,7 @@ func _build_left() -> void:
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(_scroll)
+	_scroll.get_v_scroll_bar().value_changed.connect(func(_v): _want_pics())
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_right", 10)
 	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -310,7 +323,7 @@ func _build_left() -> void:
 	v.add_child(_empty)
 
 func _filter(p: Control, caption: String, tip: String, opt: String) -> Button:
-	var b := small(Button.new(), 15)
+	var b := small(Button.new(), 16)
 	b.text = caption
 	b.tooltip_text = tip
 	b.toggle_mode = true
@@ -326,11 +339,11 @@ func _build_strips() -> void:
 	var v := HBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	_fit_strip.add_child(v)
-	_fit_text = UiTheme.label("", 15)
+	_fit_text = UiTheme.label("", 16)
 	_fit_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_fit_text.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	v.add_child(_fit_text)
-	var b := small(Button.new(), 15)
+	var b := small(Button.new(), 16)
 	b.text = tr("Back to my look")
 	b.pressed.connect(undo_fitting)
 	v.add_child(b)
@@ -354,7 +367,7 @@ func _layout() -> void:
 	_left.offset_top = TOP
 	_left.offset_bottom = -EDGE
 	detail.position = Vector2(size.x - EDGE - DETAIL_W, TOP)
-	detail.size = Vector2(DETAIL_W, size.y - TOP - EDGE)
+	detail.fit(DETAIL_W, size.y - TOP - EDGE)
 	var free := Rect2(EDGE + lw, TOP, size.x - lw - DETAIL_W - EDGE * 2, size.y - TOP)
 	if stage != null:
 		stage.free_area = free
@@ -383,7 +396,7 @@ func _fill() -> void:
 	_fits.set_pressed_no_signal(opts.get("fits", false))
 	_sort.select(1 if opts.get("down", false) else 0)
 	for d in L.departments(Items.ITEMS):
-		var b := small(Button.new(), 15)
+		var b := small(Button.new(), 16)
 		b.text = tr(d["desc"])
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.toggle_mode = true
@@ -409,6 +422,23 @@ func _fill() -> void:
 			else tr("Nothing here with these filters.")
 	_scroll.scroll_vertical = 0
 	_refresh()
+	_want_pics()
+
+## Plaatjes voor de kaarten in beeld, en alvast een paar rijen verder.
+func _want_pics() -> void:
+	await get_tree().process_frame          # het raster moet eerst zijn plek hebben
+	if profile == null or page != "shop":
+		return
+	var top: float = _scroll.scroll_vertical
+	var now := []
+	var soon := []
+	for c in cards:
+		var y: float = c.position.y
+		if y + c.size.y > top and y < top + _scroll.size.y:
+			now.append(c.item)
+		elif y >= top + _scroll.size.y and y < top + _scroll.size.y * 1.6:
+			soon.append(c.item)
+	thumbs.want(now + soon)
 
 func index_of(id: String) -> int:
 	for i in cards.size():
@@ -490,6 +520,8 @@ func _preview() -> void:
 	if L.misfit(trying, it) == "":
 		L.apply(trying, it)
 		stage.show_look(trying, L.view_of(it))
+	else:                                  # niet te passen: in elk geval weg van de vorige plek
+		stage.show_look(trying, "figure")
 
 ## Speelt de beweging van het gekozen item op dit niveau (alleen kijken, telt niet als oefening).
 func demo(level: int) -> void:

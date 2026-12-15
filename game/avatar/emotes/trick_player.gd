@@ -232,4 +232,5 @@ func sound(id: String, at: float, pos: Vector3, name := "chip_click", db := -15.
 		return
 	_rang[id] = true
 	if a.is_inside_tree():
-		Audio.play_at(a, a.avatar.transform * pos, name, db, 0.09, 2.0)
+		if not a.has_meta("silent"):            # opname voor een kaart in de store
+			Audio.play_at(a, a.avatar.transform * pos, name, db, 0.09, 2.0)

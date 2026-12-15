@@ -24,7 +24,7 @@ msgstr ""
 msgid "  (level %d)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:413
+#: scenes/avatar_screen.gd:433
 msgid "  (saved)"
 msgstr ""
 
@@ -32,7 +32,7 @@ msgstr ""
 msgid "  (sits down with %s)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:413
+#: scenes/avatar_screen.gd:433
 msgid "  (unsaved)"
 msgstr ""
 
@@ -68,7 +68,7 @@ msgstr ""
 msgid "%d of %d lines recorded"
 msgstr ""
 
-#: scenes/store_detail.gd:204
+#: scenes/store_detail.gd:216
 msgid "%d of %d times for level %d"
 msgstr ""
 
@@ -128,7 +128,7 @@ msgstr ""
 msgid "%s is back at the table."
 msgstr ""
 
-#: scenes/store_screen.gd:561
+#: scenes/store_screen.gd:593
 msgid "%s is on your wheel, place %d."
 msgstr ""
 
@@ -212,7 +212,7 @@ msgstr ""
 msgid "%s-%s suited"
 msgstr ""
 
-#: scenes/store_screen.gd:592
+#: scenes/store_screen.gd:624
 msgid "%s: you are now at level %d, %s."
 msgstr ""
 
@@ -396,7 +396,7 @@ msgstr ""
 msgid "Applause"
 msgstr ""
 
-#: scenes/store_detail.gd:76
+#: scenes/store_detail.gd:88
 msgid "Arrow keys"
 msgstr ""
 
@@ -424,11 +424,11 @@ msgstr ""
 msgid "BET"
 msgstr ""
 
-#: game/emote_wheel.gd:238, scenes/avatar_screen.gd:328, scenes/lan_menu.gd:157
+#: game/emote_wheel.gd:238, scenes/avatar_screen.gd:347, scenes/lan_menu.gd:157
 msgid "Back"
 msgstr ""
 
-#: scenes/store_screen.gd:334
+#: scenes/store_screen.gd:347
 msgid "Back to my look"
 msgstr ""
 
@@ -592,7 +592,7 @@ msgstr ""
 msgid "Body"
 msgstr ""
 
-#: scenes/avatar_screen.gd:687
+#: scenes/avatar_screen.gd:709
 msgid "Body and clothing. Without your own face you get this character as is."
 msgstr ""
 
@@ -664,7 +664,7 @@ msgstr ""
 msgid "Brown leather with a silver clasp."
 msgstr ""
 
-#: scenes/store_detail.gd:76, scenes/store_screen.gd:232
+#: scenes/store_detail.gd:88, scenes/store_screen.gd:244
 msgid "Browse"
 msgstr ""
 
@@ -684,11 +684,11 @@ msgstr ""
 msgid "Burgundy tweed blazer, glasses"
 msgstr ""
 
-#: scenes/store_detail.gd:120, scenes/store_dialog.gd:143
+#: scenes/store_detail.gd:132, scenes/store_dialog.gd:143
 msgid "Buy"
 msgstr ""
 
-#: scenes/store_detail.gd:76
+#: scenes/store_detail.gd:88
 msgid "Buy or use"
 msgstr ""
 
@@ -776,11 +776,11 @@ msgstr ""
 msgid "Champagne"
 msgstr ""
 
-#: scenes/avatar_screen.gd:685
+#: scenes/avatar_screen.gd:707
 msgid "Character"
 msgstr ""
 
-#: scenes/avatar_screen.gd:295, scenes/menu_character.gd:119
+#: scenes/avatar_screen.gd:314, scenes/menu_character.gd:119
 msgid "Character Creator"
 msgstr ""
 
@@ -788,7 +788,7 @@ msgstr ""
 msgid "Character voices"
 msgstr ""
 
-#: scenes/avatar_screen.gd:289
+#: scenes/avatar_screen.gd:308
 msgid "Characters"
 msgstr ""
 
@@ -888,7 +888,7 @@ msgstr ""
 msgid "Choose Character"
 msgstr ""
 
-#: scenes/avatar_screen.gd:550
+#: scenes/avatar_screen.gd:570
 msgid "Choose a character. You can customize it afterwards."
 msgstr ""
 
@@ -896,7 +896,7 @@ msgstr ""
 msgid "Choose a place on your wheel"
 msgstr ""
 
-#: scenes/store_detail.gd:71
+#: scenes/store_detail.gd:83
 msgid "Choose anything to try it on. Nothing changes on your character until you wear something that is yours."
 msgstr ""
 
@@ -1020,7 +1020,7 @@ msgstr ""
 msgid "Curly fade"
 msgstr ""
 
-#: scenes/avatar_screen.gd:572
+#: scenes/avatar_screen.gd:592
 msgid "Customize This Character"
 msgstr ""
 
@@ -1036,7 +1036,7 @@ msgstr ""
 msgid "Daily goal"
 msgstr ""
 
-#: scenes/store_screen.gd:232
+#: scenes/store_screen.gd:244
 msgid "Daily goals"
 msgstr ""
 
@@ -1076,7 +1076,7 @@ msgstr ""
 msgid "Dense"
 msgstr ""
 
-#: scenes/store_detail.gd:77
+#: scenes/store_detail.gd:89
 msgid "Department"
 msgstr ""
 
@@ -1140,7 +1140,7 @@ msgstr ""
 msgid "Downloading v%s… %d%%"
 msgstr ""
 
-#: scenes/store_detail.gd:76
+#: scenes/store_detail.gd:88
 msgid "Drag"
 msgstr ""
 
@@ -1196,7 +1196,7 @@ msgstr ""
 msgid "Emote"
 msgstr ""
 
-#: scenes/store_screen.gd:232
+#: scenes/store_screen.gd:244
 msgid "Emote wheel"
 msgstr ""
 
@@ -1212,7 +1212,7 @@ msgstr ""
 msgid "Empty this spot"
 msgstr ""
 
-#: scenes/store_detail.gd:76
+#: scenes/store_detail.gd:88
 msgid "Enter"
 msgstr ""
 
@@ -1220,7 +1220,7 @@ msgstr ""
 msgid "Enter an IP address, optionally with a port (e.g. 192.168.1.20:%d)."
 msgstr ""
 
-#: scenes/store_detail.gd:77
+#: scenes/store_detail.gd:89
 msgid "Esc"
 msgstr ""
 
@@ -1356,7 +1356,7 @@ msgstr ""
 msgid "Fist pump"
 msgstr ""
 
-#: scenes/store_screen.gd:285
+#: scenes/store_screen.gd:297
 msgid "Fits me"
 msgstr ""
 
@@ -1592,7 +1592,7 @@ msgstr ""
 msgid "Hat"
 msgstr ""
 
-#: scenes/store_detail.gd:70
+#: scenes/store_detail.gd:82
 msgid "Have a look around"
 msgstr ""
 
@@ -1676,7 +1676,7 @@ msgstr ""
 msgid "Hush"
 msgstr ""
 
-#: scenes/store_screen.gd:428
+#: scenes/store_screen.gd:458
 msgid "In use"
 msgstr ""
 
@@ -1800,11 +1800,11 @@ msgstr ""
 msgid "Laurel medallion"
 msgstr ""
 
-#: scenes/store_detail.gd:100, scenes/store_screen.gd:247
+#: scenes/store_detail.gd:112, scenes/store_screen.gd:259
 msgid "Laurels"
 msgstr ""
 
-#: scenes/store_screen.gd:248
+#: scenes/store_screen.gd:260
 msgid "Laurels are for the store only. Your table chips are separate."
 msgstr ""
 
@@ -1832,7 +1832,7 @@ msgstr ""
 msgid "Level %d"
 msgstr ""
 
-#: scenes/store_screen.gd:430
+#: scenes/store_screen.gd:460
 msgid "Level %d of 3"
 msgstr ""
 
@@ -1952,11 +1952,11 @@ msgstr ""
 msgid "Milestone"
 msgstr ""
 
-#: scenes/store_screen.gd:284
+#: scenes/store_screen.gd:296
 msgid "Mine"
 msgstr ""
 
-#: scenes/avatar_screen.gd:349
+#: scenes/avatar_screen.gd:369
 msgid "Mood"
 msgstr ""
 
@@ -1968,7 +1968,7 @@ msgstr ""
 msgid "More"
 msgstr ""
 
-#: scenes/store_detail.gd:76
+#: scenes/store_detail.gd:88
 msgid "Mouse wheel"
 msgstr ""
 
@@ -1984,7 +1984,7 @@ msgstr ""
 msgid "Mouth width"
 msgstr ""
 
-#: scenes/store_detail.gd:165
+#: scenes/store_detail.gd:177
 msgid "Move"
 msgstr ""
 
@@ -2012,7 +2012,7 @@ msgstr ""
 msgid "Nail polish"
 msgstr ""
 
-#: scenes/avatar_screen.gd:664
+#: scenes/avatar_screen.gd:686
 msgid "Name"
 msgstr ""
 
@@ -2032,7 +2032,7 @@ msgstr ""
 msgid "Necklace"
 msgstr ""
 
-#: scenes/avatar_screen.gd:475
+#: scenes/avatar_screen.gd:495
 msgid "Needed: %d Laurels. You have %d."
 msgstr ""
 
@@ -2048,7 +2048,7 @@ msgstr ""
 msgid "Next character"
 msgstr ""
 
-#: scenes/store_screen.gd:594
+#: scenes/store_screen.gd:626
 msgid "Nicely done. Practice for today is complete, so this one didn't count."
 msgstr ""
 
@@ -2064,7 +2064,7 @@ msgstr ""
 msgid "No connection."
 msgstr ""
 
-#: scenes/store_screen.gd:567
+#: scenes/store_screen.gd:599
 msgid "No winning moment chosen."
 msgstr ""
 
@@ -2108,7 +2108,7 @@ msgstr ""
 msgid "Not your best idea."
 msgstr ""
 
-#: scenes/avatar_screen.gd:474
+#: scenes/avatar_screen.gd:494
 msgid "Not yours yet: %s. Buy it in the store or take it off before you save."
 msgstr ""
 
@@ -2120,7 +2120,7 @@ msgstr ""
 msgid "Nothing"
 msgstr ""
 
-#: scenes/store_screen.gd:409
+#: scenes/store_screen.gd:422
 msgid "Nothing here with these filters."
 msgstr ""
 
@@ -2152,15 +2152,15 @@ msgstr ""
 msgid "On"
 msgstr ""
 
-#: scenes/store_detail.gd:161
+#: scenes/store_detail.gd:173
 msgid "On your emote wheel, place %d."
 msgstr ""
 
-#: scenes/store_screen.gd:431
+#: scenes/store_screen.gd:461
 msgid "On your wheel"
 msgstr ""
 
-#: scenes/store_detail.gd:193
+#: scenes/store_detail.gd:205
 msgid "Once this trick is yours you start as a beginner, and get better by doing it."
 msgstr ""
 
@@ -2172,11 +2172,11 @@ msgstr ""
 msgid "One stone. That is the whole point."
 msgstr ""
 
-#: scenes/store_screen.gd:284
+#: scenes/store_screen.gd:296
 msgid "Only what you already have"
 msgstr ""
 
-#: scenes/store_screen.gd:285
+#: scenes/store_screen.gd:297
 msgid "Only what your character can wear"
 msgstr ""
 
@@ -2208,7 +2208,7 @@ msgstr ""
 msgid "Others connect with: %s:%d  (or via 'Find Tables')"
 msgstr ""
 
-#: game/avatar/creator_random.gd:16, scenes/avatar_screen.gd:685, scenes/store_logic.gd:30
+#: game/avatar/creator_random.gd:16, scenes/avatar_screen.gd:707, scenes/store_logic.gd:30
 msgid "Outfit"
 msgstr ""
 
@@ -2232,7 +2232,7 @@ msgstr ""
 msgid "PREFLOP"
 msgstr ""
 
-#: scenes/store_detail.gd:77
+#: scenes/store_detail.gd:89
 msgid "Page Up/Down"
 msgstr ""
 
@@ -2256,7 +2256,7 @@ msgstr ""
 msgid "Pearl studs"
 msgstr ""
 
-#: scenes/avatar_screen.gd:687
+#: scenes/avatar_screen.gd:709
 msgid "Pick a base character. Face, hair and clothing come with the model."
 msgstr ""
 
@@ -2308,7 +2308,7 @@ msgstr ""
 msgid "Play %d hands on the dealer button"
 msgstr ""
 
-#: scenes/store_detail.gd:77
+#: scenes/store_detail.gd:89
 msgid "Play a move again"
 msgstr ""
 
@@ -2360,15 +2360,15 @@ msgstr ""
 msgid "Pot won"
 msgstr ""
 
-#: scenes/store_detail.gd:180, scenes/store_logic.gd:26
+#: scenes/store_detail.gd:192, scenes/store_logic.gd:26
 msgid "Practice corner"
 msgstr ""
 
-#: scenes/store_detail.gd:210
+#: scenes/store_detail.gd:222
 msgid "Practice counted today: %d of %d"
 msgstr ""
 
-#: scenes/store_detail.gd:207
+#: scenes/store_detail.gd:219
 msgid "Practise"
 msgstr ""
 
@@ -2376,7 +2376,7 @@ msgstr ""
 msgid "Practised"
 msgstr ""
 
-#: scenes/store_detail.gd:207
+#: scenes/store_detail.gd:219
 msgid "Practising..."
 msgstr ""
 
@@ -2392,11 +2392,11 @@ msgstr ""
 msgid "Price"
 msgstr ""
 
-#: scenes/store_screen.gd:290
+#: scenes/store_screen.gd:302
 msgid "Price: high first"
 msgstr ""
 
-#: scenes/store_screen.gd:289
+#: scenes/store_screen.gd:301
 msgid "Price: low first"
 msgstr ""
 
@@ -2404,7 +2404,7 @@ msgstr ""
 msgid "Printed evening dress, earrings"
 msgstr ""
 
-#: scenes/avatar_screen.gd:905
+#: scenes/avatar_screen.gd:927
 msgid "Procedural character (legacy style)"
 msgstr ""
 
@@ -2412,7 +2412,7 @@ msgstr ""
 msgid "Put all your chips in (A)"
 msgstr ""
 
-#: scenes/store_detail.gd:172, scenes/store_dialog.gd:159
+#: scenes/store_detail.gd:184, scenes/store_dialog.gd:159
 msgid "Put on emote wheel"
 msgstr ""
 
@@ -2448,7 +2448,7 @@ msgstr ""
 msgid "Raise your glass to the table."
 msgstr ""
 
-#: scenes/avatar_screen.gd:315
+#: scenes/avatar_screen.gd:334
 msgid "Random"
 msgstr ""
 
@@ -2488,7 +2488,7 @@ msgstr ""
 msgid "Render scale"
 msgstr ""
 
-#: scenes/avatar_screen.gd:315
+#: scenes/avatar_screen.gd:334
 msgid "Reset"
 msgstr ""
 
@@ -2552,7 +2552,7 @@ msgstr ""
 msgid "Same"
 msgstr ""
 
-#: scenes/avatar_screen.gd:333, scenes/menu_character.gd:103
+#: scenes/avatar_screen.gd:352, scenes/menu_character.gd:103
 msgid "Save"
 msgstr ""
 
@@ -2620,7 +2620,7 @@ msgstr ""
 msgid "Show a pair or better %d times"
 msgstr ""
 
-#: scenes/store_detail.gd:176
+#: scenes/store_detail.gd:188
 msgid "Show again"
 msgstr ""
 
@@ -2756,7 +2756,7 @@ msgstr ""
 msgid "Solitaire diamond"
 msgstr ""
 
-#: scenes/store_detail.gd:77
+#: scenes/store_detail.gd:89
 msgid "Space"
 msgstr ""
 
@@ -2808,11 +2808,11 @@ msgstr ""
 msgid "Stop"
 msgstr ""
 
-#: scenes/store_detail.gd:155
+#: scenes/store_detail.gd:167
 msgid "Stop using"
 msgstr ""
 
-#: scenes/main.gd:226, scenes/store_screen.gd:228
+#: scenes/main.gd:226, scenes/store_screen.gd:240
 msgid "Store"
 msgstr ""
 
@@ -2868,15 +2868,15 @@ msgstr ""
 msgid "Tables on the Network"
 msgstr ""
 
-#: scenes/avatar_screen.gd:449
+#: scenes/avatar_screen.gd:469
 msgid "Take it off"
 msgstr ""
 
-#: scenes/store_detail.gd:136
+#: scenes/store_detail.gd:148
 msgid "Take off"
 msgstr ""
 
-#: scenes/store_detail.gd:165
+#: scenes/store_detail.gd:177
 msgid "Take off wheel"
 msgstr ""
 
@@ -2884,7 +2884,7 @@ msgstr ""
 msgid "Take your time. Really."
 msgstr ""
 
-#: scenes/store_screen.gd:554
+#: scenes/store_screen.gd:586
 msgid "Taken off: %s"
 msgstr ""
 
@@ -2912,7 +2912,7 @@ msgstr ""
 msgid "That action is not available right now."
 msgstr ""
 
-#: scenes/store_detail.gd:211
+#: scenes/store_detail.gd:223
 msgid "That was enough for today. You can keep going for fun, and using it at the table still counts."
 msgstr ""
 
@@ -2980,7 +2980,7 @@ msgstr ""
 msgid "The update's checksums are missing. Nothing was installed."
 msgstr ""
 
-#: scenes/store_detail.gd:147
+#: scenes/store_detail.gd:159
 msgid "There is no preview of this move yet."
 msgstr ""
 
@@ -3008,7 +3008,7 @@ msgstr ""
 msgid "This also removes the %s chips.\nIt cannot be undone."
 msgstr ""
 
-#: scenes/store_screen.gd:542
+#: scenes/store_screen.gd:574
 msgid "This can't be taken off."
 msgstr ""
 
@@ -3020,11 +3020,11 @@ msgstr ""
 msgid "This is not a Velvet Table table."
 msgstr ""
 
-#: scenes/store_screen.gd:526
+#: scenes/store_screen.gd:558
 msgid "This item is not available."
 msgstr ""
 
-#: scenes/store_detail.gd:154, scenes/store_screen.gd:567
+#: scenes/store_detail.gd:166, scenes/store_screen.gd:599
 msgid "This plays when you win a big pot."
 msgstr ""
 
@@ -3084,11 +3084,11 @@ msgstr ""
 msgid "Tip of the hat"
 msgstr ""
 
-#: scenes/avatar_screen.gd:449
+#: scenes/avatar_screen.gd:469
 msgid "To the store"
 msgstr ""
 
-#: scenes/store_detail.gd:140
+#: scenes/store_detail.gd:152
 msgid "To wear this, first wear the outfit you are trying on."
 msgstr ""
 
@@ -3100,19 +3100,19 @@ msgstr ""
 msgid "Toss and catch"
 msgstr ""
 
-#: scenes/store_screen.gd:453
+#: scenes/store_screen.gd:483
 msgid "Trying a different look"
 msgstr ""
 
-#: scenes/store_screen.gd:435
+#: scenes/store_screen.gd:465
 msgid "Trying on"
 msgstr ""
 
-#: scenes/store_screen.gd:451
+#: scenes/store_screen.gd:481
 msgid "Trying on %d items"
 msgstr ""
 
-#: scenes/store_screen.gd:453
+#: scenes/store_screen.gd:483
 msgid "Trying on: %s"
 msgstr ""
 
@@ -3120,7 +3120,7 @@ msgstr ""
 msgid "Turn"
 msgstr ""
 
-#: scenes/store_detail.gd:76
+#: scenes/store_detail.gd:88
 msgid "Turn your character"
 msgstr ""
 
@@ -3160,7 +3160,7 @@ msgstr ""
 msgid "Ultra"
 msgstr ""
 
-#: scenes/avatar_screen.gd:315
+#: scenes/avatar_screen.gd:334
 msgid "Undo"
 msgstr ""
 
@@ -3208,11 +3208,11 @@ msgstr ""
 msgid "Upswept corners, smoked lenses."
 msgstr ""
 
-#: scenes/store_detail.gd:157, scenes/store_dialog.gd:161
+#: scenes/store_detail.gd:169, scenes/store_dialog.gd:161
 msgid "Use when I win"
 msgstr ""
 
-#: scenes/store_detail.gd:212
+#: scenes/store_detail.gd:224
 msgid "Using it at the table counts too."
 msgstr ""
 
@@ -3240,7 +3240,7 @@ msgstr ""
 msgid "Video and Audio"
 msgstr ""
 
-#: scenes/avatar_screen.gd:725
+#: scenes/avatar_screen.gd:747
 msgid "Voice"
 msgstr ""
 
@@ -3276,7 +3276,7 @@ msgstr ""
 msgid "Watch"
 msgstr ""
 
-#: scenes/store_detail.gd:181
+#: scenes/store_detail.gd:193
 msgid "Watch it at each level:"
 msgstr ""
 
@@ -3288,7 +3288,7 @@ msgstr ""
 msgid "Wave"
 msgstr ""
 
-#: scenes/store_detail.gd:138
+#: scenes/store_detail.gd:150
 msgid "Wear"
 msgstr ""
 
@@ -3296,7 +3296,7 @@ msgstr ""
 msgid "Wear now"
 msgstr ""
 
-#: scenes/store_screen.gd:433
+#: scenes/store_screen.gd:463
 msgid "Wearing"
 msgstr ""
 
@@ -3376,7 +3376,7 @@ msgstr ""
 msgid "You"
 msgstr ""
 
-#: scenes/store_screen.gd:524
+#: scenes/store_screen.gd:556
 msgid "You already have this."
 msgstr ""
 
@@ -3392,11 +3392,11 @@ msgstr ""
 msgid "You are seated at the table (seat %d)."
 msgstr ""
 
-#: scenes/store_detail.gd:134
+#: scenes/store_detail.gd:146
 msgid "You are wearing this."
 msgstr ""
 
-#: scenes/store_screen.gd:554
+#: scenes/store_screen.gd:586
 msgid "You are wearing: %s"
 msgstr ""
 
@@ -3412,7 +3412,7 @@ msgstr ""
 msgid "You can have up to %d characters"
 msgstr ""
 
-#: scenes/store_detail.gd:117
+#: scenes/store_detail.gd:129
 msgid "You can try it for as long as you like."
 msgstr ""
 
@@ -3420,7 +3420,7 @@ msgstr ""
 msgid "You check"
 msgstr ""
 
-#: scenes/store_detail.gd:72
+#: scenes/store_detail.gd:84
 msgid "You earn Laurels by playing hands. They are only for this store and can't be bought."
 msgstr ""
 
@@ -3436,11 +3436,11 @@ msgstr ""
 msgid "You have been eliminated"
 msgstr ""
 
-#: scenes/store_detail.gd:204
+#: scenes/store_detail.gd:216
 msgid "You have mastered this trick."
 msgstr ""
 
-#: scenes/store_screen.gd:408
+#: scenes/store_screen.gd:421
 msgid "You have no tricks yet. Once you own one, you can practise it here."
 msgstr ""
 
@@ -3452,7 +3452,7 @@ msgstr ""
 msgid "You left the table."
 msgstr ""
 
-#: scenes/store_screen.gd:530
+#: scenes/store_screen.gd:562
 msgid "You need %s more Laurels."
 msgstr ""
 
@@ -3488,7 +3488,7 @@ msgstr ""
 msgid "You're up to date (v%s)"
 msgstr ""
 
-#: scenes/store_screen.gd:545
+#: scenes/store_screen.gd:577
 msgid "Your character could not be saved."
 msgstr ""
 
@@ -3504,7 +3504,7 @@ msgstr ""
 msgid "Your game ends and you go back to the main menu."
 msgstr ""
 
-#: scenes/store_detail.gd:196
+#: scenes/store_detail.gd:208
 msgid "Your level: %d of 3, %s"
 msgstr ""
 
@@ -3524,23 +3524,23 @@ msgstr ""
 msgid "Your uncalled bet of %d is returned"
 msgstr ""
 
-#: scenes/avatar_screen.gd:361
+#: scenes/avatar_screen.gd:381
 msgid "Your wheel"
 msgstr ""
 
-#: scenes/creator_items.gd:49, scenes/store_screen.gd:423
+#: scenes/creator_items.gd:49, scenes/store_screen.gd:453
 msgid "Yours"
 msgstr ""
 
-#: scenes/store_detail.gd:76
+#: scenes/store_detail.gd:88
 msgid "Zoom"
 msgstr ""
 
-#: scenes/avatar_screen.gd:865
+#: scenes/avatar_screen.gd:887
 msgid "female"
 msgstr ""
 
-#: scenes/avatar_screen.gd:865
+#: scenes/avatar_screen.gd:887
 msgid "male"
 msgstr ""
 
