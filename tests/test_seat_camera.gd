@@ -2,6 +2,7 @@ extends "case_base.gd"
 ## Stoelcamera: wie aan de beurt is, is met hoofd en handen in beeld; bij de eigen beurt recht vooruit.
 
 const TableView = preload("res://game/table_view.gd")
+const SeatCam = preload("res://game/seat_cam.gd")
 
 func _run(script: String) -> Dictionary:
 	var out: Array = []
@@ -47,3 +48,28 @@ func test_veer_zonder_doorschot() -> void:
 		assert_true(x <= 0.505, "schiet niet door (%.3f)" % x)
 	assert_true(absf(x - 0.5) < 0.01, "komt aan (%.3f)" % x)
 	assert_true(top <= TableView.ATTN_SPEED + 0.001, "nooit sneller dan de grens")
+
+func test_turn_camera_instelling_blijft_bewaard() -> void:
+	var Settings = load("res://game/settings.gd")
+	assert_eq(Settings.turn_camera_names().size(), 3, "Calm, Follow, Off")
+	assert_eq(Settings.turn_camera_names()[SeatCam.CALM], "Calm", "stand 0")
+	assert_eq(SeatCam.CALM, 0, "Calm is de standaard")
+	var src := FileAccess.get_file_as_string("res://game/settings.gd")
+	assert_true(src.contains("static var turn_camera := 0"), "standaard Calm")
+	assert_true(src.contains("set_value(\"graphics\", \"turn_camera\"") and src.contains("get_value(\"graphics\", \"turn_camera\""), "wordt opgeslagen en geladen")
+
+func test_calm_geeft_hooguit_een_duwtje() -> void:
+	for a in [-2.0, -0.5, 0.0, 0.5, 2.0]:
+		assert_true(absf(SeatCam.nudge(a)) <= deg_to_rad(1.6), "duwtje bij %.1f" % a)
+	assert_true(SeatCam.nudge(0.5) > 0.0 and SeatCam.nudge(-0.5) < 0.0, "naar de speler toe")
+
+func test_terugschuif_houdt_hoofden_binnen_beeld() -> void:
+	var back := Vector3(0, 0.3, 0.95).normalized()
+	var eye := Vector3(0, 1.3, 1.0)
+	assert_eq(SeatCam.fit_back([Vector3(0.2, 1.2, -1.0)], eye, back, 1.0), 0.0, "past al: niet schuiven")
+	var heads := [Vector3(-1.5, 1.2, -0.2), Vector3(1.4, 1.2, -0.3)]
+	var b := SeatCam.fit_back(heads, eye, back, 1.0)
+	assert_true(b > 0.0 and b <= SeatCam.FIT_MAX, "schuift terug (%.2f)" % b)
+	for h in heads:
+		var d: Vector3 = eye + back * b - h
+		assert_true(absf(d.x) <= d.dot(back) + 0.001, "hoofd binnen beeld")

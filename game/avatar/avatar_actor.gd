@@ -1126,6 +1126,7 @@ func set_cards(local_center) -> void:
 ## Handen laag (in de schoot) houden en vastzetten, bv. voor de buren van de winnaar in het filmische win-shot: hun
 ## handen komen dan niet in beeld. `false`: weer de vorige rusthouding, met normale wissels.
 var _rest_saved := ""
+var reach_max := 0.6             # grootste buiging bij het reiken (rad), zie SeatCam.reach_max
 func hands_low(on: bool) -> void:
 	if not seated:
 		return
@@ -1498,7 +1499,7 @@ func _update(dt: float) -> void:
 			if _rest_w > 0.01 and _rest_cur.has(sd[3]):
 				need = maxf(need, (sh.distance_to(_rest_cur[sd[3]][0]) - arm * 0.84) * _rest_w * (1.0 - sd[2]))
 	if maxf(gw_r, gw_l) > 0.01 or _rest_w > 0.01:
-		_reach_lean = clampf(_reach_lean + clampf(need, -0.05, 0.2) * 6.0 * dt, 0.0, 0.6)
+		_reach_lean = clampf(_reach_lean + clampf(need, -0.05, 0.2) * 6.0 * dt, 0.0, reach_max)
 	else:
 		_reach_lean = lerpf(_reach_lean, 0.0, 1.0 - exp(-3.0 * dt))
 	# reiken met de schouder: bij een ver doel gaat de schouder mee naar voren en draait de romp een beetje mee
