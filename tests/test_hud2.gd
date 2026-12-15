@@ -188,3 +188,106 @@ func test_plaatje_glijdt_niet_over_zwevend_inzetgetal() -> void:
 	for h in [a[0], b[0]]:
 		(h as Control).free()
 	np.free()
+
+# ------------------------------------------------------------------ rustig: geen harde sprongen
+
+func test_grote_verplaatsing_faadt_uit_en_in_zonder_zichtbare_sprong() -> void:
+	var np = NamePlates.new()
+	var c := Control.new()
+	var pd := {"sm": Vector2(100, 100)}
+	var prev := Vector2(100, 100)
+	var worst := 0.0
+	var seen_out := false
+	var seen_in := false
+	for k in 40:
+		c.position = Vector2(700, 300)            # avoid() koos een plek ver weg
+		np._smooth_plate(c, pd, 0.016)
+		var a: float = pd.get("amul", 1.0)
+		if a < 0.99:
+			seen_out = true
+		if c.position == Vector2(700, 300) and a < 0.99:
+			seen_in = true
+		var step := c.position.distance_to(prev)
+		if step > 12.0:
+			worst = maxf(worst, a if k > 0 else 1.0)     # hoe zichtbaar was het plaatje bij een verspringing?
+		prev = c.position
+	assert_true(seen_out and seen_in, "uitfaden op de oude plek en infaden op de nieuwe")
+	assert_true(worst < 0.25, "een verspringing gebeurt alleen als het plaatje (bijna) onzichtbaar is, was %s" % str(worst))
+	assert_eq(c.position, Vector2(700, 300), "uiteindelijk op de nieuwe plek")
+	assert_true(not pd.has("xf") and is_equal_approx(pd.get("amul", 1.0), 1.0), "daarna weer volledig zichtbaar")
+	c.free()
+	np.free()
+
+func test_kleine_verplaatsing_blijft_zacht_schuiven() -> void:
+	var np = NamePlates.new()
+	var c := Control.new()
+	var pd := {"sm": Vector2(100, 100)}
+	c.position = Vector2(160, 100)
+	np._smooth_plate(c, pd, 0.016)
+	assert_true(c.position.x > 100.0 and c.position.x < 160.0, "schuift een stukje")
+	assert_true(not pd.has("xf"), "geen sprong")
+	assert_eq(float(pd.get("amul", 1.0)), 1.0, "blijft zichtbaar")
+	c.free()
+	np.free()
+
+func test_vasthouden_op_uitgeweken_plek_tot_natuurlijke_plek_ruim_vrij_is() -> void:
+	var c := Control.new()
+	c.position = Vector2(300, 200)                            # natuurlijke plek
+	var vis := [[c, Vector2(100, 50), false, {}, Vector2.INF, Vector2(300, 400)]]    # stond op (300,400): uitgeweken
+	# obstakel vlak naast de natuurlijke plek (6 px ruimte): vrij, maar niet ruim vrij
+	NamePlates.avoid(vis, [Rect2(Vector2(406, 200), Vector2(60, 60))], Vector2(1920, 1080))
+	assert_eq(c.position, Vector2(300, 400), "blijft op de vorige plek zolang de natuurlijke plek maar net vrij is")
+	c.position = Vector2(300, 200)
+	NamePlates.avoid(vis, [Rect2(Vector2(600, 200), Vector2(60, 60))], Vector2(1920, 1080))
+	assert_eq(c.position, Vector2(300, 200), "natuurlijke plek ruim vrij: terug")
+	c.position = Vector2(300, 200)
+	var vis2 := [[c, Vector2(100, 50), false, {}, Vector2.INF, Vector2(300, 200)]]   # stond al op zijn natuurlijke plek
+	NamePlates.avoid(vis2, [Rect2(Vector2(406, 200), Vector2(60, 60))], Vector2(1920, 1080))
+	assert_eq(c.position, Vector2(300, 200), "niet uitgeweken: geen vasthouden")
+	c.free()
+
+func test_vasthoudtijd_tegen_heen_en_weer_springen() -> void:
+	var np = NamePlates.new()
+	var c := Control.new()
+	var pd := {}
+	var vis := [[c, Vector2(100, 50), false, pd, Vector2.INF, Vector2.INF]]
+	var a := Vector2(100, 100)
+	var b := Vector2(100, 260)
+	c.position = a
+	np.hold_targets(vis, [], [], 0.016)
+	assert_eq(c.position, a, "eerste keer: gewoon accepteren")
+	c.position = b
+	np.hold_targets(vis, [], [], 0.016)
+	assert_eq(c.position, b, "eerste grote verplaatsing: accepteren")
+	# avoid() kiest nu steeds om en om A en B: het plaatje blijft op B
+	var flips := 0
+	for k in 20:
+		c.position = a if k % 2 == 0 else b
+		np.hold_targets(vis, [], [], 0.016)
+		if c.position != b:
+			flips += 1
+	assert_eq(flips, 0, "binnen de vasthoudtijd geen wissel van plek")
+	# na de vasthoudtijd mag het wel
+	c.position = a
+	np.hold_targets(vis, [], [], 0.7)
+	assert_eq(c.position, a, "na de vasthoudtijd naar de nieuwe plek")
+	# kleine verplaatsing (meebewegen met het hoofd) volgt meteen
+	c.position = a + Vector2(6, 3)
+	np.hold_targets(vis, [], [], 0.016)
+	assert_eq(c.position, a + Vector2(6, 3))
+	c.free()
+	np.free()
+
+func test_vasthoudtijd_laat_niet_vasthouden_op_plek_die_niet_vrij_meer_is() -> void:
+	var np = NamePlates.new()
+	var c := Control.new()
+	var vis := [[c, Vector2(100, 50), false, {}, Vector2.INF, Vector2.INF]]
+	var a := Vector2(100, 100)
+	var b := Vector2(100, 260)
+	c.position = a
+	np.hold_targets(vis, [], [], 0.016)
+	c.position = b
+	np.hold_targets(vis, [Rect2(Vector2(90, 90), Vector2(130, 80))], [], 0.016)    # een gezicht staat nu op A
+	assert_eq(c.position, b, "oude plek bezet: meteen naar de nieuwe")
+	c.free()
+	np.free()
