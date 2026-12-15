@@ -274,7 +274,9 @@ static func _face_mats(f: Dictionary, lite: bool) -> Dictionary:
 		# een lichte huid krijgt zijn vorm van schaduw en blos, een donkere van glans (anders is hij 's avonds een zwart vlak)
 		var deep := 1.0 - smoothstep(0.03, 0.2, to.get_luminance())
 		m.set_shader_parameter("tone", Vector3(to.r, to.g, to.b))
-		m.set_shader_parameter("contrast", lerpf(1.3, 1.1, deep))
+		# een donkere huid die veel lichter wordt gemaakt: zijn vlekjes zijn verhoudingsgewijs groter, dus juist dempen
+		var lift := smoothstep(1.5, 6.0, to.get_luminance() / maxf(avg.get_luminance(), 0.001))
+		m.set_shader_parameter("contrast", lerpf(lerpf(1.3, 1.1, deep), 0.7, lift))
 		m.set_shader_parameter("rough_min", lerpf(0.56, 0.5, deep))       # niet lager: felle glans op neus en voorhoofd in het studiolicht
 		m.set_shader_parameter("spec", lerpf(0.3, 0.38, deep))
 		m.set_shader_parameter("ao_light", 0.5)

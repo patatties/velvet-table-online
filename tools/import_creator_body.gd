@@ -467,6 +467,22 @@ func _neck_area(pack: String) -> Image:
 
 var _neck: Image = null
 
+## Donkere huid in BC7 in plaats van BC1. BC1 heeft maar 5-6-5 bits per kleur: bij een donkere textuur zit daar 5-7 % fout in,
+## en met een lichte huidtint erover (tot 10x helderder) worden dat oranje vlekken. Lichte texturen hebben 1,5 % en blijven BC1.
+func _fine_color(dst: String) -> void:
+	for x in ["body_color", "head_color"]:
+		var im := Image.load_from_file(dst + x + ".webp")
+		im.resize(1, 1, Image.INTERPOLATE_TRILINEAR)
+		var dark := im.get_pixel(0, 0).srgb_to_linear().get_luminance() < 0.08
+		var p: String = dst + x + ".webp.import"
+		var s := FileAccess.get_file_as_string(p).replace("compress/high_quality=true", "compress/high_quality=false")
+		if dark:
+			s = s.replace("compress/high_quality=false", "compress/high_quality=true")
+		var w := FileAccess.open(p, FileAccess.WRITE)
+		w.store_string(s)
+		w.close()
+		print("    %s %s" % [x, "BC7" if dark else "BC1"])
+
 func _textures(pack: String, export: String) -> void:
 	for f in Cat.FACES:
 		var src: String = export.path_join(f["id"]) + "/textures/"
@@ -498,4 +514,5 @@ func _textures(pack: String, export: String) -> void:
 				var im := Image.load_from_file(dst + x + ".webp")
 				im.convert(Image.FORMAT_RGB8)
 				_no_underwear(im, masks, x, _neck_area(pack)).save_webp(dst + x + ".webp", true, 0.95)
+		_fine_color(dst)
 		print("  texturen ", f["id"])
