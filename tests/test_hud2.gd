@@ -5,7 +5,6 @@ extends "case_base.gd"
 const LogText = preload("res://game/log_text.gd")
 const HudText = preload("res://game/hud_text.gd")
 const TurnCaption = preload("res://game/turn_caption.gd")
-const LeaveGuard = preload("res://game/leave_guard.gd")
 const PreAction = preload("res://game/pre_action.gd")
 const ChipStack = preload("res://game/chip_stack.gd")
 
@@ -61,36 +60,6 @@ func test_late_melding_over_andere_speler_laat_de_beurt_staan() -> void:
 	assert_eq(c.text(_name), "Elena to act", "een beurt-einde van een eerdere speler raakt de huidige niet")
 	c.clear()
 	assert_eq(c.text(_name), "", "einde hand")
-
-# ------------------------------------------------------------------ 3. Leave table?
-
-func test_esc_vraagt_eerst_bevestiging() -> void:
-	var g := LeaveGuard.new()
-	assert_eq(g.escape(false, false), LeaveGuard.ASK, "Esc midden in de sessie: vraag tonen, niet meteen weg")
-	assert_true(g.open)
-	assert_eq(g.escape(false, false), LeaveGuard.CLOSE_ASK, "nogmaals Esc = blijven spelen")
-	assert_true(not g.open)
-
-func test_menu_icoon_en_keuzes() -> void:
-	var g := LeaveGuard.new()
-	assert_eq(g.request(false), LeaveGuard.ASK)
-	assert_eq(g.choose(false), LeaveGuard.CLOSE_ASK)
-	assert_true(not g.open)
-	g.request(false)
-	assert_eq(g.choose(true), LeaveGuard.LEAVE, "pas na 'Leave table' naar het hoofdmenu")
-	assert_true(not g.open)
-
-func test_esc_sluit_eerst_gebarenpaneel_en_na_afloop_meteen_menu() -> void:
-	var g := LeaveGuard.new()
-	assert_eq(g.escape(true, false), LeaveGuard.CLOSE_PANEL, "met open gebarenpaneel sluit Esc alleen dat paneel")
-	assert_true(not g.open)
-	assert_eq(g.escape(false, true), LeaveGuard.LEAVE, "sessie voorbij (eindscherm): geen bevestiging nodig")
-
-func test_leave_guard_pauzeert_niets() -> void:
-	# puur gedrag: geen toegang tot de scene-tree, dus het spel (en in LAN de host) loopt tijdens de vraag door
-	var g := LeaveGuard.new()
-	g.request(false)
-	assert_true(g.get_script().get_script_method_list().filter(func(m): return str(m["name"]).contains("pause")).is_empty())
 
 # ------------------------------------------------------------------ 6. Call any, all-in en het bedrag op de knop
 
@@ -308,4 +277,54 @@ func test_vasthoudtijd_laat_niet_vasthouden_op_plek_die_niet_vrij_meer_is() -> v
 	np.hold_targets(vis, [Rect2(Vector2(90, 90), Vector2(130, 80))], [], 0.016)    # een gezicht staat nu op A
 	assert_eq(c.position, b, "oude plek bezet: meteen naar de nieuwe")
 	c.free()
+	np.free()
+
+# ------------------------------------------------------------------ punt 9: plaatjes bij de juiste speler, in beeld
+
+func _vis_entry(c: Control, id: int) -> Array:
+	return [c, Vector2(100, 50), false, {}, Vector2.INF, Vector2.INF, id]
+
+func test_plaatje_staat_niet_op_het_lijf_van_een_ander_personage() -> void:
+	var c := Control.new()
+	c.position = Vector2(300, 150)
+	var vis := [_vis_entry(c, 1)]
+	var bodies := [[Rect2(Vector2(280, 100), Vector2(160, 260)), 2]]      # lijf van seat 2 (of de dealer) onder het plaatje
+	NamePlates.avoid(vis, [], Vector2(1920, 1080), [], [], bodies)
+	assert_true(c.visible)
+	assert_true(not Rect2(c.position, Vector2(100, 50)).intersects(bodies[0][0]), "plaatje van seat 1 niet over het lijf van seat 2, stond op %s" % str(c.position))
+	c.free()
+
+func test_plaatje_mag_over_het_eigen_lijf_en_mijdt_dat_van_de_dealer() -> void:
+	var c := Control.new()
+	c.position = Vector2(300, 150)
+	var vis := [_vis_entry(c, 1)]
+	NamePlates.avoid(vis, [], Vector2(1920, 1080), [], [], [[Rect2(Vector2(280, 100), Vector2(160, 260)), 1]])
+	assert_eq(c.position, Vector2(300, 150), "eigen lijf is geen hindernis")
+	NamePlates.avoid(vis, [], Vector2(1920, 1080), [], [], [[Rect2(Vector2(280, 100), Vector2(160, 260)), -1]])
+	assert_true(c.position != Vector2(300, 150), "het lijf van de dealer (-1) is wel een hindernis")
+	c.free()
+
+func test_plaatje_verdwijnt_niet_als_er_nergens_plek_is_zonder_lijven() -> void:
+	var c := Control.new()
+	c.position = Vector2(300, 150)
+	var vis := [_vis_entry(c, 1)]
+	# lijven van anderen bedekken het hele beeld: dan alleen de gezichten ontwijken, maar wel zichtbaar blijven
+	NamePlates.avoid(vis, [], Vector2(1920, 1080), [], [], [[Rect2(Vector2(0, 0), Vector2(1920, 1080)), 2]])
+	assert_true(c.visible, "een plaatje blijft in beeld")
+	c.free()
+
+func test_plaatje_blijft_helemaal_in_beeld_ook_met_brede_handnaam() -> void:
+	var vp := Vector2(1920, 1080)
+	var sz := Vector2(380, 70)
+	for p in [Vector2(1850, 500), Vector2(-40, 500), Vector2(900, 1075), Vector2(900, -30)]:
+		var q: Vector2 = NamePlates._in_view(p, sz, vp)
+		var r := Rect2(q, sz)
+		assert_true(r.position.x >= 0.0 and r.position.y >= 0.0 and r.end.x <= vp.x and r.end.y <= vp.y, "%s -> %s valt buiten beeld" % [str(p), str(q)])
+
+func test_lijntje_loopt_niet_over_een_gezicht() -> void:
+	var np = NamePlates.new()
+	np._faces = [Rect2(Vector2(200, 200), Vector2(60, 80)), Rect2(Vector2(500, 100), Vector2(60, 80))]
+	assert_true(np._line_clear(Vector2(100, 100), Vector2(530, 200) + Vector2(0, 60)), "vrij: gaat langs de gezichten")
+	assert_true(not np._line_clear(Vector2(100, 240), Vector2(400, 240)), "dwars door het gezicht van een ander: geen lijntje")
+	assert_true(not np._line_clear(Vector2(530, 20), Vector2(530, 260)), "ook niet door het eigen gezicht (plaatje boven het hoofd heeft geen lijntje nodig)")
 	np.free()
