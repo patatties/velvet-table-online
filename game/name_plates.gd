@@ -287,18 +287,23 @@ func _process(delta: float) -> void:
 		var top := _top_for(pos.x, sz.x, vp_size)
 		pos.y = clampf(pos.y, top, vp_size.y - sz.y - 210.0)
 		pos = _beside_head(p, cam, pos, sz, vp_size)
+		# een brede handnaam (pill) steekt voorbij het plaatje uit: de holder is zo breed als beide, het plaatje staat erin gecentreerd
+		var pill_w: float = (p["pill"] as Control).get_combined_minimum_size().x if p["pill"].visible else 0.0
+		var pad := maxf(0.0, (pill_w - sz.x) * 0.5)
+		(p["panel"] as Control).position = Vector2(pad, 0.0)
+		pos.x -= pad
 		holder.position = pos.round()
 		var docked := sp.x < 0.0 or sp.x > vp_size.x    # stoel buiten beeld: plaatje aan de rand
 		var head_s := Vector2.INF
 		if p.has("head") and not cam.is_position_behind(p["head"]):
 			head_s = cam.unproject_position(p["head"])
-		vis.append([holder, sz + Vector2(0, 18.0 if p["pill"].visible else 0.0), docked, p, head_s])
+		vis.append([holder, Vector2(sz.x + 2.0 * pad, sz.y + (18.0 if p["pill"].visible else 0.0)), docked, p, head_s])
 		var pill: Control = p["pill"]
 		if pill.visible:
 			var ps: Vector2 = pill.get_combined_minimum_size()
 			pill.size = ps
 			pill.pivot_offset = ps * 0.5
-			pill.position = Vector2(round((sz.x - ps.x) * 0.5), sz.y - 3.0)
+			pill.position = Vector2(round((sz.x - ps.x) * 0.5 + pad), sz.y - 3.0)
 		p["flash"] = maxf(0.0, p["flash"] - delta / 1.4)
 		# opbloei van het stack-getal bij winst (WinChips): even groter en lichter goud, dooft in ~1 s uit
 		var bl: float = p.get("bloom", 0.0)
@@ -318,7 +323,7 @@ func _process(delta: float) -> void:
 		holder.modulate.a = p["fade"]
 		var sb: StyleBoxFlat = p["sb"]
 		var ring: Control = p["ring"]
-		ring.position = Vector2(-4, -4)
+		ring.position = Vector2(pad - 4.0, -4)
 		ring.size = sz + Vector2(8, 8)
 		if p["turn"]:
 			# aan de beurt: warmer glas, gouden gloed; de ring eromheen telt de tijd af (of pulseert)
@@ -399,7 +404,9 @@ func _process(delta: float) -> void:
 			continue
 		var r := Rect2(hd2.position, v[1])
 		var near := Vector2(clampf(hs.x, r.position.x, r.end.x), clampf(hs.y, r.position.y, r.end.y))
-		if near.distance_to(hs) > 46.0:
+		# plaatje naast het hoofd (op hoofdhoogte): geen lijntje, dat zou dwars over het gezicht lopen
+		var beside := hs.y > r.position.y and hs.y < r.end.y
+		if near.distance_to(hs) > 46.0 and not beside:
 			_leaders.append([near, hs, (v[3] as Dictionary)["fade"]])
 	_leader_layer.queue_redraw()
 
