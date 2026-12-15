@@ -156,9 +156,9 @@ func gesture_push(pot: Vector3, toward: Vector3) -> void:
 	_glance_local(p0, 0.8)
 	create_tween().tween_callback(func(): _glance_local(toward + Vector3(0, 0.45, 0), 1.6)).set_delay(0.45 / maxf(speed, 0.1))
 	tw.tween_callback(func(): rig.set_hand_pose("R", "cup"); rig.set_hand_pose("L", "cup"))
-	tw.tween_property(self, "hand_r", behind + rs * 0.07 + Vector3(0, 0.03, 0), 0.28)
-	tw.parallel().tween_property(self, "hand_l", behind - rs * 0.07 + Vector3(0, 0.03, 0), 0.28)
-	tw.parallel().tween_property(self, "lean_add", 0.12, 0.28)
+	tw.tween_property(self, "hand_r", behind + rs * 0.07 + Vector3(0, 0.03, 0), 0.18)
+	tw.parallel().tween_property(self, "hand_l", behind - rs * 0.07 + Vector3(0, 0.03, 0), 0.18)
+	tw.parallel().tween_property(self, "lean_add", 0.12, 0.18)
 	tw.tween_callback(func(): _ev("push"))
 	var reach := 0.3
 	tw.tween_property(self, "hand_r", behind + rs * 0.07 + dir * reach + Vector3(0, 0.012, 0), 0.5).set_ease(Tween.EASE_IN_OUT)

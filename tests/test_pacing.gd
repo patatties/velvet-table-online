@@ -37,12 +37,12 @@ func test_denktijd_menselijk() -> void:
 	var easy := _avg({"action": "check"}, _lg(0, true), 30, 1000, -1, Pacing.Speed.NORMAL)
 	var mid := _avg({"action": "raise", "amount": 60}, _lg(20, false), 100, 1000, -1, Pacing.Speed.NORMAL)
 	var big := _avg({"action": "allin"}, _lg(20, false), 100, 1000, -1, Pacing.Speed.NORMAL)
-	assert_true(easy[1] >= 0.6 and easy[0] > 0.9 and easy[0] < 2.2, "check: ~0,8-2 s (gem. %.2f, min %.2f)" % [easy[0], easy[1]])
+	assert_true(easy[1] >= 0.5 and easy[0] > 0.7 and easy[0] < 1.3, "check: ~0,6-1,2 s (gem. %.2f, min %.2f)" % [easy[0], easy[1]])
 	assert_true(mid[0] > easy[0] + 0.8, "raise duurt langer dan check (%.2f vs %.2f)" % [mid[0], easy[0]])
 	assert_true(big[0] > mid[0] and big[0] > 3.0 and big[0] < 6.5, "grote beslissing 2,5-6 s (gem. %.2f)" % big[0])
 	assert_true(big[2] > 6.0, "af en toe tanken (max %.2f)" % big[2])
 	assert_true(big[2] <= Pacing.TANK_MAX + 0.001, "nooit langer dan %.1f s" % Pacing.TANK_MAX)
-	assert_true(easy[2] < 2.0 * 1.0 + 5.0 + 0.01, "ook een makkelijke tank blijft beperkt")
+	assert_true(easy[2] < 1.6, "een makkelijke beslissing wordt nooit een tank (max %.2f)" % easy[2])
 
 func test_temperament() -> void:
 	var c := {"action": "call"}
@@ -62,11 +62,11 @@ func test_game_speed() -> void:
 	assert_true(fast[0] < normal[0] and normal[0] < relaxed[0], "snel < normaal < rustig (%.2f %.2f %.2f)" % [fast[0], normal[0], relaxed[0]])
 	for k in ["fold", "check", "call", "bet", "raise", "allin"]:
 		assert_true(Pacing.action_pause(k, Pacing.Speed.FAST) < Pacing.action_pause(k, Pacing.Speed.RELAXED), "pauze %s volgt Game speed" % k)
-		assert_true(Pacing.action_pause(k, Pacing.Speed.FAST) >= 0.5, "%s: ook snel blijft het label even staan" % k)
+		assert_true(Pacing.action_pause(k, Pacing.Speed.FAST) >= 0.4, "%s: ook snel blijft het label even staan" % k)
 	assert_true(Pacing.action_pause("raise") > Pacing.action_pause("check"), "na een raise iets langer stilstaan")
 	assert_true(Pacing.action_pause("post_bb") < Pacing.action_pause("check"), "blinds gaan snel")
 	assert_true(Pacing.board_pause(3) > Pacing.board_pause(1), "flop langer dan turn")
-	assert_true(Pacing.settle_cap(true) > Pacing.settle_cap(false), "na bordkaarten langer wachten op de dealer")
+	assert_true(Pacing.settle_cap(true) <= 2.0 and Pacing.settle_cap(false) <= 2.0, "hooguit ~2 s extra wachten op stem en dealer: de volgende speler start al terwijl de dealer uitpraat")
 	# Settings.tempo_index = Pacing.Speed (0 snel, 1 normaal, 2 rustig): bestaande settings.cfg blijft geldig
 	assert_eq(Pacing.Speed.FAST, 0, "tempo 0 = snel")
 	assert_eq(Pacing.Speed.RELAXED, 2, "tempo 2 = rustig")
@@ -137,3 +137,44 @@ func test_check_na_check_vlotter() -> void:
 	rng.seed = 3
 	var r2 := Pacing.think_time({"action": "raise", "amount": 60}, _lg(20, false), 100, 1000, 10, -1, rng, Pacing.Speed.NORMAL, 3)
 	assert_eq(r1, r2, "een raise na checks blijft even lang nadenken")
+
+# ---------------------------------------------------------------- tempo2: simpele beslissingen kort, grote lang
+
+func test_tempo2_simpele_beslissingen_kort() -> void:
+	# preflop-fold, check zonder inzet, kleine call: ~0,6-1,2 s op Normal; nooit een tank
+	var folds := _avg({"action": "fold"}, _lg(10, false), 15, 1000, -1, Pacing.Speed.NORMAL, 600)
+	var checks := _avg({"action": "check"}, _lg(0, true), 30, 1000, -1, Pacing.Speed.NORMAL, 600)
+	var calls := _avg({"action": "call"}, _lg(10, false), 30, 1000, -1, Pacing.Speed.NORMAL, 600)
+	for e in [["fold", folds], ["check", checks], ["call", calls]]:
+		var r: Array = e[1]
+		assert_true(r[1] >= Pacing.MIN_THINK - 0.001, "%s: nooit korter dan %.1f s (min %.2f)" % [e[0], Pacing.MIN_THINK, r[1]])
+		assert_true(r[0] >= 0.75 and r[0] <= 1.2, "%s: gemiddeld ~0,8-1,2 s (gem. %.2f)" % [e[0], r[0]])
+		assert_true(r[2] <= 1.2 * 1.35 + 0.001, "%s: nooit een tank (max %.2f)" % [e[0], r[2]])
+	var big := _avg({"action": "allin"}, _lg(20, false), 100, 1000, -1, Pacing.Speed.NORMAL, 600)
+	assert_true(big[0] > 3.0 and big[0] > 2.5 * checks[0], "een grote beslissing blijft lang (%.2f vs %.2f)" % [big[0], checks[0]])
+
+func test_tempo2_stilstand_per_handeling_blijft() -> void:
+	# de korte stilstand (label lezen, gebaar) blijft: zo zie je wie wat doet
+	for k in ["fold", "check", "call", "bet", "raise", "allin"]:
+		assert_true(Pacing.action_pause(k) >= 0.6, "%s: minstens 0,6 s stilstand" % k)
+
+func test_tempo2_gewone_hand_onder_de_30_s() -> void:
+	# Schatting van een gewone 6-handed hand op Normal: preflop 6 handelingen (mix fold/call/check), 3 straten met ~3
+	# checks, 3 bordkaart-pauzes. Per handeling: stilstand + denktijd (de stem loopt gelijk op, zie _await_presentation).
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var total := 0.0
+	var runs := 200
+	for n in runs:
+		var t := 1.1                                      # blinds + delen
+		for k in 4:                                       # preflop: 4 simpele beslissingen
+			t += Pacing.action_pause("fold") + Pacing.think_time({"action": "fold"}, _lg(10, false), 15, 1000, 10, -1, rng)
+		for k in 2:                                       # en 2 callers
+			t += Pacing.action_pause("call") + Pacing.think_time({"action": "call"}, _lg(10, false), 30, 1000, 10, -1, rng)
+		for s in 3:                                       # flop, turn, river
+			t += Pacing.board_pause(3 if s == 0 else 1) + 0.8
+			for k in 3:
+				t += Pacing.action_pause("check") + Pacing.think_time({"action": "check"}, _lg(0, true), 40, 1000, 10, -1, rng, Pacing.Speed.NORMAL, k)
+		total += t
+	var avg := total / runs
+	assert_true(avg <= 30.0, "gewone hand (6 handelingen preflop, 3x3 checks) <= 30 s (gem. %.1f)" % avg)

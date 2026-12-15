@@ -140,7 +140,8 @@ func _on_finished(summary: Dictionary) -> void:
 	var limit := (Pacing.human_board_pause(3) + 0.5) / SPEED + 0.25
 	if _human_gaps.is_empty() or max_h > limit:
 		_errors.append("eigen beurt kwam te laat: max %.2f s (grens %.2f)" % [max_h, limit])
-	if _bot_gaps.is_empty() or min_b < 2.0:
+	# (tempo2: een snelle bot-fold na een check duurt ~1,3-2 s: stilstand 0,65 + denktijd >= 0,5; zonder wachten zou het ~0,2 s zijn)
+	if _bot_gaps.is_empty() or min_b < 1.4:
 		_errors.append("tussen bots werd niet op de presentatie gewacht (min %.2f s)" % min_b)
 	if _ff_hand_ms < 0 or _skip_hand_ms < 0:
 		_errors.append("fold-handen niet gemeten (ff %d ms, skip %d ms)" % [_ff_hand_ms, _skip_hand_ms])

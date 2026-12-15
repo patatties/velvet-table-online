@@ -29,6 +29,7 @@ const RocketboxCatalog = preload("res://game/avatar/rocketbox_catalog.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const YachtDressing = preload("res://game/env/yacht_dressing.gd")
 const DealerScript = preload("dealer.gd")
+const GameLog = preload("game_log.gd")
 const WinChips = preload("win_chips.gd")
 var A := Dims.A               # halve lengte van de tafel (x), tot de middellijn van de leren rand (per aantal spelers, zie Dims.table_size)
 var B := Dims.B               # halve diepte (z)
@@ -158,6 +159,7 @@ func setup(controller) -> void:
 	win_chips = WinChips.new()
 	add_child(win_chips)
 	win_chips.setup(self)
+	win_chips.first_payout.connect(_show_win_text)
 	ctrl.hand_started.connect(_on_hand_started)
 	ctrl.action_taken.connect(_on_action)
 	voices = TableVoices.new()
@@ -1368,7 +1370,20 @@ func _highlight_winners(winners: Array) -> void:
 		else:
 			t.tween_method(func(g: float): c.set_dim(g), 0.0, 1.0, 0.5)
 
+var _win_text := {}            # stoel -> "wins X", getoond zodra de fiches van die stoel binnenkomen
+var _result_ms := 0           # tijdstip van de uitslag (voor de tempolog)
+
+func _show_win_text(i: int) -> void:
+	if ctrl.get("log_tempo") == true and _win_text.has(i):
+		GameLog.info("PAYOUT stoel %d: getal begint %.2f s na de uitslag" % [i, (Time.get_ticks_msec() - _result_ms) / 1000.0])
+	if _win_text.has(i) and i < seats.size():
+		seats[i]["action"] = _win_text[i]
+		seats[i]["act_kind"] = "win"
+		_win_text.erase(i)
+		_refresh_seat(i)
+
 func _on_hand_finished(result: Dictionary) -> void:
+	_result_ms = Time.get_ticks_msec()
 	if director != null:
 		director.on_hand_finished(result)
 	var payouts: Array = result["payouts"]
@@ -1382,15 +1397,20 @@ func _on_hand_finished(result: Dictionary) -> void:
 	pot_stack.set_amount(0)
 	# pot naar de winnaar(s): even wachten zodat de winnende kaarten gezien worden; dan schuift de dealer elke pot naar
 	# zijn winnaar(s) en springen de fiches op de stack (WinChips: zijpotten en gedeelde potten als eigen stromen)
-	var wait := 0.55 if showdown else 0.1
+	var wait: float = WinChips.SHOW_WAIT if showdown else WinChips.FOLD_WAIT
 	var waves := 1
 	for s in WinChips.streams(result):
 		waves = maxi(waves, int(s["wave"]) + 1)
+	_win_text.clear()
 	win_chips.start(result, wait)
 	for i in winners:
 		seats[i]["won"] = true
-		seats[i]["action"] = tr("wins %s") % ChipStack.format_amount(payouts[i])
+		# "wins X" verschijnt pas als de eerste fiches op de stack springen (WinChips.first_payout): tot dan staat er nog
+		# de oude stack, en "wins 2.185" naast "0" lijkt een fout
+		_win_text[i] = tr("wins %s") % ChipStack.format_amount(payouts[i])
 		seats[i]["act_kind"] = "win"
+		if not win_chips.has_work_for(i):
+			_show_win_text(i)
 	for i in seats.size():
 		_refresh_seat(i)
 	if ctrl.human_controlled and payouts.size() > ctrl.human_seat and payouts[ctrl.human_seat] > 0:
@@ -1411,10 +1431,14 @@ func _on_hand_finished(result: Dictionary) -> void:
 
 ## Winnaar harkt de pot (`share`, ligt voor hem) met beide handen naar zijn stapel. `on_done(share)`: wat er daarna met
 ## de fiches gebeurt (WinChips: ze springen op de stack); zonder: de stapel zakt weg (testgebaar --gesture rake).
-func _rake(seat: int, share: Node3D, on_done := Callable()) -> void:
+func _rake(seat: int, share: Node3D, on_done := Callable(), at := Vector3.INF, release_after := -1.0) -> void:
 	var d: Dictionary = seats[seat]
 	var a = d["actor"]
+	var fired := [false]
 	var done := func():
+		if fired[0]:
+			return
+		fired[0] = true
 		if on_done.is_valid():
 			on_done.call()
 			return
@@ -1428,9 +1452,13 @@ func _rake(seat: int, share: Node3D, on_done := Callable()) -> void:
 		done.call()
 		return
 	var root: Node3D = d["root"]
-	a.gesture_collect(root.to_local(ship.to_global(share.position)), root.to_local(ship.to_global(d["stack_pos"])))
+	var pile_at: Vector3 = share.position if at == Vector3.INF else at
+	a.gesture_collect(root.to_local(ship.to_global(pile_at)), root.to_local(ship.to_global(d["stack_pos"])))
 	_defer(seat, "rake_grab", func():
-		_hold(seat, share, "rake", "rake_end", done), true)
+		_hold(seat, share, "rake", "rake_end", done)
+		# de fiches vertrekken al tijdens het harken (release_after >= 0), niet pas als de handen klaar zijn
+		if release_after >= 0.0:
+			get_tree().create_timer(release_after / maxf(spd(), 0.1)).timeout.connect(done), true)
 func _cam_flags(is_overview: bool) -> void:
 	seats[0]["root"].visible = is_overview
 	seats[0]["avatar"].visible = is_overview

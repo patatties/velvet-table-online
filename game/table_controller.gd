@@ -279,7 +279,7 @@ func _flush_log() -> void:
 				if wait_for_presentation and _human_up_next():
 					await _delay(0.5)            # vegen loopt door terwijl de mens al kan kiezen
 				elif wait_for_presentation:
-					await _settle(0.5, 1.5)      # de dealer veegt de inzetten naar de pot
+					await _settle(0.45, 1.1)     # de dealer veegt de inzetten naar de pot
 				else:
 					await _delay(0.5)
 				board_dealt.emit(e["phase"], e["cards"])
