@@ -203,6 +203,7 @@ func _faces(bases: Array) -> void:
 		if first:
 			_topo(d, pos, sh)
 			continue
+		ao = nostrils(pos, nrm, ao, (ref["surf"]["head"][Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
 		_save({"pos": pos, "nrm": nrm, "tan": tan, "ao": ao, "eyes": d["eyes"], "shapes": sh, "avg": _avg(b, ref, pos)}, OUT + "face_%s.res" % b)
 
 ## Gemiddelde huidkleur (lineair) van wangen en voorhoofd, om huidtinten en handen op af te stemmen.
@@ -319,7 +320,7 @@ func _regions(t: Dictionary, pos: PackedVector3Array, eyes: Array) -> Array:
 func _hairs(list: Array) -> void:
 	var t: Dictionary = load(OUT + "topo.res").get_meta("d")
 	var fits := {}
-	for k in ["legacy1", "legacy2"]:
+	for k in GROOM_HEADS:
 		var f := _fit_head(GROOM_HEADS[k], t)
 		if f.is_empty():
 			_fail("groomhoofd %s ontbreekt of past niet" % k)
@@ -356,7 +357,7 @@ const MAX_CARD_TRIS := 17000
 ## ingevoerde archetype staat op een ander lichaam en dus 11 cm lager).
 const GROOM_HEAD := Vector3(0.0, 1.544888, 0.009232)
 
-const GROOM_HEADS := {"legacy1": "SKM_Groom_Head_Legacy01", "legacy2": "SKM_Groom_Head_Legacy02"}
+const GROOM_HEADS := {"legacy1": "SKM_Groom_Head_Legacy01", "legacy2": "SKM_Groom_Head_Legacy02", "mh": "MH_Groom_Head"}
 
 ## Plaats van al onze hoofdvertices op het hoofd waarop een kapsel gemaakt is: zoek per vertex dezelfde UV op dat hoofd
 ## (dat meer detail heeft, dus binnen een driehoek).
@@ -567,10 +568,29 @@ func _near(h: Dictionary, t: Dictionary, dir: String, fine: bool) -> void:
 	h["near"] = near
 	print("    haarlijn op %d hoofdvertices (%d punten)" % [cnt, pts.size()])
 
+## Neusgaten donker maken. Het gat is in dit detailniveau een ondiep kuiltje waar de stralen van de occlusie uit ontsnappen;
+## zonder schaduw van de gezichtslampen glom het als een neusring. Alles wat naast het neustussenschot omlaag kijkt telt mee.
+static func nostrils(pos: PackedVector3Array, nrm: PackedVector3Array, ao: PackedByteArray, n: int) -> PackedByteArray:
+	var tip := Vector3(0, 0, -1)
+	for i in n:
+		if pos[i].z > tip.z and pos[i].y > 0.0:
+			tip = pos[i]
+	for i in n:
+		var d := pos[i] - tip
+		if absf(d.x) < 0.003 or absf(d.x) > 0.019 or d.z > -0.005 or d.z < -0.032 or d.y > 0.012 or d.y < -0.016:
+			continue
+		ao[i] = mini(ao[i], int(255.0 * lerpf(1.0, 0.15, smoothstep(0.2, 0.6, -nrm[i].normalized().y))))
+	return ao
+
 ## Texturen zonder kleur: grijs (0,5 = de gekozen haarkleur) met dekking; de kleur komt in het materiaal.
 func _hair_textures(src: String, dir: String, size: int) -> void:
 	for q in [["hair_atlas", "_tex", size], ["hair_rootuv", "_helm", 512]]:
 		var p := dir.path_join("textures/%s.png" % q[0])
+		if q[1] == "_helm" and not FileAccess.file_exists(p) and FileAccess.file_exists(dir.path_join("extra/hair_helmet.gltf")):
+			var flat := Image.create(16, 16, false, Image.FORMAT_RGBA8)      # helm zonder textuur: effen
+			flat.fill(Color8(86, 86, 86))
+			ResourceSaver.save(Imp._coverage_texture(flat, Imp.ALPHA_SCISSOR), OUT + "hair_%s_helm.res" % src)
+			continue
 		if not FileAccess.file_exists(p) or (q[1] == "_helm" and not FileAccess.file_exists(dir.path_join("extra/hair_helmet.gltf"))):
 			continue
 		var img := Image.load_from_file(p)

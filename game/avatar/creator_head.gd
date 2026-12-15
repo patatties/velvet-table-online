@@ -199,8 +199,13 @@ static func build_scene(f: Dictionary, with_shapes := true) -> PackedScene:
 		a[Mesh.ARRAY_BONES] = s["bones"]
 		a[Mesh.ARRAY_WEIGHTS] = s["weights"]
 		a[Mesh.ARRAY_INDEX] = s["index"]
+		var lods: Dictionary = s["lods"]
 		if s["name"] == "head":
 			a[Mesh.ARRAY_COLOR] = col
+			if _bust.is_empty():
+				_bust = _trim_bust(s, m)
+			a[Mesh.ARRAY_INDEX] = _bust[0]
+			lods = _bust[1]
 		var is_eye: bool = Cat.EYE_SURFACES.has(s["name"])
 		var shapes := []
 		if with_shapes and not is_eye:
@@ -212,7 +217,7 @@ static func build_scene(f: Dictionary, with_shapes := true) -> PackedScene:
 				sa[Mesh.ARRAY_TANGENT] = a[Mesh.ARRAY_TANGENT]
 				shapes.append(sa)
 		var am := eyes if is_eye else head
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, shapes, s["lods"])
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, shapes, lods)
 		am.surface_set_name(am.get_surface_count() - 1, s["name"])
 	# wenkbrauwen, baard en snor zijn extra oppervlakken van het hoofd: ze volgen dan vanzelf elke uitdrukking
 	for slot in ["brows", "beard", "moustache"]:
@@ -273,6 +278,28 @@ static func build_scene(f: Dictionary, with_shapes := true) -> PackedScene:
 	ps.pack(root)
 	root.free()
 	return ps
+
+## De achterkant van de buste (onder de nek) prikt door de rug van een jasje: weg. Voor blijft hij, voor open halslijnen.
+const BUST_BACK := 0.175          # zoveel onder de ogen
+static var _bust := []          # [index, lods]
+
+static func _trim_bust(s: Dictionary, m: Dictionary) -> Array:
+	var pos: PackedVector3Array = m["pos"]
+	var eye: Vector3 = m["eyes"][0]
+	var cut := func(ix: PackedInt32Array) -> PackedInt32Array:
+		var o := PackedInt32Array()
+		for q in range(0, ix.size(), 3):
+			var keep := true
+			for j in 3:
+				var p := pos[int(s["base"]) + ix[q + j]]
+				keep = keep and (p.y > eye.y - BUST_BACK or p.z > eye.z - 0.11)
+			if keep:
+				o.append_array(ix.slice(q, q + 3))
+		return o
+	var lods := {}
+	for e in s["lods"]:
+		lods[e] = cut.call(s["lods"][e])
+	return [cut.call(s["index"]), lods]
 
 static func _card_arrays(part: Dictionary, pos: PackedVector3Array) -> Array:
 	var a := []

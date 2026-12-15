@@ -20,11 +20,11 @@ msgstr ""
 msgid "  (disconnected)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:319
+#: scenes/avatar_screen.gd:320
 msgid "  (saved)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:319
+#: scenes/avatar_screen.gd:320
 msgid "  (unsaved)"
 msgstr ""
 
@@ -184,7 +184,7 @@ msgstr ""
 msgid "21:9"
 msgstr ""
 
-#: scenes/avatar_screen.gd:500
+#: scenes/avatar_screen.gd:501
 msgid "Accessories"
 msgstr ""
 
@@ -252,7 +252,7 @@ msgstr ""
 msgid "BET"
 msgstr ""
 
-#: scenes/avatar_screen.gd:255, scenes/lan_menu.gd:149, scenes/lan_menu.gd:207
+#: scenes/avatar_screen.gd:256, scenes/lan_menu.gd:149, scenes/lan_menu.gd:207
 msgid "Back"
 msgstr ""
 
@@ -332,7 +332,7 @@ msgstr ""
 msgid "Board"
 msgstr ""
 
-#: scenes/avatar_screen.gd:471
+#: scenes/avatar_screen.gd:472
 msgid "Body and clothing. Without your own face you get this character as is."
 msgstr ""
 
@@ -404,11 +404,11 @@ msgstr ""
 msgid "Casual"
 msgstr ""
 
-#: scenes/avatar_screen.gd:470
+#: scenes/avatar_screen.gd:471
 msgid "Character"
 msgstr ""
 
-#: scenes/avatar_screen.gd:223, scenes/main.gd:197
+#: scenes/avatar_screen.gd:224, scenes/main.gd:197
 msgid "Character Creator"
 msgstr ""
 
@@ -416,7 +416,7 @@ msgstr ""
 msgid "Character voices"
 msgstr ""
 
-#: scenes/avatar_screen.gd:217
+#: scenes/avatar_screen.gd:218
 msgid "Characters"
 msgstr ""
 
@@ -476,7 +476,7 @@ msgstr ""
 msgid "Choose Character"
 msgstr ""
 
-#: scenes/avatar_screen.gd:337
+#: scenes/avatar_screen.gd:338
 msgid "Choose a character. You can customize it afterwards."
 msgstr ""
 
@@ -560,7 +560,7 @@ msgstr ""
 msgid "Curly fade"
 msgstr ""
 
-#: scenes/avatar_screen.gd:359
+#: scenes/avatar_screen.gd:360
 msgid "Customize This Character"
 msgstr ""
 
@@ -632,7 +632,7 @@ msgstr ""
 msgid "Eights"
 msgstr ""
 
-#: game/hud.gd:611, scenes/avatar_screen.gd:288
+#: game/hud.gd:611, scenes/avatar_screen.gd:289
 msgid "Emotes"
 msgstr ""
 
@@ -988,7 +988,7 @@ msgstr ""
 msgid "Microphone input is not available."
 msgstr ""
 
-#: game/hud.gd:600, scenes/avatar_screen.gd:276
+#: game/hud.gd:600, scenes/avatar_screen.gd:277
 msgid "Mood"
 msgstr ""
 
@@ -1016,7 +1016,7 @@ msgstr ""
 msgid "My own voice (recorded)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:451
+#: scenes/avatar_screen.gd:452
 msgid "Name"
 msgstr ""
 
@@ -1104,7 +1104,7 @@ msgstr ""
 msgid "Others connect with: %s:%d  (or via 'Find Tables')"
 msgstr ""
 
-#: scenes/avatar_screen.gd:470, scenes/creator_panel.gd:43
+#: scenes/avatar_screen.gd:471, scenes/creator_panel.gd:43
 msgid "Outfit"
 msgstr ""
 
@@ -1128,7 +1128,7 @@ msgstr ""
 msgid "Pair of %s"
 msgstr ""
 
-#: scenes/avatar_screen.gd:471
+#: scenes/avatar_screen.gd:472
 msgid "Pick a base character. Face, hair and clothing come with the model."
 msgstr ""
 
@@ -1188,7 +1188,7 @@ msgstr ""
 msgid "Printed evening dress, earrings"
 msgstr ""
 
-#: scenes/avatar_screen.gd:649
+#: scenes/avatar_screen.gd:650
 msgid "Procedural character (legacy style)"
 msgstr ""
 
@@ -1220,7 +1220,7 @@ msgstr ""
 msgid "Raise to %s"
 msgstr ""
 
-#: scenes/avatar_screen.gd:242
+#: scenes/avatar_screen.gd:243
 msgid "Random"
 msgstr ""
 
@@ -1248,7 +1248,7 @@ msgstr ""
 msgid "Render scale"
 msgstr ""
 
-#: scenes/avatar_screen.gd:242
+#: scenes/avatar_screen.gd:243
 msgid "Reset"
 msgstr ""
 
@@ -1276,7 +1276,7 @@ msgstr ""
 msgid "STACK"
 msgstr ""
 
-#: scenes/avatar_screen.gd:260
+#: scenes/avatar_screen.gd:261
 msgid "Save"
 msgstr ""
 
@@ -1340,7 +1340,7 @@ msgstr ""
 msgid "Silver"
 msgstr ""
 
-#: game/table_view.gd:867
+#: game/table_view.gd:874
 msgid "Sitting out"
 msgstr ""
 
@@ -1608,7 +1608,7 @@ msgstr ""
 msgid "Ultra"
 msgstr ""
 
-#: scenes/avatar_screen.gd:242
+#: scenes/avatar_screen.gd:243
 msgid "Undo"
 msgstr ""
 
@@ -1656,7 +1656,7 @@ msgstr ""
 msgid "Video and Audio"
 msgstr ""
 
-#: scenes/avatar_screen.gd:520
+#: scenes/avatar_screen.gd:521
 msgid "Voice"
 msgstr ""
 
@@ -1776,11 +1776,11 @@ msgstr ""
 msgid "Your turn"
 msgstr ""
 
-#: scenes/avatar_screen.gd:610
+#: scenes/avatar_screen.gd:611
 msgid "female"
 msgstr ""
 
-#: scenes/avatar_screen.gd:610
+#: scenes/avatar_screen.gd:611
 msgid "male"
 msgstr ""
 
@@ -1800,7 +1800,7 @@ msgstr ""
 msgid "v%s installed. Restart to update."
 msgstr ""
 
-#: game/table_view.gd:1444
+#: game/table_view.gd:1451
 msgid "wins %s"
 msgstr ""
 

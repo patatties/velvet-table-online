@@ -98,6 +98,8 @@ static func list_of(slot: String) -> Array:
 const LEGACY1 := ["Hair_S_Pixie", "Hair_S_LowPonytail", "Hair_S_BobLayered", "Hair_S_Updo", "Hair_M_BobStraight",
 	"Eyebrows_M_SlightArch", "Eyebrows_M_Thin", "Eyebrows_M_Thick"]
 static func fit_of(src: String) -> String:
+	if src == "Hair_S_Coil":                # als enige op MH_Groom_Head gemaakt
+		return "mh"
 	return "legacy1" if LEGACY1.has(src) else "legacy2"
 
 static func src_of(slot: String, i: int) -> String:
@@ -173,7 +175,7 @@ static func random_face(rng: RandomNumberGenerator) -> Array:
 	f["brows"] = 1 + rng.randi() % (BROWS.size() - 1)
 	var hs: Array = FEM_HAIR if fem else MASC_HAIR
 	f["hair"] = hs[rng.randi() % hs.size()]
-	f["hair_color"] = rng.randi() % HAIR_COLORS.size()
+	f["hair_color"] = rng.randi() % (HAIR_COLORS.size() if rng.randf() < 0.3 else 7)      # meestal een gewone kleur
 	if not fem:
 		f["beard"] = rng.randi() % BEARDS.size() if rng.randf() < 0.4 else 0
 		f["moustache"] = 1 if f["beard"] == 1 or rng.randf() < 0.15 else 0

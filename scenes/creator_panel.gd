@@ -257,6 +257,8 @@ func _pick_face(side: String, i: int) -> void:
 	sync()
 	edited.emit(false)
 
+var _last_face := []      # gezicht van voor het uitzetten: weer aanzetten brengt het terug
+
 func _toggle_own(on: bool) -> void:
 	if _quiet:
 		return
@@ -268,8 +270,10 @@ func _toggle_own(on: bool) -> void:
 			if Cat.FACES[i]["frame"] == fr:
 				pick = i
 				break
-		screen.current.face = Cat.default_face(pick)
+		screen.current.face = Cat.default_face(pick) if _last_face.is_empty() else _last_face
+		screen.fit_outfit(Cat.frame_of(screen.current.face))
 	else:
+		_last_face = screen.current.face.duplicate()
 		screen.current.face = []
 	sync()
 	if on:

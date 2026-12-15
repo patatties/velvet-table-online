@@ -57,7 +57,8 @@ func build_face(app) -> Node3D:
 	var body_mat: ShaderMaterial = root.get_meta("body_mat")
 	var to := _tone(f)
 	var from := _body_skin(app.model)
-	body_mat.set_shader_parameter("skin_gain", Vector3(to.r / from.r, to.g / from.g, to.b / from.b))
+	for k in 2:
+		body_mat.set_shader_parameter(["skin_gain", "skin_gain_more"][k], Vector3(to.r / from[k].r, to.g / from[k].g, to.b / from[k].b))
 	if app.has_accessory("bril"):
 		RbBuilder.add_glasses(root.get_meta("rig"))
 	root.set_meta("person", app.name)
@@ -74,34 +75,26 @@ static func _face_avg(f: Dictionary) -> Color:
 static func _tone(f: Dictionary) -> Color:
 	return _face_avg(f) if int(f["tone"]) == 0 else (CreatorCat.SKIN_TONES[f["tone"]]["c"] as Color).srgb_to_linear()
 
-## Gemiddelde huidkleur van de handen en hals op de lichaamstextuur, met hetzelfde masker als rocketbox_common.gdshaderinc.
-static func _body_skin(idx: int) -> Color:
+## Gemiddelde huidkleur op de lichaamstextuur (lineair): [handen, andere huid]. Zelfde voorwaarde als in de shader.
+static func _body_skin(idx: int) -> Array:
 	if _skin_avg.has(idx):
 		return _skin_avg[idx]
 	var im := _image(RbBuilder._tex(RbCatalog.dir_of(idx), "body_color"))
-	var s := Vector3.ZERO
-	var n := 0.0
-	if im != null:
-		im = im.duplicate()
-		im.resize(128, 128, Image.INTERPOLATE_BILINEAR)
-		for y in 128:
-			for x in 128:
-				var c := im.get_pixel(x, y).srgb_to_linear()
-				var w := _skin_mask(c)
+	var out := []
+	for zones in [SKIN_HANDS, SKIN_MORE.get(RbCatalog.entry(idx)["id"], [])]:
+		var s := Vector3.ZERO
+		var n := 0.0
+		for r: Rect2 in (zones if im != null else []):
+			for i in 1600:
+				var u := r.position + r.size * Vector2((i % 40 + 0.5) / 40.0, (i / 40 + 0.5) / 40.0)
+				var c := im.get_pixel(int(u.x * im.get_width()), int(u.y * im.get_height())).srgb_to_linear()
+				var w := smoothstep(0.0, 0.03, c.r - c.g) * smoothstep(-0.005, 0.02, c.g - c.b) * smoothstep(0.08, 0.16, c.r)
 				if w > 0.6:
 					s += Vector3(c.r, c.g, c.b) * w
 					n += w
-	var o := Color(s.x / n, s.y / n, s.z / n) if n > 20.0 else Color(0.42, 0.25, 0.17)
-	_skin_avg[idx] = o
-	return o
-
-static func _skin_mask(c: Color) -> float:
-	var mx := maxf(c.r, maxf(c.g, c.b))
-	var sat := (mx - minf(c.r, minf(c.g, c.b))) / maxf(mx, 0.0001)
-	var rg := c.r - c.g
-	var gb := c.g - c.b
-	return smoothstep(-0.01, 0.03, rg - gb * 0.8) * smoothstep(0.0, 0.03, rg) * smoothstep(-0.03, 0.01, gb) * smoothstep(0.1, 0.2, sat) \
-		* (1.0 - smoothstep(0.68, 0.8, sat)) * smoothstep(0.12, 0.2, mx)
+		out.append(Color(s.x / n, s.y / n, s.z / n) if n > 50.0 else Color(0.42, 0.25, 0.17))
+	_skin_avg[idx] = out
+	return out
 
 static func _dir(i: int) -> String:
 	return Catalog.DIR + "cr_" + CreatorCat.FACES[i]["id"] + "/"
@@ -115,6 +108,11 @@ static func _hair_tex(slot: String, f: Dictionary, suf: String) -> Texture2D:
 static func _face_mats(f: Dictionary, lite: bool) -> Dictionary:
 	var d := _materials("creator", lite).duplicate()       # tanden, schaduw in de ooghoek, natte laag
 	var da := _dir(f["a"])
+	var mouth: StandardMaterial3D = d["teeth"].duplicate()      # geen glans van de gezichtslampen op tong en tanden
+	mouth.metallic_specular = 0.05
+	mouth.roughness = 0.8
+	mouth.rim_enabled = false
+	d["teeth"] = mouth
 	var db := _dir(f["b"])
 	var sk: float = f["skin"] / 100.0
 	var hair: Color = CreatorCat.HAIR_COLORS[f["hair_color"]]["c"]
@@ -161,7 +159,8 @@ static func _face_mats(f: Dictionary, lite: bool) -> Dictionary:
 
 ## De haartexturen zijn grijs (midden 0,5 sRGB = de gekozen kleur).
 static func _dye(c: Color) -> Color:
-	var l := c.srgb_to_linear() * 4.6
+	var l := c.srgb_to_linear()
+	l = l.lerp(Color(l.get_luminance(), l.get_luminance(), l.get_luminance()), 0.22) * 4.0      # in warm licht kleurt haar anders te rood
 	return Color(l.r, l.g, l.b).linear_to_srgb()
 
 static func _tinted(tex: Texture2D, lite: bool, c: Color) -> ShaderMaterial:

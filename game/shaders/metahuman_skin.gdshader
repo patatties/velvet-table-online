@@ -41,17 +41,20 @@ void fragment() {
 	float ao = mix(1.0, COLOR.r, ao_strength);
 	// holtes kleuren warm (licht dat door de huid stuitert), niet grijs
 	c *= mix(vec3(1.0), vec3(1.0, 0.9, 0.86), (1.0 - ao) * 0.6);
-	c = mix(c, c * 0.3 + hair_color * 0.35, COLOR.b * stubble);
-	ALBEDO = mix(c, c * 0.25 + hair_color * 0.3, COLOR.g * hairline);
+	// lichte haren op een donkere huid: hooguit de huidkleur, anders lijkt het witte verf
+	c = mix(c, c * 0.3 + min(hair_color * 0.35, c * 0.55), COLOR.b * stubble);
+	ALBEDO = mix(c, c * 0.25 + min(hair_color * 0.3, c * 0.6), COLOR.g * hairline);
 	vec2 m = texture(micro_tex, UV * micro_tiling).rg - 0.5;
 	NORMAL_MAP = vec3(clamp(n.rg + m * micro_mix, 0.0, 1.0), n.b);
 	NORMAL_MAP_DEPTH = normal_depth;
-	ROUGHNESS = clamp(texture(srmf_tex, UV).g * rough_mul + COLOR.g * 0.3, 0.05, 1.0);
-	SPECULAR = spec * mix(0.5, 1.0, ao);
+	ROUGHNESS = clamp(texture(srmf_tex, UV).g * rough_mul + COLOR.g * 0.3, 0.36, 1.0);
+	float deep = smoothstep(0.15, 0.6, ao);      // neusgaten en mondholte: de gezichtslampen hebben geen schaduw
+	ALBEDO *= mix(0.25, 1.0, deep);
+	SPECULAR = spec * mix(0.5, 1.0, ao) * deep;      // ruwheid minstens 0,36: natte randen van lip en ooglid spiegelden de lucht als witte streep
 	AO = ao;
 	AO_LIGHT_AFFECT = ao_light;
-	SSS_STRENGTH = sss * texture(scatter_tex, UV).r * (1.0 - COLOR.g);
-	SSS_TRANSMITTANCE_COLOR = vec4(0.85, 0.3, 0.2, 1.0);
-	SSS_TRANSMITTANCE_DEPTH = 0.08;
-	SSS_TRANSMITTANCE_BOOST = 0.1;
+	// donkere huid strooit minder licht (anders wordt hij rood in de zon)
+	float pale = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)) * 4.0, 0.15, 1.0);
+	SSS_STRENGTH = sss * texture(scatter_tex, UV).r * (1.0 - COLOR.g) * pale;
+	// geen SSS_TRANSMITTANCE: dat gaf harde witte strepen langs lippen, onderste oogleden en oorlellen
 }

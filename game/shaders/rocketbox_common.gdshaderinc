@@ -12,7 +12,8 @@ uniform float skin_min_bright = 0.12; // donkerder dan dit is geen huid (haar op
 uniform float skin_sss = 0.5;
 uniform float albedo_gain = 1.0;
 uniform vec3 tint : source_color = vec3(1.0);   // tint van kleding (niet op huid)
-uniform vec3 skin_gain = vec3(1.0);   // huidtint (lineaire versterking): handen en hals gelijk aan een gemaakt gezicht
+uniform vec3 skin_gain = vec3(1.0);   // huidtint (lineaire versterking): handen gelijk aan een gemaakt gezicht
+uniform vec3 skin_gain_more = vec3(1.0);   // idem voor hals, armen en benen (op de textuur vaak een andere kleur dan de handen)
 uniform float glow = 0.0;             // gloed als de speler aan de beurt is
 uniform vec3 glow_color : source_color = vec3(0.55, 0.40, 0.12);
 
@@ -31,12 +32,14 @@ float skin_mask(vec3 c) {
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb * albedo_gain;
 	float sk = skin_mask(c);
-	ALBEDO = mix(c * tint, c * skin_gain, sk);
+	// gekozen huidtint: alleen in de huidzones (UV2, zie _skin_zone) en alleen op warme kleuren (niet op schoenen of sieraden)
+	float warm = UV2.x * smoothstep(0.0, 0.03, c.r - c.g) * smoothstep(-0.005, 0.02, c.g - c.b) * smoothstep(0.08, 0.16, c.r);
+	ALBEDO = mix(c * tint, c, sk) * mix(vec3(1.0), mix(skin_gain, skin_gain_more, UV2.y), warm);
 	float s = texture(spec_tex, UV).r;
 #ifndef LITE
 	NORMAL_MAP = texture(normal_tex, UV).rgb;
 	NORMAL_MAP_DEPTH = normal_depth;
-	SSS_STRENGTH = skin_sss * sk;
+	SSS_STRENGTH = skin_sss * sk * mix(1.0, clamp(skin_gain.g, 0.0, 1.0), UV2.x);      // donkere huid strooit minder: anders te rood
 #endif
 	ROUGHNESS = mix(mix(cloth_rough, cloth_rough_spec, s), mix(skin_rough, skin_rough_spec, s), sk);
 	SPECULAR = mix(0.28 + 0.4 * s, 0.3 + 0.16 * s, sk);

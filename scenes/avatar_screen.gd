@@ -204,6 +204,7 @@ func _build_left() -> void:
 	_left.offset_left = 18
 	_left.offset_top = 18
 	_left.offset_bottom = -18
+	_left.custom_minimum_size.x = 510      # zelfde breedte in elke sectie
 	_left.offset_right = 470
 	_left.add_theme_stylebox_override("panel", UiTheme.box(Color(0.06, 0.045, 0.05, 0.92), UiTheme.GOLD_DIM, 1, 10, 14))
 	add_child(_left)
@@ -418,7 +419,7 @@ func _render_faces(vp: SubViewport, st: Node3D) -> void:
 		await get_tree().process_frame
 		var rig = Builder.rig_of(a.avatar)
 		var y: float = rig.eyes[0].global_position.y
-		st.camera.position = Vector3(0, y + 0.02, -1.0)
+		st.camera.position = Vector3(0, y + 0.02, -0.72)
 		st.camera.look_at(Vector3(0, y + 0.01, 0), Vector3.UP)
 		a.set_rest_gaze(st.camera.global_position)
 		for k in 6:

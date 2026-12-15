@@ -459,7 +459,8 @@ func _hybrid(app, id: String, mh_ps: PackedScene, mats: Dictionary, rb_id: Strin
 			skel.set_bone_rest(bi, g["eyes"][en])
 	skel.reset_bone_poses()
 	if not _culled.has(rb_id):
-		_culled[rb_id] = _cull_head(body.mesh as ArrayMesh, body.skin, skel, _image(RbBuilder._tex(RbCatalog.dir_of(idx), "body_color")))
+		_culled[rb_id] = _cull_head(body.mesh as ArrayMesh, body.skin, skel, _image(RbBuilder._tex(RbCatalog.dir_of(idx), "body_color")),
+			String(RbCatalog.MODELS[idx].get("frame", "m")) == "m", rb_id)
 	body.mesh = _culled[rb_id]
 	skel.remove_child(rb_head)
 	rb_head.free()
@@ -642,7 +643,8 @@ static func _image(t: Texture2D) -> Image:
 		im.decompress()
 	return im
 
-static func _cull_head(src: ArrayMesh, skin: Skin, sk: Skeleton3D, albedo: Image) -> ArrayMesh:
+## `man`: overhemd met manchetten. UV2 krijgt de huidzone (_skin_zone).
+static func _cull_head(src: ArrayMesh, skin: Skin, sk: Skeleton3D, albedo: Image, man := true, rb_id := "") -> ArrayMesh:
 	var head := sk.find_bone("Bip01 Head")
 	var in_head := {}
 	for b in sk.get_bone_count():
@@ -680,7 +682,8 @@ static func _cull_head(src: ArrayMesh, skin: Skin, sk: Skeleton3D, albedo: Image
 		a[Mesh.ARRAY_INDEX] = _keep(a[Mesh.ARRAY_INDEX], drop)
 		var ring_mark := PackedByteArray()      # vertices van het oude manchetringetje
 		ring_mark.resize(v.size())
-		var cuffs := _add_cuffs(a, skin, sk, albedo, ring_mark)
+		var cuffs := _add_cuffs(a, skin, sk, albedo, ring_mark) if man else PackedInt32Array()
+		a[Mesh.ARRAY_TEX_UV2] = _skin_zone(a[Mesh.ARRAY_TEX_UV], rb_id)
 		var lods := _lods(src, s)
 		for e in lods:
 			var li := _keep(_keep(lods[e], drop), ring_mark)
@@ -689,6 +692,31 @@ static func _cull_head(src: ArrayMesh, skin: Skin, sk: Skeleton3D, albedo: Image
 		m.add_surface_from_arrays(src.surface_get_primitive_type(s), a, [], lods, src.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
 		m.surface_set_name(s, src.surface_get_name(s))
 	return m
+
+## Waar huid zit op de lichaamstextuur (deel van 0..1): de handen, en per lichaam de rest (hals, armen, benen, voeten).
+## Op kleur alleen gaat het mis: een roze blazer en losse pixels in een wit overhemd lijken op huid.
+const SKIN_HANDS := [Rect2(0.0, 0.0, 0.205, 0.28), Rect2(0.795, 0.0, 0.205, 0.28)]
+const SKIN_MORE := {
+	"bf04": [Rect2(0.42, 0.43, 0.16, 0.125)],
+	"fa09": [Rect2(0.463, 0.452, 0.072, 0.115), Rect2(0.17, 0.15, 0.13, 0.15), Rect2(0.7, 0.15, 0.13, 0.15)],
+	"fp02": [Rect2(0.0, 0.28, 0.32, 0.25), Rect2(0.68, 0.28, 0.32, 0.25), Rect2(0.0, 0.64, 0.32, 0.36), Rect2(0.68, 0.64, 0.32, 0.36),
+		Rect2(0.205, 0.0, 0.12, 0.3), Rect2(0.675, 0.0, 0.12, 0.3)],
+	"fa05": [Rect2(0.15, 0.13, 0.16, 0.17), Rect2(0.69, 0.13, 0.16, 0.17)],
+}
+
+## Per vertex de huidzone: UV2 = (1, 0) handen, (1, 1) andere huid, (0, 0) kleding.
+static func _skin_zone(uv: PackedVector2Array, rb_id: String) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(uv.size())
+	for k in uv.size():
+		var u := Vector2(fposmod(uv[k].x, 1.0), fposmod(uv[k].y, 1.0))
+		for r: Rect2 in SKIN_HANDS:
+			if r.has_point(u):
+				out[k] = Vector2(1, 0)
+		for r: Rect2 in SKIN_MORE.get(rb_id, []):
+			if r.has_point(u):
+				out[k] = Vector2(1, 1)
+	return out
 
 ## Alleen de driehoeken waarvan geen enkele hoek in `drop` gemarkeerd is.
 static func _keep(idx: PackedInt32Array, drop: PackedByteArray) -> PackedInt32Array:

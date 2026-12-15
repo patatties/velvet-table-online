@@ -11,7 +11,10 @@ void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb;
 	float r = length(UV - 0.5);
 	float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-	float m = recolor * (1.0 - smoothstep(iris_r * 0.93, iris_r * 1.06, r)) * smoothstep(iris_r * 0.26, iris_r * 0.36, r);
+	float ring = 1.0 - smoothstep(iris_r * 0.93, iris_r * 1.06, r);
+	// de textuur is opgelicht voor de spelverlichting; donkerbruin werd daardoor barnsteen
+	c *= mix(1.0, 0.62, ring * (1.0 - recolor));
+	float m = recolor * ring * smoothstep(iris_r * 0.26, iris_r * 0.36, r);
 	ALBEDO = mix(c, iris * clamp(0.35 + l * 5.0, 0.0, 1.9), m);
 	ROUGHNESS = 0.12;
 	SPECULAR = 0.5;
