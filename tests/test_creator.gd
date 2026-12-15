@@ -229,3 +229,20 @@ func test_elk_lichaam_met_elk_geslacht() -> void:
 		assert_eq(mesh.get_surface_count(), 1, "lichaam van model %d" % i)
 		assert_true(mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] != null, "huidzones model %d" % i)
 		n.free()
+
+func test_bril_staat_voor_het_gezicht() -> void:
+	# bij dit gemengde gezicht (diepe ogen) zakten de glazen in de wangen
+	if not Builder.creator_available():
+		assert_true(true, "geen MetaHuman-bestanden: overgeslagen")
+		return
+	var f := Cat.unpack(Cat.default_face(1))
+	f["b"] = 2
+	f["eyes"] = 23
+	f["nose"] = 60
+	f["head"] = 73
+	var a = _look(Cat.pack(f))
+	a.accessories = ["bril"]
+	var n: Node3D = Builder.new().build(a)
+	assert_true(Builder._glasses_gap(n) > 0.0, "bril schuift naar voren")
+	assert_true(n.find_child("Glasses", true, false).position.z < 0.0, "toegepast")
+	n.free()

@@ -131,7 +131,7 @@ static func _ctrl(h: Dictionary, field: PackedVector3Array) -> PackedVector3Arra
 	return o
 
 ## Bouwt de scene voor keuze `f` (zie CreatorCatalog.unpack). null zonder MetaHuman-bestanden.
-static func build_scene(f: Dictionary, with_shapes := true) -> PackedScene:
+static func build_scene(f: Dictionary, with_shapes := true, closed := false) -> PackedScene:
 	var m = blend(f, with_shapes)
 	if m == null:
 		return null
@@ -192,7 +192,14 @@ static func build_scene(f: Dictionary, with_shapes := true) -> PackedScene:
 		var e: int = b + int(s["n"])
 		var a := []
 		a.resize(Mesh.ARRAY_MAX)
-		a[Mesh.ARRAY_VERTEX] = off * (m["pos"] as PackedVector3Array).slice(b, e)
+		var sp := (m["pos"] as PackedVector3Array).slice(b, e)
+		if s["name"] == "head":                       # de borst wijkt naar binnen: kleding en eigen huid van het lichaam liggen ervoor
+			var ey: float = (m["eyes"][0] as Vector3).y
+			var ez: float = (m["eyes"][0] as Vector3).z
+			for i in sp.size():
+				if sp[i].y < ey - 0.13:
+					sp[i].z -= (0.032 if closed else 0.006) * smoothstep(0.13, 0.18, ey - sp[i].y) * smoothstep(-0.09, -0.05, sp[i].z - ez)
+		a[Mesh.ARRAY_VERTEX] = off * sp
 		a[Mesh.ARRAY_NORMAL] = (m["nrm"] as PackedVector3Array).slice(b, e)
 		a[Mesh.ARRAY_TANGENT] = (m["tan"] as PackedFloat32Array).slice(b * 4, e * 4)
 		a[Mesh.ARRAY_TEX_UV] = s["uv"]
@@ -202,10 +209,10 @@ static func build_scene(f: Dictionary, with_shapes := true) -> PackedScene:
 		var lods: Dictionary = s["lods"]
 		if s["name"] == "head":
 			a[Mesh.ARRAY_COLOR] = col
-			if _bust.is_empty():
-				_bust = _trim_bust(s, m)
-			a[Mesh.ARRAY_INDEX] = _bust[0]
-			lods = _bust[1]
+			if not _bust.has(closed):
+				_bust[closed] = _trim_bust(s, m, closed)
+			a[Mesh.ARRAY_INDEX] = _bust[closed][0]
+			lods = _bust[closed][1]
 		var is_eye: bool = Cat.EYE_SURFACES.has(s["name"])
 		var shapes := []
 		if with_shapes and not is_eye:
@@ -281,11 +288,13 @@ static func build_scene(f: Dictionary, with_shapes := true) -> PackedScene:
 
 ## De achterkant van de buste (onder de nek) prikt door de rug van een jasje: weg. Voor blijft hij, voor open halslijnen.
 const BUST_BACK := 0.175          # zoveel onder de ogen
-static var _bust := []          # [index, lods]
+const BUST_SIDE := 0.075          # halve breedte: daarbuiten zijn het schouders, die staken door de mouwen
+const BUST_CLOSED := 0.215        # bij een coltrui of gekleurde kraag loopt de hals niet verder dan dit onder de ogen
+static var _bust := {}          # dichte halslijn (bool) -> [index, lods]
 
-static func _trim_bust(s: Dictionary, m: Dictionary) -> Array:
+static func _trim_bust(s: Dictionary, m: Dictionary, closed: bool) -> Array:
 	var pos: PackedVector3Array = m["pos"]
-	var eye: Vector3 = m["eyes"][0]
+	var eye: Vector3 = (m["eyes"][0] + m["eyes"][1]) * 0.5
 	var cut := func(ix: PackedInt32Array) -> PackedInt32Array:
 		var o := PackedInt32Array()
 		for q in range(0, ix.size(), 3):
@@ -293,6 +302,8 @@ static func _trim_bust(s: Dictionary, m: Dictionary) -> Array:
 			for j in 3:
 				var p := pos[int(s["base"]) + ix[q + j]]
 				keep = keep and (p.y > eye.y - BUST_BACK or p.z > eye.z - 0.11)
+				keep = keep and (p.y > eye.y - 0.12 or absf(p.x - eye.x) < BUST_SIDE)
+				keep = keep and not (closed and p.y < eye.y - BUST_CLOSED)
 			if keep:
 				o.append_array(ix.slice(q, q + 3))
 		return o
@@ -308,6 +319,8 @@ static func _card_arrays(part: Dictionary, pos: PackedVector3Array) -> Array:
 	a[Mesh.ARRAY_NORMAL] = part["nrm"]
 	a[Mesh.ARRAY_TANGENT] = part["tan"]
 	a[Mesh.ARRAY_TEX_UV] = part["uv"]
+	if not part.get("uv2", PackedVector2Array()).is_empty():
+		a[Mesh.ARRAY_TEX_UV2] = part["uv2"]      # wortelplaats: lokken in metahuman_hair.gdshaderinc
 	a[Mesh.ARRAY_INDEX] = part["index"]
 	return a
 

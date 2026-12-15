@@ -343,6 +343,8 @@ func _hairs(list: Array) -> void:
 			print("  %s: geen kaarten" % src)
 			continue
 		var helm := _cards(dir, "extra/hair_helmet", GROOM_HEAD)
+		if not face_hair:
+			cards = _with_lods(cards)
 		t["fit"] = fits[Cat.fit_of(src)]
 		var h := {"cards": cards}
 		if not helm.is_empty():
@@ -427,7 +429,7 @@ func _uv_lookup(v: PackedVector3Array, u: PackedVector2Array, ix: PackedInt32Arr
 	return [o, miss]
 
 func _cards(dir: String, f: String, head: Vector3) -> Dictionary:
-	var o := {"pos": PackedVector3Array(), "nrm": PackedVector3Array(), "tan": PackedFloat32Array(), "uv": PackedVector2Array(), "index": PackedInt32Array(), "lods": {}}
+	var o := {"pos": PackedVector3Array(), "nrm": PackedVector3Array(), "tan": PackedFloat32Array(), "uv": PackedVector2Array(), "uv2": PackedVector2Array(), "index": PackedInt32Array(), "lods": {}}
 	for suf in ["", "_g1"]:
 		var p := dir.path_join(f + suf + ".gltf")
 		if not FileAccess.file_exists(p):
@@ -450,10 +452,34 @@ func _cards(dir: String, f: String, head: Vector3) -> Dictionary:
 						var q := v.cross(Vector3.UP if absf(v.y) < 0.9 else Vector3.RIGHT).normalized()
 						o["tan"].append_array([q.x, q.y, q.z, 1.0])
 				o["uv"].append_array(a[Mesh.ARRAY_TEX_UV])
+				if a[Mesh.ARRAY_TEX_UV2] != null:
+					o["uv2"].append_array(a[Mesh.ARRAY_TEX_UV2])
 				for i in a[Mesh.ARRAY_INDEX]:
 					o["index"].append(base + i)
 		sc.free()
+	if o["uv2"].size() != o["pos"].size():
+		o["uv2"] = PackedVector2Array()
 	return o if o["pos"].size() > 0 else {}
+
+## Minder maar bredere kaarten op afstand, zoals bij MH01 (zie _card_lods in import_metahuman).
+func _with_lods(c: Dictionary) -> Dictionary:
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = c["pos"]
+	a[Mesh.ARRAY_NORMAL] = c["nrm"]
+	a[Mesh.ARRAY_TANGENT] = c["tan"]
+	a[Mesh.ARRAY_TEX_UV] = c["uv"]
+	if not c["uv2"].is_empty():
+		a[Mesh.ARRAY_TEX_UV2] = c["uv2"]
+	a[Mesh.ARRAY_INDEX] = c["index"]
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	am = Imp._card_lods(am, Imp.CARD_LODS["hair"])
+	var b := am.surface_get_arrays(0)
+	var uv2 = b[Mesh.ARRAY_TEX_UV2]
+	return {"pos": b[Mesh.ARRAY_VERTEX], "nrm": b[Mesh.ARRAY_NORMAL], "tan": b[Mesh.ARRAY_TANGENT], "uv": b[Mesh.ARRAY_TEX_UV],
+		"uv2": uv2 if uv2 != null else PackedVector2Array(), "index": b[Mesh.ARRAY_INDEX],
+		"lods": preload("res://game/avatar/metahuman_avatar_builder.gd")._lods(am, 0)}
 
 ## Bindt elke kaartvertex aan de BIND_K dichtstbijzijnde van een uitgedunde set hoofdpunten; gewichten lopen naar 0 bij het
 ## eerste punt dat niet meer meedoet, zodat buren vloeiend meebewegen.

@@ -36,11 +36,15 @@ static func _shape_key(f: Dictionary) -> String:
 	k.append(1 if int(f["stubble"]) > 0 else 0)
 	return "cr" + str(k)
 
+const CLOSED_NECK := ["bf02", "bm04", "bm05", "ma03"]      # coltrui of gekleurd overhemd: geen huid onder de hals
+
 func build_face(app) -> Node3D:
 	var f := CreatorCat.unpack(app.face)
-	var key := _shape_key(f)
+	var rb_id: String = RbCatalog.entry(app.model)["id"]
+	var closed := rb_id in CLOSED_NECK
+	var key := _shape_key(f) + ("c" if closed else "")
 	if not _heads.has(key):
-		var ps := CreatorHead.build_scene(f)
+		var ps := CreatorHead.build_scene(f, true, closed)
 		if ps == null:
 			return null
 		while _heads.size() >= KEEP:
@@ -51,7 +55,7 @@ func build_face(app) -> Node3D:
 					_grafts.erase(g)
 		_heads[key] = ps
 	var q := quality if quality >= 0 else Graphics.current
-	var root := _hybrid(app, key, _heads[key], _face_mats(f, q <= 0), RbCatalog.entry(app.model)["id"])
+	var root := _hybrid(app, key, _heads[key], _face_mats(f, q <= 0), rb_id)
 	if root == null:
 		return null
 	var body_mat: ShaderMaterial = root.get_meta("body_mat")
@@ -60,9 +64,29 @@ func build_face(app) -> Node3D:
 	for k in 2:
 		body_mat.set_shader_parameter(["skin_gain", "skin_gain_more"][k], Vector3(to.r / from[k].r, to.g / from[k].g, to.b / from[k].b))
 	if app.has_accessory("bril"):
-		RbBuilder.add_glasses(root.get_meta("rig"))
+		var gl := RbBuilder.add_glasses(root.get_meta("rig"))
+		if gl != null:
+			gl.position.z -= _glasses_gap(root)
 	root.set_meta("person", app.name)
 	return root
+
+## Hoeveel verder naar voren de bril moet dan bij Rocketbox (glas 2,7 cm voor het oogmidden): bij diepliggende ogen
+## komen wenkbrauwboog en wang verder uit dan het glas.
+static func _glasses_gap(root: Node3D) -> float:
+	var head: MeshInstance3D = root.find_child("Head", true, false)
+	var skel: Skeleton3D = root.find_child("Skeleton3D", true, false)
+	if head == null or skel == null:
+		return 0.0
+	var e := []
+	for n in ["Bip01 LEye", "Bip01 REye"]:
+		e.append(skel.get_bone_global_rest(skel.find_bone(n)).origin)
+	var need := 0.0
+	for v: Vector3 in head.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		for p: Vector3 in e:
+			var dx := absf(v.x - p.x)
+			if dx < 0.029 and absf(v.y - p.y) < 0.02 and absf(v.x - (e[0].x + e[1].x) * 0.5) > 0.013:
+				need = maxf(need, v.z - p.z + dx * 0.12)
+	return clampf(need + 0.0025 - 0.027, 0.0, 0.02)
 
 # ------------------------------------------------------------------ kleuren en materialen
 
@@ -135,8 +159,8 @@ static func _face_mats(f: Dictionary, lite: bool) -> Dictionary:
 		if int(f["beard"]) > 0 or int(f["moustache"]) > 0:
 			st = maxf(st, 0.35)
 		m.set_shader_parameter("stubble", st)
-		if CreatorCat.src_of("hair", f["hair"]) == "" and CreatorCat.hairline_src(f["hair"]) != "":
-			m.set_shader_parameter("hairline", 0.8)
+		var buzz: bool = CreatorCat.src_of("hair", f["hair"]) == "" and CreatorCat.hairline_src(f["hair"]) != ""
+		m.set_shader_parameter("hairline", 0.8 if buzz else 0.4)      # sterker geeft vegen op een blank voorhoofd
 		d["head"] = m
 	var eye := ShaderMaterial.new()
 	eye.shader = load(EYE_SHADER)
@@ -146,9 +170,8 @@ static func _face_mats(f: Dictionary, lite: bool) -> Dictionary:
 		eye.set_shader_parameter("recolor", 1.0)
 	d["eye"] = eye
 	d["hair"] = _tinted(_hair_tex("hair", f, "_tex"), lite, hair)
-	var hm := _alpha_card(_hair_tex("hair", f, "_helm"), _dye(hair), 0.0)
-	hm.roughness = 0.85
-	hm.metallic_specular = 0.2
+	# de helm ziet het licht net als de kaarten, anders steekt hij er als doffe vlekken tussen
+	var hm := _tinted(_hair_tex("hair", f, "_helm"), true, hair)
 	hm.render_priority = -1
 	d["helmet"] = hm
 	# wenkbrauwen iets donkerder dan het hoofdhaar; grijs en blond niet te licht
