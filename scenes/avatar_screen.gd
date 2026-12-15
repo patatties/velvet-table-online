@@ -603,7 +603,7 @@ static func _dress(look, frame: String) -> void:
 	if Catalog.entry(m).get("frame", "") != frame:
 		m = Catalog.index_of("bf02" if frame == "f" else "bm01")
 	var d: Dictionary = AvatarAppearance.preset_for_model(m).to_dict()
-	for k in ["name", "voice", "accessories"]:
+	for k in ["name", "voice", "accessories", "extras"]:
 		d[k] = look.to_dict()[k]
 	d["face"] = look.face
 	look.apply_dict(d)
@@ -631,6 +631,7 @@ func _set_model(m: int) -> void:
 		if AvatarAppearance.REAL_ACCESSORIES.has(a):
 			acc.append(a)
 	d["accessories"] = acc
+	d["extras"] = current.extras
 	current = AvatarAppearance.from_dict(d)
 	_sync_controls()
 	_rebuild_actor()

@@ -421,7 +421,10 @@ func _on_social(p: int, msg: Dictionary) -> void:
 		if not AvatarSocial.emote_ok(msg["e"]) or clock - m["last_emote"] < EMOTE_MIN:
 			return
 		m["last_emote"] = clock
-		_to_all({"t": "emote", "s": seat, "e": msg["e"]})
+		var out := {"t": "emote", "s": seat, "e": msg["e"]}
+		if msg.has("lv"):
+			out["lv"] = AvatarSocial.clean_level(msg["lv"])
+		_to_all(out)
 
 func _on_action(p: int, msg: Dictionary) -> void:
 	if not _peer_seat.has(p):

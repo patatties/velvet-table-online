@@ -133,11 +133,13 @@ func send_mood(m: int) -> void:
 	_last_mood_at = clock
 	_send({"t": "mood", "m": m})
 
-func send_emote(e: int) -> void:
+## Geeft true als de emote echt verstuurd is. lv (beheersing 1-3) gaat alleen mee als hij hoger is dan 1.
+func send_emote(e: int, lv := 1) -> bool:
 	if not AvatarSocial.emote_ok(e) or clock - _last_emote_at < 1.0:
-		return
+		return false
 	_last_emote_at = clock
-	_send({"t": "emote", "e": e})
+	_send({"t": "emote", "e": e} if lv <= 1 else {"t": "emote", "e": e, "lv": AvatarSocial.clean_level(lv)})
+	return true
 
 func send_chat(text: String) -> void:
 	text = Protocol.clean_text(text, Protocol.MAX_CHAT)

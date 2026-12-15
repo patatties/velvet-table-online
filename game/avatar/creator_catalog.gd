@@ -4,10 +4,12 @@ extends RefCounted
 ##
 ## Een gemaakt gezicht is een rij gehele getallen (`AvatarAppearance.face`): [versie, veld 1, veld 2, ...] volgens PARAMS.
 ## Zo gaat het naar avatar.cfg en over het netwerk. Nieuwe keuzes: alleen ACHTERAAN in een lijst, want de
-## nummers staan in opgeslagen profielen. Nieuwe velden: achteraan in PARAMS, VERSION ophogen en oude rijen in clean() aanvullen.
+## nummers staan in opgeslagen profielen. Nieuwe velden: achteraan in PARAMS, VERSION ophogen en het aantal velden
+## van de vorige versie in fields_in() zetten; clean() vult oude rijen aan met neutral(), zodat ze er hetzelfde uitzien.
 
-const VERSION := 2
-const V1_FIELDS := 16            # versie 1 (zonder kleding en bouwvorm): wordt aangevuld met nullen
+const VERSION := 3
+const V1_FIELDS := 16            # versie 1: zonder kleding en bouwvorm
+const V2_FIELDS := 19            # versie 2: zonder vorm-, make-up- en kledingdetails
 const DIR := "res://assets_private/metahuman/creator/"
 
 ## Basishoofden (MetaHuman-presets van Epic, zelf opgebouwd in /Game/MH/Creator). frame: standaardlichaam en stem.
@@ -101,12 +103,42 @@ const OUTFITS := {
 const OUTFIT_COLORS := [{"desc": "Original", "c": Color(0, 0, 0)}, {"desc": "Black", "c": Color(0.07, 0.07, 0.08)}, {"desc": "Charcoal", "c": Color(0.2, 0.2, 0.215)}, {"desc": "Midnight blue", "c": Color(0.09, 0.12, 0.24)},
 	{"desc": "Burgundy", "c": Color(0.36, 0.05, 0.09)}, {"desc": "Emerald", "c": Color(0.03, 0.23, 0.17)}, {"desc": "Plum", "c": Color(0.24, 0.09, 0.25)}, {"desc": "Chocolate", "c": Color(0.23, 0.14, 0.1)},
 	{"desc": "Champagne", "c": Color(0.72, 0.6, 0.45)}, {"desc": "Ivory", "c": Color(0.86, 0.82, 0.74)}]
+## Patronen op de hoofdstof (veld "pattern", tweede kleur = "accent_color"). 0 = effen. Items: game/store/items_cloth.gd.
+const PATTERNS := [{"desc": "Plain"}, {"desc": "Pinstripe"}, {"desc": "Check"}, {"desc": "Herringbone"}, {"desc": "Brocade"}, {"desc": "Dots"}]
+
+## Huid: moedervlek of litteken (veld "mark") en de plek daarvan ("mark_place").
+const MARKS := [{"desc": "None"}, {"desc": "Beauty mark"}, {"desc": "Two moles"}, {"desc": "Birthmark"}, {"desc": "Thin scar"}, {"desc": "Long scar"}, {"desc": "Notched scar"}]
+const MARK_PLACES := [{"desc": "Left cheek"}, {"desc": "Right cheek"}, {"desc": "Upper lip"}, {"desc": "Chin"}, {"desc": "Forehead"}, {"desc": "Eyebrow"}]
+## Make-up (sRGB). 0 = geen. Sterkte van de oogschaduw is een eigen veld ("shadow"); liner, glans en blush zijn 0-100.
+const SHADOW_COLORS := [{"desc": "None", "c": Color(0, 0, 0)}, {"desc": "Taupe", "c": Color(0.42, 0.33, 0.28)}, {"desc": "Bronze", "c": Color(0.5, 0.31, 0.16)}, {"desc": "Champagne", "c": Color(0.78, 0.66, 0.5)},
+	{"desc": "Smoke", "c": Color(0.14, 0.13, 0.14)}, {"desc": "Plum", "c": Color(0.32, 0.13, 0.27)}, {"desc": "Emerald", "c": Color(0.05, 0.3, 0.22)}, {"desc": "Midnight blue", "c": Color(0.1, 0.14, 0.34)}, {"desc": "Rose", "c": Color(0.68, 0.37, 0.38)}]
+const LIP_COLORS := [{"desc": "None", "c": Color(0, 0, 0)}, {"desc": "Nude", "c": Color(0.66, 0.42, 0.35)}, {"desc": "Rose", "c": Color(0.7, 0.3, 0.33)}, {"desc": "Coral", "c": Color(0.8, 0.32, 0.24)}, {"desc": "Classic red", "c": Color(0.62, 0.04, 0.07)},
+	{"desc": "Berry", "c": Color(0.42, 0.06, 0.17)}, {"desc": "Burgundy", "c": Color(0.28, 0.03, 0.07)}, {"desc": "Brown", "c": Color(0.36, 0.18, 0.13)}, {"desc": "Plum", "c": Color(0.27, 0.07, 0.2)}]
+const NAIL_COLORS := [{"desc": "None", "c": Color(0, 0, 0)}, {"desc": "Clear", "c": Color(0.84, 0.66, 0.6)}, {"desc": "Nude", "c": Color(0.72, 0.5, 0.42)}, {"desc": "Rose", "c": Color(0.76, 0.36, 0.42)}, {"desc": "Classic red", "c": Color(0.6, 0.03, 0.06)},
+	{"desc": "Burgundy", "c": Color(0.28, 0.03, 0.07)}, {"desc": "Black", "c": Color(0.04, 0.04, 0.045)}, {"desc": "Emerald", "c": Color(0.03, 0.26, 0.19)}, {"desc": "Gold", "c": Color(0.74, 0.56, 0.26)}]
 const DEFAULT_BUILD := {"m": 45, "f": 28}
 
 ## Velden na het versienummer: [naam, hoogste waarde]. Laagste waarde is altijd 0.
 const PARAMS := [["a", 5], ["b", 5], ["eyes", 100], ["nose", 100], ["mouth", 100], ["jaw", 100], ["head", 100], ["skin", 100],
 	["tone", 9], ["eye_color", 8], ["brows", 4], ["hair", 14], ["hair_color", 10], ["beard", 2], ["moustache", 1], ["stubble", 100],
-	["outfit", 2], ["build", 100], ["outfit_color", 9]]
+	["outfit", 2], ["build", 100], ["outfit_color", 9],
+	# versie 3. Vorm (50 = neutraal)
+	["eye_size", 100], ["eye_space", 100], ["eye_tilt", 100], ["brow_height", 100], ["nose_width", 100], ["nose_length", 100], ["nose_bridge", 100],
+	["mouth_width", 100], ["lip_full", 100], ["jaw_width", 100], ["chin_length", 100], ["cheek", 100], ["face_width", 100], ["ear_size", 100],
+	# huid (0 = zoals het was); eye_color2: 0 = gelijk aan eye_color, anders het rechteroog uit EYE_COLORS
+	["age", 100], ["freckles", 100], ["mark", 6], ["mark_place", 5], ["eye_color2", 8],
+	# make-up (0 = geen)
+	["shadow_color", 8], ["shadow", 100], ["liner", 100], ["lip_color", 8], ["lip_gloss", 100], ["blush", 100], ["nails", 8],
+	# haar: highlight_color = plek in HAIR_COLORS; brow_color en beard_color: 0 = als het haar, anders HAIR_COLORS[waarde - 1]
+	["highlight_color", 10], ["highlight", 100], ["brow_color", 11], ["beard_color", 11],
+	# lichaam (50 = neutraal)
+	["height", 100], ["shoulders", 100],
+	# kleding: accent_color = plek in OUTFIT_COLORS (0 = de eigen kleur van het patroon)
+	["pattern", 5], ["accent_color", 9]]
+## Schuiven met het neutrale punt in het midden.
+const SHAPE_KEYS := ["eye_size", "eye_space", "eye_tilt", "brow_height", "nose_width", "nose_length", "nose_bridge", "mouth_width", "lip_full",
+	"jaw_width", "chin_length", "cheek", "face_width", "ear_size"]
+const BODY_KEYS := ["height", "shoulders"]
 ## Schuiven die bij "Blend" samen bewegen.
 const BLEND_KEYS := ["eyes", "nose", "mouth", "jaw", "head", "skin"]
 
@@ -135,10 +167,23 @@ static func hairline_src(i: int) -> String:
 
 # ------------------------------------------------------------------ inpakken en controleren
 
+## Waarde van een veld waarbij er niets verandert (voor versie 1 en 2, en voor wat pack() niet meekrijgt).
+static func neutral(field: String) -> int:
+	return 50 if field in SHAPE_KEYS or field in BODY_KEYS else 0
+
+## Aantal velden na het versienummer in een rij of bestand van deze versie.
+static func fields_in(version) -> int:
+	if typeof(version) == TYPE_INT or typeof(version) == TYPE_FLOAT:
+		if version == 1:
+			return V1_FIELDS
+		if version == 2:
+			return V2_FIELDS
+	return PARAMS.size()
+
 static func pack(f: Dictionary) -> Array:
 	var o: Array = [VERSION]
 	for p in PARAMS:
-		o.append(int(f.get(p[0], 0)))
+		o.append(int(f.get(p[0], neutral(p[0]))))
 	return o
 
 ## Rij getallen -> {veld: waarde}. Alleen voor rijen die door clean() zijn gegaan.
@@ -153,9 +198,12 @@ static func unpack(a: Array) -> Dictionary:
 static func clean(v) -> Array:
 	if not (v is Array or v is PackedInt32Array or v is PackedInt64Array):
 		return []
-	if v.size() == V1_FIELDS + 1 and typeof(v[0]) in [TYPE_INT, TYPE_FLOAT] and v[0] == 1:      # gemaakt voor er eigen kleding was
-		v = [VERSION] + Array(v).slice(1) + [0, 0, 0]
-		v[V1_FIELDS + 2] = 50
+	if v.size() > 0 and typeof(v[0]) in [TYPE_INT, TYPE_FLOAT] and v[0] in [1, 2] and v.size() == fields_in(v[0]) + 1:
+		var up := Array(v)                # van een oudere versie: aanvullen met wat niets verandert
+		for p in PARAMS.slice(fields_in(v[0])):
+			up.append(50 if p[0] == "build" else neutral(p[0]))
+		up[0] = VERSION
+		v = up
 	if v.size() != PARAMS.size() + 1:
 		return []
 	var o: Array = []

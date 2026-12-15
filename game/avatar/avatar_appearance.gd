@@ -43,6 +43,9 @@ const WIRE_INT_KEYS := ["md", "fr", "bd", "sk", "hs", "hc", "fh", "of", "oc", "a
 
 const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
 const CreatorCatalog = preload("res://game/avatar/creator_catalog.gd")
+const ItemCatalog = preload("res://game/store/item_catalog.gd")
+const SLOTS := ItemCatalog.SLOTS         # accessoireplekken, vaste wire-volgorde
+const GLASSES_READING := 100             # wire-nummer van de huisbril = de oude accessoire "bril"
 
 ## Accessoires die bij de realistische personages zichtbaar zijn (de rest hoort bij de procedurele fallback).
 const REAL_ACCESSORIES := ["bril"]
@@ -60,6 +63,9 @@ var facial_hair := "geen"
 var outfit := "smoking"
 var outfit_color := 0
 var accessories: Array = []
+## Accessoires uit de store: plek (SLOTS) -> wire-nummer uit ItemCatalog, 0 = niets. Lezen met extra(), zetten met set_extra():
+## de huisbril staat niet hier maar als "bril" in `accessories`, zodat oudere versies hem ook zien.
+var extras: Dictionary = no_extras()
 ## Gemaakt gezicht uit de character creator (CreatorCatalog, rij getallen); [] = het gezicht van het Rocketbox-model.
 ## `model` blijft altijd een geldig Rocketbox-personage: zijn lichaam en kleding dragen het gezicht, en wie de
 ## MetaHuman-bestanden niet heeft (publieke build, andere speler) ziet gewoon dat personage.
@@ -128,6 +134,45 @@ func apply_dict(d: Dictionary) -> void:
 		face = CreatorCatalog.clean(d["face"])
 	if d.has("voice"):
 		voice = clean_voice(d["voice"])
+	if d.has("extras"):
+		_clean_extras(d["extras"])
+	elif accessories.has("bril"):
+		extras["glasses"] = 0
+
+# ------------------------------------------------------------------ accessoires uit de store
+
+static func no_extras() -> Dictionary:
+	var o := {}
+	for s in SLOTS:
+		o[s] = 0
+	return o
+
+## Wat er op deze plek zit (wire-nummer), 0 = niets. De huisbril telt mee.
+func extra(slot: String) -> int:
+	if slot == "glasses" and accessories.has("bril"):
+		return GLASSES_READING
+	return extras.get(slot, 0)
+
+## Zet item `n` op een plek (0 = weg). Geeft false, en verandert niets, als dat nummer daar niet hoort.
+func set_extra(slot: String, n: int) -> bool:
+	if not SLOTS.has(slot) or (n != 0 and ItemCatalog.slot_n(slot, n) == 0):
+		return false
+	if slot == "glasses":
+		accessories.erase("bril")
+		if n == GLASSES_READING:
+			accessories.push_front("bril")
+			n = 0
+	extras[slot] = n
+	return true
+
+## Neemt {plek: nummer} over; wat niet klopt wordt 0. Staat "bril" aan, dan wint die van een andere bril.
+func _clean_extras(d) -> void:
+	extras = no_extras()
+	if typeof(d) != TYPE_DICTIONARY:
+		return
+	for s in SLOTS:
+		if s != "glasses" or not accessories.has("bril"):
+			set_extra(s, ItemCatalog.slot_n(s, d.get(s, 0)))
 
 static func from_dict(d) -> RefCounted:
 	var a = load("res://game/avatar/avatar_appearance.gd").new()
@@ -138,7 +183,7 @@ static func from_dict(d) -> RefCounted:
 func to_dict() -> Dictionary:
 	return {"name": name, "model": model, "frame": frame, "build": build, "skin": skin, "face_shape": face_shape, "eye_color": eye_color,
 		"hair_style": hair_style, "hair_color": hair_color, "facial_hair": facial_hair, "outfit": outfit,
-		"outfit_color": outfit_color, "accessories": accessories.duplicate(), "voice": voice, "face": face.duplicate()}
+		"outfit_color": outfit_color, "accessories": accessories.duplicate(), "voice": voice, "face": face.duplicate(), "extras": extras.duplicate()}
 
 func duplicate_app() -> RefCounted:
 	return from_dict(to_dict())
@@ -157,7 +202,14 @@ func to_wire() -> Dictionary:
 		"hc": hair_color, "fh": FACIAL_HAIR.find(facial_hair), "of": OUTFITS.find(outfit), "oc": outfit_color,
 		"ac": ac, "ey": eye_color, "fs": FACE_SHAPES.find(face_shape), "vc": voice_to_wire(voice)}
 	if has_face():                  # alleen meesturen als er een is: oudere versies gooien het veld weg
-		w["mc"] = face.duplicate()
+		w["mc"] = PackedInt32Array(face)      # ingepakt: half zo groot, en ook oudere versies lezen het
+	var ex := PackedInt32Array()
+	for i in SLOTS.size():
+		if extras[SLOTS[i]] != 0:
+			ex.resize(i + 1)
+			ex[i] = extras[SLOTS[i]]
+	if not ex.is_empty():
+		w["ex"] = ex
 	return w
 
 ## Heeft dit personage een gezicht uit de character creator (en een lichaam om het op te zetten)?
@@ -196,6 +248,12 @@ static func from_wire(w) -> RefCounted:
 	a.voice = voice_from_wire(w.get("vc"))
 	if a.model >= 0:
 		a.face = CreatorCatalog.clean(w.get("mc"))
+	var ex = w.get("ex")
+	if ex is Array or ex is PackedInt32Array or ex is PackedInt64Array:
+		var d := {}
+		for i in mini(ex.size(), SLOTS.size()):
+			d[SLOTS[i]] = ex[i]
+		a._clean_extras(d)
 	return a
 
 ## Stem in wire-vorm: 0 automatisch, 1..99 mannenstem mN, 101..199 vrouwenstem fN, 900 zelf ingesproken.

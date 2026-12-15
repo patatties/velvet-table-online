@@ -67,3 +67,10 @@ static func avatar_file() -> String:
 	if t != "":
 		return t
 	return sub_dir("config").path_join("avatar.cfg")
+
+## Laurels, bezit en oefening (game/store/profile.gd). VT_PROFILE_FILE: ander bestand, zodat een test het echte profiel niet aanraakt.
+static func profile_file() -> String:
+	var t := OS.get_environment("VT_PROFILE_FILE")
+	if t != "":
+		return t
+	return sub_dir("saves").path_join("profile.cfg")
