@@ -168,6 +168,10 @@ static func weave(kind: String) -> Texture2D:
 			"twill":                # schuine lijnen, per draad onderbroken
 				var r := fposmod((u + v) * 4.0, 1.0)
 				return sin(r * PI) * (0.75 + 0.25 * sin((u - v) * TAU * 8.0))
+			"linen":                # platbinding met ongelijke draden
+				var a := sin(u * TAU * 4.0) * (0.75 + 0.25 * sin(v * TAU + u * 9.0))
+				var b := sin(v * TAU * 4.0) * (0.75 + 0.25 * sin(u * TAU * 2.0 + 2.0))
+				return maxf(a, b) * 0.7
 			"knit":                 # ribbels met V-steken
 				var rib := absf(sin(u * PI * 2.0))
 				var q := fposmod(v * 4.0 + absf(fposmod(u * 2.0, 1.0) - 0.5) * 1.6, 1.0)
@@ -195,7 +199,19 @@ const CLOTHS := {
 	"knit": ["knit", 0.011, 1.0, 0.95, 0.15, 0.35],
 	"leather": ["fine", 0.01, 0.1, 0.3, 0.5, 0.0],
 	"pearl": ["fine", 0.01, 0.0, 0.22, 0.6, 0.0],
+	"linen": ["linen", 0.006, 0.5, 0.93, 0.15, 0.1],
+	"metal": ["fine", 0.01, 0.0, 0.3, 0.5, 0.0],
 }
+## Eigen tweede kleur per patroon (accent_color 0): [hoe ver van de hoofdstof af, waarheen op donkere stof, waarheen op lichte stof].
+const ACCENTS := [[], [0.75, Color(0.8, 0.8, 0.82), Color(0.12, 0.13, 0.18)], [0.4, Color(0.75, 0.73, 0.7), Color(0.16, 0.15, 0.16)],
+	[0.3, Color(0.78, 0.77, 0.75), Color(0.2, 0.18, 0.16)], [0.75, Color(0.66, 0.5, 0.26), Color(0.55, 0.42, 0.24)], [0.85, Color(0.88, 0.86, 0.8), Color(0.1, 0.1, 0.14)]]
+
+## Tweede kleur van patroon p op stofkleur c; own = plek in OUTFIT_COLORS, 0 = de eigen kleur van het patroon.
+static func accent(p: int, own: int, c: Color) -> Color:
+	if own > 0:
+		return Cat.OUTFIT_COLORS[own]["c"]
+	var a: Array = ACCENTS[p]
+	return c.lerp(a[1] if c.get_luminance() < 0.45 else a[2], a[0])
 
 static func cloth(kind: String, c: Color) -> ShaderMaterial:
 	var k: Array = CLOTHS[kind]
@@ -208,12 +224,14 @@ static func cloth(kind: String, c: Color) -> ShaderMaterial:
 	m.set_shader_parameter("rough", k[3])
 	m.set_shader_parameter("spec", k[4])
 	m.set_shader_parameter("sheen", k[5])
+	m.set_shader_parameter("metal", 1.0 if kind == "metal" else 0.0)
 	return m
 
-## Materialen voor de oppervlakken van een kledingstuk: {naam: ShaderMaterial}. De hoofdstof krijgt de gekozen kleur.
+## Materialen voor de oppervlakken van een kledingstuk: {naam: ShaderMaterial}. De hoofdstof krijgt de gekozen kleur en het patroon.
 static func outfit_mats(f: Dictionary, fr: String) -> Dictionary:
 	var e: Dictionary = Cat.OUTFITS[fr][int(f["outfit"]) - 1]
 	var out := {}
+	var pat := int(f.get("pattern", 0))
 	for s in e["mats"]:
 		var c: Color = e["mats"][s][1]
 		if int(f["outfit_color"]) > 0 and (e["main"] as Array).has(s):
@@ -221,4 +239,7 @@ static func outfit_mats(f: Dictionary, fr: String) -> Dictionary:
 		elif int(f["outfit_color"]) > 0 and s == "trim" and e["id"] == "f_gown":
 			c = (Cat.OUTFIT_COLORS[f["outfit_color"]]["c"] as Color).darkened(0.3)      # bies en ceintuur in de kleur van de jurk
 		out[s] = cloth(e["mats"][s][0], c)
+		if pat > 0 and (e["main"] as Array).has(s):
+			out[s].set_shader_parameter("pattern", pat)
+			out[s].set_shader_parameter("accent", accent(pat, int(f.get("accent_color", 0)), c))
 	return out
