@@ -13,8 +13,8 @@ const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const App = preload("res://game/avatar/avatar_appearance.gd")
 
 const EXTRA := [
-	{"id": "t_watch", "n": 195, "kind": "watch", "name": "T watch", "desc": "T", "price": 150, "tier": "classic", "fit": "", "data": {}},
-	{"id": "t_brooch", "n": 196, "kind": "brooch", "name": "T brooch", "desc": "T", "price": 200, "tier": "classic", "fit": "f", "data": {}},
+	{"id": "t_watch", "n": 298, "kind": "watch", "name": "T watch", "desc": "T", "price": 150, "tier": "classic", "fit": "", "data": {}},
+	{"id": "t_brooch", "n": 299, "kind": "brooch", "name": "T brooch", "desc": "T", "price": 200, "tier": "classic", "fit": "f", "data": {}},
 ]
 var _files := {"VT_PROFILE_FILE": "user://t_screen_profile.cfg", "VT_AVATAR_FILE": "user://t_screen_avatar.cfg"}
 var _env := {}
@@ -57,7 +57,7 @@ func test_passen_mag_opslaan_pas_als_het_van_jou_is() -> void:
 	_begin()
 	var before: String = AvatarStore.load_current().key()
 	s._on_item("watch", Items.by_id("t_watch"))
-	assert_eq(s.current.extra("watch"), 195, "gepast")
+	assert_eq(s.current.extra("watch"), 298, "gepast")
 	assert_eq(s._missing(), ["t_watch"])
 	assert_true(s._need.visible and s._need_text.text.contains("T watch") and s._need_text.text.contains("150"), "melding noemt het item en de prijs")
 	s._save()
@@ -65,13 +65,13 @@ func test_passen_mag_opslaan_pas_als_het_van_jou_is() -> void:
 	assert_eq(Profile.current().buy("t_watch"), OK)
 	assert_eq(s._need.visible, false, "na de koop is de melding weg")
 	s._save()
-	assert_eq(AvatarStore.load_current().extra("watch"), 195, "nu wel")
+	assert_eq(AvatarStore.load_current().extra("watch"), 298, "nu wel")
 	s._on_item("brooch", Items.by_id("t_brooch"))
 	s.take_off()
 	assert_eq(s.current.extra("brooch"), 0, "afgedaan")
-	assert_eq(s.current.extra("watch"), 195, "eigen horloge blijft om")
+	assert_eq(s.current.extra("watch"), 298, "eigen horloge blijft om")
 	s._undo_last()
-	assert_eq(s.current.extra("brooch"), 196, "Undo na afdoen")
+	assert_eq(s.current.extra("brooch"), 299, "Undo na afdoen")
 	_end()
 
 func _double_click(slider: HSlider) -> void:

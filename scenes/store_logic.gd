@@ -37,7 +37,7 @@ const TIER_NAMES := {"house": {"desc": "House"}, "classic": {"desc": "Classic"},
 const LEVEL_NAMES := [{"desc": "Beginner"}, {"desc": "Practised"}, {"desc": "Master"}]
 ## Cameraplek per soort (zie StoreStage.VIEWS).
 const VIEW_OF := {"outfit": "figure", "pattern": "figure", "glasses": "face", "hat": "head", "earrings": "ear", "necklace": "neck", "brooch": "chest",
-	"watch": "wrist_l", "bracelet": "wrist_r", "ring": "wrist_r", "gloves": "hands", "card_guard": "guard", "trick": "trick", "emote": "emote",
+	"watch": "wrist_l", "bracelet": "wrist_r", "ring": "finger", "gloves": "hands", "card_guard": "guard", "trick": "trick", "emote": "emote",
 	"celebration": "win"}
 
 static func _tr(s: String) -> String:
@@ -159,6 +159,13 @@ static func misfit_text(code: String) -> String:
 		"classic": return _tr("Patterns go on an outfit from this store. Choose an outfit first.")
 		"glasses": return _tr("This character already wears glasses.")
 	return _tr("This can't be worn right now.")
+
+## Past wel, maar is bij dit personage niet te zien (zie StoreStage.visible_on). Kopen mag: het item geldt voor alle personages.
+static func unseen_text(kind: String) -> String:
+	match kind:
+		"earrings": return _tr("You won't see these on this character: the hair covers the ears. Characters with bare ears do show them.")
+		"necklace": return _tr("You won't see this on this character: the collar is closed. It shows with an open neckline.")
+	return ""
 
 ## Doet het item aan op `app`. false, en niets veranderd, als dat niet kan.
 static func apply(app, it: Dictionary) -> bool:

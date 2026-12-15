@@ -16,6 +16,8 @@ const CardNode = preload("res://game/card_node.gd")
 const Graphics = preload("res://game/graphics.gd")
 const Settings = preload("res://game/settings.gd")
 const GameLog = preload("res://game/game_log.gd")
+const Wear = preload("res://game/avatar/wear/wear.gd")
+const CardGuards = preload("res://game/avatar/wear/card_guards.gd")
 
 ## Een gebaar is helemaal uitgevoerd (niet afgebroken door iets anders).
 signal move_done
@@ -24,15 +26,16 @@ signal move_done
 ## calm: handen stil op de rand, zodat pols en vingers goed te zien blijven.
 const VIEWS := {
 	"figure": {"at": Vector3(0, 0.93, 0), "dist": 4.7, "yaw": -0.35, "pitch": 0.03},
-	"face": {"at": "eyes", "off": Vector3(0, -0.03, 0), "dist": 1.15, "yaw": 0.35, "pitch": 0.02},
-	"head": {"at": "eyes", "off": Vector3(0, 0.03, 0), "dist": 1.6, "yaw": 0.4, "pitch": 0.0},
-	"ear": {"at": "eyes", "off": Vector3(0, -0.04, 0), "dist": 1.0, "yaw": 0.95, "pitch": 0.0},
-	"neck": {"at": "eyes", "off": Vector3(0, -0.13, 0), "dist": 1.5, "yaw": 0.2, "pitch": 0.05},
-	"chest": {"at": "eyes", "off": Vector3(0, -0.28, 0), "dist": 1.7, "yaw": 0.2, "pitch": 0.03},
-	"wrist_l": {"seat": true, "calm": true, "at": "LeftHand", "off": Vector3(0, 0.0, -0.02), "dist": 1.15, "yaw": -0.35, "pitch": 0.62},
-	"wrist_r": {"seat": true, "calm": true, "at": "RightHand", "off": Vector3(0, 0.0, -0.02), "dist": 1.15, "yaw": 0.35, "pitch": 0.62},
-	"hands": {"seat": true, "calm": true, "at": "hands", "off": Vector3(0, 0.0, -0.02), "dist": 1.5, "yaw": 0.0, "pitch": 0.6},
-	"guard": {"seat": true, "calm": true, "at": Vector3(0, 0.77, -0.4), "dist": 1.3, "yaw": 0.15, "pitch": 0.62},
+	"face": {"at": "eyes", "off": Vector3(0, -0.03, 0), "dist": 0.95, "yaw": -0.5, "pitch": 0.04},
+	"head": {"at": "eyes", "off": Vector3(0, 0.05, 0), "dist": 1.35, "yaw": -0.55, "pitch": 0.12},
+	"ear": {"at": "eyes", "off": Vector3(0.05, -0.06, 0.11), "dist": 0.65, "yaw": 1.15, "pitch": 0.0},
+	"neck": {"at": "eyes", "off": Vector3(0, -0.2, 0.04), "dist": 0.95, "yaw": 0.0, "pitch": 0.1},
+	"chest": {"at": "eyes", "off": Vector3(-0.06, -0.28, 0), "dist": 0.95, "yaw": -0.45, "pitch": 0.07},
+	"wrist_l": {"hands": "L", "at": "LeftHand", "off": Vector3(0, 0, -0.01), "dist": 0.7, "yaw": 0.35, "pitch": 0.75},
+	"wrist_r": {"hands": "R", "at": "RightHand", "off": Vector3(0, 0, -0.01), "dist": 0.7, "yaw": -0.35, "pitch": 0.65},
+	"finger": {"hands": "R", "at": "RightHand", "off": Vector3(-0.01, 0, -0.07), "dist": 0.55, "yaw": -0.35, "pitch": 0.8},
+	"hands": {"hands": "LR", "at": "hands", "off": Vector3(0, 0, -0.05), "dist": 1.3, "yaw": 0.0, "pitch": 0.65},
+	"guard": {"seat": true, "calm": true, "at": Vector3(0.03, 0.77, -(Dims.SEAT_RIM + 0.14)), "dist": 0.65, "yaw": 0.0, "pitch": 0.95},
 	"trick": {"seat": true, "at": Vector3(0.05, 1.0, -0.28), "dist": 1.95, "yaw": 0.2, "pitch": 0.16},
 	"felt": {"seat": true, "at": Vector3(-0.12, 0.93, -0.34), "dist": 1.6, "yaw": -0.1, "pitch": 0.34},
 	"emote": {"seat": true, "at": Vector3(0, 1.04, -0.2), "dist": 2.35, "yaw": 0.12, "pitch": 0.1},
@@ -124,6 +127,7 @@ func show_look(app, p_view: String) -> void:
 			actor.set_reach(Dims.SEAT_RIM)
 			actor.set_rim(_rim())
 			actor.set_cards(Vector3(0, Dims.TOP_Y, -(Dims.SEAT_RIM + 0.135)))
+		_lay_guard(app if sit else null)
 		_age = 0.0
 	if p_view != view or _snap:
 		view = p_view
@@ -133,6 +137,42 @@ func show_look(app, p_view: String) -> void:
 		if _snap:
 			yaw = _yaw_goal
 	_calm(VIEWS[view].get("calm", false))
+	_show_hands(VIEWS[view].get("hands", ""))
+
+## Is iets op deze plek bij het personage in beeld te zien? (haar over de oren, dichte boord)
+func visible_on(slot: String) -> bool:
+	if actor == null or not slot in ["earrings", "necklace"]:
+		return true
+	if not _seen.has(_key + slot):
+		_seen[_key + slot] = Wear.fits(actor.avatar, slot)
+	return _seen[_key + slot]
+
+var _seen := {}
+var _guard: Node3D
+
+## Kaartbeschermer op de rechterkaart, zoals aan tafel (card_guards.gd).
+func _lay_guard(app) -> void:
+	if _guard != null:
+		_guard.queue_free()
+		_guard = null
+	var look: String = Wear.look_of(app, "card_guard") if app != null else ""
+	if look == "":
+		return
+	_guard = CardGuards.make(look)
+	_guard.position = Vector3(CardGuards.ON.x, Dims.TOP_Y + 0.004, -(Dims.SEAT_RIM + CardGuards.ON.y))
+	_table.add_child(_guard)
+
+## Staand de hand(en) voor de borst, rug naar boven: zo zijn pols, vingers en handschoenen goed te zien (als in de creator).
+const HAND_SHOW := Vector3(0.15, 1.12, -0.36)
+
+func _show_hands(which: String) -> void:
+	if seated or actor == null:
+		return
+	for side: String in ["L", "R"]:
+		var up := which.contains(side)
+		actor.rig.set_hand_pose(side, "open" if up else "relaxed")
+		actor.set("hand_" + side.to_lower(), HAND_SHOW * Vector3(-1 if side == "L" else 1, 1, 1) if up else actor.rest_target(side))
+		actor.set("pron_" + side.to_lower(), 0.95 if up else 0.1)
 
 func _calm(on: bool) -> void:
 	if not seated:
@@ -323,7 +363,7 @@ func _process(dt: float) -> void:
 	cam.h_offset = -(area.get_center().x - size.x * 0.5) * per_px
 	cam.v_offset = (area.get_center().y - size.y * 0.5) * per_px
 	var gaze := pos + Vector3(sin(Time.get_ticks_msec() * 0.0007) * 0.2, 0.05, 0)
-	if view in ["trick", "felt", "guard", "hands", "wrist_l", "wrist_r"]:
+	if view in ["trick", "felt", "guard"]:
 		gaze = _studio.turntable.to_global(Vector3(0.05, Dims.TOP_Y, -0.75))
 	actor.set_rest_gaze(gaze)
 

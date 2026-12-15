@@ -24,7 +24,7 @@ msgstr ""
 msgid "  (level %d)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:397
+#: scenes/avatar_screen.gd:413
 msgid "  (saved)"
 msgstr ""
 
@@ -32,7 +32,7 @@ msgstr ""
 msgid "  (sits down with %s)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:397
+#: scenes/avatar_screen.gd:413
 msgid "  (unsaved)"
 msgstr ""
 
@@ -56,7 +56,7 @@ msgstr ""
 msgid "%d  (blinds %d/%d)"
 msgstr ""
 
-#: scenes/creator_items.gd:46
+#: scenes/creator_items.gd:49
 msgid "%d Laurels"
 msgstr ""
 
@@ -68,7 +68,7 @@ msgstr ""
 msgid "%d of %d lines recorded"
 msgstr ""
 
-#: scenes/store_detail.gd:202
+#: scenes/store_detail.gd:204
 msgid "%d of %d times for level %d"
 msgstr ""
 
@@ -104,7 +104,7 @@ msgstr ""
 msgid "%s chips, %s at a table"
 msgstr ""
 
-#: net/net_host.gd:259
+#: net/net_host.gd:262
 msgid "%s did not come back and leaves the table after this hand."
 msgstr ""
 
@@ -124,7 +124,7 @@ msgstr ""
 msgid "%s is all-in (%d)"
 msgstr ""
 
-#: net/net_host.gd:395
+#: net/net_host.gd:398
 msgid "%s is back at the table."
 msgstr ""
 
@@ -136,7 +136,7 @@ msgstr ""
 msgid "%s is out of chips."
 msgstr ""
 
-#: net/net_host.gd:395
+#: net/net_host.gd:398
 msgid "%s joins the table."
 msgstr ""
 
@@ -144,15 +144,15 @@ msgstr ""
 msgid "%s kicker"
 msgstr ""
 
-#: net/net_host.gd:635
+#: net/net_host.gd:638
 msgid "%s left the table."
 msgstr ""
 
-#: net/net_host.gd:285
+#: net/net_host.gd:288
 msgid "%s left the waiting room."
 msgstr ""
 
-#: net/net_host.gd:291
+#: net/net_host.gd:294
 msgid "%s lost connection (%d s to return)."
 msgstr ""
 
@@ -236,7 +236,7 @@ msgstr ""
 msgid "+%d Laurels"
 msgstr ""
 
-#: game/net_table_controller.gd:259, game/table_controller.gd:217
+#: game/net_table_controller.gd:259, game/table_controller.gd:220
 msgid "--- Hand %d, button: %s ---"
 msgstr ""
 
@@ -260,15 +260,31 @@ msgstr ""
 msgid "A dinner jacket over silk."
 msgstr ""
 
+#: game/store/items_cloth.gd:17
+msgid "A fine chalk line down the cloth."
+msgstr ""
+
 #: game/store/items_emotes.gd:13
 msgid "A finger to the lips."
+msgstr ""
+
+#: game/store/items_cloth.gd:14
+msgid "A full skirt and a satin sash."
+msgstr ""
+
+#: game/store/items_wear.gd:26
+msgid "A gold coin with a laurel wreath on a twisted chain."
+msgstr ""
+
+#: game/store/items_wear.gd:45
+msgid "A gold wreath with one small emerald."
 msgstr ""
 
 #: game/store/items_emotes.gd:17
 msgid "A hand on the heart and a graceful bow."
 msgstr ""
 
-#: scenes/store_dialog.gd:196
+#: scenes/store_dialog.gd:198
 msgid "A move that is already there leaves the wheel, but stays yours."
 msgstr ""
 
@@ -276,12 +292,36 @@ msgstr ""
 msgid "A nod, and a speck of dust off the shoulder."
 msgstr ""
 
+#: game/store/items_wear.gd:29
+msgid "A river of diamonds with a pear-shaped drop."
+msgstr ""
+
 #: game/store/items_emotes.gd:8
 msgid "A round of applause."
 msgstr ""
 
+#: game/store/items_wear.gd:41
+msgid "A single line of stones."
+msgstr ""
+
+#: game/store/items_wear.gd:25
+msgid "A single strand, graded towards the middle."
+msgstr ""
+
 #: game/store/items_emotes.gd:6
 msgid "A small nod across the table."
+msgstr ""
+
+#: game/store/items_wear.gd:40
+msgid "A solid ring of gold around the wrist."
+msgstr ""
+
+#: game/store/items_wear.gd:37
+msgid "A step-cut emerald between two diamonds."
+msgstr ""
+
+#: game/store/items_cloth.gd:18
+msgid "A wide woven check."
 msgstr ""
 
 #: game/avatar/creator_random.gd:17
@@ -344,6 +384,10 @@ msgstr ""
 msgid "Amount"
 msgstr ""
 
+#: game/store/items_wear.gd:55
+msgid "An absurdly large stone in a gold rim."
+msgstr ""
+
 #: game/store/reward_toast.gd:113
 msgid "And more"
 msgstr ""
@@ -380,7 +424,7 @@ msgstr ""
 msgid "BET"
 msgstr ""
 
-#: game/emote_wheel.gd:238, scenes/avatar_screen.gd:312, scenes/lan_menu.gd:157
+#: game/emote_wheel.gd:238, scenes/avatar_screen.gd:328, scenes/lan_menu.gd:157
 msgid "Back"
 msgstr ""
 
@@ -428,7 +472,7 @@ msgstr ""
 msgid "Beard color"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:110
+#: game/avatar/creator_catalog.gd:122
 msgid "Beauty mark"
 msgstr ""
 
@@ -440,7 +484,7 @@ msgstr ""
 msgid "Beige cardigan, white blouse, necklace"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:116
+#: game/avatar/creator_catalog.gd:128
 msgid "Berry"
 msgstr ""
 
@@ -460,12 +504,24 @@ msgstr ""
 msgid "Big blind %s"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:110
+#: game/avatar/creator_catalog.gd:122
 msgid "Birthmark"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:74, game/avatar/creator_catalog.gd:103, game/avatar/creator_catalog.gd:118
+#: game/avatar/creator_catalog.gd:74, game/avatar/creator_catalog.gd:115, game/avatar/creator_catalog.gd:130
 msgid "Black"
+msgstr ""
+
+#: game/store/items_wear.gd:44
+msgid "Black enamel edged in gold."
+msgstr ""
+
+#: game/store/items_wear.gd:15
+msgid "Black fedora"
+msgstr ""
+
+#: game/store/items_wear.gd:49
+msgid "Black leather gloves"
 msgstr ""
 
 #: game/avatar/rocketbox_catalog.gd:20
@@ -476,8 +532,16 @@ msgstr ""
 msgid "Black suit, striped tie"
 msgstr ""
 
+#: game/store/items_wear.gd:12
+msgid "Black sunglasses"
+msgstr ""
+
 #: game/avatar/creator_catalog.gd:90, game/store/items_cloth.gd:7
 msgid "Black tie"
+msgstr ""
+
+#: game/store/items_cloth.gd:12
+msgid "Black tie, five hours in."
 msgstr ""
 
 #: scenes/creator_panel.gd:160, scenes/creator_panel.gd:171
@@ -504,6 +568,14 @@ msgstr ""
 msgid "Blue"
 msgstr ""
 
+#: game/store/items_wear.gd:31
+msgid "Blue dial, steel links, always on time."
+msgstr ""
+
+#: game/store/items_wear.gd:54
+msgid "Blue enamel, for players who hold on."
+msgstr ""
+
 #: game/settings.gd:211
 msgid "Blue hour"
 msgstr ""
@@ -512,7 +584,7 @@ msgstr ""
 msgid "Blush"
 msgstr ""
 
-#: game/table_controller.gd:346
+#: game/table_controller.gd:349
 msgid "Board"
 msgstr ""
 
@@ -520,7 +592,7 @@ msgstr ""
 msgid "Body"
 msgstr ""
 
-#: scenes/avatar_screen.gd:655
+#: scenes/avatar_screen.gd:687
 msgid "Body and clothing. Without your own face you get this character as is."
 msgstr ""
 
@@ -544,15 +616,31 @@ msgstr ""
 msgid "Bow"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:110, game/store/items_cloth.gd:16
+msgid "Bow blouse"
+msgstr ""
+
 #: scenes/creator_items.gd:14, scenes/store_logic.gd:32
 msgid "Bracelet"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:107
+#: game/store/items_wear.gd:42
+msgid "Braided leather"
+msgstr ""
+
+#: game/store/items_wear.gd:52
+msgid "Brass spade coin"
+msgstr ""
+
+#: game/store/items_wear.gd:21
+msgid "Bright enough to notice across the table."
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:119, game/store/items_cloth.gd:20
 msgid "Brocade"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:113
+#: game/avatar/creator_catalog.gd:125
 msgid "Bronze"
 msgstr ""
 
@@ -564,8 +652,16 @@ msgstr ""
 msgid "Brow height"
 msgstr ""
 
+#: game/store/items_wear.gd:9
+msgid "Browline glasses"
+msgstr ""
+
 #: game/avatar/creator_catalog.gd:74, game/avatar/creator_catalog.gd:81, game/avatar/creator_catalog.gd:83
 msgid "Brown"
+msgstr ""
+
+#: game/store/items_wear.gd:42
+msgid "Brown leather with a silver clasp."
 msgstr ""
 
 #: scenes/store_detail.gd:76, scenes/store_screen.gd:232
@@ -576,15 +672,19 @@ msgstr ""
 msgid "Build"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:104, game/avatar/creator_catalog.gd:116, game/avatar/creator_catalog.gd:118
+#: game/avatar/creator_catalog.gd:116, game/avatar/creator_catalog.gd:128, game/avatar/creator_catalog.gd:130
 msgid "Burgundy"
+msgstr ""
+
+#: game/store/items_wear.gd:50
+msgid "Burgundy gloves"
 msgstr ""
 
 #: game/avatar/rocketbox_catalog.gd:15
 msgid "Burgundy tweed blazer, glasses"
 msgstr ""
 
-#: scenes/store_detail.gd:120, scenes/store_dialog.gd:141
+#: scenes/store_detail.gd:120, scenes/store_dialog.gd:143
 msgid "Buy"
 msgstr ""
 
@@ -636,7 +736,7 @@ msgstr ""
 msgid "Can't reach the update server. Check your internet connection."
 msgstr ""
 
-#: scenes/menu_character.gd:104, scenes/store_dialog.gd:141, scenes/store_dialog.gd:197
+#: scenes/menu_character.gd:104, scenes/store_dialog.gd:143, scenes/store_dialog.gd:199
 msgid "Cancel"
 msgstr ""
 
@@ -668,15 +768,19 @@ msgstr ""
 msgid "Casual"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:105, game/avatar/creator_catalog.gd:113
+#: game/store/items_wear.gd:13
+msgid "Cat-eye sunglasses"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:117, game/avatar/creator_catalog.gd:125
 msgid "Champagne"
 msgstr ""
 
-#: scenes/avatar_screen.gd:653
+#: scenes/avatar_screen.gd:685
 msgid "Character"
 msgstr ""
 
-#: scenes/avatar_screen.gd:279, scenes/menu_character.gd:119
+#: scenes/avatar_screen.gd:295, scenes/menu_character.gd:119
 msgid "Character Creator"
 msgstr ""
 
@@ -684,11 +788,11 @@ msgstr ""
 msgid "Character voices"
 msgstr ""
 
-#: scenes/avatar_screen.gd:273
+#: scenes/avatar_screen.gd:289
 msgid "Characters"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:103
+#: game/avatar/creator_catalog.gd:115
 msgid "Charcoal"
 msgstr ""
 
@@ -748,7 +852,7 @@ msgstr ""
 msgid "Chestnut"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:111
+#: game/avatar/creator_catalog.gd:123
 msgid "Chin"
 msgstr ""
 
@@ -776,7 +880,7 @@ msgstr ""
 msgid "Chip tricks"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:104
+#: game/avatar/creator_catalog.gd:116
 msgid "Chocolate"
 msgstr ""
 
@@ -784,11 +888,11 @@ msgstr ""
 msgid "Choose Character"
 msgstr ""
 
-#: scenes/avatar_screen.gd:518
+#: scenes/avatar_screen.gd:550
 msgid "Choose a character. You can customize it afterwards."
 msgstr ""
 
-#: scenes/store_dialog.gd:178
+#: scenes/store_dialog.gd:180
 msgid "Choose a place on your wheel"
 msgstr ""
 
@@ -812,7 +916,7 @@ msgstr ""
 msgid "Classic clothing has a fixed figure. Pick other clothing under Outfit to change it."
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:115, game/avatar/creator_catalog.gd:117
+#: game/avatar/creator_catalog.gd:127, game/avatar/creator_catalog.gd:129
 msgid "Classic red"
 msgstr ""
 
@@ -820,7 +924,7 @@ msgstr ""
 msgid "Clean cut"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:117
+#: game/avatar/creator_catalog.gd:129
 msgid "Clear"
 msgstr ""
 
@@ -828,7 +932,7 @@ msgstr ""
 msgid "Click or press any key to skip"
 msgstr ""
 
-#: scenes/store_dialog.gd:170
+#: scenes/store_dialog.gd:172
 msgid "Close"
 msgstr ""
 
@@ -838,6 +942,10 @@ msgstr ""
 
 #: core/hand_names.gd:43
 msgid "Clubs"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:106, game/store/items_cloth.gd:14
+msgid "Cocktail dress"
 msgstr ""
 
 #: game/avatar/creator_catalog.gd:47
@@ -888,7 +996,7 @@ msgstr ""
 msgid "Copper"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:115
+#: game/avatar/creator_catalog.gd:127
 msgid "Coral"
 msgstr ""
 
@@ -896,7 +1004,7 @@ msgstr ""
 msgid "Could not connect to the host"
 msgstr ""
 
-#: net/net_host.gd:99
+#: net/net_host.gd:100
 msgid "Could not open the table"
 msgstr ""
 
@@ -912,8 +1020,12 @@ msgstr ""
 msgid "Curly fade"
 msgstr ""
 
-#: scenes/avatar_screen.gd:540
+#: scenes/avatar_screen.gd:572
 msgid "Customize This Character"
+msgstr ""
+
+#: game/store/items_wear.gd:55
+msgid "Cut crystal"
 msgstr ""
 
 #: game/store/goals_panel.gd:43
@@ -936,8 +1048,16 @@ msgstr ""
 msgid "Dark brown"
 msgstr ""
 
+#: game/store/items_wear.gd:9
+msgid "Dark upper rims, gold below. You have done the maths."
+msgstr ""
+
 #: scenes/main.gd:375
 msgid "Dealer announces"
+msgstr ""
+
+#: game/store/items_wear.gd:17
+msgid "Dealer's visor"
 msgstr ""
 
 #: scenes/menu_character.gd:125, scenes/menu_character.gd:138
@@ -964,15 +1084,31 @@ msgstr ""
 msgid "Design my own face"
 msgstr ""
 
+#: game/store/items_wear.gd:41
+msgid "Diamond bracelet"
+msgstr ""
+
+#: game/store/items_wear.gd:46
+msgid "Diamond rays around a sapphire."
+msgstr ""
+
+#: game/store/items_wear.gd:29
+msgid "Diamond riviere"
+msgstr ""
+
+#: game/store/items_wear.gd:21
+msgid "Diamond studs"
+msgstr ""
+
 #: core/hand_names.gd:44
 msgid "Diamonds"
 msgstr ""
 
-#: net/net_host.gd:341
+#: net/net_host.gd:344
 msgid "Different version: the host uses protocol %d, you use %d. Please update Velvet Table."
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:98, game/store/items_cloth.gd:10
+#: game/avatar/creator_catalog.gd:104, game/store/items_cloth.gd:10
 msgid "Dinner blazer"
 msgstr ""
 
@@ -984,7 +1120,7 @@ msgstr ""
 msgid "Done"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:107
+#: game/avatar/creator_catalog.gd:119, game/store/items_cloth.gd:21
 msgid "Dots"
 msgstr ""
 
@@ -1006,6 +1142,10 @@ msgstr ""
 
 #: scenes/store_detail.gd:76
 msgid "Drag"
+msgstr ""
+
+#: game/store/items_wear.gd:32
+msgid "Dress watch"
 msgstr ""
 
 #: scenes/creator_panel.gd:169
@@ -1036,8 +1176,20 @@ msgstr ""
 msgid "Eights"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:104, game/avatar/creator_catalog.gd:114, game/avatar/creator_catalog.gd:118
+#: game/avatar/creator_catalog.gd:116, game/avatar/creator_catalog.gd:126, game/avatar/creator_catalog.gd:130
 msgid "Emerald"
+msgstr ""
+
+#: game/store/items_wear.gd:23
+msgid "Emerald drops"
+msgstr ""
+
+#: game/store/items_wear.gd:28
+msgid "Emerald pendant"
+msgstr ""
+
+#: game/store/items_wear.gd:37
+msgid "Emerald ring"
 msgstr ""
 
 #: scenes/store_logic.gd:33
@@ -1052,7 +1204,7 @@ msgstr ""
 msgid "Emotes"
 msgstr ""
 
-#: scenes/emote_wheel_editor.gd:33, scenes/emote_wheel_editor.gd:104, scenes/store_dialog.gd:189
+#: scenes/emote_wheel_editor.gd:33, scenes/emote_wheel_editor.gd:104, scenes/store_dialog.gd:191
 msgid "Empty"
 msgstr ""
 
@@ -1076,7 +1228,7 @@ msgstr ""
 msgid "Esc: keep playing"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:96, game/store/items_cloth.gd:9
+#: game/avatar/creator_catalog.gd:102, game/store/items_cloth.gd:9
 msgid "Evening gown"
 msgstr ""
 
@@ -1112,7 +1264,7 @@ msgstr ""
 msgid "Eye tilt"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:111
+#: game/avatar/creator_catalog.gd:123
 msgid "Eyebrow"
 msgstr ""
 
@@ -1216,11 +1368,15 @@ msgstr ""
 msgid "Fives"
 msgstr ""
 
+#: game/store/items_wear.gd:27
+msgid "Flat links with real weight."
+msgstr ""
+
 #: game/store/items_tricks.gd:9
 msgid "Flick a chip off your thumb and catch it."
 msgstr ""
 
-#: game/net_table_controller.gd:302, game/table_controller.gd:343
+#: game/net_table_controller.gd:302, game/table_controller.gd:346
 msgid "Flop"
 msgstr ""
 
@@ -1264,7 +1420,11 @@ msgstr ""
 msgid "For the hands you should have folded."
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:111
+#: game/store/items_wear.gd:18
+msgid "For those who arrive, rather than sit down."
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:123
 msgid "Forehead"
 msgstr ""
 
@@ -1340,8 +1500,32 @@ msgstr ""
 msgid "Gloves"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:118
+#: game/avatar/creator_catalog.gd:130
 msgid "Gold"
+msgstr ""
+
+#: game/store/items_wear.gd:36
+msgid "Gold and onyx, worn on the little finger."
+msgstr ""
+
+#: game/store/items_wear.gd:35
+msgid "Gold band"
+msgstr ""
+
+#: game/store/items_wear.gd:40
+msgid "Gold bangle"
+msgstr ""
+
+#: game/store/items_wear.gd:22
+msgid "Gold hoops"
+msgstr ""
+
+#: game/store/items_wear.gd:33
+msgid "Gold watch"
+msgstr ""
+
+#: game/store/items_wear.gd:11
+msgid "Gold wire and dark teardrop lenses."
 msgstr ""
 
 #: game/settings.gd:211
@@ -1354,6 +1538,14 @@ msgstr ""
 
 #: game/avatar/creator_catalog.gd:84
 msgid "Green"
+msgstr ""
+
+#: game/store/items_wear.gd:17
+msgid "Green shade on a leather band."
+msgstr ""
+
+#: game/store/items_wear.gd:23
+msgid "Green stones that move when you do."
 msgstr ""
 
 #: game/avatar/creator_catalog.gd:77, game/avatar/creator_catalog.gd:84
@@ -1382,6 +1574,10 @@ msgstr ""
 
 #: game/hud.gd:415
 msgid "Half the pot"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:108, game/store/items_cloth.gd:15
+msgid "Halter jumpsuit"
 msgstr ""
 
 #: game/store/rewards.gd:50
@@ -1416,6 +1612,10 @@ msgstr ""
 msgid "Hearts"
 msgstr ""
 
+#: game/store/items_wear.gd:27
+msgid "Heavy gold chain"
+msgstr ""
+
 #: scenes/creator_panel.gd:212
 msgid "Height"
 msgstr ""
@@ -1424,7 +1624,7 @@ msgstr ""
 msgid "Hello, or goodbye to their chips."
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:107
+#: game/avatar/creator_catalog.gd:119, game/store/items_cloth.gd:19
 msgid "Herringbone"
 msgstr ""
 
@@ -1496,15 +1696,15 @@ msgstr ""
 msgid "It cannot be undone."
 msgstr ""
 
-#: net/net_host.gd:445
+#: net/net_host.gd:448
 msgid "It is not your turn."
 msgstr ""
 
-#: scenes/store_dialog.gd:153
+#: scenes/store_dialog.gd:155
 msgid "It's yours"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:105
+#: game/avatar/creator_catalog.gd:117
 msgid "Ivory"
 msgstr ""
 
@@ -1538,6 +1738,10 @@ msgstr ""
 
 #: game/hud.gd:689
 msgid "Keep playing"
+msgstr ""
+
+#: game/store/items_wear.gd:52
+msgid "Keeps your cards yours."
 msgstr ""
 
 #: core/hand_names.gd:20
@@ -1580,12 +1784,20 @@ msgstr ""
 msgid "Last checked"
 msgstr ""
 
-#: game/update_manager.gd:266, scenes/store_dialog.gd:157, scenes/store_dialog.gd:159
+#: game/update_manager.gd:266, scenes/store_dialog.gd:159, scenes/store_dialog.gd:161
 msgid "Later"
 msgstr ""
 
 #: game/settings.gd:172
 msgid "Laurel Royale (green)"
+msgstr ""
+
+#: game/store/items_wear.gd:45
+msgid "Laurel brooch"
+msgstr ""
+
+#: game/store/items_wear.gd:26
+msgid "Laurel medallion"
 msgstr ""
 
 #: scenes/store_detail.gd:100, scenes/store_screen.gd:247
@@ -1612,7 +1824,7 @@ msgstr ""
 msgid "Leave table?"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:111
+#: game/avatar/creator_catalog.gd:123
 msgid "Left cheek"
 msgstr ""
 
@@ -1640,6 +1852,10 @@ msgstr ""
 msgid "Like hair"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:98, game/store/items_cloth.gd:13
+msgid "Linen suit"
+msgstr ""
+
 #: scenes/creator_panel.gd:167
 msgid "Lip fullness"
 msgstr ""
@@ -1660,7 +1876,7 @@ msgstr ""
 msgid "Long layers"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:110
+#: game/avatar/creator_catalog.gd:122
 msgid "Long scar"
 msgstr ""
 
@@ -1670,6 +1886,10 @@ msgstr ""
 
 #: game/avatar/creator_catalog.gd:50
 msgid "Low ponytail"
+msgstr ""
+
+#: game/store/items_wear.gd:53
+msgid "Lucky pebble"
 msgstr ""
 
 #: scenes/store_logic.gd:35
@@ -1724,7 +1944,7 @@ msgstr ""
 msgid "Microphone input is not available."
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:103, game/avatar/creator_catalog.gd:114
+#: game/avatar/creator_catalog.gd:115, game/avatar/creator_catalog.gd:126
 msgid "Midnight blue"
 msgstr ""
 
@@ -1736,7 +1956,7 @@ msgstr ""
 msgid "Mine"
 msgstr ""
 
-#: scenes/avatar_screen.gd:333
+#: scenes/avatar_screen.gd:349
 msgid "Mood"
 msgstr ""
 
@@ -1764,7 +1984,7 @@ msgstr ""
 msgid "Mouth width"
 msgstr ""
 
-#: scenes/store_detail.gd:163
+#: scenes/store_detail.gd:165
 msgid "Move"
 msgstr ""
 
@@ -1792,7 +2012,7 @@ msgstr ""
 msgid "Nail polish"
 msgstr ""
 
-#: scenes/avatar_screen.gd:632
+#: scenes/avatar_screen.gd:664
 msgid "Name"
 msgstr ""
 
@@ -1812,7 +2032,7 @@ msgstr ""
 msgid "Necklace"
 msgstr ""
 
-#: scenes/avatar_screen.gd:459
+#: scenes/avatar_screen.gd:475
 msgid "Needed: %d Laurels. You have %d."
 msgstr ""
 
@@ -1848,6 +2068,10 @@ msgstr ""
 msgid "No winning moment chosen."
 msgstr ""
 
+#: game/store/items_wear.gd:12
+msgid "Nobody reads your eyes tonight."
+msgstr ""
+
 #: game/avatar/avatar_social.gd:31, game/store/items_emotes.gd:6
 msgid "Nod"
 msgstr ""
@@ -1876,15 +2100,19 @@ msgstr ""
 msgid "Nose width"
 msgstr ""
 
+#: game/store/items_wear.gd:48
+msgid "Not a fingerprint on the chips."
+msgstr ""
+
 #: game/store/items_emotes.gd:9
 msgid "Not your best idea."
 msgstr ""
 
-#: scenes/avatar_screen.gd:458
+#: scenes/avatar_screen.gd:474
 msgid "Not yours yet: %s. Buy it in the store or take it off before you save."
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:110
+#: game/avatar/creator_catalog.gd:122
 msgid "Notched scar"
 msgstr ""
 
@@ -1900,7 +2128,7 @@ msgstr ""
 msgid "Now you see it. Then pluck it out of thin air."
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:115, game/avatar/creator_catalog.gd:117
+#: game/avatar/creator_catalog.gd:127, game/avatar/creator_catalog.gd:129
 msgid "Nude"
 msgstr ""
 
@@ -1924,7 +2152,7 @@ msgstr ""
 msgid "On"
 msgstr ""
 
-#: scenes/store_detail.gd:159
+#: scenes/store_detail.gd:161
 msgid "On your emote wheel, place %d."
 msgstr ""
 
@@ -1932,8 +2160,16 @@ msgstr ""
 msgid "On your wheel"
 msgstr ""
 
-#: scenes/store_detail.gd:191
+#: scenes/store_detail.gd:193
 msgid "Once this trick is yours you start as a beginner, and get better by doing it."
+msgstr ""
+
+#: game/store/items_wear.gd:28
+msgid "One green stone in a halo of diamonds."
+msgstr ""
+
+#: game/store/items_wear.gd:38
+msgid "One stone. That is the whole point."
 msgstr ""
 
 #: scenes/store_screen.gd:284
@@ -1948,11 +2184,19 @@ msgstr ""
 msgid "Open Table"
 msgstr ""
 
+#: game/store/items_cloth.gd:15
+msgid "Open back, wide legs, one gold buckle."
+msgstr ""
+
+#: game/store/items_cloth.gd:13
+msgid "Open collar, soft shoulders, sea air."
+msgstr ""
+
 #: game/hand_hint.gd:25
 msgid "Open-Ended Straight Draw"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:103
+#: game/avatar/creator_catalog.gd:115
 msgid "Original"
 msgstr ""
 
@@ -1964,7 +2208,7 @@ msgstr ""
 msgid "Others connect with: %s:%d  (or via 'Find Tables')"
 msgstr ""
 
-#: game/avatar/creator_random.gd:16, scenes/avatar_screen.gd:653, scenes/store_logic.gd:30
+#: game/avatar/creator_random.gd:16, scenes/avatar_screen.gd:685, scenes/store_logic.gd:30
 msgid "Outfit"
 msgstr ""
 
@@ -2004,15 +2248,27 @@ msgstr ""
 msgid "Pattern color"
 msgstr ""
 
-#: scenes/avatar_screen.gd:655
+#: game/store/items_wear.gd:25
+msgid "Pearl necklace"
+msgstr ""
+
+#: game/store/items_wear.gd:20
+msgid "Pearl studs"
+msgstr ""
+
+#: scenes/avatar_screen.gd:687
 msgid "Pick a base character. Face, hair and clothing come with the model."
+msgstr ""
+
+#: game/store/items_wear.gd:11
+msgid "Pilot sunglasses"
 msgstr ""
 
 #: game/avatar/rocketbox_catalog.gd:19
 msgid "Pink blazer, light blue blouse"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:107
+#: game/avatar/creator_catalog.gd:119, game/store/items_cloth.gd:17
 msgid "Pinstripe"
 msgstr ""
 
@@ -2024,12 +2280,16 @@ msgstr ""
 msgid "Place of the mark"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:107, scenes/creator_panel.gd:233
+#: game/avatar/creator_catalog.gd:119, scenes/creator_panel.gd:233
 msgid "Plain"
 msgstr ""
 
 #: game/store/items_wear.gd:6
 msgid "Plain frames, always at hand."
+msgstr ""
+
+#: game/store/items_wear.gd:35
+msgid "Plain, polished, timeless."
 msgstr ""
 
 #: game/avatar/creator_catalog.gd:76
@@ -2076,7 +2336,7 @@ msgstr ""
 msgid "Player"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:104, game/avatar/creator_catalog.gd:114, game/avatar/creator_catalog.gd:116
+#: game/avatar/creator_catalog.gd:116, game/avatar/creator_catalog.gd:126, game/avatar/creator_catalog.gd:128
 msgid "Plum"
 msgstr ""
 
@@ -2100,15 +2360,15 @@ msgstr ""
 msgid "Pot won"
 msgstr ""
 
-#: scenes/store_detail.gd:178, scenes/store_logic.gd:26
+#: scenes/store_detail.gd:180, scenes/store_logic.gd:26
 msgid "Practice corner"
 msgstr ""
 
-#: scenes/store_detail.gd:208
+#: scenes/store_detail.gd:210
 msgid "Practice counted today: %d of %d"
 msgstr ""
 
-#: scenes/store_detail.gd:205
+#: scenes/store_detail.gd:207
 msgid "Practise"
 msgstr ""
 
@@ -2116,7 +2376,7 @@ msgstr ""
 msgid "Practised"
 msgstr ""
 
-#: scenes/store_detail.gd:205
+#: scenes/store_detail.gd:207
 msgid "Practising..."
 msgstr ""
 
@@ -2128,7 +2388,7 @@ msgstr ""
 msgid "Previous character"
 msgstr ""
 
-#: scenes/store_dialog.gd:138
+#: scenes/store_dialog.gd:140
 msgid "Price"
 msgstr ""
 
@@ -2144,7 +2404,7 @@ msgstr ""
 msgid "Printed evening dress, earrings"
 msgstr ""
 
-#: scenes/avatar_screen.gd:859
+#: scenes/avatar_screen.gd:905
 msgid "Procedural character (legacy style)"
 msgstr ""
 
@@ -2152,7 +2412,7 @@ msgstr ""
 msgid "Put all your chips in (A)"
 msgstr ""
 
-#: scenes/store_detail.gd:170, scenes/store_dialog.gd:157
+#: scenes/store_detail.gd:172, scenes/store_dialog.gd:159
 msgid "Put on emote wheel"
 msgstr ""
 
@@ -2162,6 +2422,10 @@ msgstr ""
 
 #: core/hand_names.gd:36
 msgid "Queens"
+msgstr ""
+
+#: game/store/items_cloth.gd:19
+msgid "Quiet from afar, sharp up close."
 msgstr ""
 
 #: scenes/main.gd:228
@@ -2184,7 +2448,7 @@ msgstr ""
 msgid "Raise your glass to the table."
 msgstr ""
 
-#: scenes/avatar_screen.gd:299
+#: scenes/avatar_screen.gd:315
 msgid "Random"
 msgstr ""
 
@@ -2224,7 +2488,7 @@ msgstr ""
 msgid "Render scale"
 msgstr ""
 
-#: scenes/avatar_screen.gd:299
+#: scenes/avatar_screen.gd:315
 msgid "Reset"
 msgstr ""
 
@@ -2248,7 +2512,7 @@ msgstr ""
 msgid "Riffle two stacks into one with a single hand."
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:111
+#: game/avatar/creator_catalog.gd:123
 msgid "Right cheek"
 msgstr ""
 
@@ -2260,12 +2524,20 @@ msgstr ""
 msgid "Ring"
 msgstr ""
 
-#: game/net_table_controller.gd:302, game/table_controller.gd:345
+#: game/net_table_controller.gd:302, game/table_controller.gd:348
 msgid "River"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:114, game/avatar/creator_catalog.gd:115, game/avatar/creator_catalog.gd:117
+#: game/avatar/creator_catalog.gd:96, game/store/items_cloth.gd:12
+msgid "Rolled sleeves"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:126, game/avatar/creator_catalog.gd:127, game/avatar/creator_catalog.gd:129
 msgid "Rose"
+msgstr ""
+
+#: game/store/items_wear.gd:8
+msgid "Round wire glasses"
 msgstr ""
 
 #: core/hand_names.gd:124
@@ -2280,7 +2552,7 @@ msgstr ""
 msgid "Same"
 msgstr ""
 
-#: scenes/avatar_screen.gd:317, scenes/menu_character.gd:103
+#: scenes/avatar_screen.gd:333, scenes/menu_character.gd:103
 msgid "Save"
 msgstr ""
 
@@ -2348,7 +2620,7 @@ msgstr ""
 msgid "Show a pair or better %d times"
 msgstr ""
 
-#: scenes/store_detail.gd:174
+#: scenes/store_detail.gd:176
 msgid "Show again"
 msgstr ""
 
@@ -2372,15 +2644,35 @@ msgstr ""
 msgid "Signature"
 msgstr ""
 
+#: game/store/items_wear.gd:36
+msgid "Signet ring"
+msgstr ""
+
+#: game/store/items_cloth.gd:20
+msgid "Silk flowers woven into the cloth."
+msgstr ""
+
+#: game/store/items_wear.gd:18
+msgid "Silk top hat"
+msgstr ""
+
+#: game/store/items_cloth.gd:16
+msgid "Silk with a soft bow, tucked into high trousers."
+msgstr ""
+
 #: game/avatar/creator_catalog.gd:77
 msgid "Silver"
+msgstr ""
+
+#: game/store/items_wear.gd:54
+msgid "Silver anchor"
 msgstr ""
 
 #: game/store/items_emotes.gd:16
 msgid "Single out the player who is acting."
 msgstr ""
 
-#: game/name_plates.gd:188, game/table_view.gd:1047
+#: game/name_plates.gd:188, game/table_view.gd:1049
 msgid "Sitting out"
 msgstr ""
 
@@ -2420,8 +2712,16 @@ msgstr ""
 msgid "Slight arch"
 msgstr ""
 
+#: game/store/items_wear.gd:32
+msgid "Slim gold case on brown leather."
+msgstr ""
+
 #: scenes/creator_panel.gd:211
 msgid "Slim on the left, broad on the right."
+msgstr ""
+
+#: game/store/items_wear.gd:22
+msgid "Slim polished hoops."
 msgstr ""
 
 #: game/settings.gd:209
@@ -2432,12 +2732,36 @@ msgstr ""
 msgid "Small blind %s"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:114
+#: game/store/items_cloth.gd:21
+msgid "Small dots, evenly spaced."
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:126
 msgid "Smoke"
+msgstr ""
+
+#: game/store/items_wear.gd:53
+msgid "Smooth, dark, with one pale vein."
+msgstr ""
+
+#: game/store/items_wear.gd:15
+msgid "Soft felt with a ribbon band."
+msgstr ""
+
+#: game/store/items_wear.gd:33
+msgid "Solid gold, green dial, diamond hours."
+msgstr ""
+
+#: game/store/items_wear.gd:38
+msgid "Solitaire diamond"
 msgstr ""
 
 #: scenes/store_detail.gd:77
 msgid "Space"
+msgstr ""
+
+#: game/store/items_wear.gd:44
+msgid "Spade pin"
 msgstr ""
 
 #: core/hand_names.gd:46
@@ -2460,6 +2784,10 @@ msgstr ""
 msgid "Stack cut"
 msgstr ""
 
+#: game/store/items_wear.gd:46
+msgid "Star brooch"
+msgstr ""
+
 #: scenes/lan_menu.gd:334, scenes/main.gd:328
 msgid "Start"
 msgstr ""
@@ -2472,11 +2800,15 @@ msgstr ""
 msgid "Starting stack"
 msgstr ""
 
+#: game/store/items_wear.gd:31
+msgid "Steel watch"
+msgstr ""
+
 #: scenes/voice_panel.gd:179
 msgid "Stop"
 msgstr ""
 
-#: scenes/store_detail.gd:153
+#: scenes/store_detail.gd:155
 msgid "Stop using"
 msgstr ""
 
@@ -2502,6 +2834,10 @@ msgstr ""
 
 #: core/hand_names.gd:112
 msgid "Straight, %s high"
+msgstr ""
+
+#: game/store/items_wear.gd:16
+msgid "Straw summer hat"
 msgstr ""
 
 #: game/store/rewards.gd:60
@@ -2532,15 +2868,15 @@ msgstr ""
 msgid "Tables on the Network"
 msgstr ""
 
-#: scenes/avatar_screen.gd:433
+#: scenes/avatar_screen.gd:449
 msgid "Take it off"
 msgstr ""
 
-#: scenes/store_detail.gd:134
+#: scenes/store_detail.gd:136
 msgid "Take off"
 msgstr ""
 
-#: scenes/store_detail.gd:163
+#: scenes/store_detail.gd:165
 msgid "Take off wheel"
 msgstr ""
 
@@ -2556,7 +2892,7 @@ msgstr ""
 msgid "Tan"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:113
+#: game/avatar/creator_catalog.gd:125
 msgid "Taupe"
 msgstr ""
 
@@ -2568,15 +2904,15 @@ msgstr ""
 msgid "Tens"
 msgstr ""
 
-#: game/net_table_controller.gd:482, game/table_controller.gd:492
+#: game/net_table_controller.gd:482, game/table_controller.gd:495
 msgid "That action is not available right now"
 msgstr ""
 
-#: net/net_host.gd:449
+#: net/net_host.gd:452
 msgid "That action is not available right now."
 msgstr ""
 
-#: scenes/store_detail.gd:209
+#: scenes/store_detail.gd:211
 msgid "That was enough for today. You can keep going for fun, and using it at the table still counts."
 msgstr ""
 
@@ -2592,7 +2928,7 @@ msgstr ""
 msgid "The game is starting."
 msgstr ""
 
-#: net/net_host.gd:118
+#: net/net_host.gd:119
 msgid "The host closed the table."
 msgstr ""
 
@@ -2628,7 +2964,7 @@ msgstr ""
 msgid "The table has stopped."
 msgstr ""
 
-#: net/net_host.gd:365
+#: net/net_host.gd:368
 msgid "The table is full."
 msgstr ""
 
@@ -2644,7 +2980,7 @@ msgstr ""
 msgid "The update's checksums are missing. Nothing was installed."
 msgstr ""
 
-#: scenes/store_detail.gd:145
+#: scenes/store_detail.gd:147
 msgid "There is no preview of this move yet."
 msgstr ""
 
@@ -2656,7 +2992,15 @@ msgstr ""
 msgid "Thin"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:110
+#: game/store/items_wear.gd:8
+msgid "Thin gold wire around two perfect circles."
+msgstr ""
+
+#: game/store/items_wear.gd:49
+msgid "Thin leather, close to the hand."
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:122
 msgid "Thin scar"
 msgstr ""
 
@@ -2672,7 +3016,7 @@ msgstr ""
 msgid "This host gives everyone the full stack. The house lends you what you are short and takes it back at the end."
 msgstr ""
 
-#: net/net_host.gd:338
+#: net/net_host.gd:341
 msgid "This is not a Velvet Table table."
 msgstr ""
 
@@ -2680,11 +3024,11 @@ msgstr ""
 msgid "This item is not available."
 msgstr ""
 
-#: scenes/store_detail.gd:152, scenes/store_screen.gd:567
+#: scenes/store_detail.gd:154, scenes/store_screen.gd:567
 msgid "This plays when you win a big pot."
 msgstr ""
 
-#: net/net_host.gd:344
+#: net/net_host.gd:347
 msgid "This table has ended."
 msgstr ""
 
@@ -2700,6 +3044,10 @@ msgstr ""
 msgid "Three of a Kind, %s"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:94, game/store/items_cloth.gd:11
+msgid "Three-piece suit"
+msgstr ""
+
 #: core/hand_names.gd:27
 msgid "Threes"
 msgstr ""
@@ -2712,19 +3060,19 @@ msgstr ""
 msgid "Thumbs up"
 msgstr ""
 
-#: net/net_host.gd:491
+#: net/net_host.gd:494
 msgid "Time is up for %s: automatic check."
 msgstr ""
 
-#: net/net_host.gd:491
+#: net/net_host.gd:494
 msgid "Time is up for %s: automatic fold."
 msgstr ""
 
-#: game/table_controller.gd:481
+#: game/table_controller.gd:484
 msgid "Time is up: automatic check"
 msgstr ""
 
-#: game/table_controller.gd:481
+#: game/table_controller.gd:484
 msgid "Time is up: automatic fold"
 msgstr ""
 
@@ -2736,12 +3084,16 @@ msgstr ""
 msgid "Tip of the hat"
 msgstr ""
 
-#: scenes/avatar_screen.gd:433
+#: scenes/avatar_screen.gd:449
 msgid "To the store"
 msgstr ""
 
-#: scenes/store_detail.gd:138
+#: scenes/store_detail.gd:140
 msgid "To wear this, first wear the outfit you are trying on."
+msgstr ""
+
+#: game/store/items_wear.gd:10
+msgid "Tortoise glasses"
 msgstr ""
 
 #: game/avatar/emotes/tricks.gd:16, game/store/items_tricks.gd:7
@@ -2764,7 +3116,7 @@ msgstr ""
 msgid "Trying on: %s"
 msgstr ""
 
-#: game/net_table_controller.gd:302, game/table_controller.gd:344
+#: game/net_table_controller.gd:302, game/table_controller.gd:347
 msgid "Turn"
 msgstr ""
 
@@ -2792,8 +3144,12 @@ msgstr ""
 msgid "Two handfuls of chips, straight up."
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:110
+#: game/avatar/creator_catalog.gd:122
 msgid "Two moles"
+msgstr ""
+
+#: game/store/items_wear.gd:20
+msgid "Two small pearls, nothing more."
 msgstr ""
 
 #: core/hand_names.gd:26
@@ -2804,7 +3160,7 @@ msgstr ""
 msgid "Ultra"
 msgstr ""
 
-#: scenes/avatar_screen.gd:299
+#: scenes/avatar_screen.gd:315
 msgid "Undo"
 msgstr ""
 
@@ -2840,7 +3196,7 @@ msgstr ""
 msgid "Updo"
 msgstr ""
 
-#: game/avatar/creator_catalog.gd:111
+#: game/avatar/creator_catalog.gd:123
 msgid "Upper lip"
 msgstr ""
 
@@ -2848,11 +3204,15 @@ msgstr ""
 msgid "Upscaling"
 msgstr ""
 
-#: scenes/store_detail.gd:155, scenes/store_dialog.gd:159
+#: game/store/items_wear.gd:13
+msgid "Upswept corners, smoked lenses."
+msgstr ""
+
+#: scenes/store_detail.gd:157, scenes/store_dialog.gd:161
 msgid "Use when I win"
 msgstr ""
 
-#: scenes/store_detail.gd:210
+#: scenes/store_detail.gd:212
 msgid "Using it at the table counts too."
 msgstr ""
 
@@ -2880,7 +3240,7 @@ msgstr ""
 msgid "Video and Audio"
 msgstr ""
 
-#: scenes/avatar_screen.gd:693
+#: scenes/avatar_screen.gd:725
 msgid "Voice"
 msgstr ""
 
@@ -2890,6 +3250,10 @@ msgstr ""
 
 #: game/avatar/rocketbox_catalog.gd:23
 msgid "Waistcoat over a grey shirt"
+msgstr ""
+
+#: game/store/items_cloth.gd:11
+msgid "Waistcoat, silk tie, nothing left to chance."
 msgstr ""
 
 #: scenes/lan_menu.gd:303, scenes/lan_menu.gd:366
@@ -2904,11 +3268,15 @@ msgstr ""
 msgid "Waiting for the host to start the game..."
 msgstr ""
 
+#: game/store/items_wear.gd:10
+msgid "Warm speckled frames with clear lenses."
+msgstr ""
+
 #: game/settings.gd:168, game/avatar/avatar_appearance.gd:24, scenes/creator_items.gd:14
 msgid "Watch"
 msgstr ""
 
-#: scenes/store_detail.gd:179
+#: scenes/store_detail.gd:181
 msgid "Watch it at each level:"
 msgstr ""
 
@@ -2920,11 +3288,11 @@ msgstr ""
 msgid "Wave"
 msgstr ""
 
-#: scenes/store_detail.gd:136
+#: scenes/store_detail.gd:138
 msgid "Wear"
 msgstr ""
 
-#: scenes/store_dialog.gd:165
+#: scenes/store_dialog.gd:167
 msgid "Wear now"
 msgstr ""
 
@@ -2934,6 +3302,10 @@ msgstr ""
 
 #: game/store/items_emotes.gd:7
 msgid "Well played."
+msgstr ""
+
+#: game/store/items_wear.gd:48
+msgid "White cotton gloves"
 msgstr ""
 
 #: game/store/items_emotes.gd:10
@@ -2972,12 +3344,20 @@ msgstr ""
 msgid "Windowed"
 msgstr ""
 
+#: game/store/items_wear.gd:50
+msgid "Wine-red leather for the evening."
+msgstr ""
+
 #: scenes/store_logic.gd:33
 msgid "Winning moment"
 msgstr ""
 
 #: scenes/store_logic.gd:24
 msgid "Winning moments"
+msgstr ""
+
+#: game/store/items_wear.gd:16
+msgid "Woven straw for long afternoons on deck."
 msgstr ""
 
 #: game/hud.gd:555
@@ -2992,7 +3372,7 @@ msgstr ""
 msgid "Yes!"
 msgstr ""
 
-#: game/table_controller.gd:104
+#: game/table_controller.gd:105
 msgid "You"
 msgstr ""
 
@@ -3012,7 +3392,7 @@ msgstr ""
 msgid "You are seated at the table (seat %d)."
 msgstr ""
 
-#: scenes/store_detail.gd:132
+#: scenes/store_detail.gd:134
 msgid "You are wearing this."
 msgstr ""
 
@@ -3048,7 +3428,7 @@ msgstr ""
 msgid "You fold"
 msgstr ""
 
-#: scenes/store_dialog.gd:137
+#: scenes/store_dialog.gd:139
 msgid "You have"
 msgstr ""
 
@@ -3056,7 +3436,7 @@ msgstr ""
 msgid "You have been eliminated"
 msgstr ""
 
-#: scenes/store_detail.gd:202
+#: scenes/store_detail.gd:204
 msgid "You have mastered this trick."
 msgstr ""
 
@@ -3064,7 +3444,7 @@ msgstr ""
 msgid "You have no tricks yet. Once you own one, you can practise it here."
 msgstr ""
 
-#: scenes/store_dialog.gd:140
+#: scenes/store_dialog.gd:142
 msgid "You keep"
 msgstr ""
 
@@ -3124,7 +3504,7 @@ msgstr ""
 msgid "Your game ends and you go back to the main menu."
 msgstr ""
 
-#: scenes/store_detail.gd:194
+#: scenes/store_detail.gd:196
 msgid "Your level: %d of 3, %s"
 msgstr ""
 
@@ -3144,11 +3524,11 @@ msgstr ""
 msgid "Your uncalled bet of %d is returned"
 msgstr ""
 
-#: scenes/avatar_screen.gd:345
+#: scenes/avatar_screen.gd:361
 msgid "Your wheel"
 msgstr ""
 
-#: scenes/creator_items.gd:46, scenes/store_screen.gd:423
+#: scenes/creator_items.gd:49, scenes/store_screen.gd:423
 msgid "Yours"
 msgstr ""
 
@@ -3156,11 +3536,11 @@ msgstr ""
 msgid "Zoom"
 msgstr ""
 
-#: scenes/avatar_screen.gd:819
+#: scenes/avatar_screen.gd:865
 msgid "female"
 msgstr ""
 
-#: scenes/avatar_screen.gd:819
+#: scenes/avatar_screen.gd:865
 msgid "male"
 msgstr ""
 
@@ -3172,7 +3552,7 @@ msgstr ""
 msgid "none"
 msgstr ""
 
-#: game/table_view.gd:1694
+#: game/table_view.gd:1696
 msgid "returned %s"
 msgstr ""
 
@@ -3184,7 +3564,7 @@ msgstr ""
 msgid "v%s installed. Restart to update."
 msgstr ""
 
-#: game/table_view.gd:1688
+#: game/table_view.gd:1690
 msgid "wins %s"
 msgstr ""
 

@@ -98,6 +98,14 @@ func _run() -> void:
 		var a = AvatarStore.load_current()
 		a.face = Cat.default_face(int(OS.get_environment("VW_FACE")))
 		a.frame = Cat.frame_of(a.face)
+		if OS.get_environment("VW_OUTFIT") != "":
+			var f: Dictionary = Cat.unpack(a.face)
+			f["outfit"] = int(OS.get_environment("VW_OUTFIT"))
+			a.face = Cat.pack(f)
+		if OS.get_environment("VW_WEAR") != "":            # meteen aan, zonder te kopen
+			for id in OS.get_environment("VW_WEAR").split(","):
+				var it: Dictionary = load("res://game/store/item_catalog.gd").by_id(id)
+				a.set_extra(it["kind"], it["n"])
 		AvatarStore.save(a)
 	Profile.current().earn(int(env("VW_LAURELS", "0")), "test")
 	await wait(3.0)
@@ -143,7 +151,7 @@ func do_store() -> void:
 	await click("Browse")
 	for id in env("VW_ITEMS", "trick_spin,trick_cut,trick_shuffle").split(","):
 		main()._store.go_to(id)
-		for k in 3:
+		for k in int(env("VW_SHOTS", "3")):
 			await wait(1.2 if k == 0 else 1.5)
 			await shot("store_%s_%d" % [id, k])
 	await click("Back")
@@ -158,6 +166,13 @@ func do_creator() -> void:
 	await wait(1.0)
 	await shot("creator_kleding")
 	outside(scr)
+	if OS.get_environment("VW_ITEMS") != "":
+		scr._panel.show_section("accessories")
+		for id in env("VW_ITEMS", "").split(","):
+			var it: Dictionary = load("res://game/store/item_catalog.gd").by_id(id)
+			scr._on_item(it["kind"], it)
+			await wait(1.5)
+			await shot("creator_" + id)
 	await click("Back")
 	await wait(0.5)
 

@@ -129,6 +129,8 @@ func confirm(id: String) -> void:
 	var why := L.misfit(screen.trying, it)
 	if why != "":
 		_note(tr("Your current character can't wear this.") + " " + L.misfit_text(why))
+	elif not screen.stage.visible_on(it["kind"]):
+		_note(L.unseen_text(it["kind"]))
 	var box := PanelContainer.new()
 	box.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.INK, Color(UiTheme.GOLD_DIM, 0.6), 1, 8, 16))
 	_v.add_child(box)

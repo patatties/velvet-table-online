@@ -34,44 +34,71 @@ static func looks(app) -> Dictionary:
 			o[slot] = l
 	return o
 
-static func dress(root: Node3D, app) -> Node3D:
+## `made`: passing van het vorige lichaam (meta "wear_made"), voor tijdens het slepen aan een schuif: die scheelt het meten.
+static func dress(root: Node3D, app, made := {}) -> Node3D:
 	if app != null and root != null:
 		var w := looks(app)
 		if not w.is_empty():
-			put(root, w)
+			put(root, w, made)
 	return root
 
-## Past dit bij dit personage? Een ketting onder een dichtgeknoopt overhemd is niet te zien; de store kan dat zo melden.
+## Is iets op deze plek bij dit personage te zien? Niet bij een ketting onder een dichtgeknoopt overhemd, en niet bij
+## oorbellen onder haar dat over de oren valt. De store meldt dat voor de koop.
 static func fits(root: Node3D, slot: String) -> bool:
 	var rig = root.get_meta("rig", null)
-	if rig == null or not "skel" in rig:
+	if rig == null or not "skel" in rig or rig.face == null:
 		return false
-	return slot != "necklace" or OnBody.neck_free(Fit.new(rig), root.get_meta("model_id", ""))
+	match slot:
+		"necklace": return OnBody.neck_free(Fit.new(rig), _body_id(root))
+		"earrings":
+			var fit := Fit.new(rig)
+			return fit.ear(1.0)["ok"] or fit.ear(-1.0)["ok"]
+	return true
 
 ## Trekt {plek: look} aan. Los van AvatarAppearance, ook voor de etalage in de store.
-static func put(root: Node3D, w: Dictionary) -> MeshInstance3D:
+static func put(root: Node3D, w: Dictionary, old := {}) -> MeshInstance3D:
 	var rig = root.get_meta("rig", null)
 	if rig == null or not "skel" in rig or rig.face == null:
 		return null                        # procedureel personage: geen maten
 	var skel: Skeleton3D = rig.skel
-	var key := _key(skel, w)
-	if not _made.has(key):
-		while _made.size() >= KEEP:
-			_made.erase(_made.keys()[0])
-		_made[key] = _make(root, rig, w)
-	var made: Dictionary = _made[key]
+	var made: Dictionary = old if old.get("w", {}) == w else {}
+	if made.is_empty():
+		var key := _key(skel, w)
+		if not _made.has(key):
+			while _made.size() >= KEEP:
+				_made.erase(_made.keys()[0])
+			_made[key] = _make(root, rig, w)
+		made = _made[key]
+	root.set_meta("wear_made", made)
 	for e in made["hair"]:
-		Hat.swap(skel.find_child(e[0], true, false), e[1])
+		var hm: MeshInstance3D = skel.find_child(e[0], true, false)
+		if hm != null and hm.mesh.get_surface_count() == (e[1] as ArrayMesh).get_surface_count():
+			Hat.swap(hm, e[1])
 	if w.has("glasses"):
 		_own_glasses_off(rig.face)
+	var hat: MeshInstance3D = null
+	if made["hat"] != null:                # los van de rest: bij een groet gaat de hoed mee in de hand (emotes/social.gd)
+		hat = _instance(root, "WearHat", made["hat"])
+		hat.set_meta("wear_slot", "hat")
+		var head := BoneAttachment3D.new()
+		head.name = "HatHolder"
+		skel.add_child(head)
+		head.bone_idx = made["head"]
+		head.add_child(hat)
+		hat.transform = skel.get_bone_global_rest(made["head"]).affine_inverse()
 	if made["mesh"] == null:
-		return null
-	var mi := MeshInstance3D.new()
-	mi.name = "Wear"
-	mi.mesh = made["mesh"]
+		return hat
+	var mi := _instance(root, "Wear", made["mesh"])
 	mi.skin = skel.create_skin_from_rest_transforms()
 	skel.add_child(mi)
 	mi.skeleton = NodePath("..")
+	return mi
+
+static func _instance(root: Node3D, what: String, mesh: ArrayMesh) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = what
+	mi.mesh = mesh
+	mi.skeleton = NodePath()
 	for s in mi.mesh.get_surface_count():
 		mi.set_surface_override_material(s, material((mi.mesh as ArrayMesh).surface_get_name(s)))
 	if root.has_meta("metahuman"):         # zelfde gezichtslicht als het hoofd eronder
@@ -88,9 +115,13 @@ static func _key(skel: Skeleton3D, w: Dictionary) -> String:
 		r.append(skel.get_bone_rest(b))
 	return "%s|%d|%s" % [k, hash(r), w]
 
+static func _body_id(root: Node3D) -> String:
+	return root.get_meta("outfit", root.get_meta("model_id", ""))
+
 static func _make(root: Node3D, rig, w: Dictionary) -> Dictionary:
 	var fit := Fit.new(rig)
 	var geo := Geo.new()
+	var top := Geo.new()
 	var fem: bool = root.get_meta("frame", "m") == "f"
 	var glove := (0.0024 if fit.mh_body else OnHand.GLOVE) if w.has("gloves") else 0.0
 	var hair: Array = []
@@ -99,7 +130,7 @@ static func _make(root: Node3D, rig, w: Dictionary) -> Dictionary:
 	if w.has("earrings"):
 		OnHead.earrings(geo, fit, w["earrings"])
 	if w.has("hat"):
-		hair = Hat.tuck(fit, Hat.hat(geo, fit, w["hat"]))
+		hair = Hat.tuck(fit, Hat.hat(top, fit, w["hat"]))
 	if w.has("gloves"):
 		OnHand.gloves(geo, fit, w["gloves"])
 	if w.has("watch"):
@@ -108,11 +139,12 @@ static func _make(root: Node3D, rig, w: Dictionary) -> Dictionary:
 		OnHand.bracelet(geo, fit, w["bracelet"], glove)
 	if w.has("ring"):
 		OnHand.ring(geo, fit, w["ring"], fem, glove)
-	if w.has("necklace") and OnBody.neck_free(fit, root.get_meta("model_id", "")):
+	if w.has("necklace") and OnBody.neck_free(fit, _body_id(root)):
 		OnBody.necklace(geo, fit, w["necklace"])
 	if w.has("brooch"):
 		OnBody.brooch(geo, fit, w["brooch"])
-	return {"mesh": null if geo.is_empty() else geo.commit(), "hair": hair}
+	return {"w": w.duplicate(), "mesh": null if geo.is_empty() else geo.commit(), "hat": null if top.is_empty() else top.commit(), "hair": hair,
+		"head": fit.bone("Bip01 Head")}
 
 static var _none: StandardMaterial3D
 

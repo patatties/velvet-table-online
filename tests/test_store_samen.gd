@@ -202,3 +202,105 @@ func test_avatarscherm_volgt_het_wiel() -> void:
 	assert_eq(p.uses("emote_wave"), 0, "uitproberen telt niet")
 	scr.free()
 	_end()
+
+# ------------------------------------------------------------------ accessoires in creator, store en emotes
+
+const App = preload("res://game/avatar/avatar_appearance.gd")
+const Wear = preload("res://game/avatar/wear/wear.gd")
+const Logic = preload("res://scenes/store_logic.gd")
+
+## De hoed uit de store gaat bij "Tip of the hat" echt mee in de hand, en zit daarna weer recht.
+func test_groeten_met_de_hoed_uit_de_store() -> void:
+	var SocialEmotes = load("res://game/avatar/emotes/social.gd")
+	var a = App.new()
+	a.set_extra("hat", Items.by_id("hat_fedora")["n"])
+	var act = load("res://game/avatar/avatar_actor.gd").new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(act)
+	act.setup(load("res://game/avatar/creator_avatar_builder.gd").new().build(a), true, 7)
+	var hat: Node3D = SocialEmotes.hat_of(act)
+	assert_true(hat != null, "de hoed is te vinden")
+	if hat != null:
+		var head: Vector3 = act.rig.head_holder.global_position
+		var mid: Vector3 = hat.global_transform * (hat as MeshInstance3D).get_aabb().get_center()
+		assert_true(mid.y > head.y and mid.distance_to(head) < 0.25, "en zit op het hoofd (%.2f m)" % mid.distance_to(head))
+	act.free()
+
+func test_hand_in_beeld_hoort_bij_de_plek() -> void:
+	_begin()
+	var scr = load("res://scenes/avatar_screen.gd").new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(scr)
+	scr.open(scr.MODE_CREATOR)
+	for q in [["watch_steel", "L"], ["ring_band", "R"], ["bracelet_bangle", "R"], ["watch_gold", "L"]]:
+		var it := Items.by_id(q[0])
+		scr._on_item(it["kind"], it)
+		assert_eq(scr._hand_side, q[1], q[0])
+		assert_eq(scr._hand_up, true)
+		assert_eq(signf(scr._hand_at().x), -1.0 if q[1] == "L" else 1.0, "camera aan de goede kant")
+	var frame: int = scr._frame
+	scr._on_item("card_guard", Items.by_id("guard_coin"))
+	assert_eq(scr._frame, frame, "een kaartbeschermer is hier niet te zien: camera blijft")
+	scr.free()
+	_end()
+
+## Slepen aan een schuif: de accessoires houden hun vorige passing, en worden aangemeten als de schuif stilstaat of los is.
+func test_schuif_meet_accessoires_pas_aan_het_eind() -> void:
+	var Cat = load("res://game/avatar/creator_catalog.gd")
+	if not load("res://game/avatar/creator_avatar_builder.gd").creator_available():
+		assert_true(true, "geen MetaHuman-bestanden: overgeslagen")
+		return
+	_begin()
+	var scr = load("res://scenes/avatar_screen.gd").new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(scr)
+	scr.open(scr.MODE_CREATOR)
+	scr.current.face = Cat.default_face(3)
+	for id in ["hat_fedora", "shades_pilot", "watch_gold"]:
+		scr.current.set_extra(Items.by_id(id)["kind"], Items.by_id(id)["n"])
+	scr._rebuild_actor()
+	var made: Dictionary = scr._actor.avatar.get_meta("wear_made")
+	for v in [60, 75, 90]:
+		var f: Dictionary = Cat.unpack(scr.current.face)
+		f["face_width"] = v
+		scr.current.face = Cat.pack(f)
+		scr._on_face_edited(true)
+		scr._next_build = 0
+		scr._rebuild_actor(scr._live)
+		assert_true(scr._actor.avatar.get_meta("wear_made") == made and scr._old_fit, "tijdens het slepen de vorige passing")
+		assert_true(scr._actor.avatar.find_child("WearHat", true, false) != null and scr._actor.avatar.find_child("Wear", true, false) != null, "alles blijft op")
+	scr._still_at = 0
+	scr._process(0.02)
+	assert_true(scr._actor.avatar.get_meta("wear_made")["mesh"] != made["mesh"] and not scr._old_fit, "stil: opnieuw aangemeten")
+	scr.free()
+	_end()
+
+func test_melding_als_het_niet_te_zien_is() -> void:
+	var b = load("res://game/avatar/creator_avatar_builder.gd").new()
+	for m in 10:
+		var root: Node3D = b.build(App.preset_for_model(m))
+		for slot in ["earrings", "necklace"]:
+			var look := "pearl_stud" if slot == "earrings" else "pearls"
+			var mi = Wear.put(root, {slot: look})
+			assert_eq(Wear.fits(root, slot), mi != null, "model %d %s: melding klopt met wat er hangt" % [m, slot])
+			if mi != null:
+				mi.free()
+		root.free()
+	for slot in ["earrings", "necklace"]:
+		assert_true(Logic.unseen_text(slot) != "", slot)
+
+## Open linnen kraag laat een ketting zien, het driedelige pak met das niet.
+func test_ketting_alleen_bij_open_kraag() -> void:
+	var Cat = load("res://game/avatar/creator_catalog.gd")
+	var B = load("res://game/avatar/creator_avatar_builder.gd")
+	if not B.creator_available():
+		assert_true(true, "geen MetaHuman-bestanden: overgeslagen")
+		return
+	for q in [["m_linen", true], ["m_three", false]]:
+		var a = App.new()
+		var f: Dictionary = Cat.unpack(Cat.default_face(3))
+		for i in Cat.OUTFITS["m"].size():
+			if Cat.OUTFITS["m"][i]["id"] == q[0]:
+				f["outfit"] = i + 1
+		a.face = Cat.pack(f)
+		var root: Node3D = B.new().build(a)
+		assert_eq(root.get_meta("outfit", ""), q[0])
+		assert_eq(Wear.fits(root, "necklace"), q[1], q[0])
+		root.free()

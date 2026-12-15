@@ -19,6 +19,9 @@ static var _skin_avg := {}        # Rocketbox-index -> gemiddelde huidkleur van 
 static func creator_available() -> bool:
 	return CreatorHead.available()
 
+## Accessoires niet opnieuw aanmeten maar deze passing gebruiken (tijdens het slepen aan een schuif), zie Wear.dress.
+var wear_made := {}
+
 func build(app) -> Node3D:
 	if app != null and app.has_face() and creator_available():
 		var f := CreatorCat.unpack(app.face)
@@ -28,7 +31,7 @@ func build(app) -> Node3D:
 		if n == null:                     # kleding van het model gekozen, of geen gegevens van dit kledingstuk
 			n = build_face(app)
 		if n != null:
-			return Wear.dress(n, app)
+			return Wear.dress(n, app, wear_made)
 		push_warning("gemaakt gezicht kon niet gebouwd worden, Rocketbox-personage gebruikt")
 	return _rocketbox(app)
 
@@ -104,6 +107,7 @@ func build_body(app, f: Dictionary) -> Node3D:
 	root.set_meta("frame", fr)
 	root.set_meta("metahuman", true)
 	root.set_meta("creator_body", true)
+	root.set_meta("outfit", CreatorCat.OUTFITS[fr][int(f["outfit"]) - 1]["id"])
 	var sync = RbRig.Sync.new()
 	sync.rig = rig
 	root.add_child(sync)

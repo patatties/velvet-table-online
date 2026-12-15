@@ -110,13 +110,14 @@ static func drape(fit, drop: float, room: float, v: float, lift: float, n: int) 
 ## is er niets te zien.
 const CLOSED := ["bm01", "bm02", "bm03", "bm05"]
 const SHIRTS := ["shirt"]
+const OPEN_SHIRT := ["m_linen"]      # overhemd, maar met de kraag ver open
 
 static func neck_free(fit, body_id: String) -> bool:
 	var o: MeshInstance3D = fit.skel.get_node_or_null("Outfit")
 	if o == null:
 		return not body_id in CLOSED
 	for s in o.mesh.get_surface_count():
-		if fit.surf_name(o, s) in SHIRTS:
+		if fit.surf_name(o, s) in SHIRTS and not body_id in OPEN_SHIRT:
 			return false
 	return true
 

@@ -126,6 +126,8 @@ func _wearable(it: Dictionary, id: String, own: bool) -> void:
 	var fits_now: bool = L.misfit(screen.trying, it) == ""
 	if not fits_now:
 		_text(L.misfit_text(L.misfit(screen.trying, it)), 15, UiTheme.GOLD)
+	elif not screen.stage.visible_on(it["kind"]):
+		_text(L.unseen_text(it["kind"]), 15, UiTheme.GOLD)
 	if not own:
 		_buy_button(id, fits_now)
 	elif L.wears(screen.saved, it):

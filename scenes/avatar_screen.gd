@@ -174,27 +174,36 @@ func _cam_target() -> Vector3:
 ## Hand voor de borst, rug naar boven: zo zie je nagels, horloge en ring (staand hangen de armen deels in de kleding).
 const HAND_SHOW := Vector3(-0.15, 1.12, -0.36)
 const HAND_ANGLE := 0.35
+## Ring en armband zitten rechts, horloge en nagels bekijk je links.
+const RIGHT_HAND := ["ring", "bracelet"]
 var _hand_up := false
+var _hand_side := "L"            # welke hand in beeld komt
+
+func _hand_sign() -> float:
+	return 1.0 if _hand_side == "L" else -1.0
 
 func _hand_at() -> Vector3:
-	return Basis(Vector3.UP, HAND_ANGLE) * (HAND_SHOW + Vector3(0.03, 0, -0.04))
+	var sg := _hand_sign()
+	return Basis(Vector3.UP, HAND_ANGLE * sg) * ((HAND_SHOW + Vector3(0.03, 0, -0.04)) * Vector3(sg, 1, 1))
 
-## Linkerhand omhoog of terug langs het lichaam.
+## Hand omhoog, en wat niet (meer) in beeld hoort terug langs het lichaam.
 func _raise_hand(on: bool, time := 0.45) -> void:
-	if on == _hand_up and time > 0.0:
-		return
 	_hand_up = on
 	if _actor == null:
 		return
-	_actor.rig.set_hand_pose("L", "open" if on else "relaxed")
-	var to: Vector3 = HAND_SHOW if on else _actor.rest_target("L")
-	if time <= 0.0:
-		_actor.hand_l = to
-		_actor.pron_l = 0.95 if on else 0.1
-		return
-	var t := _actor.create_tween().set_trans(Tween.TRANS_CUBIC).set_parallel()
-	t.tween_property(_actor, "hand_l", to, time)
-	t.tween_property(_actor, "pron_l", 0.95 if on else 0.1, time)
+	for side: String in ["L", "R"]:
+		var up: bool = on and side == _hand_side
+		_actor.rig.set_hand_pose(side, "open" if up else "relaxed")
+		var to: Vector3 = HAND_SHOW * Vector3(_hand_sign(), 1, 1) if up else _actor.rest_target(side)
+		var hand := "hand_" + side.to_lower()
+		var pron := "pron_" + side.to_lower()
+		if time <= 0.0:
+			_actor.set(hand, to)
+			_actor.set(pron, 0.95 if up else 0.1)
+			continue
+		var t: Tween = _actor.create_tween().set_trans(Tween.TRANS_CUBIC).set_parallel()
+		t.tween_property(_actor, hand, to, time)
+		t.tween_property(_actor, pron, 0.95 if up else 0.1, time)
 
 var _eye_y := 1.56
 
@@ -215,10 +224,14 @@ func _set_frame(f: int) -> void:
 	_apply_frame(true)
 	_raise_hand(f == 3)
 
-func _rebuild_actor() -> void:
+## live: tijdens het slepen aan een schuif. De accessoires houden dan hun vorige passing; pas als de schuif stilstaat of is
+## losgelaten worden ze opnieuw aangemeten (dat kost meer tijd dan de rest samen).
+func _rebuild_actor(live := false) -> void:
 	if _studio == null:
 		return
 	_dirty = false
+	_builder.wear_made = _actor.avatar.get_meta("wear_made", {}) if live and _actor != null else {}
+	_old_fit = not _builder.wear_made.is_empty()
 	var t0 := Time.get_ticks_usec()
 	var keep_angle: float = _studio.turntable.rotation.y
 	if _actor != null:
@@ -227,6 +240,7 @@ func _rebuild_actor() -> void:
 	var a := Actor.new()
 	_studio.turntable.add_child(a)
 	a.setup(_builder.build(current), false, 77)
+	_builder.wear_made = {}
 	a.set_rest_gaze(_studio.camera.global_position + Vector3(0, 0.0, 0))
 	a.set_mood(_mood_idx)
 	_actor = a
@@ -241,6 +255,8 @@ func _process(dt: float) -> void:
 	if _studio == null or not is_visible_in_tree():
 		return
 	if _dirty and Time.get_ticks_msec() >= _next_build:
+		_rebuild_actor(_live)
+	elif _old_fit and not _dirty and Time.get_ticks_msec() >= _still_at:
 		_rebuild_actor()
 	if _frame == 2:
 		_read_eye_height()
@@ -756,8 +772,15 @@ func _show(look) -> void:
 	_sync_controls()
 	_rebuild_actor()
 
+const STILL := 300                # ms zonder verandering: de schuif staat stil
+var _live := false
+var _old_fit := false             # de accessoires zitten nog naar de vorige stand van de schuif
+var _still_at := 0
+
 func _on_face_edited(live: bool) -> void:
 	_dirty = true
+	_live = live
+	_still_at = Time.get_ticks_msec() + STILL
 	if not live:
 		_next_build = 0
 		_sync_controls()
@@ -768,7 +791,8 @@ func _on_item(slot: String, it: Dictionary) -> void:
 	current.set_extra(slot, it.get("n", 0))
 	_sync_controls()
 	_rebuild_actor()
-	_look_at_part(PART_OF.get(slot, "hand"))
+	if slot != "card_guard":                  # ligt op tafel, hier niet te zien
+		_look_at_part(PART_OF.get(slot, "hand"), "R" if slot in RIGHT_HAND else "L")
 
 ## Waar je een accessoire ziet; wat hier niet staat zit aan de hand.
 const PART_OF := {"glasses": "face", "hat": "face", "earrings": "face", "necklace": "bust", "brooch": "bust"}
@@ -781,11 +805,14 @@ func _on_section(id: String) -> void:
 		return
 	_look_at_part({"body": "full", "outfit": "bust"}.get(id, "face"))
 
-func _look_at_part(part: String) -> void:
+func _look_at_part(part: String, side := "L") -> void:
 	var to: int = {"full": 0, "bust": 1, "face": 2, "hand": 3}[part]
 	if to == 2 and _panel == null:
 		to = 1
-	if to >= 2 and to == _frame:
+	var other: bool = to == 3 and side != _hand_side
+	if to == 3:
+		_hand_side = side
+	if to >= 2 and to == _frame and not other:
 		return
 	if to == 0 or to == 1:
 		_set_frame(to)
@@ -793,7 +820,10 @@ func _look_at_part(part: String) -> void:
 			_turn_to(0.25)
 		return
 	_auto_spin = false
-	_turn_to(0.3 if to == 2 else HAND_ANGLE)
+	_turn_to(0.3 if to == 2 else HAND_ANGLE * _hand_sign())
+	if other and to == _frame:
+		_apply_frame(true)
+		_raise_hand(true)
 	_set_frame(to)
 
 func _face_view() -> void:
