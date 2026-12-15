@@ -36,6 +36,77 @@ static func _mix(l: Array, m: Array) -> PackedVector3Array:
 		o[i] = a[i].lerp(b[i], t)
 	return o
 
+# ------------------------------------------------------------------ lengte en schouders
+
+const TALL := 0.035               # lengte: zoveel groter of kleiner bij 100 en 0 (ongeveer 6 cm)
+const SHOULDER := 0.022           # schouders: zoveel breder of smaller per kant (m)
+## Aandeel van de schouderverschuiving per bot; alles vanaf de bovenarm schuift helemaal mee. Romp: ook naar rato van de afstand tot het midden.
+const SHOULDER_SHARE := {"clavicle": 0.75, "spine_05": 0.5, "spine_04": 0.35, "spine_03": 0.2}
+
+## Wat er na de bouwvorm nog verandert: {} (neutraal) of {"scale", "dx", "share" (bot -> aandeel), "arm" (bot -> 1 links, -1 rechts, 0), "half"}.
+static func _stature(f: Dictionary, d: Dictionary, mix: Array) -> Dictionary:
+	if int(f["height"]) == 50 and int(f["shoulders"]) == 50:
+		return {}
+	var names: Array = d["names"]
+	var at := _mix(d["bone_pos"], mix)
+	var share := PackedFloat32Array()
+	var arm := PackedFloat32Array()
+	for i in names.size():
+		var n: String = names[i]
+		var s := 0.0
+		var a := 0.0
+		var b := i
+		while b >= 0 and a == 0.0:
+			if String(names[b]).begins_with("upperarm_l") or String(names[b]).begins_with("upperarm_r"):
+				a = signf(at[names.find(String(names[b]).left(10))].x)
+				s = 1.0
+			b = int(d["parents"][b])
+		if a == 0.0:
+			s = SHOULDER_SHARE.get(n.trim_suffix("_l").trim_suffix("_r"), 0.0)
+		share.append(s)
+		arm.append(a)
+	for e in EYE_BONES:              # staan achteraan in het skelet
+		share.append(0.0)
+		arm.append(0.0)
+	return {"scale": 1.0 + TALL * (int(f["height"]) - 50) / 50.0, "dx": SHOULDER * (int(f["shoulders"]) - 50) / 50.0, "share": share, "arm": arm,
+		"half": absf(at[names.find("upperarm_l")].x)}
+
+## Punten (met hun botten en gewichten) naar de gekozen lengte en schouders.
+static func _restate(pos: PackedVector3Array, bones: PackedInt32Array, weights: PackedFloat32Array, st: Dictionary) -> PackedVector3Array:
+	if st.is_empty():
+		return pos
+	var o := pos.duplicate()
+	var dx: float = st["dx"]
+	if dx != 0.0:
+		var share: PackedFloat32Array = st["share"]
+		var arm: PackedFloat32Array = st["arm"]
+		var half: float = st["half"]
+		var k := bones.size() / pos.size()
+		var q := 0
+		for i in o.size():
+			var s := 0.0
+			var x := o[i].x
+			for j in k:
+				var b := bones[q]
+				var w := share[b] * weights[q]
+				if w > 0.0:
+					s += w * (arm[b] if arm[b] != 0.0 else clampf(x / half, -1.0, 1.0))
+				q += 1
+			if s != 0.0:
+				o[i].x = x + s * dx
+	return Transform3D(Basis.from_scale(Vector3.ONE * float(st["scale"])), Vector3.ZERO) * o
+
+static func _bones_at(d: Dictionary, mix: Array, st: Dictionary) -> PackedVector3Array:
+	var at := _mix(d["bone_pos"], mix)
+	if st.is_empty():
+		return at
+	at = at.duplicate()
+	for i in at.size():
+		var a: float = st["arm"][i]
+		at[i].x += float(st["dx"]) * float(st["share"][i]) * (a if a != 0.0 else clampf(at[i].x / float(st["half"]), -1.0, 1.0))
+		at[i] *= float(st["scale"])
+	return at
+
 ## De hals van het hoofd gaat over in de hals van dit lichaam: onder de kin (zoveel onder de ogen) loopt dat van 0 naar 1.
 const NECK_TOP := 0.115
 const NECK_END := 0.178
@@ -44,16 +115,20 @@ static func neck_share(y_below_eyes: float) -> float:
 	return smoothstep(NECK_TOP, NECK_END, y_below_eyes)
 
 ## Past het gemengde hoofd `m` (CreatorHead.blend) aan de hals van het lichaam aan. Geeft het aandeel lichaam per punt.
-static func _fit_neck(m: Dictionary, d: Dictionary, mix: Array, n: int) -> PackedFloat32Array:
+static func _fit_neck(m: Dictionary, d: Dictionary, mix: Array, n: int, st := {}, map := PackedInt32Array()) -> PackedFloat32Array:
 	var hp := _mix(d["head_pos"], mix)
+	if not st.is_empty():
+		var s: Dictionary = CreatorHead.data("topo")["surf"][0]
+		hp = _restate(hp.slice(0, n), CreatorHead._remap(s["bones"], map), s["weights"], st)
 	var hn := _mix(d["head_nrm"], mix)
 	var pos: PackedVector3Array = m["pos"].duplicate()
+	var p0: PackedVector3Array = m.get("pos0", m["pos"])      # zonder vormschuiven: een lange kin verlegt de hals niet
 	var nrm: PackedVector3Array = m["nrm"].duplicate()
 	var ey: float = (m["eyes"][0] as Vector3).y
 	var w := PackedFloat32Array()
 	w.resize(n)
 	for i in n:
-		var t := neck_share(ey - pos[i].y)
+		var t := neck_share(ey - p0[i].y)
 		w[i] = t
 		if t > 0.0:
 			pos[i] = pos[i].lerp(hp[i], t)
@@ -63,12 +138,11 @@ static func _fit_neck(m: Dictionary, d: Dictionary, mix: Array, n: int) -> Packe
 	return w
 
 ## Skelet met de rustplekken van dit lichaam en de draaiing van de botten uit het archetype.
-static func _skeleton(d: Dictionary, mix: Array, eyes: Array, t: Dictionary) -> Skeleton3D:
+static func _skeleton(d: Dictionary, at: PackedVector3Array, eyes: Array, t: Dictionary) -> Skeleton3D:
 	var sk := Skeleton3D.new()
 	sk.name = "Skeleton3D"
 	sk.rotation.y = PI
 	var names: Array = d["names"]
-	var at := _mix(d["bone_pos"], mix)
 	var g := []
 	var ref := []                     # globale rust van het archetype
 	for b in t["bones"].size():
@@ -102,10 +176,10 @@ static func _bone_map(t: Dictionary, sk: Skeleton3D) -> PackedInt32Array:
 		o.append(maxi(sk.find_bone(t["bones"][c]) if c >= 0 else 0, 0))
 	return o
 
-static func _surface(am: ArrayMesh, u: Dictionary, mix: Array, name: String) -> void:
+static func _surface(am: ArrayMesh, u: Dictionary, mix: Array, name: String, st := {}) -> void:
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
-	a[Mesh.ARRAY_VERTEX] = _mix(u["pos"], mix)
+	a[Mesh.ARRAY_VERTEX] = _restate(_mix(u["pos"], mix), u["bones"], u["weights"], st)
 	a[Mesh.ARRAY_NORMAL] = _mix(u["nrm"], mix)
 	a[Mesh.ARRAY_TANGENT] = u["tan"]
 	a[Mesh.ARRAY_TEX_UV] = u["uv"]
@@ -127,20 +201,23 @@ static func build_scene(f: Dictionary, fr: String) -> PackedScene:
 		return null
 	var mix := build_mix(int(f["build"]))
 	var n: int = t["surf"][0]["n"]
-	var neck := _fit_neck(m, d, mix, n)
-	var sk := _skeleton(d, mix, m["eyes"], t)
+	var st := _stature(f, d, mix)
+	var at := _bones_at(d, mix, st)
+	var sk := _skeleton(d, at, m["eyes"], t)
+	var map := _bone_map(t, sk)
+	var neck := _fit_neck(m, d, mix, n, st, map)
 	var hb := sk.find_bone("head")
-	var root: Node3D = CreatorHead.build_scene(f, true, false, {"blend": m, "skel": sk, "head": _mix(d["bone_pos"], mix)[hb], "bones": _bone_map(t, sk),
+	var root: Node3D = CreatorHead.build_scene(f, true, false, {"blend": m, "skel": sk, "head": at[hb], "bones": map,
 		"cover": o["head_cov"], "ao": o["head_ao"], "neck": neck}, true)
 	var am := ArrayMesh.new()
 	var col := PackedColorArray()
 	for x in o["body"]["ao"]:
 		col.append(Color(x / 255.0, 0.0, 0.0))
 	_surface(am, {"pos": d["pos"], "nrm": d["nrm"], "tan": d["tan"], "uv": d["uv"], "color": col, "bones": d["bones"], "weights": d["weights"],
-		"index": o["body"]["index"], "lods": o["body"]["lods"]}, mix, "body")
+		"index": o["body"]["index"], "lods": o["body"]["lods"]}, mix, "body", st)
 	var cl := ArrayMesh.new()
 	for u in o["surf"]:
-		_surface(cl, u, mix, u["name"])
+		_surface(cl, u, mix, u["name"], st)
 	for p in [["Body", am], ["Outfit", cl]]:
 		var mi := MeshInstance3D.new()
 		mi.name = p[0]

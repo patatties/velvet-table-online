@@ -30,6 +30,7 @@ uniform float ao_light = 0.35;        // deel van de occlusie dat ook direct lic
 uniform vec3 hair_color : source_color = vec3(0.09, 0.062, 0.042);
 uniform float hairline = 0.75;
 #include "metahuman_roots.gdshaderinc"
+#include "creator_makeup.gdshaderinc"
 
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb;
@@ -61,4 +62,5 @@ void fragment() {
 	float pale = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)) * 4.0, 0.15, 1.0);
 	SSS_STRENGTH = sss * texture(scatter_tex, UV).r * (1.0 - COLOR.g) * pale;
 	// geen SSS_TRANSMITTANCE: dat gaf harde witte strepen langs lippen, onderste oogleden en oorlellen
+	creator_skin(UV, COLOR.g, albedo_tex, ALBEDO, NORMAL_MAP, ROUGHNESS, SPECULAR);      // make-up, leeftijd, vlekken, nagels (creator_makeup.gdshaderinc)
 }
