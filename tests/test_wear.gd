@@ -107,6 +107,31 @@ func test_budget_met_alles_aan() -> void:
 		again.free()
 		root.free()
 
+## De plaatsing volgt de vormschuiven: bij een smal en een breed hoofd zit alles op een andere plek, maar nog steeds op het lijf.
+func test_volgt_de_schuiven() -> void:
+	if not Builder.creator_available():
+		return
+	for i in [0, 3]:
+		var wide: Array = []
+		for v in [0, 100]:
+			var a = App.new()
+			var f: Dictionary = Cat.unpack(Cat.default_face(i))
+			for k in ["nose_width", "nose_length", "nose_bridge", "ear_size", "face_width", "height", "shoulders"]:
+				f[k] = v
+			a.face = Cat.clean(Cat.pack(f))
+			var root: Node3D = Builder.new().build(a)
+			for e in [["glasses", "classic"], ["earrings", "pearl_stud"], ["hat", "fedora"], ["brooch", "star"], ["watch", "steel"]]:
+				var mi: MeshInstance3D = Wear.put(root, {e[0]: e[1]})
+				assert_true(mi != null, "%s bij stand %d" % [e[0], v])
+				if mi == null:
+					continue
+				if e[0] in ["glasses", "earrings"]:
+					wide.append(mi.mesh.get_aabb().size.x)
+				mi.free()
+			root.free()
+		assert_true(wide.size() == 4 and wide[3] > wide[1] + 0.004, "oorbellen staan verder uit elkaar: %s" % [wide])
+		assert_true(wide.size() == 4 and wide[2] > wide[0] + 0.002, "poten van de bril staan wijder: %s" % [wide])
+
 func test_geen_haar_door_de_hoed() -> void:
 	var k := 0
 	for a in _people():

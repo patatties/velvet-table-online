@@ -7,6 +7,7 @@ const CreatorHead = preload("creator_head.gd")
 const CreatorCat = preload("creator_catalog.gd")
 const CreatorBody = preload("creator_body.gd")
 const Wear = preload("wear/wear.gd")
+const Makeup = preload("creator_makeup.gd")
 const EYE_SHADER := "res://game/shaders/creator_eye.gdshader"
 const SKIN_LITE_SHADER := "res://game/shaders/metahuman_skin_lite.gdshader"
 ## Bewaarde hoofden (samen met hun lichaam); een tafel heeft er hooguit zes.
@@ -39,7 +40,7 @@ func _rocketbox(app) -> Node3D:
 ## Sleutel van de vorm: alleen wat de meshes verandert (kleuren niet).
 static func _shape_key(f: Dictionary) -> String:
 	var k := []
-	for n in ["a", "b", "eyes", "nose", "mouth", "jaw", "head", "brows", "hair", "beard", "moustache"]:
+	for n in ["a", "b", "eyes", "nose", "mouth", "jaw", "head", "brows", "hair", "beard", "moustache"] + CreatorCat.SHAPE_KEYS:
 		k.append(f[n])
 	k.append(1 if int(f["stubble"]) > 0 else 0)
 	return "cr" + str(k)
@@ -58,7 +59,7 @@ static func _remember(key: String, ps: PackedScene) -> void:
 ## Het hele personage als MetaHuman: eigen lichaam, handen en kleding, met het gemengde hoofd erop.
 func build_body(app, f: Dictionary) -> Node3D:
 	var fr := CreatorCat.frame_of(app.face)
-	var key := _shape_key(f) + "o%d,%d" % [f["outfit"], f["build"]]
+	var key := _shape_key(f) + "o%d,%d,%d,%d" % [f["outfit"], f["build"], f["height"], f["shoulders"]]
 	if not _heads.has(key):
 		var ps := CreatorBody.build_scene(f, fr)
 		if ps == null:
@@ -90,6 +91,7 @@ func build_body(app, f: Dictionary) -> Node3D:
 			mi.lod_bias = 1.0
 		else:                                  # hals en handen krijgen hetzelfde licht als het gezicht: anders een naad
 			_on_face_layer(mi)
+	_second_eye(inst, mats)
 	if not lite:
 		_face_lights(root)
 	var rig = MhRig.create_mh(root, skel, skel.get_node("Head"))
@@ -126,6 +128,7 @@ static func _body_skin_mat(f: Dictionary, head: ShaderMaterial, lite: bool) -> S
 	for t in ["color", "normal", "srmf"]:
 		m.set_shader_parameter(["albedo_tex", "normal_tex", "srmf_tex"][["color", "normal", "srmf"].find(t)], _tex(da, "body_" + t))
 	m.set_shader_parameter("roots", 0.0)
+	Makeup.body(m, f)
 	if not lite:
 		m.set_shader_parameter("albedo_b", _tex(db, "body_color"))
 		m.set_shader_parameter("normal_b", _tex(db, "body_normal"))
@@ -145,9 +148,11 @@ func build_face(app) -> Node3D:
 			return null
 		_remember(key, ps)
 	var q := quality if quality >= 0 else Graphics.current
-	var root := _hybrid(app, key, _heads[key], _face_mats(f, q <= 0), rb_id)
+	var mats := _face_mats(f, q <= 0)
+	var root := _hybrid(app, key, _heads[key], mats, rb_id)
 	if root == null:
 		return null
+	_second_eye(root, mats)
 	var hm: MeshInstance3D = root.find_child("Hair", true, false)
 	if hm != null:                         # ook op Laag van dichtbij alle kaarten: anders gaten bij de scheiding
 		hm.lod_bias = 1.0
@@ -162,6 +167,15 @@ func build_face(app) -> Node3D:
 			gl.position.z -= _glasses_gap(root)
 	root.set_meta("person", app.name)
 	return root
+
+## Twee oogkleuren: het rechteroog krijgt zijn eigen materiaal.
+static func _second_eye(root: Node, mats: Dictionary) -> void:
+	if not mats.has("eye2"):
+		return
+	var mi: MeshInstance3D = root.find_child("Eyes", true, false)
+	for s in mi.mesh.get_surface_count():
+		if mi.mesh.surface_get_name(s) == "eyeRight":
+			mi.set_surface_override_material(s, mats["eye2"])
 
 ## Hoeveel verder naar voren de bril moet dan bij Rocketbox (glas 2,7 cm voor het oogmidden): bij diepliggende ogen
 ## komen wenkbrauwboog en wang verder uit dan het glas.
@@ -245,7 +259,7 @@ static func _face_mats(f: Dictionary, lite: bool) -> Dictionary:
 		m.set_shader_parameter("gain", gain)
 		d["head"] = m
 	else:
-		var m := _face_skin(da, hair)
+		var m := _face_skin(da, _own_color(f, "beard_color", hair))      # kleur van de stoppels
 		m.set_shader_parameter("micro_tex", _tex(Catalog.dir_of("creator"), "skin_micro_normal"))
 		m.set_shader_parameter("gain", gain)
 		if sk > 0.0 and f["a"] != f["b"]:
@@ -263,26 +277,39 @@ static func _face_mats(f: Dictionary, lite: bool) -> Dictionary:
 	if CreatorCat.hairline_src(f["hair"]) != "":         # geschoren: alleen een waas van stoppels
 		d["head"].set_shader_parameter("roots", 1.0 if CreatorCat.src_of("hair", f["hair"]) != "" else 0.42)
 		d["head"].set_shader_parameter("root_color", hair.darkened(0.2))
+	Makeup.face(d["head"], f, func(t): return _tex(Catalog.DIR + "cr_" + Makeup.OLD + "/", t))
+	d["eye"] = _eye_mat(da, int(f["eye_color"]), to)
+	if int(f["eye_color2"]) > 0 and f["eye_color2"] != f["eye_color"]:
+		d["eye2"] = _eye_mat(da, int(f["eye_color2"]), to)
+	d["hair"] = _tinted(_hair_tex("hair", f, "_tex"), lite, hair)
+	if lite:                                  # zonder de zachte tweede pas: dunnere strengen meetellen, anders vallen er gaten
+		d["hair"].set_shader_parameter("alpha_cut", 0.05 if f["hair"] in [4, 5, 7] else 0.16)      # korte zijkanten zijn bijna doorzichtig
+	# wenkbrauwen iets donkerder dan het hoofdhaar; grijs en blond niet te licht
+	d["brows"] = _soft_card(_hair_tex("brows", f, "_tex"), Color(_dye(_own_color(f, "brow_color", hair).darkened(0.25)), 0.85))
+	var beard := _own_color(f, "beard_color", hair)
+	d["beard"] = _tinted(_hair_tex("beard", f, "_tex"), lite, beard)
+	d["moustache"] = _tinted(_hair_tex("moustache", f, "_tex"), lite, beard)
+	if int(f["highlight"]) > 0 and int(f["hair"]) > 1:
+		_streaks(d["hair"], CreatorCat.HAIR_COLORS[f["highlight_color"]]["c"], f["highlight"] / 100.0)
+	return d
+
+static func _eye_mat(dir: String, color: int, skin: Color) -> ShaderMaterial:
 	var eye := ShaderMaterial.new()
 	eye.shader = load(EYE_SHADER)
-	var dark := 1.0 - smoothstep(0.06, 0.3, to.get_luminance())
-	eye.set_shader_parameter("albedo_tex", _tex(da, "eye_color"))
-	if int(f["eye_color"]) > 0:
-		var ic: Color = CreatorCat.EYE_COLORS[f["eye_color"]]["c"]
+	var dark := 1.0 - smoothstep(0.06, 0.3, skin.get_luminance())
+	eye.set_shader_parameter("albedo_tex", _tex(dir, "eye_color"))
+	if color > 0:
+		var ic: Color = CreatorCat.EYE_COLORS[color]["c"]
 		ic.s *= lerpf(1.0, 0.6, dark)          # felle kleuren lijken op een donkere huid licht te geven
 		ic.v *= lerpf(1.0, 0.72, dark)
 		eye.set_shader_parameter("iris", ic)
 		eye.set_shader_parameter("recolor", 1.0)
 	eye.set_shader_parameter("gain", lerpf(1.0, 0.62, dark))
-	d["eye"] = eye
-	d["hair"] = _tinted(_hair_tex("hair", f, "_tex"), lite, hair)
-	if lite:                                  # zonder de zachte tweede pas: dunnere strengen meetellen, anders vallen er gaten
-		d["hair"].set_shader_parameter("alpha_cut", 0.05 if f["hair"] in [4, 5, 7] else 0.16)      # korte zijkanten zijn bijna doorzichtig
-	# wenkbrauwen iets donkerder dan het hoofdhaar; grijs en blond niet te licht
-	d["brows"] = _soft_card(_hair_tex("brows", f, "_tex"), Color(_dye(hair.darkened(0.25)), 0.85))
-	d["beard"] = _tinted(_hair_tex("beard", f, "_tex"), lite, hair)
-	d["moustache"] = _tinted(_hair_tex("moustache", f, "_tex"), lite, hair)
-	return d
+	return eye
+
+## Kleur van wenkbrauwen of baard: 0 = als het hoofdhaar.
+static func _own_color(f: Dictionary, field: String, hair: Color) -> Color:
+	return hair if int(f[field]) == 0 else CreatorCat.HAIR_COLORS[f[field] - 1]["c"]
 
 ## De haartexturen zijn grijs (midden 0,5 sRGB = de gekozen kleur).
 static func _dye(c: Color) -> Color:
@@ -297,3 +324,10 @@ static func _tinted(tex: Texture2D, lite: bool, c: Color) -> ShaderMaterial:
 		x.set_shader_parameter("dye", _dye(c))
 		x = x.next_pass as ShaderMaterial
 	return m
+
+## Highlights: een deel van de lokken in een tweede kleur.
+static func _streaks(m: ShaderMaterial, c: Color, amount: float) -> void:
+	while m != null:
+		m.set_shader_parameter("streak_dye", _dye(c))
+		m.set_shader_parameter("streak", amount)
+		m = m.next_pass as ShaderMaterial

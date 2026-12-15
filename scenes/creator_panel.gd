@@ -1,36 +1,55 @@
 extends VBoxContainer
-## De bediening van een eigen gezicht in het avatarscherm (avatar_screen.gd, tab "Character Creator"): secties Face, Skin,
-## Hair en Outfit. Werkt op `screen.current` (AvatarAppearance) en meldt elke wijziging aan het scherm, dat de
-## voorvertoning ververst en Undo/Reset bijhoudt. Wordt alleen gemaakt als de MetaHuman-bestanden er zijn.
+## De bediening van een eigen personage in het avatarscherm (avatar_screen.gd, tab "Character Creator"): secties Face, Skin,
+## Make-up, Hair, Body, Outfit en Accessories (CreatorRandom.SECTIONS). Werkt op `screen.current` (AvatarAppearance) en meldt elke
+## wijziging aan het scherm, dat de voorvertoning ververst en Undo/Reset bijhoudt. Dubbelklik op een schuif = terug naar neutraal.
+## Wordt alleen gemaakt als de MetaHuman-bestanden er zijn.
 
 const UiTheme = preload("res://game/ui_theme.gd")
 const Cat = preload("res://game/avatar/creator_catalog.gd")
 const Body = preload("res://game/avatar/creator_body.gd")
 const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
+const CreatorRandom = preload("res://game/avatar/creator_random.gd")
+const ItemCatalog = preload("res://game/store/item_catalog.gd")
+const ItemGrid = preload("creator_items.gd")
+
+const OWN := ["face", "skin", "makeup", "hair"]      # alleen met een eigen gezicht
 
 ## Een wijziging begint (het scherm bewaart dan de stand van vóór de wijziging voor Undo).
 signal edit_begin
 ## Gewijzigd. live = de schuif is nog vast: het scherm mag de voorvertoning even uitstellen.
 signal edited(live: bool)
-## Andere sectie: het scherm kiest de camera (0 gezicht, 1 huid, 2 haar, 3 kleding).
-signal section_changed(i: int)
+## Andere sectie (id uit CreatorRandom.SECTIONS): het scherm kiest de camera.
+signal section_changed(id: String)
+## Iets om van dichtbij te zien: "hand", "face", "bust".
+signal look_at_part(part: String)
+## Item gepast ({} = afgedaan). Alleen accessoires; kleding en stof staan in het gezicht.
+signal item_picked(slot: String, item: Dictionary)
 
 var screen
-var section := 0
+var section := "face"
 var face_buttons := {"a": [], "b": []}
-var _tabs: Array = []
-var _boxes: Array = []
+var boxes := {}                  # sectie -> VBoxContainer
+var _tabs := {}                  # sectie -> Button
 var _sliders := {}
 var _groups := {}                # veld -> Array[Button] (keuzeknoppen, index = waarde)
 var _blend: HSlider
 var _blend_val: Label
 var _own: CheckButton
+var _tools: HBoxContainer
 var _quiet := false
-var _wardrobe: VBoxContainer     # kledingkeuze, kleur en lichaamsbouw van het MetaHuman-lichaam
-var _wear: Array = []             # knoppen: 0 = klassiek (Rocketbox), 1.. = eigen outfits
-var _wear_more: Array = []        # alleen zinvol bij een eigen outfit (kleur, bouw)
+var _held_by: HSlider            # schuif van de laatste wijziging, en wanneer: een dubbelklik is één stap voor Undo
+var _held_at := 0
+var _wardrobe: VBoxContainer     # kleding en kleur van het MetaHuman-lichaam
+var _clothes                     # ItemGrid: kleding
+var _cloths                      # ItemGrid: stoffen
+var _goods                       # ItemGrid: accessoires
+var _wear_more: VBoxContainer    # alleen zinvol bij een eigen outfit (kleur)
+var _accent: VBoxContainer       # tweede kleur, alleen bij een patroon
+var _figure: VBoxContainer       # bouw, lengte, schouders
+var _figure_hint: Label          # waarom die er niet is
 var classic: Array = []           # bediening van de Rocketbox-kleding (het scherm vult dit): alleen bij "Classic"
-var outfit_box: VBoxContainer    # het scherm zet hier de bestaande kleding- en accessoirekeuze in
+var outfit_box: VBoxContainer    # het scherm zet hier de keuze van het Rocketbox-lichaam in
+var body_box: VBoxContainer      # en hier de stem
 
 func build(p_screen) -> void:
 	screen = p_screen
@@ -43,46 +62,70 @@ func build(p_screen) -> void:
 	slim(_own, 16)
 	add_child(_own)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 4)
 	add_child(row)
-	for t in [tr("Face"), tr("Skin & eyes"), tr("Hair"), tr("Outfit")]:
+	_tools = HBoxContainer.new()
+	_tools.add_theme_constant_override("separation", 6)
+	add_child(_tools)
+	for s in CreatorRandom.SECTIONS:
+		var id: String = s["id"]
 		var b := Button.new()
-		b.text = t
+		b.text = tr(s["desc"])
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slim(b, 15)
-		var i := _tabs.size()
-		b.pressed.connect(func(): show_section(i))
+		slim(b, 13, 4)
+		b.pressed.connect(func(): show_section(id))
 		row.add_child(b)
-		_tabs.append(b)
+		_tabs[id] = b
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 5)
-		_boxes.append(v)
+		boxes[id] = v
 		add_child(v)
-	_build_face(_boxes[0])
-	_build_skin(_boxes[1])
-	_build_hair(_boxes[2])
-	_build_wardrobe(_boxes[3])
-	outfit_box = _boxes[3]
-	show_section(0)
+	for q in [[tr("Randomize this section"), random_section], [tr("Reset this section"), reset_section]]:
+		var b := Button.new()
+		b.text = q[0]
+		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slim(b, 13)
+		b.pressed.connect(q[1])
+		_tools.add_child(b)
+	_tools.get_child(1).tooltip_text = tr("Back to your saved look. Press again for the plain start.")
+	_build_face(boxes["face"])
+	_build_skin(boxes["skin"])
+	_build_makeup(boxes["makeup"])
+	_build_hair(boxes["hair"])
+	_build_body(boxes["body"])
+	_build_wardrobe(boxes["outfit"])
+	_goods = ItemGrid.new()
+	_goods.setup(ItemCatalog.SLOTS, tr("None"))
+	_goods.picked.connect(func(slot, it): item_picked.emit(slot, it))
+	boxes["accessories"].add_child(_goods)
+	outfit_box = boxes["outfit"]
+	body_box = boxes["body"]
+	show_section("face")
 
 ## Lage knop: het paneel moet ook op 16:9 (720 eenheden hoog) zoveel mogelijk schuiven tegelijk tonen.
-static func slim(b: Button, font := 15) -> void:
+static func slim(b: Button, font := 15, side := 8) -> void:
 	b.add_theme_font_size_override("font_size", font)
 	for st in [["normal", UiTheme.GOLD_DIM, 1, UiTheme.INK], ["hover", UiTheme.GOLD, 1, UiTheme.BUTTON_HOVER], ["pressed", UiTheme.GOLD, 2, UiTheme.EMERALD],
 			["hover_pressed", UiTheme.GOLD_BRIGHT, 2, UiTheme.EMERALD], ["disabled", Color(0.25, 0.2, 0.12), 1, UiTheme.INK]]:
 		var sb: StyleBoxFlat = UiTheme.box(st[3], st[1], st[2], 6, 4)
-		sb.content_margin_left = 8
-		sb.content_margin_right = 8
+		sb.content_margin_left = side
+		sb.content_margin_right = side
 		b.add_theme_stylebox_override(st[0], sb)
 
-func show_section(i: int) -> void:
-	section = i
-	for k in _tabs.size():
-		_tabs[k].set_pressed_no_signal(k == i)
-		_boxes[k].visible = k == i
-	section_changed.emit(i)
+func show_section(id: String) -> void:
+	section = id
+	for k in _tabs:
+		_tabs[k].set_pressed_no_signal(k == id)
+		boxes[k].visible = k == id
+	_tools_on()
+	section_changed.emit(id)
+
+func _tools_on() -> void:
+	for b in _tools.get_children():
+		b.disabled = not screen.current.has_face() and section != "accessories"
 
 # ------------------------------------------------------------------ opbouw
 
@@ -118,69 +161,117 @@ func _build_face(v: VBoxContainer) -> void:
 	_blend = r[0]
 	_blend_val = r[1]
 	_blend.tooltip_text = tr("Moves everything at once. Fine-tune each part below.")
-	for i in Cat.REGIONS.size():
-		_slider_row(v, tr(Cat.REGION_NAMES[i]["desc"]), Cat.REGIONS[i])
+	# per deel van het gezicht: aandeel van het tweede gezicht, en de vorm zelf
+	for part in [["eyes", [["eye_size", tr("Eye size")], ["eye_space", tr("Eye spacing")], ["eye_tilt", tr("Eye tilt")], ["brow_height", tr("Brow height")]]],
+			["nose", [["nose_width", tr("Nose width")], ["nose_length", tr("Nose length")], ["nose_bridge", tr("Nose bridge")]]],
+			["mouth", [["mouth_width", tr("Mouth width")], ["lip_full", tr("Lip fullness")]]],
+			["jaw", [["jaw_width", tr("Jaw width")], ["chin_length", tr("Chin length")], ["cheek", tr("Cheeks")]]],
+			["head", [["face_width", tr("Face width")], ["ear_size", tr("Ear size")]]]]:
+		_cap(v, tr(Cat.REGION_NAMES[Cat.REGIONS.find(part[0])]["desc"]))
+		_slider_row(v, tr("Blend"), part[0])
+		for s in part[1]:
+			_slider_row(v, s[1], s[0])
 
 func _build_skin(v: VBoxContainer) -> void:
 	_swatches(v, tr("Skin tone"), "tone", Cat.SKIN_TONES)
 	_slider_row(v, tr("Skin detail"), "skin")
+	_slider_row(v, tr("Age"), "age")
+	_slider_row(v, tr("Freckles"), "freckles")
 	_swatches(v, tr("Eye color"), "eye_color", Cat.EYE_COLORS)
+	_swatches(v, tr("Right eye"), "eye_color2", [{"desc": "Same"}] + Cat.EYE_COLORS.slice(1))
+	_options(v, tr("Mark"), "mark", 4, Cat.MARKS)
+	_options(v, tr("Place of the mark"), "mark_place", 3, Cat.MARK_PLACES)
+
+func _build_makeup(v: VBoxContainer) -> void:
+	_swatches(v, tr("Eye shadow"), "shadow_color", Cat.SHADOW_COLORS)
+	_slider_row(v, tr("Shadow strength"), "shadow")
+	_slider_row(v, tr("Eyeliner"), "liner")
+	_swatches(v, tr("Lipstick"), "lip_color", Cat.LIP_COLORS)
+	_slider_row(v, tr("Lip gloss"), "lip_gloss")
+	_slider_row(v, tr("Blush"), "blush")
+	_swatches(v, tr("Nail polish"), "nails", Cat.NAIL_COLORS)
 
 func _build_hair(v: VBoxContainer) -> void:
+	var like_hair := [{"desc": "Like hair"}] + Cat.HAIR_COLORS
 	_options(v, tr("Hairstyle"), "hair", 3)
 	_swatches(v, tr("Hair color"), "hair_color", Cat.HAIR_COLORS)
+	_swatches(v, tr("Highlights"), "highlight_color", Cat.HAIR_COLORS)
+	_slider_row(v, tr("Amount"), "highlight")
 	_options(v, tr("Eyebrows"), "brows", 5)
+	_swatches(v, tr("Eyebrow color"), "brow_color", like_hair)
 	_options(v, tr("Beard"), "beard", 3)
 	_options(v, tr("Moustache"), "moustache", 3)
 	_slider_row(v, tr("Stubble"), "stubble")
+	_swatches(v, tr("Beard color"), "beard_color", like_hair)
+
+func _build_body(v: VBoxContainer) -> void:
+	_figure = VBoxContainer.new()
+	_figure.add_theme_constant_override("separation", 5)
+	v.add_child(_figure)
+	_slider_row(_figure, tr("Build"), "build")[0].tooltip_text = tr("Slim on the left, broad on the right.")
+	_slider_row(_figure, tr("Height"), "height")
+	_slider_row(_figure, tr("Shoulders"), "shoulders")
+	_figure_hint = UiTheme.label(tr("Classic clothing has a fixed figure. Pick other clothing under Outfit to change it."), 14, UiTheme.GOLD_DIM)
+	_figure_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_figure_hint)
 
 ## Eigen outfits op het MetaHuman-lichaam, of de klassieke Rocketbox-kleding.
 func _build_wardrobe(v: VBoxContainer) -> void:
 	_wardrobe = VBoxContainer.new()
 	_wardrobe.add_theme_constant_override("separation", 5)
 	v.add_child(_wardrobe)
-	_cap(_wardrobe, tr("Clothing"))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 5)
-	_wardrobe.add_child(row)
-	var most := 0
-	for fr in Cat.OUTFITS:
-		most = maxi(most, Cat.OUTFITS[fr].size())
-	for k in most + 1:
-		var i: int = (k + 1) % (most + 1)          # klassiek achteraan
-		var b := Button.new()
-		b.toggle_mode = true
-		b.focus_mode = Control.FOCUS_NONE
-		b.clip_text = true
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slim(b, 14)
-		b.set_meta("outfit", i)
-		b.pressed.connect(func(): _pick("outfit", i))
-		row.add_child(b)
-		_wear.append(b)
-	var more := VBoxContainer.new()
-	more.add_theme_constant_override("separation", 5)
-	_wardrobe.add_child(more)
-	_swatches(more, tr("Outfit color"), "outfit_color", Cat.OUTFIT_COLORS)
-	_slider_row(more, tr("Build"), "build")[0].tooltip_text = tr("Slim on the left, broad on the right.")
-	_wear_more.append(more)
+	_clothes = ItemGrid.new()
+	_clothes.setup(["outfit"], tr("Classic"))
+	_clothes.accept = func(it): return Body.available(it["fit"], _outfit_at(it["fit"], it["data"]["outfit"]))
+	_clothes.picked.connect(func(_k, it): _pick("outfit", 0 if it.is_empty() else _outfit_at(it["fit"], it["data"]["outfit"])))
+	_wardrobe.add_child(_clothes)
+	_wear_more = VBoxContainer.new()
+	_wear_more.add_theme_constant_override("separation", 5)
+	_wardrobe.add_child(_wear_more)
+	_swatches(_wear_more, tr("Outfit color"), "outfit_color", Cat.OUTFIT_COLORS)
+	_cloths = ItemGrid.new()
+	_cloths.setup(["pattern"], tr("Plain"))
+	_cloths.picked.connect(func(_k, it): _pick("pattern", 0 if it.is_empty() else it["data"]["pattern"]))
+	_wear_more.add_child(_cloths)
+	_accent = VBoxContainer.new()
+	_accent.add_theme_constant_override("separation", 5)
+	_wear_more.add_child(_accent)
+	_swatches(_accent, tr("Pattern color"), "accent_color", Cat.OUTFIT_COLORS)
+
+## Plek (1..) van kledingstuk `id` in de lijst van dit geslacht, 0 = hoort daar niet.
+static func _outfit_at(fr: String, id: String) -> int:
+	for i in Cat.OUTFITS[fr].size():
+		if Cat.OUTFITS[fr][i]["id"] == id:
+			return i + 1
+	return 0
 
 func _sync_wardrobe() -> void:
 	var own: bool = screen.current.has_face()
-	var fr: String = Cat.frame_of(screen.current.face) if own else ""
-	var any: bool = own and Body.available(fr, 1)
+	var fr: String = Cat.frame_of(screen.current.face) if own else screen.current.frame
+	var any: bool = own and range(1, Cat.OUTFITS[fr].size() + 1).any(func(i): return Body.available(fr, i))
+	var f := _face() if own else {}
+	var cur: int = f["outfit"] if own else 0
 	_wardrobe.visible = any
-	var cur := int(_face()["outfit"]) if own else 0
-	for b in _wear:
-		var i: int = b.get_meta("outfit")
-		b.visible = any and i <= Cat.OUTFITS[fr].size() and (i == 0 or Body.available(fr, i))
-		if b.visible:
-			b.text = tr("Classic") if i == 0 else tr(Cat.OUTFITS[fr][i - 1]["desc"])
-			b.set_pressed_no_signal(i == cur)
-	for c in _wear_more:
-		c.visible = any and cur > 0
+	_figure.visible = any and cur > 0
+	_figure_hint.visible = any and cur == 0
+	if any:
+		var worn := {}
+		for id in ItemCatalog.worn(screen.current):
+			worn[ItemCatalog.by_id(id)["kind"]] = id
+		_clothes.sync(fr, worn)
+		_cloths.sync(fr, worn)
+	_wear_more.visible = any and cur > 0
+	_accent.visible = own and int(f["pattern"]) > 0
 	for c in classic:
 		c.visible = not any or cur == 0
+
+## Accessoires: ook zonder eigen gezicht.
+func _sync_goods() -> void:
+	var worn := {}
+	for slot in ItemCatalog.SLOTS:
+		worn[slot] = ItemCatalog.by_n(screen.current.extra(slot)).get("id", "")
+	_goods.blocked = {"glasses": true} if Catalog.entry(screen.current.model).get("glasses", false) and not screen.current.has_face() else {}
+	_goods.sync(screen.current.frame, worn)
 
 func _slider_row(v: VBoxContainer, text: String, field: String) -> Array:
 	var h := HBoxContainer.new()
@@ -196,6 +287,7 @@ func _slider_row(v: VBoxContainer, text: String, field: String) -> Array:
 	s.focus_mode = Control.FOCUS_NONE
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	s.tooltip_text = tr("Double-click for neutral.")
 	h.add_child(s)
 	var n := UiTheme.label("0", 15, UiTheme.GOLD_DIM)
 	n.custom_minimum_size.x = 34
@@ -205,7 +297,7 @@ func _slider_row(v: VBoxContainer, text: String, field: String) -> Array:
 	var held := [false]
 	s.drag_started.connect(func():
 		held[0] = true
-		edit_begin.emit())
+		_begin(s))
 	s.drag_ended.connect(func(_c):
 		held[0] = false
 		edited.emit(false))
@@ -214,7 +306,7 @@ func _slider_row(v: VBoxContainer, text: String, field: String) -> Array:
 		if _quiet:
 			return
 		if not held[0]:
-			edit_begin.emit()
+			_begin(s)
 		var keys: Array = Cat.BLEND_KEYS if field == "" else [field]
 		var f := _face()
 		for k in keys:
@@ -223,11 +315,26 @@ func _slider_row(v: VBoxContainer, text: String, field: String) -> Array:
 		if field == "":
 			_sync_sliders()
 		edited.emit(held[0]))
+	s.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.double_click and ev.button_index == MOUSE_BUTTON_LEFT and s.editable:
+			s.accept_event()
+			s.value = neutral_of(field))
 	if field != "":
 		_sliders[field] = s
 	return [s, n]
 
-func _options(v: VBoxContainer, title: String, field: String, cols: int) -> void:
+## De schuif begint te bewegen. Meteen na een vorige beweging van dezelfde schuif (dubbelklik) telt het als dezelfde stap.
+func _begin(s: HSlider) -> void:
+	var now := Time.get_ticks_msec()
+	if _held_by != s or now - _held_at > 700:
+		edit_begin.emit()
+	_held_by = s
+	_held_at = now
+
+func neutral_of(field: String) -> int:
+	return Cat.DEFAULT_BUILD[Cat.frame_of(screen.current.face)] if field == "build" else (Cat.neutral(field) if field != "" else 0)
+
+func _options(v: VBoxContainer, title: String, field: String, cols: int, list := []) -> void:
 	_cap(v, title)
 	var g := GridContainer.new()
 	g.columns = cols
@@ -235,7 +342,7 @@ func _options(v: VBoxContainer, title: String, field: String, cols: int) -> void
 	g.add_theme_constant_override("v_separation", 5)
 	v.add_child(g)
 	_groups[field] = []
-	var l := Cat.list_of(field)
+	var l := list if not list.is_empty() else Cat.list_of(field)
 	for i in l.size():
 		var b := Button.new()
 		b.toggle_mode = true
@@ -260,8 +367,8 @@ func _swatches(v: VBoxContainer, title: String, field: String, list: Array) -> v
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.tooltip_text = tr(list[i]["desc"])
-		var natural: bool = list[i]["desc"] in ["Natural", "Original"]
-		b.custom_minimum_size = Vector2(78 if natural else 36, 34)
+		var natural: bool = list[i].get("c", Color(0, 0, 0)) == Color(0, 0, 0)      # geen kleur: een woord
+		b.custom_minimum_size = Vector2(78 if natural else 34, 32)
 		if natural:
 			b.text = tr(list[i]["desc"])
 			slim(b, 14)
@@ -285,7 +392,52 @@ func _pick(field: String, i: int) -> void:
 	edit_begin.emit()
 	var f := _face()
 	f[field] = i
+	for q in [["shadow_color", "shadow", 50], ["highlight_color", "highlight", 40]]:      # kleur gekozen: meteen iets zien
+		if field == q[0] and int(f[q[1]]) == 0 and (i > 0 or field == "highlight_color"):
+			f[q[1]] = q[2]
 	_store(f)
+	sync()
+	edited.emit(false)
+	if section == "makeup":
+		look_at_part.emit("hand" if field == "nails" else "face")
+
+## Een sectie op de gok; de rest blijft staan. Kleding alleen uit wat van de speler is.
+func random_section() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	if section == "accessories":
+		edit_begin.emit()
+		screen.random_extras(screen.current, rng)
+	elif screen.current.has_face():
+		edit_begin.emit()
+		screen.current.face = CreatorRandom.section(rng, section, screen.current.face)
+		screen.keep_owned(screen.current)
+	sync()
+	edited.emit(false)
+
+## Terug naar het opgeslagen personage, alleen deze sectie. Is er niets veranderd, dan naar de gewone beginstand.
+func reset_section() -> void:
+	edit_begin.emit()
+	var was = screen.saved_look()
+	if section == "accessories":
+		var same: bool = ItemCatalog.SLOTS.all(func(s): return screen.current.extra(s) == was.extra(s))
+		for s in ItemCatalog.SLOTS:
+			screen.current.set_extra(s, 0 if same else was.extra(s))
+	elif screen.current.has_face():
+		var f := _face()
+		var keys: Array = CreatorRandom.fields(section)
+		var plain := Cat.unpack(Cat.default_face(f["a"]))
+		var old := Cat.unpack(was.face) if was.has_face() else plain
+		if keys.all(func(k): return f[k] == old[k]):
+			old = plain
+		var fr: String = Cat.FACES[f["a"]]["frame"]
+		for k in keys:
+			f[k] = old[k]
+		if Cat.FACES[f["a"]]["frame"] != fr:              # ander geslacht terug: haar, bouw en kleding van toen horen erbij
+			for k in CreatorRandom.fields("hair") + CreatorRandom.fields("body") + CreatorRandom.fields("outfit"):
+				f[k] = old[k]
+		_store(f)
+		screen.fit_outfit(Cat.FACES[f["a"]]["frame"])
 	sync()
 	edited.emit(false)
 
@@ -331,7 +483,7 @@ func _toggle_own(on: bool) -> void:
 		screen.current.face = []
 	sync()
 	if on:
-		show_section(0)
+		show_section("face")
 	edited.emit(false)
 
 # ------------------------------------------------------------------ gelijkzetten
@@ -355,11 +507,13 @@ func sync() -> void:
 	_own.button_pressed = own
 	_quiet = false
 	_sync_wardrobe()
-	for i in 3:
-		_tabs[i].disabled = not own
+	_sync_goods()
+	for k in OWN:
+		_tabs[k].disabled = not own
+	_tools_on()
 	if not own:
-		if section != 3:
-			show_section(3)
+		if OWN.has(section):
+			show_section("outfit")
 		return
 	var f := _face()
 	for side in ["a", "b"]:
@@ -367,7 +521,7 @@ func sync() -> void:
 			face_buttons[side][i].set_pressed_no_signal(i == f[side])
 	for k in _groups:
 		for i in _groups[k].size():
-			_groups[k][i].set_pressed_no_signal(i == f[k])
+			_groups[k][i].set_pressed_no_signal(i == f[k] and (k != "highlight_color" or int(f["highlight"]) > 0))
 	var same: bool = f["a"] == f["b"]
 	for k in Cat.BLEND_KEYS:
 		_sliders[k].editable = not same

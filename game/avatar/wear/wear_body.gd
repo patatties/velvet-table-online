@@ -222,8 +222,10 @@ static func _rope(geo, d: Dictionary, r: float, sp: Array) -> void:
 static func brooch(geo, fit, look: String) -> bool:
 	var f = fit.chest()
 	var best := Vector2.INF
+	# eigen lichaam: mee met de schouderbreedte, want de revers schuift dan ook op
+	var out: float = clampf(fit.rest("Bip01 L UpperArm").origin.x * 0.5, 0.072, 0.102) if fit.mh_body else 0.078
 	for y in 24:                          # zoek een plek met stof rondom, van sleutelbeen naar beneden
-		for x in [0.078, 0.070, 0.086, 0.062]:
+		for x in [out, out - 0.008, out + 0.008, out - 0.016]:
 			var c := Vector2(x, -0.085 - y * 0.005)
 			var ok := true
 			for e in [Vector2(0.012, 0), Vector2(-0.012, 0), Vector2(0, 0.012), Vector2(0, -0.012), Vector2.ZERO]:

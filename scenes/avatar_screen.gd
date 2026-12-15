@@ -3,6 +3,7 @@ extends Control
 ## rechts een 3D-voorvertoning op een draaiplateau met studiobelichting (slepen om te draaien).
 ## Met de MetaHuman-bestanden (assets_private, niet in git) kan de speler in de creator een eigen gezicht samenstellen
 ## (creator_panel.gd); zonder die bestanden kiest hij daar zoals altijd een Rocketbox-personage.
+## Accessoires, kleding en stoffen uit de store zijn hier te passen; opslaan kan pas als alles van de speler is (_missing).
 ## Opslaan naar Documenten\My Games\Velvet Table\config\avatar.cfg (via AvatarStore).
 
 const UiTheme = preload("res://game/ui_theme.gd")
@@ -14,12 +15,17 @@ const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const Builder = preload("res://game/avatar/creator_avatar_builder.gd")      # gemaakt gezicht, anders Rocketbox
 const CreatorCatalog = preload("res://game/avatar/creator_catalog.gd")
 const CreatorPanel = preload("res://scenes/creator_panel.gd")
+const ItemGrid = preload("res://scenes/creator_items.gd")
+const ItemCatalog = preload("res://game/store/item_catalog.gd")
+const Profile = preload("res://game/store/profile.gd")
 const Actor = preload("res://game/avatar/avatar_actor.gd")
 const Social = preload("res://game/avatar/avatar_social.gd")
 const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
 const VoicePanel = preload("res://scenes/voice_panel.gd")
 
 signal back
+## De speler wil een gepast item kopen (het storescherm kan hierop openen).
+signal store_requested(item_id: String)
 
 const MODE_PRESETS := 0
 const MODE_CREATOR := 1
@@ -43,9 +49,12 @@ var _controls := {}              # veld -> Control (voor synchroniseren na wille
 var _voice_panel                 # VoicePanel: stem kiezen of zelf inspreken
 var _dragging := false
 var _auto_spin := true
-var _frame := 0                  # 0 hele figuur, 1 buste, 2 gezicht
+var _frame := 0                  # 0 hele figuur, 1 buste, 2 gezicht, 3 hand
 var _panel                       # CreatorPanel, of null zonder MetaHuman-bestanden
 var _undo: Array = []            # eerdere standen (to_dict), nieuwste achteraan
+var _goods                       # ItemGrid: accessoires, als er geen CreatorPanel is
+var _need: PanelContainer        # melding: dit heb je nog niet
+var _need_text: Label
 var _dirty := false              # voorvertoning moet opnieuw gebouwd worden (tijdens het schuiven)
 var _build_ms := 0.0
 var _next_build := 0
@@ -65,7 +74,12 @@ func _ready() -> void:
 	_build_left()
 	_set_mode(MODE_PRESETS)
 	_rebuild_actor()
+	Profile.current().changed.connect(_on_profile)
 	visibility_changed.connect(_on_visibility)
+
+func _on_profile() -> void:
+	if is_visible_in_tree():
+		_sync_controls()
 
 func open(p_mode: int) -> void:
 	current = AvatarStore.load_current().duplicate_app()
@@ -109,6 +123,8 @@ func _on_stage_input(ev: InputEvent) -> void:
 			_dragging = ev.pressed
 			if ev.pressed:
 				_auto_spin = false
+				if _turn != null:
+					_turn.kill()
 		elif ev.pressed and ev.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_set_frame(mini(_frame + 1, 2 if _panel != null else 1))
 		elif ev.pressed and ev.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -120,7 +136,7 @@ func _on_stage_input(ev: InputEvent) -> void:
 func _apply_frame(animate := true) -> void:
 	var cam: Camera3D = _studio.camera
 	var tgt := _cam_target()
-	var pos: Vector3 = [Vector3(0, 1.1, -5.0), Vector3(0, 1.5, -2.2), tgt + Vector3(0, 0.02, -1.3)][_frame]
+	var pos: Vector3 = [Vector3(0, 1.1, -5.0), Vector3(0, 1.5, -2.2), tgt + Vector3(0, 0.02, -1.02), tgt + Vector3(0, 0.42, -0.62)][_frame]
 	if _cam_tween != null:
 		_cam_tween.kill()
 	if not animate:
@@ -142,7 +158,34 @@ var _look_at := Vector3(0, 0.93, 0)
 func _cam_target() -> Vector3:
 	if _frame == 2:
 		return Vector3(0, _eye_y - 0.03, 0)
+	if _frame == 3:
+		return _hand_at()
 	return Vector3(0, 0.93, 0) if _frame == 0 else Vector3(0, 1.43, 0)
+
+## Hand voor de borst, rug naar boven: zo zie je nagels, horloge en ring (staand hangen de armen deels in de kleding).
+const HAND_SHOW := Vector3(-0.15, 1.12, -0.36)
+const HAND_ANGLE := 0.35
+var _hand_up := false
+
+func _hand_at() -> Vector3:
+	return Basis(Vector3.UP, HAND_ANGLE) * (HAND_SHOW + Vector3(0.03, 0, -0.04))
+
+## Linkerhand omhoog of terug langs het lichaam.
+func _raise_hand(on: bool, time := 0.45) -> void:
+	if on == _hand_up and time > 0.0:
+		return
+	_hand_up = on
+	if _actor == null:
+		return
+	_actor.rig.set_hand_pose("L", "open" if on else "relaxed")
+	var to: Vector3 = HAND_SHOW if on else _actor.rest_target("L")
+	if time <= 0.0:
+		_actor.hand_l = to
+		_actor.pron_l = 0.95 if on else 0.1
+		return
+	var t := _actor.create_tween().set_trans(Tween.TRANS_CUBIC).set_parallel()
+	t.tween_property(_actor, "hand_l", to, time)
+	t.tween_property(_actor, "pron_l", 0.95 if on else 0.1, time)
 
 var _eye_y := 1.56
 
@@ -161,6 +204,7 @@ func _set_frame(f: int) -> void:
 		return
 	_frame = f
 	_apply_frame(true)
+	_raise_hand(f == 3)
 
 func _rebuild_actor() -> void:
 	if _studio == null:
@@ -177,6 +221,8 @@ func _rebuild_actor() -> void:
 	a.set_rest_gaze(_studio.camera.global_position + Vector3(0, 0.0, 0))
 	a.set_mood(_mood_idx)
 	_actor = a
+	if _hand_up:
+		_raise_hand(true, 0.0)
 	_studio.turntable.rotation.y = keep_angle
 	_build_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	_next_build = Time.get_ticks_msec() + int(_build_ms * 0.6) + 60
@@ -236,6 +282,7 @@ func _build_left() -> void:
 	v.add_child(_creator_box)
 	_status = UiTheme.label("", 15, UiTheme.GOLD_DIM)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_build_need())
 	v.add_child(_status)
 	_edit_bar = HBoxContainer.new()
 	_edit_bar.add_theme_constant_override("separation", 8)
@@ -317,14 +364,118 @@ func _status_update() -> void:
 	if _controls.has("undo"):
 		_controls["undo"].disabled = _undo.is_empty()
 		_controls["reset"].disabled = not dirty
+	_need_update()
 	_status.text = "%s%s" % [current.name, tr("  (unsaved)") if dirty else tr("  (saved)")]
 
 func _save() -> void:
+	if not _missing().is_empty():
+		_flash_need()
+		return
 	AvatarStore.save(current)
 	AvatarStore.override = null
 	saved_key = current.key()
 	_status_update()
 	GameLog.info("personage opgeslagen: %s" % current.name)
+
+## Het personage zoals het bewaard is.
+func saved_look():
+	return AvatarStore.load_current()
+
+# ------------------------------------------------------------------ wat nog niet van de speler is
+
+## Gepaste items (id's) die de speler niet heeft. Alleen als deze lijst leeg is, kan het personage bewaard worden.
+func _missing() -> Array:
+	var p = Profile.current()
+	return ItemCatalog.worn(current).filter(func(id): return not p.owns(id))
+
+func _build_need() -> Control:
+	_need = PanelContainer.new()
+	_need.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.DANGER, 0.35), UiTheme.GOLD, 1, 8, 8))
+	_need.visible = false
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	_need.add_child(v)
+	_need_text = UiTheme.label("", 14)
+	_need_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_need_text)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	v.add_child(row)
+	for q in [[tr("Take it off"), take_off], [tr("To the store"), func(): store_requested.emit(_missing()[0])]]:
+		var b := Button.new()
+		b.text = q[0]
+		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		CreatorPanel.slim(b, 14)
+		b.pressed.connect(q[1])
+		row.add_child(b)
+	_controls["to_store"] = row.get_child(1)
+	return _need
+
+func _need_update() -> void:
+	if _need == null:
+		return
+	var l := _missing()
+	_need.visible = not l.is_empty()
+	_controls["to_store"].visible = not store_requested.get_connections().is_empty()
+	if l.is_empty():
+		return
+	var names := []
+	var sum := 0
+	for id in l:
+		var it: Dictionary = ItemCatalog.by_id(id)
+		names.append("%s (%d)" % [tr(it["name"]), it["price"]])
+		sum += int(it["price"])
+	_need_text.text = tr("Not yours yet: %s. Buy it in the store or take it off before you save.") % ", ".join(names) \
+		+ "\n" + tr("Needed: %d Laurels. You have %d.") % [sum, Profile.current().balance()]
+
+func _flash_need() -> void:
+	_need_update()
+	var t := create_tween()
+	for k in 2:
+		t.tween_property(_need, "modulate", Color(1.7, 1.5, 1.2), 0.1)
+		t.tween_property(_need, "modulate", Color.WHITE, 0.25)
+
+## Doet af wat niet van de speler is.
+func take_off() -> void:
+	_push_undo()
+	keep_owned(current)
+	var p = Profile.current()
+	for slot in ItemCatalog.SLOTS:
+		var id: String = ItemCatalog.by_n(current.extra(slot)).get("id", "")
+		if id != "" and not p.owns(id):
+			current.set_extra(slot, 0)
+	_sync_controls()
+	_rebuild_actor()
+
+## Kleding en stof die niet van de speler zijn, vervangen door iets dat hij heeft.
+func keep_owned(look) -> void:
+	if not look.has_face():
+		return
+	var p = Profile.current()
+	var f: Dictionary = CreatorCatalog.unpack(look.face)
+	for id in ItemCatalog.worn(look):
+		if p.owns(id):
+			continue
+		var kind: String = ItemCatalog.by_id(id)["kind"]
+		if kind == "outfit":
+			f["outfit"] = 0
+			var list: Array = CreatorCatalog.OUTFITS[CreatorCatalog.frame_of(look.face)]
+			for i in list.size():
+				var it: Dictionary = ItemCatalog.find_data("outfit", "outfit", list[i]["id"])
+				if not it.is_empty() and p.owns(it["id"]):
+					f["outfit"] = i + 1
+					break
+		elif kind == "pattern":
+			f["pattern"] = 0
+	look.face = CreatorCatalog.pack(f)
+
+## Hooguit een paar accessoires, en alleen wat van de speler is.
+func random_extras(look, rng: RandomNumberGenerator) -> void:
+	var p = Profile.current()
+	for slot in ItemCatalog.SLOTS:
+		var own: Array = ItemCatalog.slot_items(slot, look.frame).filter(func(it): return p.owns(it["id"]))
+		look.set_extra(slot, own[rng.randi() % own.size()]["n"] if not own.is_empty() and rng.randf() < 0.22 else 0)
 
 # ------------------------------------------------------------------ presets
 
@@ -467,6 +618,8 @@ func _build_creator() -> Control:
 		_panel.edit_begin.connect(_push_undo)
 		_panel.edited.connect(_on_face_edited)
 		_panel.section_changed.connect(_on_section)
+		_panel.look_at_part.connect(_look_at_part)
+		_panel.item_picked.connect(_on_item)
 		v = _panel.outfit_box
 	var mcap := _cap(tr("Character") if _panel == null else tr("Outfit"))
 	v.add_child(mcap)
@@ -500,26 +653,13 @@ func _build_creator() -> Control:
 	_controls["model_desc"] = desc
 	if _panel != null:
 		_panel.classic = [mcap, hint, nav, desc]
-	# accessoires die bij de realistische mensen goed ogen
-	v.add_child(_cap(tr("Accessories")))
-	for aid in AvatarAppearance.REAL_ACCESSORIES:
-		var i: int = AvatarAppearance.ACCESSORIES.find(aid)
-		var c := CheckButton.new()
-		c.text = AvatarAppearance.accessory_names()[i]
-		c.focus_mode = Control.FOCUS_NONE
-		c.toggled.connect(func(on):
-			_push_undo()
-			var list: Array = current.accessories.duplicate()
-			if on and not list.has(aid):
-				list.append(aid)
-			elif not on:
-				list.erase(aid)
-			var d: Dictionary = current.to_dict()
-			d["accessories"] = list
-			current.apply_dict(d)
-			_rebuild_actor())
-		v.add_child(c)
-		_controls["acc_" + aid] = c
+	if _panel == null:
+		_goods = ItemGrid.new()
+		_goods.setup(ItemCatalog.SLOTS, tr("None"))
+		_goods.picked.connect(_on_item)
+		v.add_child(_goods)
+	else:
+		v = _panel.body_box
 	# stem: automatisch, een TTS-stem, of zelf ingesproken
 	v.add_child(_cap(tr("Voice")))
 	_voice_panel = VoicePanel.new()
@@ -561,6 +701,8 @@ func _randomize() -> void:
 	if _panel != null and (current.has_face() or not current.is_realistic()):
 		look.face = CreatorCatalog.random_face(rng)
 		_dress(look, CreatorCatalog.frame_of(look.face))
+		keep_owned(look)
+	random_extras(look, rng)
 	look.voice = current.voice if look.frame == current.frame else ""
 	_show(look)
 
@@ -575,27 +717,61 @@ func _on_face_edited(live: bool) -> void:
 		_next_build = 0
 		_sync_controls()
 
-## Camera bij de sectie: gezicht van dichtbij en stil, kleding als buste.
-func _on_section(i: int) -> void:
-	if mode != MODE_CREATOR or not current.has_face():
+## Accessoire gepast of afgedaan.
+func _on_item(slot: String, it: Dictionary) -> void:
+	_push_undo()
+	current.set_extra(slot, it.get("n", 0))
+	_sync_controls()
+	_rebuild_actor()
+	_look_at_part(PART_OF.get(slot, "hand"))
+
+## Waar je een accessoire ziet; wat hier niet staat zit aan de hand.
+const PART_OF := {"glasses": "face", "hat": "face", "earrings": "face", "necklace": "bust", "brooch": "bust"}
+
+## Camera bij de sectie: gezicht van dichtbij en stil, kleding als buste, lichaam helemaal.
+func _on_section(id: String) -> void:
+	if _creator_box is ScrollContainer:
+		_creator_box.scroll_vertical = 0
+	if mode != MODE_CREATOR or (not current.has_face() and id != "accessories"):
 		return
-	if i == 3:
-		_set_frame(1)
-	else:
-		_face_view()
+	_look_at_part({"body": "full", "outfit": "bust"}.get(id, "face"))
+
+func _look_at_part(part: String) -> void:
+	var to: int = {"full": 0, "bust": 1, "face": 2, "hand": 3}[part]
+	if to == 2 and _panel == null:
+		to = 1
+	if to >= 2 and to == _frame:
+		return
+	if to == 0 or to == 1:
+		_set_frame(to)
+		if not _auto_spin:
+			_turn_to(0.25)
+		return
+	_auto_spin = false
+	_turn_to(0.3 if to == 2 else HAND_ANGLE)
+	_set_frame(to)
 
 func _face_view() -> void:
-	_auto_spin = false
-	_set_frame(2)
-	create_tween().set_trans(Tween.TRANS_CUBIC).tween_method(func(a: float):
-		_angle = a
-		_studio.turntable.rotation.y = a, wrapf(_angle, -PI, PI), 0.35, 0.5)
+	_look_at_part("face")
+
+func _turn_to(a: float) -> void:
+	if _turn != null:
+		_turn.kill()
+	_turn = create_tween().set_trans(Tween.TRANS_CUBIC)
+	_turn.tween_method(func(x: float):
+		_angle = x
+		_studio.turntable.rotation.y = x, wrapf(_angle, -PI, PI), a, 0.5)
+
+var _turn: Tween
 
 ## Zorgt dat het lichaam bij het gekozen gezicht past (man/vrouw); de speler kan daarna elk lichaam kiezen.
 func fit_outfit(frame: String) -> void:
 	if current.frame != frame:
 		_dress(current, frame)
 		current.voice = ""
+		for slot in ItemCatalog.SLOTS:           # wat alleen het andere geslacht past, gaat af
+			if not ItemCatalog.by_n(current.extra(slot)).get("fit", "") in ["", frame]:
+				current.set_extra(slot, 0)
 
 ## Eerste lichaam met een hoge kraag voor dit geslacht: daar sluit de hals het mooist aan.
 static func _dress(look, frame: String) -> void:
@@ -652,11 +828,12 @@ func _sync_controls() -> void:
 	var desc: Label = _controls["model_desc"]
 	var dtext: String = e.get("desc", "")
 	desc.text = TranslationServer.translate(dtext) if dtext != "" else tr("Procedural character (legacy style)")
-	for aid in AvatarAppearance.REAL_ACCESSORIES:
-		var c: CheckButton = _controls["acc_" + aid]
-		c.set_pressed_no_signal(current.accessories.has(aid))
-		# heeft het model zelf al een bril, dan geen tweede
-		c.disabled = aid == "bril" and e.get("glasses", false) and not current.has_face()
+	if _goods != null:                      # heeft het model zelf al een bril, dan geen tweede
+		var worn := {}
+		for slot in ItemCatalog.SLOTS:
+			worn[slot] = ItemCatalog.by_n(current.extra(slot)).get("id", "")
+		_goods.blocked = {"glasses": true} if e.get("glasses", false) else {}
+		_goods.sync(current.frame, worn)
 	var pk := -1
 	var presets := AvatarAppearance.presets()
 	for i in presets.size():
