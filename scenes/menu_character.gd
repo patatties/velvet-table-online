@@ -130,7 +130,6 @@ func _build() -> void:
 	stack.add_child(_confirm)
 	_confirm_text = UiTheme.label("", 18)
 	_confirm_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_confirm_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_confirm.add_child(_confirm_text)
 	var r3 := HBoxContainer.new()
 	r3.add_theme_constant_override("separation", 8)
@@ -243,7 +242,7 @@ func _ask_delete() -> void:
 	if not _roster.can_remove(_roster.active_id()):
 		return
 	var n: int = _roster.chips()
-	_confirm_text.text = (tr("Delete %s?") % _name.text) + "\n" + (tr("This also removes the %s chips. It cannot be undone.") % ChipStack.format_amount(n) if n > 0 else tr("It cannot be undone."))
+	_confirm_text.text = (tr("Delete %s?") % _name.text) + "\n" + (tr("This also removes the %s chips.\nIt cannot be undone.") % ChipStack.format_amount(n) if n > 0 else tr("It cannot be undone."))
 	_main.visible = false
 	_confirm.visible = true
 	_place.call_deferred()
