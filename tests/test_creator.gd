@@ -206,3 +206,26 @@ func test_gemengd_hoofd_als_bestanden_er_zijn() -> void:
 	rig.set_jaw(1.0)
 	assert_gt(rig.face.get_blend_shape_value(rig.face.find_blend_shape_by_name("JawOpen")), 0.9, "mond open")
 	n.free()
+
+func test_huidtint_alleen_op_huid() -> void:
+	# hand, borst van bf04, en de roze blazer van fa05 (die op kleur ook huid leek)
+	var z := Builder._skin_zone(PackedVector2Array([Vector2(0.1, 0.1), Vector2(0.5, 0.48), Vector2(0.5, 0.2)]), "bf04")
+	assert_eq(z[0], Vector2(1, 0), "hand")
+	assert_eq(z[1], Vector2(1, 1), "open hals")
+	assert_eq(z[2], Vector2.ZERO, "jasje")
+	assert_eq(Builder._skin_zone(PackedVector2Array([Vector2(0.5, 0.48)]), "fa05")[0], Vector2.ZERO, "blazer van een ander lichaam")
+
+func test_elk_lichaam_met_elk_geslacht() -> void:
+	# elk lichaam moet een gemaakt hoofd kunnen dragen: lichaam niet leeg, zones aanwezig
+	if not Builder.creator_available():
+		assert_true(true, "geen MetaHuman-bestanden: overgeslagen")
+		return
+	var Rb = load("res://game/avatar/rocketbox_catalog.gd")
+	for i in Rb.count():
+		var a = App.preset_for_model(i)
+		a.face = Cat.default_face(0 if a.frame == "f" else 3)
+		var n: Node3D = Builder.new().build(a)
+		var mesh: ArrayMesh = n.find_child("Body", true, false).mesh
+		assert_eq(mesh.get_surface_count(), 1, "lichaam van model %d" % i)
+		assert_true(mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2] != null, "huidzones model %d" % i)
+		n.free()
