@@ -19,6 +19,8 @@ const RbRig = preload("rocketbox_rig.gd")
 const Graphics = preload("res://game/graphics.gd")
 
 const SKIN_SHADER := "res://game/shaders/metahuman_skin.gdshader"
+const HAIR_SHADER := "res://game/shaders/metahuman_hair.gdshader"
+const HAIR_FRINGE_SHADER := "res://game/shaders/metahuman_hair_fringe.gdshader"
 const SKIN_TONE := Color(0.72, 0.53, 0.45)
 
 static var _scenes := {}
@@ -130,7 +132,7 @@ static func _shadow_mode(mi: MeshInstance3D) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## Haarhelm een fractie naar binnen (om het midden van de helm), zodat de haarkaarten er altijd boven liggen.
-const HELMET_SHRINK := 0.975
+const HELMET_SHRINK := 0.955
 ## Haarhelm tonen (standaard). VT_MH_HELMET=0 verbergt hem: alleen voor vergelijkingsscreenshots.
 static var USE_HELMET := OS.get_environment("VT_MH_HELMET") != "0"
 
@@ -242,21 +244,19 @@ static func _face_skin(dir: String, hair_col: Color) -> ShaderMaterial:
 	m.set_shader_parameter("hair_color", hair_col)
 	return m
 
-## Haarkaarten met de haarshaders van Rocketbox: kern met alpha-scissor, daarna de zachte randen (niet op Laag).
+## Haarkaarten (metahuman_hair.gdshaderinc): kern met alpha-scissor, daarna de zachte randen (niet op Laag).
 static func _hair_cards(tex: Texture2D, lite: bool) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load(RbBuilder.HAIR_SHADER)
+	m.shader = load(HAIR_SHADER)
 	var mats := [m]
 	if not lite:
 		var fringe := ShaderMaterial.new()
-		fringe.shader = load(RbBuilder.HAIR_FRINGE_SHADER)
+		fringe.shader = load(HAIR_FRINGE_SHADER)
 		fringe.render_priority = 1
 		m.next_pass = fringe
 		mats.append(fringe)
 	for x in mats:
 		x.set_shader_parameter("albedo_tex", tex)
-		x.set_shader_parameter("rough", 0.66)
-		x.set_shader_parameter("spec", 0.16)
 	return m
 
 ## Wimpers en wenkbrauwen: dunne kaarten vlak op de huid, alpha-blend zonder diepte.
@@ -398,9 +398,9 @@ const GRAFT_BONES := {
 	"upperarm_l": "Bip01 L UpperArm", "upperarm_r": "Bip01 R UpperArm",
 	"FACIAL_L_Eye": "Bip01 LEye", "FACIAL_R_Eye": "Bip01 REye",
 }
-## Hoofdgrootte t.o.v. het Rocketbox-hoofd (afstand hoofdbot -> ogen), begrensd.
-const GRAFT_SCALE_MIN := 0.94
-const GRAFT_SCALE_MAX := 1.06
+## Hoofdgrootte t.o.v. ware grootte ("head_scale" in de catalogus). Rocketbox-mannen: kin-kruin 23,1-25,7 cm (gem. 24,3);
+## een MetaHuman met haar op ware grootte is ~27 cm en oogt daarnaast te groot.
+const HEAD_SCALE := 0.94
 
 static var _grafts := {}          # "mh|rb" -> {"parts": [[naam, ArrayMesh]], "attach": [[naam, Mesh, Transform3D]], "eyes": {...}}
 static var _culled := {}          # rb-id -> ArrayMesh (lichaam zonder hoofd)
@@ -443,7 +443,8 @@ func build_hybrid(app, id: String, rb_id: String) -> Node3D:
 	var rb_head: MeshInstance3D = skel.get_node("Head")
 	var key := id + "|" + rb_id
 	if not _grafts.has(key):
-		_grafts[key] = _make_graft(mh_ps, skel)
+		_grafts[key] = _make_graft(mh_ps, skel, float(Catalog.entry(id).get("head_scale", HEAD_SCALE)),
+			_collar(body, skel, _image(RbBuilder._tex(RbCatalog.dir_of(idx), "body_color"))))
 	var g: Dictionary = _grafts[key]
 	if g.is_empty():
 		return null
@@ -493,7 +494,8 @@ func build_hybrid(app, id: String, rb_id: String) -> Node3D:
 		_apply(mi, mats)
 		_shrink_helmet(mi)
 		_shadow_mode(mi)
-		_on_face_layer(mi)
+		if not String(mi.name).begins_with("Hair"):      # het koele randlicht geeft op haar grijze banen
+			_on_face_layer(mi)
 	if not lite:
 		_face_lights(root)
 	var rig = RbRig.create(root, skel, face)
@@ -523,7 +525,7 @@ static func _rests(sk: Skeleton3D) -> Array:
 	return g
 
 ## Rekent de MetaHuman-meshes om naar de ruimte en de botten van het Rocketbox-skelet `rsk` (rustpose).
-static func _make_graft(mh_ps: PackedScene, rsk: Skeleton3D) -> Dictionary:
+static func _make_graft(mh_ps: PackedScene, rsk: Skeleton3D, s := HEAD_SCALE, collar := []) -> Dictionary:
 	var mh: Node3D = mh_ps.instantiate()
 	var msk: Skeleton3D = mh.get_node("Skeleton3D")
 	var mg := _rests(msk)
@@ -544,9 +546,9 @@ static func _make_graft(mh_ps: PackedScene, rsk: Skeleton3D) -> Dictionary:
 	var fm := Vector3(em.x - hm.x, 0, em.z - hm.z).normalized()
 	var fr := Vector3(er.x - hr.x, 0, er.z - hr.z).normalized()
 	var yaw := atan2(fm.x, fm.z) - atan2(fr.x, fr.z)
-	var s := clampf((er - hr).length() / maxf((em - hm).length(), 0.001), GRAFT_SCALE_MIN, GRAFT_SCALE_MAX)
 	var basis := Basis(Vector3.UP, -yaw).scaled(Vector3(s, s, s))
-	var xf := Transform3D(basis, hr - basis * hm)
+	# ogen op de plek van de Rocketbox-ogen: dan klopt ook de kinhoogte boven de kraag
+	var xf := Transform3D(basis, er - basis * em)
 	# botten: MetaHuman-index -> Rocketbox-index
 	var remap := PackedInt32Array()
 	remap.resize(msk.get_bone_count())
@@ -567,7 +569,7 @@ static func _make_graft(mh_ps: PackedScene, rsk: Skeleton3D) -> Dictionary:
 	var rot := basis.orthonormalized()
 	for c in msk.get_children():
 		if c is MeshInstance3D and c.name != "Body" and not String(c.name).to_lower().contains("outfit"):
-			out["parts"].append([String(c.name), _graft_mesh((c as MeshInstance3D).mesh as ArrayMesh, xf, rot, remap, hr, (rg[rsk.find_bone("Bip01 Neck")] as Transform3D).origin)])
+			out["parts"].append([String(c.name), _graft_mesh((c as MeshInstance3D).mesh as ArrayMesh, xf, rot, remap, collar)])
 		elif c is BoneAttachment3D:
 			var hg: Transform3D = mg[msk.find_bone((c as BoneAttachment3D).bone_name)]
 			for cc in c.get_children():
@@ -577,12 +579,109 @@ static func _make_graft(mh_ps: PackedScene, rsk: Skeleton3D) -> Dictionary:
 	mh.free()
 	return out
 
-## De hals onder de kaaklijn wordt naar de hals-as toe iets smaller: anders prikt hij bij een gekanteld hoofd door de kraag.
-const NECK_TUCK := 0.12
-const NECK_FROM := 0.035      # onder het hoofdbot begint het versmallen (m)
-const NECK_FULL := 0.1        # en hier is het volledig
+## De hals sluit aan op de kraag van het lichaam: op kraaghoogte volgt hij de kraagrand (NECK_GAP erbinnen) en dezelfde
+## botten, en dat loopt over NECK_BLEND naar boven uit. Zo prikt hij er bij een gedraaid hoofd niet doorheen (rafels)
+## en valt er geen gat. Wat onder de rand zit, past binnen de kraag.
+const NECK_GAP := 0.0015
+const NECK_BLEND := 0.045
+const COLLAR_BINS := 36
 
-static func _graft_mesh(src: ArrayMesh, xf: Transform3D, rot: Basis, remap: PackedInt32Array, head_o: Vector3, neck_o: Vector3) -> ArrayMesh:
+## Kraagrand van het overhemd in rust: per hoek om de hals [straal, hoogte, botten {index: gewicht}], plus het midden (z).
+## Leeg als er geen lichte kraag is.
+static func _collar(body: MeshInstance3D, sk: Skeleton3D, albedo: Image) -> Array:
+	var nk := sk.find_bone("Bip01 Neck")
+	if albedo == null or body.skin == null or nk < 0:
+		return []
+	var g := _rests(sk)
+	var bones := PackedInt32Array()
+	for i in body.skin.get_bind_count():
+		var b := sk.find_bone(body.skin.get_bind_name(i)) if String(body.skin.get_bind_name(i)) != "" else body.skin.get_bind_bone(i)
+		bones.append(b)
+	var a := (body.mesh as ArrayMesh).surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+	var bo: PackedInt32Array = a[Mesh.ARRAY_BONES]
+	var we: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+	var nb := bo.size() / maxi(v.size(), 1)
+	var rest := _rest_verts(a, body.skin, sk, g)
+	var o: Vector3 = (g[nk] as Transform3D).origin
+	var pts := []
+	var z0 := INF
+	var z1 := -INF
+	for k in v.size():
+		var p := rest[k]
+		if p.y < o.y - 0.008 or Vector2(p.x, p.z - o.z).length() > 0.1:
+			continue
+		var c := albedo.get_pixel(int(fposmod(uv[k].x, 1.0) * (albedo.get_width() - 1)), int(fposmod(uv[k].y, 1.0) * (albedo.get_height() - 1)))
+		if c.b < 0.6 or c.r - c.b > 0.1:
+			continue
+		var w := {}
+		for j in nb:
+			if we[k * nb + j] > 0.0:
+				var bn := bones[bo[k * nb + j]]
+				w[bn] = w.get(bn, 0.0) + we[k * nb + j]
+		pts.append([p, w])
+		z0 = minf(z0, p.z)
+		z1 = maxf(z1, p.z)
+	if pts.size() < 12:
+		return []
+	var mid := (z0 + z1) * 0.5
+	# per hoek de hoogste kraagpunten; daarvan de binnenste
+	var bins := []
+	for b in COLLAR_BINS:
+		var ang := (b + 0.5) / COLLAR_BINS * TAU - PI
+		var top := -INF
+		var near := []
+		for p in pts:
+			var d := absf(angle_difference(atan2(p[0].x, p[0].z - mid), ang))
+			if d < TAU / COLLAR_BINS * 1.3:
+				near.append(p)
+				top = maxf(top, p[0].y)
+		var best := []
+		for p in near:
+			var r := Vector2(p[0].x, p[0].z - mid).length()
+			if p[0].y > top - 0.005 and (best.is_empty() or r < best[0]):
+				best = [r, top, p[1]]
+		bins.append(best)
+	for b in COLLAR_BINS:                            # lege hoeken: de dichtstbijzijnde gevulde
+		var d := 1
+		while (bins[b] as Array).is_empty() and d < COLLAR_BINS:
+			for q in [posmod(b - d, COLLAR_BINS), (b + d) % COLLAR_BINS]:
+				if (bins[b] as Array).is_empty() and not (bins[q] as Array).is_empty():
+					bins[b] = bins[q]
+			d += 1
+	return [mid, bins]
+
+## Kraag op hoek `ang`: [straal, hoogte, botten], vloeiend tussen de vakken.
+static func _collar_at(collar: Array, ang: float) -> Array:
+	var f := fposmod((ang + PI) / TAU * COLLAR_BINS - 0.5, float(COLLAR_BINS))
+	var a: Array = collar[1][int(f) % COLLAR_BINS]
+	var b: Array = collar[1][(int(f) + 1) % COLLAR_BINS]
+	var t := f - floorf(f)
+	var w := {}
+	for k in a[2]:
+		w[k] = w.get(k, 0.0) + a[2][k] * (1.0 - t)
+	for k in b[2]:
+		w[k] = w.get(k, 0.0) + b[2][k] * t
+	return [lerpf(a[0], b[0], t), lerpf(a[1], b[1], t), w]
+
+## Mengt de botgewichten van vertex k voor `t` naar `w` ({bot: gewicht}); houdt de zwaarste `nb` over.
+static func _blend_weights(bo: PackedInt32Array, we: PackedFloat32Array, k: int, nb: int, w: Dictionary, t: float) -> void:
+	var m := {}
+	for j in nb:
+		m[bo[k * nb + j]] = m.get(bo[k * nb + j], 0.0) + we[k * nb + j] * (1.0 - t)
+	for b in w:
+		m[b] = m.get(b, 0.0) + w[b] * t
+	var keys := m.keys()
+	keys.sort_custom(func(x, y): return m[x] > m[y])
+	var tot := 0.0
+	for j in mini(nb, keys.size()):
+		tot += m[keys[j]]
+	for j in nb:
+		bo[k * nb + j] = keys[j] if j < keys.size() else 0
+		we[k * nb + j] = m[keys[j]] / tot if j < keys.size() else 0.0
+
+static func _graft_mesh(src: ArrayMesh, xf: Transform3D, rot: Basis, remap: PackedInt32Array, collar := []) -> ArrayMesh:
 	var m := ArrayMesh.new()
 	m.blend_shape_mode = src.blend_shape_mode
 	for i in src.get_blend_shape_count():
@@ -594,11 +693,6 @@ static func _graft_mesh(src: ArrayMesh, xf: Transform3D, rot: Basis, remap: Pack
 		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		for k in v.size():
 			v[k] = xf * v[k]
-			var k_in := NECK_TUCK * smoothstep(NECK_FROM, NECK_FULL, head_o.y - v[k].y)
-			if k_in > 0.0:
-				var ax := neck_o.lerp(head_o, clampf((v[k].y - neck_o.y) / maxf(head_o.y - neck_o.y, 0.001), 0.0, 1.0))
-				v[k].x = lerpf(v[k].x, ax.x, k_in)
-				v[k].z = lerpf(v[k].z, ax.z, k_in)
 		a[Mesh.ARRAY_VERTEX] = v
 		if a[Mesh.ARRAY_NORMAL] != null:
 			var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
@@ -615,6 +709,26 @@ static func _graft_mesh(src: ArrayMesh, xf: Transform3D, rot: Basis, remap: Pack
 			var bo: PackedInt32Array = a[Mesh.ARRAY_BONES]
 			for k in bo.size():
 				bo[k] = remap[bo[k]] if bo[k] < remap.size() else bo[k]
+			if not collar.is_empty() and src.surface_get_name(s) == "head":
+				var we: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+				var nb := bo.size() / v.size()
+				for k in v.size():
+					var r := Vector2(v[k].x, v[k].z - collar[0])
+					var c := _collar_at(collar, atan2(r.x, r.y))
+					var t := 1.0 - smoothstep(0.0, NECK_BLEND, v[k].y - c[1])
+					if t <= 0.0 or r.length() > 0.2:
+						continue
+					var want: float = c[0] - NECK_GAP
+					want = minf(want, r.length() + 0.012)      # kin en kaak niet naar buiten trekken
+					# de kaak hangt over de kraag: alleen de hals zelf (niet ver buiten de rand) volgt
+					if v[k].y > c[1] and r.length() > c[0] + 0.012:
+						t *= 1.0 - smoothstep(0.012, 0.022, r.length() - c[0])
+					r = r.normalized() * lerpf(r.length(), want, t)
+					v[k].x = r.x
+					v[k].z = collar[0] + r.y
+					_blend_weights(bo, we, k, nb, c[2], t)
+				a[Mesh.ARRAY_VERTEX] = v
+				a[Mesh.ARRAY_WEIGHTS] = we
 			a[Mesh.ARRAY_BONES] = bo
 		var shapes: Array = []
 		for bs in src.surface_get_blend_shape_arrays(s):
@@ -688,14 +802,79 @@ static func _cull_head(src: ArrayMesh, skin: Skin, sk: Skeleton3D, albedo: Image
 		var ring_mark := PackedByteArray()      # vertices van het oude manchetringetje
 		ring_mark.resize(v.size())
 		var cuffs := _add_cuffs(a, skin, sk, albedo, ring_mark)
+		var inner := _inner_collar(a, skin, sk)
 		var lods := _lods(src, s)
 		for e in lods:
 			var li := _keep(_keep(lods[e], drop), ring_mark)
 			li.append_array(cuffs)
+			li.append_array(_flipped(li, inner))
 			lods[e] = li
+		var full: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		full.append_array(_flipped(full, inner))
+		a[Mesh.ARRAY_INDEX] = full
 		m.add_surface_from_arrays(src.surface_get_primitive_type(s), a, [], lods, src.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
 		m.surface_set_name(s, src.surface_get_name(s))
 	return m
+
+## De stof is enkelzijdig: tussen hals en kraag keek je door de binnenkant van de kraag heen. Deze kopieert de vertices
+## rond de hals met omgekeerde normaal; _flipped maakt er driehoeken van. -> oude vertex -> nieuwe (-1 = niet bij de hals)
+static func _inner_collar(a: Array, skin: Skin, sk: Skeleton3D) -> PackedInt32Array:
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var base := v.size()
+	var map := PackedInt32Array()
+	map.resize(base)
+	map.fill(-1)
+	var nk := sk.find_bone("Bip01 Neck")
+	if skin == null or nk < 0:
+		return map
+	var g := _rests(sk)
+	var o: Vector3 = (g[nk] as Transform3D).origin
+	var p := _rest_verts(a, skin, sk, g)
+	var take := PackedInt32Array()
+	for k in base:
+		if p[k].y > o.y - 0.07 and Vector2(p[k].x, p[k].z - o.z).length() < 0.12:
+			map[k] = base + take.size()
+			take.append(k)
+	for ch in a.size():
+		if a[ch] == null or ch == Mesh.ARRAY_INDEX:
+			continue
+		var stride: int = a[ch].size() / base
+		var arr = a[ch]
+		for q in take:
+			if ch == Mesh.ARRAY_NORMAL:
+				arr.append(-arr[q])
+			else:
+				arr.append_array(arr.slice(q * stride, (q + 1) * stride))
+		a[ch] = arr
+	return map
+
+static func _flipped(idx: PackedInt32Array, map: PackedInt32Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for t in range(0, idx.size(), 3):
+		var i := idx[t]
+		var j := idx[t + 1]
+		var k := idx[t + 2]
+		if i < map.size() and j < map.size() and k < map.size() and map[i] >= 0 and map[j] >= 0 and map[k] >= 0:
+			out.append_array(PackedInt32Array([map[i], map[k], map[j]]))
+	return out
+
+## Vertices van een geskind oppervlak in de rusthouding (skeletruimte).
+static func _rest_verts(a: Array, skin: Skin, sk: Skeleton3D, g: Array) -> PackedVector3Array:
+	var mats := []
+	for i in skin.get_bind_count():
+		var b := sk.find_bone(skin.get_bind_name(i)) if String(skin.get_bind_name(i)) != "" else skin.get_bind_bone(i)
+		mats.append((g[b] as Transform3D) * skin.get_bind_pose(i))
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var bo: PackedInt32Array = a[Mesh.ARRAY_BONES]
+	var we: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+	var nb := bo.size() / maxi(v.size(), 1)
+	var out := PackedVector3Array()
+	for k in v.size():
+		var p := Vector3.ZERO
+		for j in nb:
+			p += ((mats[bo[k * nb + j]] as Transform3D) * v[k]) * we[k * nb + j]
+		out.append(p)
+	return out
 
 ## Alleen de driehoeken waarvan geen enkele hoek in `drop` gemarkeerd is.
 static func _keep(idx: PackedInt32Array, drop: PackedByteArray) -> PackedInt32Array:

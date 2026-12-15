@@ -277,6 +277,12 @@ func _convert() -> bool:
 		sk.set_bone_rest(bi, (fg[head_f] as Transform3D).affine_inverse() * (fg[fe] as Transform3D))
 	sk.reset_bone_poses()
 	var sg := _global_rest(sk)
+	var e0 := sk.find_bone(EYE_BONES[0])
+	var e1 := sk.find_bone(EYE_BONES[1])
+	if e0 >= 0 and e1 >= 0:
+		_eye_mid = ((sg[e0] as Transform3D).origin + (sg[e1] as Transform3D).origin) * 0.5
+		_fwd = _eye_mid - (sg[head_b] as Transform3D).origin
+		_fwd = Vector3(_fwd.x, 0, _fwd.z).normalized()
 	# --- lichaam
 	var body := _rebind_mesh(bmi, bsk, sk, sg, tb, "body")
 	# --- gezicht: blendshapes bakken
@@ -724,10 +730,16 @@ static func _skin_positions(verts: PackedVector3Array, norms: PackedVector3Array
 # ------------------------------------------------------------------ occlusie en haarlijn per vertex
 
 ## Vertexkleur van de huid (game/shaders/metahuman_skin.gdshader): r = ambient occlusion (stralen over de halve bol,
-## reikwijdte AO_REACH), g = nabijheid van het haar (1 onder het kapsel, 0 vanaf HAIRLINE_REACH erbuiten).
+## reikwijdte AO_REACH), g = haardichtheid rond het punt (zie _density_at: 1 onder het kapsel, 0 op kale huid).
 const AO_RAYS := 64
 const AO_REACH := 0.09
-const HAIRLINE_REACH := 0.012
+## Haar in de buurt: aandeel van de hoofdhuid binnen DENS_R voxels met haar erop. Op een rechte haarlijn ~0,5, in een
+## inham (slaap) hoger: die kleurt dus vanzelf dicht en wordt rond in plaats van hoekig.
+const DENS_CELL := 0.004
+const DENS_R := 5
+var _bare := PackedVector3Array()      # hoofdpunten zonder haar (skeletruimte), voor de rand van de helm
+var _helm_texels := {}                 # Vector2i -> plaats (skeletruimte)
+
 
 func _face_colors(arr: Array) -> PackedColorArray:
 	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
@@ -745,7 +757,7 @@ func _face_colors(arr: Array) -> PackedColorArray:
 		var r := sqrt((k + 0.5) / AO_RAYS)
 		var a := k * 2.399963
 		dirs.append(Vector3(r * cos(a), r * sin(a), sqrt(maxf(0.0, 1.0 - r * r))))
-	var hair := _helmet_points()
+	var hair := _cover_density()
 	# naadvertices (zelfde plek, andere UV) delen hun waarde, anders zie je de UV-naad
 	var memo := {}
 	var out := PackedColorArray()
@@ -764,10 +776,9 @@ func _face_colors(arr: Array) -> PackedColorArray:
 			var hit := tm.intersect_ray(from, tx * d.x + ty * d.y + nn * d.z)
 			if not hit.is_empty():
 				occ += 1.0 - clampf(from.distance_to(hit["position"]) / AO_REACH, 0.0, 1.0)
-		var near := INF
-		for h in hair:
-			near = minf(near, v[i].distance_squared_to(h))
-		var c := Color(1.0 - occ / AO_RAYS, 1.0 - smoothstep(0.002, HAIRLINE_REACH, sqrt(near)), 0.0, 1.0)
+		var c := Color(1.0 - occ / AO_RAYS, smoothstep(0.1, 0.48, _density_at(hair, v[i])), 0.0, 1.0)
+		if c.g < 0.35:
+			_bare.append(v[i])
 		memo[key] = c
 		out[i] = c
 	var lo := 1.0
@@ -775,21 +786,142 @@ func _face_colors(arr: Array) -> PackedColorArray:
 	for c in out:
 		lo = minf(lo, c.r)
 		hn += 1 if c.g > 0.0 else 0
-	_p("    occlusie per vertex: minimum %.2f; haarlijn op %d vertices (%d haarpunten)" % [lo, hn, hair.size()])
+	_p("    occlusie per vertex: minimum %.2f; haarlijn op %d vertices (%d haarvoxels)" % [lo, hn, hair.get("vox", {}).size()])
+	_plant_points(arr, hair)
 	return out
 
-## Punten van de haarhelm (skelet-ruimte, net als het gezicht) waar de helmtextuur echt haar heeft.
-func _helmet_points() -> PackedVector3Array:
-	var out := PackedVector3Array()
+## Plekken voor losse plukjes langs de haarlijn: kale huid boven de ogen en voor de oren met veel haar eromheen. Op een
+## rechte haarlijn is dat een strook van een paar mm, in de inham bij de slaap veel meer.
+const PLANT_MIN := 0.33
+const PLANT_AREA := 8.0e-6             # m2 per plukje
+var _plant: Array = []                 # [plaats, normaal] (skeletruimte)
+var _eye_mid := Vector3.ZERO
+var _fwd := Vector3.ZERO
+func _plant_points(arr: Array, hair: Dictionary) -> void:
+	_plant.clear()
+	if hair.is_empty() or _fwd == Vector3.ZERO:
+		return
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for t in range(0, ix.size(), 3):
+		var a := v[ix[t]]
+		if a.y < _eye_mid.y + 0.012 or (a - _eye_mid).dot(_fwd) < -0.07:
+			continue
+		var b := v[ix[t + 1]]
+		var c := v[ix[t + 2]]
+		var want := (b - a).cross(c - a).length() * 0.5 / PLANT_AREA
+		var cnt := int(want) + (1 if rng.randf() < want - int(want) else 0)
+		for q in cnt:
+			var r := sqrt(rng.randf())
+			var s := rng.randf()
+			var p := a * (1.0 - r) + b * (r * (1.0 - s)) + c * (r * s)
+			var d := _density_at(hair, p)
+			if d > PLANT_MIN and (d < 0.97 or not _covered(hair, p)) and rng.randf() < (d - PLANT_MIN) * 7.0:
+				_plant.append([p, (n[ix[t]] * (1.0 - r) + n[ix[t + 1]] * (r * (1.0 - s)) + n[ix[t + 2]] * (r * s)).normalized()])
+	_p("    %d plukjes langs de haarlijn" % _plant.size())
+
+## Ligt er haar (helm) vlak boven dit punt van de huid?
+static func _covered(d: Dictionary, p: Vector3) -> bool:
+	var c := _cell(p)
+	for x in range(-2, 3):
+		for y in range(-2, 3):
+			for z in range(-2, 3):
+				if d["vox"].has(c + Vector3i(x, y, z)):
+					return true
+	return false
+
+## Kopieert voor elk plantpunt de kaart waarvan de wortel er het dichtst bij ligt. `xf`: mesh -> skeletruimte.
+func _plant_cards(src: ArrayMesh, xf: Transform3D) -> ArrayMesh:
+	if _plant.is_empty():
+		return src
+	var a := src.surface_get_arrays(0)
+	var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+	var base := v.size()
+	var par := PackedInt32Array(range(base))
+	for t in range(0, ix.size(), 3):
+		for e in 2:
+			var r0 := _root(par, ix[t + e])
+			par[r0] = _root(par, ix[t + e + 1])
+	var tris := {}
+	for t in range(0, ix.size(), 3):
+		var r := _root(par, ix[t])
+		if not tris.has(r):
+			tris[r] = PackedInt32Array()
+		tris[r].append_array(ix.slice(t, t + 3))
+	var roots := []                                  # [wortel, indices]: dunne kaarten (korte of open plukjes)
+	for r in tris:
+		var lo := INF
+		for q in tris[r]:
+			lo = minf(lo, uv[q].y)
+		var s := Vector3.ZERO
+		var n := 0
+		var hi := 0.0
+		var u := 0.0
+		for q in tris[r]:
+			if uv[q].y < lo + 0.002:
+				s += v[q]
+				n += 1
+			u = maxf(u, uv[q].x)
+		s /= n
+		for q in tris[r]:
+			hi = maxf(hi, v[q].distance_to(s))
+		if hi < 0.035 and (lo > 0.3 or u > 0.3):
+			roots.append([s, tris[r]])
+	if roots.is_empty():
+		return src
+	var inv := xf.affine_inverse()
+	var take := PackedInt32Array()
+	var nv := PackedVector3Array()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 13
+	for p in _plant:
+		var at: Vector3 = inv * (p[0] + p[1] * 0.0008)
+		var best := []
+		var bd := INF
+		for r in roots:
+			var d: float = at.distance_squared_to(r[0]) * rng.randf_range(0.7, 1.4)
+			if d < bd:
+				bd = d
+				best = r
+		if bd > 0.02 * 0.02:
+			continue
+		var map := {}
+		var rot := Basis(inv.basis.orthonormalized() * (p[1] as Vector3), rng.randf_range(-0.25, 0.25)) * rng.randf_range(0.55, 0.85)
+		for q in best[1]:
+			if not map.has(q):
+				map[q] = base + take.size()
+				take.append(q)
+				nv.append(at + rot * (v[q] - best[0]))
+			ix.append(map[q])
+	for ch in a.size():
+		if a[ch] == null or ch == Mesh.ARRAY_INDEX:
+			continue
+		if ch == Mesh.ARRAY_VERTEX:
+			a[ch].append_array(nv)
+			continue
+		var stride: int = a[ch].size() / base
+		for q in take:
+			a[ch].append_array(a[ch].slice(q * stride, (q + 1) * stride))
+	a[Mesh.ARRAY_INDEX] = ix
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	m.surface_set_name(0, src.surface_get_name(0))
+	return m
+
+## Elke texel van de haarhelm met haar erop -> plaats in de skeletruimte (net als het gezicht).
+func _raster_helmet(img: Image) -> void:
+	_helm_texels.clear()
 	var p := _src.path_join("extra/hair_helmet.gltf")
-	var t := _src.path_join("textures/hair_helmet.png")
-	if not FileAccess.file_exists(p) or not FileAccess.file_exists(t):
-		return out
-	var img := Image.load_from_file(t)
-	img.convert(Image.FORMAT_RGBA8)
-	var sc := _load_gltf(p)
+	var sc := _load_gltf(p) if FileAccess.file_exists(p) else null
 	if sc == null:
-		return out
+		return
+	var w := img.get_width()
+	var h := img.get_height()
 	var mis: Array = []
 	_find_all(sc, "MeshInstance3D", mis)
 	for m in mis:
@@ -799,19 +931,163 @@ func _helmet_points() -> PackedVector3Array:
 			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 			var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
 			var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
-			# vertices en driehoeksmiddens: de helm is grof
 			for q in range(0, ix.size(), 3):
-				for w in [Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1), Vector3(0.34, 0.33, 0.33)]:
-					var u: Vector2 = uv[ix[q]] * w.x + uv[ix[q + 1]] * w.y + uv[ix[q + 2]] * w.z
-					var px := img.get_pixel(clampi(int(fposmod(u.x, 1.0) * img.get_width()), 0, img.get_width() - 1), clampi(int(fposmod(u.y, 1.0) * img.get_height()), 0, img.get_height() - 1))
-					if px.a > 0.35:
-						out.append(xf * (v[ix[q]] * w.x + v[ix[q + 1]] * w.y + v[ix[q + 2]] * w.z))
+				var t := [uv[ix[q]] * Vector2(w, h), uv[ix[q + 1]] * Vector2(w, h), uv[ix[q + 2]] * Vector2(w, h)]
+				var bb := Rect2(t[0], Vector2.ZERO).expand(t[1]).expand(t[2])
+				for y in range(int(bb.position.y), int(bb.end.y) + 1):
+					for x in range(int(bb.position.x), int(bb.end.x) + 1):
+						var c := Vector2(x + 0.5, y + 0.5)
+						var den: float = (t[1] - t[0]).cross(t[2] - t[0])
+						if absf(den) < 1e-6:
+							continue
+						var b1: float = (c - t[0]).cross(t[2] - t[0]) / den
+						var b2: float = (t[1] - t[0]).cross(c - t[0]) / den
+						if b1 < -0.02 or b2 < -0.02 or b1 + b2 > 1.02:
+							continue
+						var k := Vector2i(posmod(x, w), posmod(y, h))
+						if img.get_pixelv(k).a > ALPHA_SCISSOR:
+							_helm_texels[k] = xf * (v[ix[q]] * (1.0 - b1 - b2) + v[ix[q + 1]] * b1 + v[ix[q + 2]] * b2)
 	sc.free()
-	# dubbele punten (gedeelde vertices) eruit
-	var uniq := {}
-	for q in out:
-		uniq[Vector3i(q * 1000.0)] = q
-	return PackedVector3Array(uniq.values())
+
+static func _cell(p: Vector3) -> Vector3i:
+	return Vector3i((p / DENS_CELL).floor())
+
+## Voxels (DENS_CELL) met haar; leeg als er geen helm is. "full" = dichtheid midden in het haar.
+func _cover_density() -> Dictionary:
+	var t := _src.path_join("textures/hair_helmet.png")
+	if not FileAccess.file_exists(t):
+		return {}
+	var img := Image.load_from_file(t)
+	img.convert(Image.FORMAT_RGBA8)
+	_raster_helmet(img)
+	var vox := {}
+	for k in _helm_texels:
+		vox[_cell(_helm_texels[k])] = true
+	var d := {"vox": vox, "full": 1.0}
+	var smp: Array = []
+	var keys := vox.keys()
+	for k in range(0, keys.size(), maxi(1, keys.size() / 300)):
+		smp.append(_density_at(d, (Vector3(keys[k]) + Vector3.ONE * 0.5) * DENS_CELL))
+	smp.sort()
+	if not smp.is_empty():
+		d["full"] = smp[smp.size() * 3 / 4]
+	return d
+
+static func _density_at(d: Dictionary, p: Vector3) -> float:
+	if d.is_empty():
+		return 0.0
+	var c := _cell(p)
+	var n := 0
+	for x in range(-DENS_R, DENS_R + 1):
+		for y in range(-DENS_R, DENS_R + 1):
+			for z in range(-DENS_R, DENS_R + 1):
+				if x * x + y * y + z * z <= DENS_R * DENS_R and d["vox"].has(c + Vector3i(x, y, z)):
+					n += 1
+	return n / float(d["full"])
+
+## De helm eindigt niet in een harde lijn maar rafelt per streng uit over HELMET_FADE: de kaarten vormen de haarlijn.
+## Afstand tot kale huid in 3D, zodat de naden tussen de UV-eilanden dicht blijven.
+const HELMET_FADE := 0.015
+func _fade_helmet(img: Image) -> void:
+	var grid := {}
+	for b in _bare:
+		var c := Vector3i((b / HELMET_FADE).floor())
+		if not grid.has(c):
+			grid[c] = PackedVector3Array()
+		grid[c].append(b)
+	for k in _helm_texels:
+		var p: Vector3 = _helm_texels[k]
+		var c := Vector3i((p / HELMET_FADE).floor())
+		var near := HELMET_FADE
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for z in range(-1, 2):
+					for b in grid.get(c + Vector3i(x, y, z), PackedVector3Array()):
+						near = minf(near, p.distance_to(b))
+		var px := img.get_pixelv(k)
+		var seed01 := fposmod(px.r * 37.0 + px.g * 11.0, 1.0)
+		px.a *= clampf(lerpf(-0.4, 1.5, near / HELMET_FADE) + (seed01 - 0.5) * 0.9, 0.0, 1.0)
+		img.set_pixelv(k, px)
+
+# ------------------------------------------------------------------ LOD's voor kaarten
+
+## [randlengte (m), deel van de kaarten, breedtefactor]. Godot kiest het niveau waarvan de randlengte kleiner is dan ~1 pixel:
+## de stoel naast de speler (~1 m) blijft op vol detail, de overkant van de tafel krijgt minder maar bredere kaarten.
+const CARD_LODS := {
+	"hair": [[0.00105, 0.55, 1.45], [0.0019, 0.28, 2.1]],
+	"brows": [[0.00105, 0.6, 1.5], [0.0019, 0.4, 2.0]],
+}
+
+## Kaarten (losse stroken) laten zich niet vereenvoudigen door randen samen te voegen: dan verdwijnt het haar. Elk niveau
+## houdt een vaste, willekeurige selectie over die zoveel breder is dat de dekking gelijk blijft.
+static func _card_lods(src: ArrayMesh, levels: Array) -> ArrayMesh:
+	var m := ArrayMesh.new()
+	for s in src.get_surface_count():
+		var a := src.surface_get_arrays(s)
+		var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+		var par := PackedInt32Array(range(v.size()))
+		for t in range(0, ix.size(), 3):
+			for e in 2:
+				var r0 := _root(par, ix[t + e])
+				var r1 := _root(par, ix[t + e + 1])
+				par[r0] = r1
+		var tris := {}                                  # kaart -> indices
+		for t in range(0, ix.size(), 3):
+			var r := _root(par, ix[t])
+			if not tris.has(r):
+				tris[r] = PackedInt32Array()
+			tris[r].append_array(ix.slice(t, t + 3))
+		var order := tris.keys()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 5
+		for i in range(order.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp = order[i]
+			order[i] = order[j]
+			order[j] = tmp
+		var lods := {}
+		for lv in levels:
+			var li := PackedInt32Array()
+			var take := PackedInt32Array()               # gekozen oude vertices, in volgorde van de nieuwe
+			var nv := PackedVector3Array()
+			var base: int = (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+			for i in int(order.size() * float(lv[1])):
+				var card: PackedInt32Array = tris[order[i]]
+				var map := {}
+				for q in card:
+					if not map.has(q):
+						map[q] = base + take.size()
+						take.append(q)
+					li.append(map[q])
+				for q in map:
+					var other := Vector3.ZERO
+					var n := 0
+					for o in map:
+						if absf(uv[o].y - uv[q].y) < 0.002 and absf(uv[o].x - uv[q].x) > 0.01:
+							other += v[o]
+							n += 1
+					nv.append(v[q] if n == 0 else v[q] + (v[q] - other / n) * 0.5 * (float(lv[2]) - 1.0))
+			for ch in a.size():
+				if a[ch] == null or ch == Mesh.ARRAY_INDEX:
+					continue
+				if ch == Mesh.ARRAY_VERTEX:
+					a[ch].append_array(nv)
+					continue
+				var stride: int = a[ch].size() / base
+				for q in take:
+					a[ch].append_array(a[ch].slice(q * stride, (q + 1) * stride))
+			lods[float(lv[0])] = li
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], lods)
+		m.surface_set_name(s, src.surface_get_name(s))
+	return m
+
+static func _root(par: PackedInt32Array, x: int) -> int:
+	while par[x] != x:
+		par[x] = par[par[x]]
+		x = par[x]
+	return x
 
 # ------------------------------------------------------------------ extra's en texturen
 
@@ -848,8 +1124,12 @@ func _extras(root: Node3D, sk: Skeleton3D, sg: Array, skin: Skin, bsk: Skeleton3
 				sk.add_child(ba)
 				ba.owner = root
 				var hg: Transform3D = sg[sk.find_bone("head")]
-				node.mesh = mi.mesh
 				node.transform = hg.affine_inverse() * mi.global_transform if mi.is_inside_tree() else hg.affine_inverse() * mi.transform
+				node.mesh = mi.mesh
+				if nm == "hair":
+					node.mesh = _plant_cards(mi.mesh, hg * node.transform)
+				if CARD_LODS.has(nm):
+					node.mesh = _card_lods(node.mesh, CARD_LODS[nm])
 				ba.add_child(node)
 				node.owner = root
 			_p("  extra: %s (%s)" % [nm, "geskind" if node.skin != null else "aan het hoofd"])
@@ -877,6 +1157,8 @@ func _textures(out: String) -> void:
 		if img.get_width() > size or img.get_height() > size:
 			img.resize(mini(size, img.get_width()), mini(size, img.get_height()), Image.INTERPOLATE_LANCZOS)
 		if alpha:
+			if t[1] == "hair_helmet":
+				_fade_helmet(img)
 			img.fix_alpha_edges()
 			var res: String = out + t[1] + ".res"
 			ResourceSaver.save(_soft_texture(img) if SOFT_TEX.has(t[1]) else _coverage_texture(img, ALPHA_SCISSOR), res)

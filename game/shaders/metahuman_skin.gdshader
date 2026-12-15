@@ -21,7 +21,7 @@ uniform float sss = 0.4;
 uniform float ao_strength = 1.0;
 uniform float ao_light = 0.35;        // deel van de occlusie dat ook direct licht dempt (er is geen contactschaduw)
 uniform vec3 hair_color : source_color = vec3(0.09, 0.062, 0.042);
-uniform float hairline = 0.55;
+uniform float hairline = 0.75;
 
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb * tint;
