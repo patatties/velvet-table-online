@@ -10,6 +10,7 @@ const GameLog = preload("res://game/game_log.gd")
 const LanMenu = preload("res://scenes/lan_menu.gd")
 const NetSession = preload("res://net/net_session.gd")
 const AvatarScreen = preload("res://scenes/avatar_screen.gd")
+const StoreScreen = preload("res://scenes/store_screen.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Audio = preload("res://game/audio.gd")
@@ -36,6 +37,7 @@ var _bots_slider: HSlider
 var _stack_option: OptionButton
 var _lan: Control
 var _avatar: Control
+var _store: Control
 
 func _ready() -> void:
 	$VersionLabel.text = BuildInfo.version_string()
@@ -80,6 +82,10 @@ func _ready() -> void:
 	_avatar = AvatarScreen.new()
 	add_child(_avatar)
 	_avatar.back.connect(func(): _show(_menu_box))
+	_store = StoreScreen.new()
+	_store.visible = false
+	add_child(_store)
+	_store.back.connect(func(): _show(_menu_box))
 	match Session.view_mode:     # alleen voor screenshots (--view settings|setup|lan|lanhost)
 		"settings": _show(_settings_box)
 		"setup": _show(_setup_box)
@@ -94,6 +100,11 @@ func _ready() -> void:
 			_avatar._pick_preset(Session.preset_index % AvatarAppearance.presets().size())
 		if Session.screenshot_path != "":
 			_avatar.screenshot_and_quit(Session.screenshot_path)
+		return
+	if Session.screen == "store":
+		_open_store()
+		if Session.screenshot_path != "":
+			_store.screenshot_and_quit(Session.screenshot_path)
 		return
 	if Session.net_mode != "":
 		_start_cmdline_net.call_deferred()
@@ -176,7 +187,7 @@ func _btn(parent: Control, text: String, cb: Callable) -> Button:
 	return b
 
 func _show(box: Control) -> void:
-	for b in [_menu_box, _setup_box, _settings_box, _lan, _avatar]:
+	for b in [_menu_box, _setup_box, _settings_box, _lan, _avatar, _store]:
 		b.visible = (b == box)
 
 func _build_menu() -> void:
@@ -200,6 +211,7 @@ func _build_menu() -> void:
 	_btn(_menu_box, tr("Play on LAN"), func(): _show(_lan))
 	_btn(_menu_box, tr("Choose Character"), func(): _open_avatar(AvatarScreen.MODE_PRESETS))
 	_btn(_menu_box, tr("Character Creator"), func(): _open_avatar(AvatarScreen.MODE_CREATOR))
+	_btn(_menu_box, tr("Store"), _open_store)
 	_btn(_menu_box, tr("Settings"), func(): _show(_settings_box))
 	_btn(_menu_box, tr("Quit"), func(): get_tree().quit())
 	_menu_box.add_theme_constant_override("separation", 10)
@@ -211,6 +223,10 @@ func _build_menu() -> void:
 func _open_avatar(m: int) -> void:
 	_show(_avatar)
 	_avatar.open(m)
+
+func _open_store() -> void:
+	_show(_store)
+	_store.open()
 
 func _row(parent: Control, caption: String, cap_w := 300) -> HBoxContainer:
 	var h := HBoxContainer.new()
