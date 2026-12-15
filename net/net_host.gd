@@ -10,6 +10,7 @@ const PokerTable = preload("res://core/poker_table.gd")
 const Bot = preload("res://core/bot.gd")
 const CryptoRng = preload("res://core/crypto_rng.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+const BotWear = preload("res://game/avatar/wear/bot_wear.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
@@ -207,7 +208,9 @@ func _bot_look(bot_name: String) -> Dictionary:
 	if p == null:
 		p = AvatarAppearance.presets()[0]
 		p.name = bot_name
-	return p.to_wire()
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	return BotWear.dress(p, rng).to_wire()
 
 func _unique_name(want: String) -> String:
 	var name := want

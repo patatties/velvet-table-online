@@ -6,6 +6,7 @@ extends "metahuman_avatar_builder.gd"
 const CreatorHead = preload("creator_head.gd")
 const CreatorCat = preload("creator_catalog.gd")
 const CreatorBody = preload("creator_body.gd")
+const Wear = preload("wear/wear.gd")
 const Makeup = preload("creator_makeup.gd")
 const EYE_SHADER := "res://game/shaders/creator_eye.gdshader"
 const SKIN_LITE_SHADER := "res://game/shaders/metahuman_skin_lite.gdshader"
@@ -27,14 +28,14 @@ func build(app) -> Node3D:
 		if n == null:                     # kleding van het model gekozen, of geen gegevens van dit kledingstuk
 			n = build_face(app)
 		if n != null:
-			return n
+			return Wear.dress(n, app)
 		push_warning("gemaakt gezicht kon niet gebouwd worden, Rocketbox-personage gebruikt")
 	return _rocketbox(app)
 
 func _rocketbox(app) -> Node3D:
 	var b = RbBuilder.new()
 	b.quality = quality
-	return b.build(app)
+	return Wear.dress(b.build(app), app)
 
 ## Sleutel van de vorm: alleen wat de meshes verandert (kleuren niet).
 static func _shape_key(f: Dictionary) -> String:
