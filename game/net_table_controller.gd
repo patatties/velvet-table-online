@@ -15,6 +15,8 @@ const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
 const Winnings = preload("res://core/winnings.gd")
 
+const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
+const Profile = preload("res://game/store/profile.gd")
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)
 signal bets_swept
@@ -28,7 +30,7 @@ signal log_line(text: String)
 signal invalid_action(message: String)
 signal appearance_changed(seat: int)
 signal mood_changed(seat: int, mood: int)
-signal emote_played(seat: int, emote: int)
+signal emote_played(seat: int, emote: int, level: int)
 signal fast_forward_changed(mult: float)        # zie TableController: na een eigen fold de weergave versnellen
 
 var is_network := true
@@ -133,14 +135,16 @@ func _on_social(msg: Dictionary) -> void:
 	if msg["t"] == "mood":
 		mood_changed.emit(i, msg["m"])
 	else:
-		emote_played.emit(i, msg["e"])
+		emote_played.emit(i, msg["e"], AvatarSocial.clean_level(msg.get("lv", 1)))
 
 ## Stemming/emote van de eigen speler: naar de host; die stuurt het terug naar iedereen (ook naar ons).
 func human_mood(m: int) -> void:
 	client.send_mood(m)
 
 func human_emote(e: int) -> void:
-	client.send_emote(e)
+	var level: int = Profile.current().emote_level(e)      # 0 = onbekend of niet van de speler
+	if level > 0 and client.send_emote(e, level):
+		Profile.current().count_emote(e)
 
 func is_human(i: int) -> bool:
 	return human_controlled and i == human_seat

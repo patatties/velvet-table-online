@@ -252,6 +252,7 @@ func on_turn_started(seat: int, _is_human: bool) -> void:
 	idle.cancel(seat, _t)
 	var a = actor(seat)
 	if a != null:
+		Social.stop(a)            # een emote of truc houdt de beurt niet op
 		a.set_active(true)
 		var tl = _read_tell(seat, false)
 		if tl != null:
@@ -487,10 +488,10 @@ func on_mood(seat: int, m: int) -> void:
 		a.set_base_mood(m)
 		a.set_mood(m)
 
-func on_emote(seat: int, e: int) -> void:
+func on_emote(seat: int, e: int, level := 1) -> void:
 	var a = actor(seat)
 	if a != null:
-		a.play_emote(e)
+		a.play_emote(e, level)
 		glance_all(_seat_head(seat), 1.6, 0.6, seat)
 
 ## Harkt de winnaar de pot zelf binnen (met beide handen), in plaats van dat de fiches naar de stapel vliegen? Ook een

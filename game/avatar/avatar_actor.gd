@@ -542,6 +542,7 @@ var elbow_hold := 1.0                          # > 1: die richting al (en nog) b
 ## Nieuw gebaar. `arms`: welke armen het gebaar overneemt van de mocap ("R", "L" of "RL").
 func _new_gesture(arms := "R") -> Tween:
 	finish_events()
+	Social.ended(self)
 	guard.chips_ok = false
 	if _g_tween != null and _g_tween.is_valid():
 		_g_tween.kill()
@@ -1022,8 +1023,8 @@ func _update_glass() -> void:
 
 # ------------------------------------------------------------------ emotes
 
-func play_emote(e: int) -> void:
-	if not Social.emote_ok(e):
+func play_emote(e: int, level := 1) -> void:
+	if not Social.emote_ok(e) or Social.play(self, e, level):      # nieuwe emotes: game/avatar/emotes/
 		return
 	if _rest_saved != "" and e != Social.NOD and e != Social.SHAKE:
 		return       # handen laag vastgezet (win-shot): geen armgebaren (duim, applaus, ...)

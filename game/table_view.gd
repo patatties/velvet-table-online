@@ -186,7 +186,7 @@ func setup(controller) -> void:
 		a.gesture_event.connect(func(kind): _on_gesture_event(si, kind))
 	ctrl.appearance_changed.connect(_on_appearance_changed)
 	ctrl.mood_changed.connect(func(s, m): director.on_mood(s, m))
-	ctrl.emote_played.connect(func(s, e): director.on_emote(s, e))
+	ctrl.emote_played.connect(func(s, e, lv): director.on_emote(s, e, lv))
 	for i in seats.size():
 		_refresh_seat(i)
 	_warm_up.call_deferred()

@@ -14,6 +14,7 @@ const GameLog = preload("game_log.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
+const Profile = preload("res://game/store/profile.gd")
 const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
 const MetaHumanCatalog = preload("res://game/avatar/metahuman_catalog.gd")
@@ -35,7 +36,7 @@ signal invalid_action(message: String)
 signal human_decided(choice: Dictionary)
 signal appearance_changed(seat: int)
 signal mood_changed(seat: int, mood: int)
-signal emote_played(seat: int, emote: int)
+signal emote_played(seat: int, emote: int, level: int)
 signal fast_forward_changed(mult: float)                # na een eigen fold: weergave versneld (1.0 = normaal)
 
 var table
@@ -144,13 +145,15 @@ func human_mood(m: int) -> void:
 		mood_changed.emit(human_seat, m)
 
 func human_emote(e: int) -> void:
-	if not AvatarSocial.emote_ok(e):
+	var level: int = Profile.current().emote_level(e)      # 0 = onbekend of niet van de speler
+	if level == 0:
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - _last_social < 0.8:
 		return
 	_last_social = now
-	emote_played.emit(human_seat, e)
+	emote_played.emit(human_seat, e, level)
+	Profile.current().count_emote(e)
 
 func is_human(i: int) -> bool:
 	return human_controlled and i == human_seat
