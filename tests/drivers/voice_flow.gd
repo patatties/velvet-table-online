@@ -62,6 +62,9 @@ func _initialize() -> void:
 	_view = scn.view
 	_vo = _view.voices
 	_ctrl.max_hands = _hands
+	if allin_always:
+		for s in _ctrl.bots:
+			_ctrl.bots[s] = Payer.new()      # een gewone bot foldt op een blinde all-in; hier is de runout nodig
 	_ctrl.hand_started.connect(func(_h):
 		_hand_no += 1
 		_log({"k": "hand", "n": _hand_no}))
@@ -229,3 +232,9 @@ var _clips: Array = []
 var _open := {}
 var _boards: Array = []
 var _results: Array = []
+
+## Bot die elke inzet betaalt.
+class Payer:
+	var style := 0
+	func decide(hand, i: int) -> Dictionary:
+		return {"action": "check" if hand.legal_actions(i)["can_check"] else "call"}
