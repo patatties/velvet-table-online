@@ -3,7 +3,11 @@ extends SceneTree
 ##   godot --headless --path . --script tests/run_tests.gd [-- --filter deel_van_bestandsnaam]
 ## Zoekt tests/test_*.gd; elke methode test_* wordt uitgevoerd. Exitcode 1 bij falen.
 
+const Paths = preload("res://game/paths.gd")
+
 func _initialize() -> void:
+	# tests schrijven nooit in de echte spelersmap (logs, instellingen, personage)
+	Paths.override_dir = Paths.test_dir() + "-unit"
 	var passed := 0
 	var failed := 0
 	var assertions := 0
