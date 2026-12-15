@@ -111,6 +111,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--host": net_mode = "host"
 			"--join": net_mode = "join"; net_address = _str_arg(args, i); i += 1
 			"--name": player_name = _str_arg(args, i); i += 1
+			"--data-dir": i += 1      # alleen voor Paths (leest de opdrachtregel zelf): eigen opslagmap voor deze run
 			"--port": net_port = clampi(_int_arg(args, i), 1024, 65535); i += 1
 			"--bind": net_bind = _str_arg(args, i); i += 1
 			"--min-players": min_players = clampi(_int_arg(args, i), 1, 6); i += 1

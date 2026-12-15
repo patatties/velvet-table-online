@@ -10,6 +10,13 @@ const Protocol = preload("protocol.gd")
 const BEACON_INTERVAL := 1.0
 const LOBBY_TTL := 4.0
 const CONNECT_TIMEOUT := 6.0
+## Hoe snel een hard weggevallen speler (proces gedood, netwerk weg) opgemerkt wordt. ENet wacht standaard tot 30 s
+## zonder antwoord, en zolang houdt dat de hand van de hele tafel op. Nu: opgeven na 3 tot 8 s zonder antwoord.
+## Een korte hapering (een paar seconden) overleeft dat; wie toch wegvalt komt binnen de terugkeertijd van de host
+## (NetHost.reconnect_time) met zijn token weer op zijn eigen stoel.
+const PEER_TIMEOUT_LIMIT := 32
+const PEER_TIMEOUT_MIN_MS := 3000
+const PEER_TIMEOUT_MAX_MS := 8000
 
 var port := Protocol.DEFAULT_PORT
 var discovery_port := Protocol.DISCOVERY_PORT
@@ -55,7 +62,9 @@ func host_lobby(info: Dictionary) -> String:
 		return ""
 	_is_host = true
 	max_incoming = Protocol.MAX_FROM_CLIENT
-	peer.peer_connected.connect(func(id): peer_connected.emit(id))
+	peer.peer_connected.connect(func(id):
+		_tune_peer(id)
+		peer_connected.emit(id))
 	peer.peer_disconnected.connect(func(id): peer_disconnected.emit(id))
 	_info = info.duplicate()
 	_beacon = PacketPeerUDP.new()
@@ -117,11 +126,20 @@ func join_lobby(lobby_id: String) -> Error:
 	peer.peer_disconnected.connect(_on_client_peer_disconnected)
 	return OK
 
+## Kortere time-out voor deze verbinding (zie PEER_TIMEOUT_*).
+func _tune_peer(id: int) -> void:
+	if peer == null:
+		return
+	var pp = peer.get_peer(id)
+	if pp != null:
+		pp.set_timeout(PEER_TIMEOUT_LIMIT, PEER_TIMEOUT_MIN_MS, PEER_TIMEOUT_MAX_MS)
+
 func _on_client_peer_connected(id: int) -> void:
 	if id != HOST_PEER:
 		return
 	_connecting = false
 	_joined = true
+	_tune_peer(id)
 	peer_connected.emit(id)
 
 func _on_client_peer_disconnected(id: int) -> void:
