@@ -1,7 +1,8 @@
 shader_type spatial;
 render_mode diffuse_burley, cull_back;
 // Speelkaart uit de kaartatlas (13 x 5 cellen). Afgeronde hoeken via een SDF, fijne papiervezel in de normaal.
-// De achterkant (cel y = 4) komt uit een eigen texture in hoge resolutie (assets/brand/card_back.png) met goudfolie.
+// De achterkant (cel y = 4) komt uit een eigen texture in hoge resolutie (assets/brand/card_back*.png): goudfolie op een gekleurd veld,
+// met een ivoren rand van hetzelfde papier als de voorkant.
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D back_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -34,7 +35,9 @@ void fragment() {
 		vec3 b = texture(back_tex, UV).rgb;
 		// goud lijnwerk = licht en warm; fluweel = donker. Goud wordt folie (metaal, glanzend).
 		foil = smoothstep(0.30, 0.55, b.r) * smoothstep(0.05, 0.18, b.r - b.b);
-		c = b * mix(tint * 1.1, 1.0, foil);
+		float paper = smoothstep(0.48, 0.66, b.b);      // ivoor is ook in blauw licht, goud niet
+		foil *= 1.0 - paper;
+		c = b * mix(mix(tint * 1.1, 1.0, foil), tint, paper);
 	} else {
 		vec2 auv = (cell + UV) / grid;
 		c = texture(atlas, auv).rgb * tint;
