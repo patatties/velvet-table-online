@@ -23,6 +23,7 @@ func _initialize() -> void:
 		_out("chip_stack_%d" % v, func(): return [_chip_stack(200 + v)])
 	_out("chip_slide", func(): return [_chip_slide(300)])
 	_out("chip_collect", func(): return [_chip_collect(310)])
+	_out("chip_cascade", func(): return [_chip_cascade(320)])
 	for v in 3:
 		_out("card_deal_%d" % v, func(): return [_card_deal(400 + v)])
 	for v in 2:
@@ -122,6 +123,28 @@ func _chip_collect(seed_v: int) -> PackedFloat32Array:
 		_click_into(s, b, at, s.rng.randf_range(0.12, 0.4) * (1.0 - float(at) / SR))
 		at += int(s.rng.randf_range(0.015, 0.07) * SR)
 	return Synth.normalize(Synth.fade(b, 0.005, 0.1), -1.0)
+
+## Gewonnen fiches die een voor een op een stack vallen (WinChips): een rinkelende reeks tikjes die eerst versnelt en
+## dan uitloopt, af en toe twee tegelijk, met een zacht vilt-plofje onderin en wat korte klei-klank erna.
+func _chip_cascade(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(1.3)
+	_felt_thud(s, b, int(0.03 * SR), 0.22)
+	var n := 34
+	var t := 0.02
+	for k in n:
+		var w := float(k) / n
+		var amp := (0.35 + 0.65 * sin(w * PI)) * s.rng.randf_range(0.6, 1.0)
+		_click_into(s, b, int(t * SR), amp)
+		if s.rng.randf() < 0.3:
+			_click_into(s, b, int((t + s.rng.randf_range(0.003, 0.008)) * SR), amp * 0.5)
+		t += lerpf(0.045, 0.018, sin(w * PI * 0.5)) * s.rng.randf_range(0.7, 1.3)
+		if t > 1.15:
+			break
+	for k in 6:
+		Synth.mode(b, int(s.rng.randf_range(0.15, 0.8) * SR), s.rng.randf_range(3200.0, 5200.0), 0.05, 0.08, s.rng.randf() * TAU)
+	Synth.filt(b, "hp", 150.0)
+	return Synth.normalize(Synth.fade(b, 0.0, 0.15), -1.0)
 
 # ------------------------------------------------------------------ kaarten
 

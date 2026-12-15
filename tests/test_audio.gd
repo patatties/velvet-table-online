@@ -27,7 +27,7 @@ func test_bussen_en_volumes() -> void:
 	Settings._apply_volume()
 
 func test_geluiden_aanwezig_en_loops() -> void:
-	for n in ["chip_click", "chip_stack", "chip_slide", "chip_collect", "card_deal", "card_flip", "card_slide", "shuffle",
+	for n in ["chip_click", "chip_stack", "chip_slide", "chip_collect", "chip_cascade", "card_deal", "card_flip", "card_slide", "shuffle",
 			"knock", "ui_hover", "ui_click", "ui_turn", "ui_win", "allin", "gull", "creak", "lantern", "amb_sea", "amb_wind", "music_lounge"]:
 		assert_true(Audio.stream(n) != null, "geluid %s" % n)
 	for n in ["amb_sea", "amb_wind", "lantern", "music_lounge"]:

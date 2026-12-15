@@ -46,8 +46,9 @@ func test_stapels_zien_eruit_als_echte_stapels() -> void:
 	assert_true(n >= 20, "965 = minstens 20 fiches (%d)" % n)
 
 func test_stapels_groeien_met_het_bedrag() -> void:
+	# tot het plafond (MAX_COLUMN x MAX_COLUMNS) meer fiches; daarboven hogere waarden (zie test_win_chips.gd)
 	var prev := 0
-	for v in [35, 350, 1000, 5000, 20000, 100000]:
+	for v in [35, 350, 1000, 2000, 3500]:
 		var n := 0
 		for pair in ChipStack.display_breakdown(v):
 			n += pair[1]

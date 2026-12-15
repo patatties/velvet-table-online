@@ -8,6 +8,7 @@ Opnieuw maken (vanuit mod\):
 
 Bestanden (alle: eigen synthese, valt onder de licentie van dit project):
   chip_click_0..3, chip_stack_0..2, chip_slide, chip_collect   fiches (klei-tikken, vilt)
+  chip_cascade                                                   gewonnen fiches die op een stack vallen
   card_deal_0..2, card_flip_0..1, card_slide, shuffle            kaarten
   knock_0..2                                                     knokkels op de tafelrand (check)
   ui_hover, ui_click, ui_turn, ui_win, allin                     interface en momenten

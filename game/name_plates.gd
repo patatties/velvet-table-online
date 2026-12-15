@@ -97,6 +97,18 @@ func flash(i: int) -> void:
 	p["flash"] = 1.0
 	p["pop"] = true
 
+## Tussenstand van het stack-getal (WinChips telt op terwijl de fiches binnenkomen).
+func set_stack_text(i: int, text: String) -> void:
+	if i >= 0 and i < plates.size():
+		plates[i]["stack"].text = text
+
+## Korte opbloei van het stack-getal en het plaatje: groter, lichter goud, een warme gloed (1 = gewoon, ~1,7 = grote pot).
+func bloom(i: int, strength: float) -> void:
+	if i < 0 or i >= plates.size():
+		return
+	var p: Dictionary = plates[i]
+	p["bloom"] = maxf(float(p.get("bloom", 0.0)), strength)
+
 ## Werkt de inhoud bij. state: "normal", "turn", "folded", "out", "win". kind: soort actie (fold, call, raise, allin, ...)
 ## voor de kleur van het label.
 func refresh(i: int, name: String, stack_text: String, action: String, state: String, visible_on: bool, kind := "") -> void:
@@ -185,6 +197,19 @@ func _process(delta: float) -> void:
 			pill.pivot_offset = ps * 0.5
 			pill.position = Vector2(round((sz.x - ps.x) * 0.5), sz.y - 3.0)
 		p["flash"] = maxf(0.0, p["flash"] - delta / 1.4)
+		# opbloei van het stack-getal bij winst (WinChips): even groter en lichter goud, dooft in ~1 s uit
+		var bl: float = p.get("bloom", 0.0)
+		var stack_l: Label = p["stack"]
+		if bl > 0.0:
+			bl = maxf(0.0, bl - delta / 0.9)
+			p["bloom"] = bl
+			var e := minf(bl, 1.0)
+			stack_l.pivot_offset = stack_l.size * 0.5
+			stack_l.scale = Vector2.ONE * (1.0 + 0.2 * e + 0.12 * clampf(bl - 1.0, 0.0, 1.0))
+			stack_l.add_theme_color_override("font_color", UiTheme.GOLD.lerp(Color(1.0, 0.95, 0.8), e))
+		elif stack_l.scale != Vector2.ONE:
+			stack_l.scale = Vector2.ONE
+			stack_l.add_theme_color_override("font_color", UiTheme.GOLD)
 		# vervagen bij folden, gloed bij de beurt
 		p["fade"] = lerpf(p["fade"], p["fade_to"], 1.0 - exp(-6.0 * delta))
 		holder.modulate.a = p["fade"]
@@ -205,8 +230,8 @@ func _process(delta: float) -> void:
 		elif p["win"]:
 			sb.border_color = UiTheme.GOLD_BRIGHT
 			sb.set_border_width_all(2)
-			sb.shadow_color = Color(1.0, 0.8, 0.4, 0.35)
-			sb.shadow_size = 12
+			sb.shadow_color = Color(1.0, 0.8, 0.4, 0.35 + 0.3 * minf(bl, 1.0))
+			sb.shadow_size = 12 + int(12.0 * minf(bl, 1.6))
 		elif p["flash"] > 0.0:
 			# net iets gedaan: plaatje licht kort op (dooft in ~1,4 s uit)
 			var fl: float = p["flash"]

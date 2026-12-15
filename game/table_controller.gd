@@ -341,6 +341,8 @@ func _finish_hand() -> void:
 		GameLog.error("fiches kloppen niet: %d, verwacht %d" % [table.total_chips(), expected_total])
 	GameLog.info("hand %d klaar: payouts=%s stacks=%s" % [hands_played, str(payouts), str(_stacks())])
 	await _delay(hand_pause)
+	# de pot gaat nog naar de winnaar(s) (TableView.presentation_busy): de volgende hand wacht daarop, met een bovengrens
+	await _settle(0.0, 3.0)
 	while hold:
 		await get_tree().process_frame
 

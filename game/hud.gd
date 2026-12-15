@@ -120,6 +120,14 @@ func setup(controller) -> void:
 	ctrl.turn_ended.connect(_on_turn_ended)
 	ctrl.showdown.connect(_on_showdown)
 	ctrl.hand_finished.connect(_on_hand_finished)
+	if view != null and view.get("win_chips") != null:
+		# eigen stack telt mee op terwijl de gewonnen fiches binnenkomen, met een korte opbloei
+		view.win_chips.stack_counted.connect(func(seat: int, v: int):
+			if seat == ctrl.human_seat:
+				stack_label.text = ChipStack.format_amount(v))
+		view.win_chips.stack_bloom.connect(func(seat: int, s: float):
+			if seat == ctrl.human_seat:
+				_bloom_stack(s))
 	ctrl.log_line.connect(_on_log)
 	ctrl.invalid_action.connect(func(m): _on_log("! " + m))
 	ctrl.session_finished.connect(_on_session_finished)
@@ -700,7 +708,7 @@ func _set_buttons_enabled(on: bool) -> void:
 
 func _update_pot() -> void:
 	pot_label.text = ChipStack.format_amount(ctrl.pot_display_total())
-	stack_label.text = ChipStack.format_amount(ctrl.disp_stack[ctrl.human_seat])
+	stack_label.text = ChipStack.format_amount(_my_stack())
 	var mine: int = ctrl.disp_bet[ctrl.human_seat] if ctrl.human_seat < ctrl.disp_bet.size() else 0
 	my_bet_cap.visible = mine > 0
 	my_bet_label.visible = mine > 0
@@ -860,7 +868,7 @@ func _on_allin() -> void:
 
 func _on_hand_finished(result: Dictionary) -> void:
 	# de pot blijft staan tot de volgende hand (wat er gewonnen is), alleen de eigen stack telt bij
-	stack_label.text = ChipStack.format_amount(ctrl.disp_stack[ctrl.human_seat])
+	stack_label.text = ChipStack.format_amount(_my_stack())
 	turn_label.text = ""
 	_hand_on = false
 	_me_in = false
@@ -966,3 +974,18 @@ func _build_chat() -> void:
 	var col: Control = log_panel.get_parent()
 	col.add_child(chat_input)
 	col.move_child(chat_input, 0)
+
+## Eigen stack zoals hij nu getoond wordt (tijdens de uitbetaling de optellende tussenstand, zie WinChips).
+func _my_stack() -> int:
+	if view != null and view.has_method("shown_stack"):
+		return view.shown_stack(ctrl.human_seat)
+	return ctrl.disp_stack[ctrl.human_seat]
+
+## Korte opbloei van het eigen stack-getal (winst): even groter en lichter goud.
+func _bloom_stack(strength: float) -> void:
+	stack_label.pivot_offset = stack_label.size * 0.5
+	var t := stack_label.create_tween()
+	t.tween_property(stack_label, "scale", Vector2.ONE * (1.0 + 0.16 * minf(strength, 1.7)), 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(stack_label, "modulate", Color(1.25, 1.18, 1.0), 0.14)
+	t.tween_property(stack_label, "scale", Vector2.ONE, 0.5 + 0.3 * strength).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	t.parallel().tween_property(stack_label, "modulate", Color.WHITE, 0.5 + 0.3 * strength)
