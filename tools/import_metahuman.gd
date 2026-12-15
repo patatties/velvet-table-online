@@ -93,7 +93,7 @@ func _p(s: String) -> void:
 
 ## Laadt een glTF. UE's exporter schrijft soms lege accessors (count 0) die Godot weigert; die vervangen we eerst
 ## door een geldige accessor van hetzelfde type (ze worden nergens gebruikt).
-func _load_gltf(path: String) -> Node:
+static func _load_gltf(path: String) -> Node:
 	var txt := FileAccess.get_file_as_string(path)
 	var js = JSON.parse_string(txt)
 	if typeof(js) != TYPE_DICTIONARY:

@@ -14,6 +14,12 @@ uniform float micro_tiling = 45.0;    // herhalingen over de UV van het hoofd (~
 uniform float micro_mix = 0.3;
 uniform float normal_depth = 1.15;
 uniform vec3 tint : source_color = vec3(1.0);
+// character creator: tweede huid die meemengt, huidtint (lineaire versterking) en baardschaduw (COLOR.b)
+uniform sampler2D albedo_b : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D normal_b : hint_normal, filter_linear_mipmap_anisotropic;
+uniform float blend = 0.0;
+uniform vec3 gain = vec3(1.0);
+uniform float stubble = 0.0;
 uniform float saturation = 1.0;
 uniform float rough_mul = 0.9;
 uniform float spec = 0.45;
@@ -24,13 +30,19 @@ uniform vec3 hair_color : source_color = vec3(0.09, 0.062, 0.042);
 uniform float hairline = 0.55;
 
 void fragment() {
-	vec3 c = texture(albedo_tex, UV).rgb * tint;
+	vec3 c = texture(albedo_tex, UV).rgb;
+	vec3 n = texture(normal_tex, UV).rgb;
+	if (blend > 0.0) {
+		c = mix(c, texture(albedo_b, UV).rgb, blend);
+		n = mix(n, texture(normal_b, UV).rgb, blend);
+	}
+	c *= tint * gain;
 	c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, saturation);
 	float ao = mix(1.0, COLOR.r, ao_strength);
 	// holtes kleuren warm (licht dat door de huid stuitert), niet grijs
 	c *= mix(vec3(1.0), vec3(1.0, 0.9, 0.86), (1.0 - ao) * 0.6);
+	c = mix(c, c * 0.3 + hair_color * 0.35, COLOR.b * stubble);
 	ALBEDO = mix(c, c * 0.25 + hair_color * 0.3, COLOR.g * hairline);
-	vec3 n = texture(normal_tex, UV).rgb;
 	vec2 m = texture(micro_tex, UV * micro_tiling).rg - 0.5;
 	NORMAL_MAP = vec3(clamp(n.rg + m * micro_mix, 0.0, 1.0), n.b);
 	NORMAL_MAP_DEPTH = normal_depth;

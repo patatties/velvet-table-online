@@ -149,8 +149,8 @@ static func _surface_key(node: String, surf: String) -> String:
 	for k in ["teeth", "eyeshell", "eyelashes", "eyeedge"]:
 		if s.begins_with(k):
 			return k
-	if s == "head":
-		return "head"
+	if s == "head" or s == "beard" or s == "moustache":
+		return s
 	if n.contains("helmet") or s.contains("helmet"):
 		return "helmet"
 	if n.contains("hair") or s.contains("hair"):
@@ -421,13 +421,18 @@ func build_for_table(app, id: String, body := "") -> Node3D:
 func build_hybrid(app, id: String, rb_id: String) -> Node3D:
 	if not Catalog.available(id):
 		return null
+	if not _scenes.has(id):
+		_scenes[id] = load(Catalog.scene_path(id))
+	var q := quality if quality >= 0 else Graphics.current
+	return _hybrid(app, id, _scenes[id], _materials(id, q <= 0), rb_id)
+
+## Het hoofd uit scene `mh_ps` (sleutel `id` voor de cache) met materialen `mats` op Rocketbox-lichaam `rb_id`. Ook gebruikt
+## door CreatorAvatarBuilder voor gemengde hoofden.
+func _hybrid(app, id: String, mh_ps: PackedScene, mats: Dictionary, rb_id: String) -> Node3D:
 	var idx := RbCatalog.index_of(rb_id)
 	if not RbCatalog.available(idx):
 		return null
 	var rb_ps: PackedScene = RbBuilder._scene(idx)
-	if not _scenes.has(id):
-		_scenes[id] = load(Catalog.scene_path(id))
-	var mh_ps: PackedScene = _scenes[id]
 	if rb_ps == null or mh_ps == null:
 		return null
 	var root := Node3D.new()
@@ -464,7 +469,6 @@ func build_hybrid(app, id: String, rb_id: String) -> Node3D:
 	var body_mat: ShaderMaterial = rbm["body"].duplicate()
 	body.set_surface_override_material(0, body_mat)
 	body.lod_bias = 0.6 if lite else 1.0
-	var mats := _materials(id, lite)
 	var skin := skel.create_skin_from_rest_transforms()
 	var face: MeshInstance3D = null
 	for part in g["parts"]:
@@ -500,6 +504,7 @@ func build_hybrid(app, id: String, rb_id: String) -> Node3D:
 	rig.set_eye_tuck(0.0015)
 	rig.cloth_mats.append(body_mat)
 	root.set_meta("rig", rig)
+	root.set_meta("body_mat", body_mat)
 	root.set_meta("person", str(app.name) if app != null else Catalog.entry(id).get("name", id))
 	root.set_meta("model_id", id)
 	root.set_meta("frame", RbCatalog.entry(idx).get("frame", "m"))
@@ -602,9 +607,7 @@ static func _graft_mesh(src: ArrayMesh, xf: Transform3D, rot: Basis, remap: Pack
 		a[Mesh.ARRAY_VERTEX] = v
 		if a[Mesh.ARRAY_NORMAL] != null:
 			var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
-			for k in n.size():
-				n[k] = rot * n[k]
-			a[Mesh.ARRAY_NORMAL] = n
+			a[Mesh.ARRAY_NORMAL] = Transform3D(rot, Vector3.ZERO) * n
 		if a[Mesh.ARRAY_TANGENT] != null:
 			var t: PackedFloat32Array = a[Mesh.ARRAY_TANGENT]
 			for k in range(0, t.size(), 4):
@@ -619,22 +622,12 @@ static func _graft_mesh(src: ArrayMesh, xf: Transform3D, rot: Basis, remap: Pack
 		var shapes: Array = []
 		for bs in src.surface_get_blend_shape_arrays(s):
 			var sa: Array = bs
-			var sv: PackedVector3Array = sa[Mesh.ARRAY_VERTEX]
 			var relative := src.blend_shape_mode == Mesh.BLEND_SHAPE_MODE_RELATIVE
-			for k in sv.size():
-				sv[k] = (xf.basis * sv[k]) if relative else (xf * sv[k])
-			sa[Mesh.ARRAY_VERTEX] = sv
+			sa[Mesh.ARRAY_VERTEX] = (Transform3D(xf.basis, Vector3.ZERO) if relative else xf) * (sa[Mesh.ARRAY_VERTEX] as PackedVector3Array)
 			if sa[Mesh.ARRAY_NORMAL] != null:
-				var sn: PackedVector3Array = sa[Mesh.ARRAY_NORMAL]
-				for k in sn.size():
-					sn[k] = rot * sn[k]
-				sa[Mesh.ARRAY_NORMAL] = sn
+				sa[Mesh.ARRAY_NORMAL] = Transform3D(rot, Vector3.ZERO) * (sa[Mesh.ARRAY_NORMAL] as PackedVector3Array)
 			if sa[Mesh.ARRAY_TANGENT] != null:
-				var st: PackedFloat32Array = sa[Mesh.ARRAY_TANGENT]
-				for k in range(0, st.size(), 4):
-					var tv := rot * Vector3(st[k], st[k + 1], st[k + 2])
-					st[k] = tv.x; st[k + 1] = tv.y; st[k + 2] = tv.z
-				sa[Mesh.ARRAY_TANGENT] = st
+				sa[Mesh.ARRAY_TANGENT] = a[Mesh.ARRAY_TANGENT]      # de importeur slaat hier de tangenten van de basis op
 			shapes.append(sa)
 		var flags := src.surface_get_format(s) & (Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
 		m.add_surface_from_arrays(src.surface_get_primitive_type(s), a, shapes, _lods(src, s), flags)
@@ -862,6 +855,11 @@ static func _add_cuffs(a: Array, skin: Skin, sk: Skeleton3D, albedo: Image, is_r
 	a[Mesh.ARRAY_TEX_UV] = uv
 	a[Mesh.ARRAY_BONES] = bo
 	a[Mesh.ARRAY_WEIGHTS] = we
+	if a[Mesh.ARRAY_COLOR] != null:            # de vrouwelijke lichamen hebben ook vertexkleuren
+		var vc: PackedColorArray = a[Mesh.ARRAY_COLOR]
+		while vc.size() < v.size():
+			vc.append(Color.WHITE)
+		a[Mesh.ARRAY_COLOR] = vc
 	var all: PackedInt32Array = a[Mesh.ARRAY_INDEX]
 	all.append_array(ix)
 	a[Mesh.ARRAY_INDEX] = all

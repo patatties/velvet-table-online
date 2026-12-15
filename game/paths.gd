@@ -23,5 +23,10 @@ static func config_file() -> String:
 static func logs_dir() -> String:
 	return sub_dir("logs")
 
+## Testmodus: omgevingsvariabele VT_AVATAR_FILE wijst een ander bestand aan, zodat een test het eigen personage van de speler
+## niet overschrijft.
 static func avatar_file() -> String:
+	var t := OS.get_environment("VT_AVATAR_FILE")
+	if t != "":
+		return t
 	return sub_dir("config").path_join("avatar.cfg")

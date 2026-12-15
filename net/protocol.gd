@@ -39,6 +39,8 @@ const SEAT_KINDS := ["empty", "human", "bot"]
 ##   "int" | "bool" | "str:N" | "ints:N" (array van ints, max N) | "strs:N" (array van strings <= 40)
 ##   "list:N:sub" (array van max N dicts volgens SUB[sub]) | "dict:sub"
 ##   "app" = personage (AvatarAppearance, wire-vorm): alleen bekende sleutels, ints in bereik, naam <= 20; een ongeldig
+##   "mc" = gezicht uit de character creator (alleen getallen; CreatorCatalog.clean controleert versie en bereik). Oudere
+##   versies kennen dat veld niet en tonen het Rocketbox-personage "md". Een ongeldig
 ##   personage laat het veld weg (het bericht blijft geldig). Moeten minstens "n" (naam) bevatten.
 ##   Een "?" vooraan betekent optioneel.
 const FROM_CLIENT := {
@@ -81,7 +83,7 @@ const SUB := {
 	"legal": {"to_call": "int", "call_amount": "int", "can_check": "bool", "can_call": "bool", "can_raise": "bool",
 		"kind": "str:6", "min_raise_to": "int", "max_raise_to": "int"},
 	"app": {"n": "?str:20", "md": "?int", "fr": "?int", "bd": "?int", "sk": "?int", "hs": "?int", "hc": "?int", "fh": "?int", "of": "?int",
-		"oc": "?int", "ac": "?int", "ey": "?int", "fs": "?int", "vc": "?int"},
+		"oc": "?int", "ac": "?int", "ey": "?int", "fs": "?int", "vc": "?int", "mc": "?ints:24"},
 	"beacon": {"game": "str:20", "proto": "int", "name": "str:40", "players": "int", "max": "int", "sb": "int",
 		"bb": "int", "ver": "str:40", "port": "int", "started": "bool"},
 }

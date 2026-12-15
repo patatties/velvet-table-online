@@ -1,6 +1,8 @@
 extends Control
 ## Personage kiezen en character creator (vanuit het hoofdmenu). Links de basispersonages (realistische mensen) of de presets,
 ## rechts een 3D-voorvertoning op een draaiplateau met studiobelichting (slepen om te draaien).
+## Met de MetaHuman-bestanden (assets_private, niet in git) kan de speler in de creator een eigen gezicht samenstellen
+## (creator_panel.gd); zonder die bestanden kiest hij daar zoals altijd een Rocketbox-personage.
 ## Opslaan naar Documenten\My Games\Velvet Table\config\avatar.cfg (via AvatarStore).
 
 const UiTheme = preload("res://game/ui_theme.gd")
@@ -9,7 +11,9 @@ const GameLog = preload("res://game/game_log.gd")
 const Studio = preload("res://game/avatar/avatar_studio.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
-const Builder = preload("res://game/avatar/rocketbox_avatar_builder.gd")
+const Builder = preload("res://game/avatar/creator_avatar_builder.gd")      # gemaakt gezicht, anders Rocketbox
+const CreatorCatalog = preload("res://game/avatar/creator_catalog.gd")
+const CreatorPanel = preload("res://scenes/creator_panel.gd")
 const Actor = preload("res://game/avatar/avatar_actor.gd")
 const Social = preload("res://game/avatar/avatar_social.gd")
 const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
@@ -39,7 +43,12 @@ var _controls := {}              # veld -> Control (voor synchroniseren na wille
 var _voice_panel                 # VoicePanel: stem kiezen of zelf inspreken
 var _dragging := false
 var _auto_spin := true
-var _frame := 0                  # 0 hele figuur, 1 buste
+var _frame := 0                  # 0 hele figuur, 1 buste, 2 gezicht
+var _panel                       # CreatorPanel, of null zonder MetaHuman-bestanden
+var _undo: Array = []            # eerdere standen (to_dict), nieuwste achteraan
+var _dirty := false              # voorvertoning moet opnieuw gebouwd worden (tijdens het schuiven)
+var _build_ms := 0.0
+var _next_build := 0
 var _building := false
 var _shot_pending := false
 var _cam_tween: Tween
@@ -61,6 +70,8 @@ func _ready() -> void:
 func open(p_mode: int) -> void:
 	current = AvatarStore.load_current().duplicate_app()
 	saved_key = current.key()
+	_undo.clear()
+	_eye_y = 1.56
 	_set_mode(p_mode)
 	_sync_controls()
 	_rebuild_actor()
@@ -99,38 +110,51 @@ func _on_stage_input(ev: InputEvent) -> void:
 			if ev.pressed:
 				_auto_spin = false
 		elif ev.pressed and ev.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_set_frame(1)
+			_set_frame(mini(_frame + 1, 2 if _panel != null else 1))
 		elif ev.pressed and ev.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_set_frame(0)
+			_set_frame(maxi(_frame - 1, 0))
 	elif ev is InputEventMouseMotion and _dragging:
 		_angle += ev.relative.x * 0.011
 		_studio.turntable.rotation.y = _angle
 
 func _apply_frame(animate := true) -> void:
 	var cam: Camera3D = _studio.camera
-	var pos: Vector3
-	var tgt: Vector3
-	if _frame == 0:
-		pos = Vector3(0, 1.1, -5.0)
-		tgt = Vector3(0, 0.93, 0)
-	else:
-		pos = Vector3(0, 1.5, -2.2)
-		tgt = Vector3(0, 1.43, 0)
+	var tgt := _cam_target()
+	var pos: Vector3 = [Vector3(0, 1.1, -5.0), Vector3(0, 1.5, -2.2), tgt + Vector3(0, 0.02, -1.3)][_frame]
 	if _cam_tween != null:
 		_cam_tween.kill()
 	if not animate:
 		cam.position = pos
 		cam.look_at(tgt, Vector3.UP)
+		_look_at = tgt
 		return
 	var start_pos := cam.position
-	var start_t := _cam_target()
+	var start_t := _look_at
 	_cam_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	_cam_tween.tween_method(func(w: float):
 		cam.position = start_pos.lerp(pos, w)
-		cam.look_at(start_t.lerp(tgt, w), Vector3.UP), 0.0, 1.0, 0.5)
+		_look_at = start_t.lerp(tgt, w)
+		cam.look_at(_look_at, Vector3.UP), 0.0, 1.0, 0.5)
 
+var _look_at := Vector3(0, 0.93, 0)
+
+## Waar de camera naar kijkt; het gezicht staat per lichaam op een andere hoogte.
 func _cam_target() -> Vector3:
-	return Vector3(0, 0.93, 0) if _frame == 1 else Vector3(0, 1.43, 0)
+	if _frame == 2:
+		return Vector3(0, _eye_y - 0.03, 0)
+	return Vector3(0, 0.93, 0) if _frame == 0 else Vector3(0, 1.43, 0)
+
+var _eye_y := 1.56
+
+func _read_eye_height() -> void:
+	var rig = Builder.rig_of(_actor.avatar) if _actor != null else null
+	if rig == null or rig.get("eyes") == null or rig.eyes.is_empty():
+		return
+	var y: float = rig.eyes[0].global_position.y
+	if y > 1.2 and y < 2.0 and absf(y - _eye_y) > 0.012:
+		_eye_y = y
+		if _frame == 2:
+			_apply_frame(true)
 
 func _set_frame(f: int) -> void:
 	if f == _frame:
@@ -141,6 +165,8 @@ func _set_frame(f: int) -> void:
 func _rebuild_actor() -> void:
 	if _studio == null:
 		return
+	_dirty = false
+	var t0 := Time.get_ticks_usec()
 	var keep_angle: float = _studio.turntable.rotation.y
 	if _actor != null:
 		_actor.queue_free()
@@ -152,11 +178,17 @@ func _rebuild_actor() -> void:
 	a.set_mood(_mood_idx)
 	_actor = a
 	_studio.turntable.rotation.y = keep_angle
+	_build_ms = (Time.get_ticks_usec() - t0) / 1000.0
+	_next_build = Time.get_ticks_msec() + int(_build_ms * 0.6) + 60
 	_status_update()
 
 func _process(dt: float) -> void:
 	if _studio == null or not is_visible_in_tree():
 		return
+	if _dirty and Time.get_ticks_msec() >= _next_build:
+		_rebuild_actor()
+	if _frame == 2:
+		_read_eye_height()
 	if _auto_spin and not _dragging:
 		_angle += dt * 0.32
 		_studio.turntable.rotation.y = _angle
@@ -204,6 +236,18 @@ func _build_left() -> void:
 	_status = UiTheme.label("", 15, UiTheme.GOLD_DIM)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_status)
+	_edit_bar = HBoxContainer.new()
+	_edit_bar.add_theme_constant_override("separation", 8)
+	v.add_child(_edit_bar)
+	for q in [["undo", tr("Undo"), _undo_last], ["reset", tr("Reset"), _reset], ["random", tr("Random"), _randomize]]:
+		var eb := Button.new()
+		eb.text = q[1]
+		eb.focus_mode = Control.FOCUS_NONE
+		eb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		eb.pressed.connect(q[2])
+		CreatorPanel.slim(eb, 16)
+		_edit_bar.add_child(eb)
+		_controls[q[0]] = eb
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 8)
 	v.add_child(bar)
@@ -257,6 +301,10 @@ func _set_mode(m: int) -> void:
 	mode = m
 	_presets_box.visible = (m == MODE_PRESETS)
 	_creator_box.visible = (m == MODE_CREATOR)
+	if _edit_bar != null:
+		_edit_bar.visible = (m == MODE_CREATOR)
+	if _panel != null and m == MODE_CREATOR and current.has_face():
+		_face_view()
 	_controls["tab_presets"].button_pressed = (m == MODE_PRESETS)
 	_controls["tab_creator"].button_pressed = (m == MODE_CREATOR)
 	_status_update()
@@ -265,6 +313,9 @@ func _status_update() -> void:
 	if _status == null:
 		return
 	var dirty: bool = current.key() != saved_key
+	if _controls.has("undo"):
+		_controls["undo"].disabled = _undo.is_empty()
+		_controls["reset"].disabled = not dirty
 	_status.text = "%s%s" % [current.name, tr("  (unsaved)") if dirty else tr("  (saved)")]
 
 func _save() -> void:
@@ -312,6 +363,7 @@ func _build_presets() -> Control:
 
 func _pick_preset(i: int) -> void:
 	var presets := AvatarAppearance.presets()
+	_push_undo()
 	current = presets[i]
 	for k in _preset_buttons.size():
 		_preset_buttons[k].button_pressed = (k == i)
@@ -335,6 +387,8 @@ func _render_portraits_once() -> void:
 	st.camera.fov = 24.0
 	st.camera.position = Vector3(0, 1.5, -2.5)
 	st.camera.look_at(Vector3(0, 1.47, 0), Vector3.UP)
+	if _panel != null:
+		await _render_faces(vp, st)
 	for i in presets.size():
 		var a := Actor.new()
 		st.turntable.add_child(a)
@@ -350,27 +404,71 @@ func _render_portraits_once() -> void:
 		a.queue_free()
 	vp.queue_free()
 
+## Portretten van de basisgezichten voor het creatorpaneel, een per paar frames zodat het scherm blijft reageren.
+func _render_faces(vp: SubViewport, st: Node3D) -> void:
+	var pos: Vector3 = st.camera.position
+	vp.size = Vector2i(150, 150)
+	for i in CreatorCatalog.FACES.size():
+		var look = AvatarAppearance.new()
+		look.face = CreatorCatalog.default_face(i)
+		_dress(look, CreatorCatalog.FACES[i]["frame"])
+		var a := Actor.new()
+		st.turntable.add_child(a)
+		a.setup(_builder.build(look), false, 11)
+		await get_tree().process_frame
+		var rig = Builder.rig_of(a.avatar)
+		var y: float = rig.eyes[0].global_position.y
+		st.camera.position = Vector3(0, y + 0.02, -1.0)
+		st.camera.look_at(Vector3(0, y + 0.01, 0), Vector3.UP)
+		a.set_rest_gaze(st.camera.global_position)
+		for k in 6:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var tex := ImageTexture.create_from_image(vp.get_texture().get_image())
+		for side in _panel.face_buttons:
+			_panel.face_buttons[side][i].icon = tex
+		a.queue_free()
+	vp.size = Vector2i(300, 240)
+	st.camera.position = pos
+	st.camera.look_at(Vector3(0, 1.47, 0), Vector3.UP)
+
 # ------------------------------------------------------------------ creator
 
 func _build_creator() -> Control:
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var pad := MarginContainer.new()            # ruimte voor de schuifbalk
+	pad.add_theme_constant_override("margin_right", 10)
+	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(pad)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.add_child(v)
+	pad.add_child(v)
 	# naam
-	v.add_child(_cap(tr("Name")))
+	var nr := HBoxContainer.new()
+	nr.add_theme_constant_override("separation", 10)
+	v.add_child(nr)
+	nr.add_child(_cap(tr("Name")))
 	_name_edit = LineEdit.new()
+	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name_edit.add_theme_font_size_override("font_size", 17)
 	_name_edit.max_length = AvatarAppearance.MAX_NAME
 	_name_edit.text_changed.connect(func(t):
 		current.name = AvatarAppearance.clean_name(t)
 		_status_update())
-	v.add_child(_name_edit)
+	nr.add_child(_name_edit)
 	_controls["name"] = _name_edit
 	# basispersonage: de realistische mensen (Rocketbox); kleding en gezicht horen bij het model
-	v.add_child(_cap(tr("Character")))
-	var hint := UiTheme.label(tr("Pick a base character. Face, hair and clothing come with the model."), 14, UiTheme.GOLD_DIM)
+	if Builder.creator_available():
+		_panel = CreatorPanel.new()
+		v.add_child(_panel)
+		_panel.build(self)
+		_panel.edit_begin.connect(_push_undo)
+		_panel.edited.connect(_on_face_edited)
+		_panel.section_changed.connect(_on_section)
+		v = _panel.outfit_box
+	v.add_child(_cap(tr("Character") if _panel == null else tr("Outfit")))
+	var hint := UiTheme.label(tr("Pick a base character. Face, hair and clothing come with the model.") if _panel == null else tr("Body and clothing. Without your own face you get this character as is."), 14, UiTheme.GOLD_DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(hint)
 	var nav := HBoxContainer.new()
@@ -406,6 +504,7 @@ func _build_creator() -> Control:
 		c.text = AvatarAppearance.accessory_names()[i]
 		c.focus_mode = Control.FOCUS_NONE
 		c.toggled.connect(func(on):
+			_push_undo()
 			var list: Array = current.accessories.duplicate()
 			if on and not list.has(aid):
 				list.append(aid)
@@ -422,16 +521,88 @@ func _build_creator() -> Control:
 	_voice_panel = VoicePanel.new()
 	v.add_child(_voice_panel)
 	_voice_panel.changed.connect(_status_update)
-	var rnd := Button.new()
-	rnd.text = tr("Randomize")
-	rnd.pressed.connect(func():
-		var rng := RandomNumberGenerator.new()
-		rng.randomize()
-		current = AvatarAppearance.random_look(rng, current.name)
-		_sync_controls()
-		_rebuild_actor())
-	v.add_child(rnd)
 	return sc
+
+# ------------------------------------------------------------------ eigen gezicht, Undo, Reset, Random
+
+const UNDO_MAX := 60
+var _edit_bar: HBoxContainer
+
+func _push_undo() -> void:
+	var d: Dictionary = current.to_dict()
+	if not _undo.is_empty() and _undo.back() == d:
+		return
+	_undo.append(d)
+	if _undo.size() > UNDO_MAX:
+		_undo.pop_front()
+
+func _undo_last() -> void:
+	while not _undo.is_empty():
+		var d: Dictionary = _undo.pop_back()
+		if d != current.to_dict():
+			_show(AvatarAppearance.from_dict(d))
+			return
+	_status_update()
+
+## Terug naar het opgeslagen personage (zelf ook ongedaan te maken).
+func _reset() -> void:
+	_push_undo()
+	_show(AvatarStore.load_current().duplicate_app())
+
+func _randomize() -> void:
+	_push_undo()
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var look = AvatarAppearance.random_look(rng, current.name)
+	if _panel != null and (current.has_face() or not current.is_realistic()):
+		look.face = CreatorCatalog.random_face(rng)
+		_dress(look, CreatorCatalog.frame_of(look.face))
+	look.voice = current.voice if look.frame == current.frame else ""
+	_show(look)
+
+func _show(look) -> void:
+	current = look
+	_sync_controls()
+	_rebuild_actor()
+
+func _on_face_edited(live: bool) -> void:
+	_dirty = true
+	if not live:
+		_next_build = 0
+		_sync_controls()
+
+## Camera bij de sectie: gezicht van dichtbij en stil, kleding als buste.
+func _on_section(i: int) -> void:
+	if mode != MODE_CREATOR or not current.has_face():
+		return
+	if i == 3:
+		_set_frame(1)
+	else:
+		_face_view()
+
+func _face_view() -> void:
+	_auto_spin = false
+	_set_frame(2)
+	create_tween().set_trans(Tween.TRANS_CUBIC).tween_method(func(a: float):
+		_angle = a
+		_studio.turntable.rotation.y = a, wrapf(_angle, -PI, PI), 0.35, 0.5)
+
+## Zorgt dat het lichaam bij het gekozen gezicht past (man/vrouw); de speler kan daarna elk lichaam kiezen.
+func fit_outfit(frame: String) -> void:
+	if current.frame != frame:
+		_dress(current, frame)
+		current.voice = ""
+
+## Eerste lichaam met een hoge kraag voor dit geslacht: daar sluit de hals het mooist aan.
+static func _dress(look, frame: String) -> void:
+	var m: int = look.model
+	if Catalog.entry(m).get("frame", "") != frame:
+		m = Catalog.index_of("bf02" if frame == "f" else "bm01")
+	var d: Dictionary = AvatarAppearance.preset_for_model(m).to_dict()
+	for k in ["name", "voice", "accessories"]:
+		d[k] = look.to_dict()[k]
+	d["face"] = look.face
+	look.apply_dict(d)
 
 func _model_label(i: int) -> String:
 	var p = AvatarAppearance.preset_for_model(i)
@@ -444,11 +615,13 @@ func _step_model(dirn: int) -> void:
 
 ## Ander basispersonage: neem ook de bijbehorende fallback-velden van de preset over (naam en accessoires blijven).
 func _set_model(m: int) -> void:
+	_push_undo()
 	var p = AvatarAppearance.preset_for_model(m)
 	var d: Dictionary = p.to_dict() if p != null else current.to_dict()
 	d["name"] = current.name
 	d["model"] = m
 	d["voice"] = current.voice
+	d["face"] = current.face
 	var acc: Array = []
 	for a in current.accessories:
 		if AvatarAppearance.REAL_ACCESSORIES.has(a):
@@ -478,7 +651,7 @@ func _sync_controls() -> void:
 		var c: CheckButton = _controls["acc_" + aid]
 		c.set_pressed_no_signal(current.accessories.has(aid))
 		# heeft het model zelf al een bril, dan geen tweede
-		c.disabled = aid == "bril" and e.get("glasses", false)
+		c.disabled = aid == "bril" and e.get("glasses", false) and not current.has_face()
 	var pk := -1
 	var presets := AvatarAppearance.presets()
 	for i in presets.size():
@@ -486,6 +659,8 @@ func _sync_controls() -> void:
 			pk = i
 	for k in _preset_buttons.size():
 		_preset_buttons[k].set_pressed_no_signal(k == pk)
+	if _panel != null:
+		_panel.sync()
 	if _voice_panel != null:
 		_voice_panel.set_look(current)
 	_status_update()

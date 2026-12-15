@@ -1,0 +1,208 @@
+extends "case_base.gd"
+## Character creator met gemengde MetaHuman-hoofden: controle van de keuzes, opslag (ook oude profielen), LAN-validatie en
+## de terugval op Rocketbox als de MetaHuman-bestanden ontbreken (publieke build, CI, medespeler zonder bestanden).
+
+const Cat = preload("res://game/avatar/creator_catalog.gd")
+const Head = preload("res://game/avatar/creator_head.gd")
+const Builder = preload("res://game/avatar/creator_avatar_builder.gd")
+const App = preload("res://game/avatar/avatar_appearance.gd")
+const Store = preload("res://game/avatar/avatar_store.gd")
+const Protocol = preload("res://net/protocol.gd")
+const Actor = preload("res://game/avatar/avatar_actor.gd")
+
+const CFG := "user://test_creator_avatar.cfg"
+
+func _look(face: Array):
+	var a = App.preset_for_model(6)
+	a.name = "Piet"
+	a.face = face
+	return a
+
+func _rng(s: int) -> RandomNumberGenerator:
+	var r := RandomNumberGenerator.new()
+	r.seed = s
+	return r
+
+func test_catalogus_klopt_met_bereiken() -> void:
+	var top := {}
+	for p in Cat.PARAMS:
+		top[p[0]] = p[1]
+	assert_eq(top["a"], Cat.FACES.size() - 1)
+	assert_eq(top["b"], Cat.FACES.size() - 1)
+	for s in ["hair", "brows", "beard", "moustache"]:
+		assert_eq(top[s], Cat.list_of(s).size() - 1, s)
+	assert_eq(top["hair_color"], Cat.HAIR_COLORS.size() - 1)
+	assert_eq(top["tone"], Cat.SKIN_TONES.size() - 1)
+	assert_eq(top["eye_color"], Cat.EYE_COLORS.size() - 1)
+	assert_true(Cat.FACES.any(func(f): return f["frame"] == "f") and Cat.FACES.any(func(f): return f["frame"] == "m"), "man en vrouw")
+	for i in Cat.FACES.size():
+		assert_eq(Cat.clean(Cat.default_face(i)), Cat.default_face(i), "standaardgezicht %d geldig" % i)
+
+func test_willekeurig_is_altijd_geldig() -> void:
+	var seen := {}
+	for s in 300:
+		var f := Cat.random_face(_rng(s))
+		if Cat.clean(f) != f:
+			assert_true(false, "ongeldig bij seed %d: %s" % [s, f])
+			return
+		seen[str(f)] = true
+	assert_gt(seen.size(), 290, "afwisseling")
+
+func test_clean_weigert_rommel() -> void:
+	var good := Cat.random_face(_rng(1))
+	assert_eq(Cat.clean(good), good)
+	assert_eq(Cat.clean(PackedInt32Array(good)), good, "ook als packed array")
+	for i in good.size():
+		for bad in [-1, 101, 1 << 40, "1", 0.5, null, NAN, INF]:
+			var b := good.duplicate()
+			b[i] = bad
+			assert_eq(Cat.clean(b), [], "veld %d = %s" % [i, bad])
+	assert_eq(Cat.clean(good.slice(0, 5)), [], "te kort")
+	assert_eq(Cat.clean(good + [0]), [], "te lang")
+	for junk in [null, 3, "x", {}, []]:
+		assert_eq(Cat.clean(junk), [])
+
+func test_opslag_heen_en_terug() -> void:
+	var a = _look(Cat.random_face(_rng(5)))
+	assert_true(Store.save(a, CFG))
+	var b = Store.load_current(CFG)
+	assert_eq(b.face, a.face)
+	assert_eq(b.to_dict(), a.to_dict())
+	# gezicht weer weg: sectie verdwijnt uit het bestand
+	a.face = []
+	assert_true(Store.save(a, CFG))
+	var c := ConfigFile.new()
+	assert_eq(c.load(CFG), OK)
+	assert_eq(c.has_section("creator"), false)
+	assert_eq(Store.load_current(CFG).to_dict(), a.to_dict())
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(CFG))
+
+func test_oud_profiel_blijft_werken() -> void:
+	# precies wat v0.3.x schrijft: alleen [avatar]
+	var c := ConfigFile.new()
+	var d: Dictionary = App.preset_for_model(8).to_dict()
+	d.erase("face")
+	d["name"] = "Oud"
+	for k in d:
+		c.set_value("avatar", k, d[k])
+	c.save(CFG)
+	var a = Store.load_current(CFG)
+	assert_eq(a.name, "Oud")
+	assert_eq(a.model, 8)
+	assert_eq(a.has_face(), false)
+	assert_eq(a.to_wire().has("mc"), false, "oude vorm op het netwerk onveranderd")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(CFG))
+
+func test_beschadigd_of_nieuwer_profiel() -> void:
+	for change in [["version", 99], ["hair", 4000], ["nose", "x"], ["jaw", null]]:
+		Store.save(_look(Cat.random_face(_rng(3))), CFG)
+		var c := ConfigFile.new()
+		c.load(CFG)
+		c.set_value("creator", change[0], change[1])
+		c.save(CFG)
+		var a = Store.load_current(CFG)
+		assert_eq(a.face, [], "%s: gezicht vervalt" % [change])
+		assert_eq(a.name, "Piet", "de rest blijft")
+		assert_eq(a.model, 6)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(CFG))
+
+func _hello(app) -> Dictionary:
+	return {"t": "hello", "proto": Protocol.PROTO, "game": "velvet-table", "name": "Piet", "token": "x".repeat(64), "app": app}
+
+func test_lan_stuurt_alleen_parameters() -> void:
+	var a = _look(Cat.random_face(_rng(9)))
+	a.name = "W".repeat(20)
+	var w: Dictionary = a.to_wire()
+	var bytes := Protocol.encode(_hello(w))
+	assert_true(bytes.size() <= Protocol.MAX_FROM_CLIENT, "hello past: %d bytes" % bytes.size())
+	for x in w["mc"]:
+		if typeof(x) != TYPE_INT:
+			assert_true(false, "alleen getallen")
+	var v := Protocol.validate(Protocol.decode(bytes, Protocol.MAX_FROM_CLIENT), false)
+	assert_eq(v["app"], w, "heen en terug gelijk")
+	assert_eq(App.from_wire(v["app"]).face, a.face)
+
+func test_lan_ongeldig_gezicht_wordt_rocketbox() -> void:
+	var good: Dictionary = _look(Cat.random_face(_rng(9))).to_wire()
+	var long: Array = []
+	long.resize(500)
+	long.fill(1)
+	var over: Array = good["mc"].duplicate()
+	over[12] = 999
+	var neg: Array = good["mc"].duplicate()
+	neg[1] = -1
+	var ver: Array = good["mc"].duplicate()
+	ver[0] = 2
+	for bad in [long, over, neg, ver, "res://x", {"a": 1}, [], [1, "x"]]:
+		var w := good.duplicate(true)
+		w["mc"] = bad
+		var v := Protocol.validate(_hello(w), false)
+		assert_true(v.has("app"), "bericht blijft geldig")
+		assert_eq(v["app"].has("mc"), false, "gezicht weggegooid: %s" % str(bad).left(40))
+		assert_eq(v["app"]["md"], 6, "Rocketbox-personage blijft over")
+	# procedureel lichaam kan geen gezicht dragen
+	var p := good.duplicate(true)
+	p["md"] = -1
+	assert_eq(Protocol.validate(_hello(p), false)["app"].has("mc"), false)
+
+func test_oudere_versie_ziet_rocketbox() -> void:
+	# een versie zonder "mc" in het schema houdt alle velden over die hij kent
+	var w: Dictionary = _look(Cat.random_face(_rng(2))).to_wire()
+	var old: Dictionary = Protocol.SUB["app"].duplicate()
+	old.erase("mc")
+	var v := Protocol._check_loose(w, old)
+	assert_eq(v.has("mc"), false)
+	assert_eq(App.from_wire(v).model, 6)
+
+func test_zonder_bestanden_rocketbox() -> void:
+	var was: bool = Head.hide
+	Head.hide = true
+	assert_eq(Builder.creator_available(), false)
+	var n: Node3D = Builder.new().build(_look(Cat.random_face(_rng(4))))
+	assert_true(n != null and n.has_meta("rig"), "er komt gewoon een personage")
+	assert_eq(n.get_meta("metahuman", false), false, "en dat is Rocketbox")
+	n.free()
+	Head.hide = was
+
+func test_gemengd_hoofd_als_bestanden_er_zijn() -> void:
+	if not Builder.creator_available():
+		assert_true(true, "geen MetaHuman-bestanden: overgeslagen")
+		return
+	# 0 en 100 procent zijn exact gezicht A en B; daartussen ligt alles ertussen
+	var f := Cat.unpack(Cat.default_face(0))
+	f["b"] = 3
+	var m0 = Head.blend(f, false)
+	var ea: Array = Head.data("face_" + Cat.FACES[0]["id"])["eyes"]
+	var eb: Array = Head.data("face_" + Cat.FACES[3]["id"])["eyes"]
+	assert_true(m0["eyes"][0].is_equal_approx(ea[0]), "0% = ogen van A")
+	for k in Cat.BLEND_KEYS:
+		f[k] = 100
+	var m1 = Head.blend(f, false)
+	assert_true(m1["eyes"][1].is_equal_approx(eb[1]), "100% = ogen van B")
+	# gebieden tellen overal op tot 1 (anders krimpt of groeit het hoofd)
+	var reg: Array = Head.data("topo")["regions"]
+	var worst := 0.0
+	for i in reg[0].size():
+		worst = maxf(worst, absf(reg[0][i] + reg[1][i] + reg[2][i] + reg[3][i] + reg[4][i] - 1.0))
+	assert_true(worst < 0.001, "gebieden tellen op tot 1 (%f)" % worst)
+	# oogbol blijft even groot als hij verschuift: geen vervorming
+	f["eyes"] = 50
+	var mh = Head.blend(f, false)
+	for s in Head.data("topo")["surf"]:
+		if s["name"] == "eyeLeft":
+			var r0 := []
+			for i in s["n"]:
+				r0.append((mh["pos"][s["base"] + i] as Vector3).distance_to(mh["eyes"][0]))
+			assert_true(r0.max() < 0.02 and r0.min() > 0.005, "oogbol rond het oogbot: %.4f-%.4f" % [r0.min(), r0.max()])
+	# en het personage leeft: knipperen, praten, rig van Rocketbox
+	var look = _look(Cat.random_face(_rng(11)))
+	var n: Node3D = Builder.new().build(look)
+	assert_eq(n.get_meta("metahuman", false), true)
+	var rig = n.get_meta("rig")
+	for sh in Cat.SHAPES:
+		assert_true(rig.face.find_blend_shape_by_name(sh) >= 0, "uitdrukking " + sh)
+	rig.set_lids(0.0)
+	assert_gt(rig.face.get_blend_shape_value(rig.face.find_blend_shape_by_name("EyeBlinkLeft")), 0.9, "knippert")
+	rig.set_jaw(1.0)
+	assert_gt(rig.face.get_blend_shape_value(rig.face.find_blend_shape_by_name("JawOpen")), 0.9, "mond open")
+	n.free()

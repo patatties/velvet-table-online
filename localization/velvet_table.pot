@@ -20,11 +20,11 @@ msgstr ""
 msgid "  (disconnected)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:268
+#: scenes/avatar_screen.gd:319
 msgid "  (saved)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:268
+#: scenes/avatar_screen.gd:319
 msgid "  (unsaved)"
 msgstr ""
 
@@ -184,7 +184,7 @@ msgstr ""
 msgid "21:9"
 msgstr ""
 
-#: scenes/avatar_screen.gd:402
+#: scenes/avatar_screen.gd:500
 msgid "Accessories"
 msgstr ""
 
@@ -220,6 +220,10 @@ msgstr ""
 msgid "All-in"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:80
+msgid "Amber"
+msgstr ""
+
 #: scenes/main.gd:313
 msgid "Ambience (sea, wind)"
 msgstr ""
@@ -230,6 +234,10 @@ msgstr ""
 
 #: scenes/lan_menu.gd:388
 msgid "At least 2 players (or bots) are needed."
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:72
+msgid "Auburn"
 msgstr ""
 
 #: game/settings.gd:192
@@ -244,8 +252,20 @@ msgstr ""
 msgid "BET"
 msgstr ""
 
-#: scenes/avatar_screen.gd:211, scenes/lan_menu.gd:149, scenes/lan_menu.gd:207
+#: scenes/avatar_screen.gd:255, scenes/lan_menu.gd:149, scenes/lan_menu.gd:207
 msgid "Back"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:38
+msgid "Bald"
+msgstr ""
+
+#: scenes/creator_panel.gd:87
+msgid "Base face"
+msgstr ""
+
+#: scenes/creator_panel.gd:127
+msgid "Beard"
 msgstr ""
 
 #: game/avatar/rocketbox_catalog.gd:17
@@ -268,12 +288,24 @@ msgstr ""
 msgid "Big blind %s"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:71
+msgid "Black"
+msgstr ""
+
 #: game/avatar/rocketbox_catalog.gd:20
 msgid "Black suit, red tie"
 msgstr ""
 
 #: game/avatar/rocketbox_catalog.gd:22
 msgid "Black suit, striped tie"
+msgstr ""
+
+#: scenes/creator_panel.gd:111
+msgid "Blend"
+msgstr ""
+
+#: scenes/creator_panel.gd:87
+msgid "Blend with"
 msgstr ""
 
 #: scenes/main.gd:264
@@ -284,6 +316,14 @@ msgstr ""
 msgid "Blinds %d/%d, starting stack %d"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:73
+msgid "Blonde"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:81
+msgid "Blue"
+msgstr ""
+
 #: game/settings.gd:201
 msgid "Blue hour"
 msgstr ""
@@ -292,12 +332,20 @@ msgstr ""
 msgid "Board"
 msgstr ""
 
+#: scenes/avatar_screen.gd:471
+msgid "Body and clothing. Without your own face you get this character as is."
+msgstr ""
+
 #: scenes/main.gd:298
 msgid "Borderless Window"
 msgstr ""
 
 #: scenes/lan_menu.gd:190, scenes/lan_menu.gd:303
 msgid "Bots (empty seats)"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:71, game/avatar/creator_catalog.gd:78, game/avatar/creator_catalog.gd:80
+msgid "Brown"
 msgstr ""
 
 #: game/avatar/rocketbox_catalog.gd:15
@@ -344,15 +392,23 @@ msgstr ""
 msgid "Cannot listen for LAN tables on port %d (error %d)"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:77
+msgid "Caramel"
+msgstr ""
+
 #: game/settings.gd:158
 msgid "Cards and your turn"
 msgstr ""
 
-#: scenes/avatar_screen.gd:372
+#: game/avatar/creator_catalog.gd:41
+msgid "Casual"
+msgstr ""
+
+#: scenes/avatar_screen.gd:470
 msgid "Character"
 msgstr ""
 
-#: scenes/avatar_screen.gd:191, scenes/main.gd:197
+#: scenes/avatar_screen.gd:223, scenes/main.gd:197
 msgid "Character Creator"
 msgstr ""
 
@@ -360,7 +416,7 @@ msgstr ""
 msgid "Character voices"
 msgstr ""
 
-#: scenes/avatar_screen.gd:185
+#: scenes/avatar_screen.gd:217
 msgid "Characters"
 msgstr ""
 
@@ -404,6 +460,14 @@ msgstr ""
 msgid "Checksum (SHA-256) mismatch. The download was discarded; nothing was installed."
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:72
+msgid "Chestnut"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:64
+msgid "Chin strap"
+msgstr ""
+
 #: game/avatar/avatar_social.gd:7
 msgid "Chip trick"
 msgstr ""
@@ -412,7 +476,7 @@ msgstr ""
 msgid "Choose Character"
 msgstr ""
 
-#: scenes/avatar_screen.gd:286
+#: scenes/avatar_screen.gd:337
 msgid "Choose a character. You can customize it afterwards."
 msgstr ""
 
@@ -424,12 +488,20 @@ msgstr ""
 msgid "Cinematic camera shots"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:40
+msgid "Clean cut"
+msgstr ""
+
 #: game/hud.gd:1022
 msgid "Click or press any key to skip"
 msgstr ""
 
 #: core/hand_names.gd:43
 msgid "Clubs"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:44
+msgid "Coils"
 msgstr ""
 
 #: game/avatar/avatar_social.gd:5
@@ -468,6 +540,10 @@ msgstr ""
 msgid "Connection to the host lost; reconnecting..."
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:72
+msgid "Copper"
+msgstr ""
+
 #: net/enet_transport.gd:135
 msgid "Could not connect to the host"
 msgstr ""
@@ -480,8 +556,20 @@ msgstr ""
 msgid "Couldn't replace the game file. The old version was kept."
 msgstr ""
 
-#: scenes/avatar_screen.gd:308
+#: game/avatar/creator_catalog.gd:45
+msgid "Curly fade"
+msgstr ""
+
+#: scenes/avatar_screen.gd:359
 msgid "Customize This Character"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:73
+msgid "Dark blonde"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:71, game/avatar/creator_catalog.gd:78, game/avatar/creator_catalog.gd:80
+msgid "Dark brown"
 msgstr ""
 
 #: scenes/main.gd:316
@@ -490,6 +578,14 @@ msgstr ""
 
 #: scenes/voice_panel.gd:157
 msgid "Delete this recording"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:56
+msgid "Dense"
+msgstr ""
+
+#: scenes/creator_panel.gd:35
+msgid "Design my own face"
 msgstr ""
 
 #: core/hand_names.gd:44
@@ -520,6 +616,10 @@ msgstr ""
 msgid "Early evening"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:78
+msgid "Ebony"
+msgstr ""
+
 #: scenes/main.gd:310
 msgid "Effects"
 msgstr ""
@@ -532,7 +632,7 @@ msgstr ""
 msgid "Eights"
 msgstr ""
 
-#: game/hud.gd:611, scenes/avatar_screen.gd:244
+#: game/hud.gd:611, scenes/avatar_screen.gd:288
 msgid "Emotes"
 msgstr ""
 
@@ -548,6 +648,18 @@ msgstr ""
 msgid "Everything (cards, actions, winner)"
 msgstr ""
 
+#: scenes/creator_panel.gd:121
+msgid "Eye color"
+msgstr ""
+
+#: scenes/creator_panel.gd:126
+msgid "Eyebrows"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:24
+msgid "Eyes & brows"
+msgstr ""
+
 #: game/hud.gd:867
 msgid "FLOP"
 msgstr ""
@@ -558,6 +670,14 @@ msgstr ""
 
 #: game/settings.gd:197
 msgid "FSR 2.2 (temporal)"
+msgstr ""
+
+#: scenes/creator_panel.gd:43
+msgid "Face"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:76
+msgid "Fair"
 msgstr ""
 
 #: scenes/main.gd:24
@@ -652,6 +772,10 @@ msgstr ""
 msgid "Full House, %s full of %s"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:63
+msgid "Full beard"
+msgstr ""
+
 #: scenes/main.gd:332
 msgid "Full screen"
 msgstr ""
@@ -684,12 +808,32 @@ msgstr ""
 msgid "Graphics quality"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:81
+msgid "Green"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:74, game/avatar/creator_catalog.gd:81
+msgid "Grey"
+msgstr ""
+
 #: game/hand_hint.gd:27
 msgid "Gutshot Straight Draw"
 msgstr ""
 
 #: scenes/main.gd:332
 msgid "HUD width"
+msgstr ""
+
+#: scenes/creator_panel.gd:43
+msgid "Hair"
+msgstr ""
+
+#: scenes/creator_panel.gd:125
+msgid "Hair color"
+msgstr ""
+
+#: scenes/creator_panel.gd:124
+msgid "Hairstyle"
 msgstr ""
 
 #: game/hud.gd:394
@@ -700,8 +844,16 @@ msgstr ""
 msgid "Hat"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:81
+msgid "Hazel"
+msgstr ""
+
 #: game/avatar/avatar_social.gd:7
 msgid "Head shake"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:24
+msgid "Head shape"
 msgstr ""
 
 #: core/hand_names.gd:45
@@ -748,6 +900,10 @@ msgstr ""
 msgid "Jacks"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:24
+msgid "Jaw & cheeks"
+msgstr ""
+
 #: scenes/lan_menu.gd:251
 msgid "Join"
 msgstr ""
@@ -768,16 +924,36 @@ msgstr ""
 msgid "Later"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:48
+msgid "Layered bob"
+msgstr ""
+
 #: scenes/lan_menu.gd:320
 msgid "Leave"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:76
+msgid "Light"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:81
+msgid "Light blue"
 msgstr ""
 
 #: scenes/voice_panel.gd:52
 msgid "Listen"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:52
+msgid "Long layers"
+msgstr ""
+
 #: game/settings.gd:189
 msgid "Low"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:47
+msgid "Low ponytail"
 msgstr ""
 
 #: game/hud.gd:583
@@ -804,16 +980,32 @@ msgstr ""
 msgid "Medium"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:43
+msgid "Messy"
+msgstr ""
+
 #: scenes/voice_panel.gd:172
 msgid "Microphone input is not available."
 msgstr ""
 
-#: game/hud.gd:600, scenes/avatar_screen.gd:232
+#: game/hud.gd:600, scenes/avatar_screen.gd:276
 msgid "Mood"
 msgstr ""
 
 #: game/hud.gd:222
 msgid "Moods and gestures (G)"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:68, scenes/creator_panel.gd:128
+msgid "Moustache"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:24
+msgid "Mouth"
+msgstr ""
+
+#: scenes/creator_panel.gd:114
+msgid "Moves everything at once. Fine-tune each part below."
 msgstr ""
 
 #: scenes/main.gd:309
@@ -824,8 +1016,12 @@ msgstr ""
 msgid "My own voice (recorded)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:363
+#: scenes/avatar_screen.gd:451
 msgid "Name"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:76, game/avatar/creator_catalog.gd:80, scenes/creator_panel.gd:212
+msgid "Natural"
 msgstr ""
 
 #: game/avatar/rocketbox_catalog.gd:14
@@ -860,8 +1056,16 @@ msgstr ""
 msgid "Nod"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:55, game/avatar/creator_catalog.gd:62, game/avatar/creator_catalog.gd:67
+msgid "None"
+msgstr ""
+
 #: scenes/main.gd:24
 msgid "Normal"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:24
+msgid "Nose"
 msgstr ""
 
 #: scenes/main.gd:227
@@ -874,6 +1078,10 @@ msgstr ""
 
 #: game/settings.gd:158, game/settings.gd:165, scenes/main.gd:303
 msgid "Off"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:77
+msgid "Olive"
 msgstr ""
 
 #: scenes/main.gd:303
@@ -896,6 +1104,10 @@ msgstr ""
 msgid "Others connect with: %s:%d  (or via 'Find Tables')"
 msgstr ""
 
+#: scenes/avatar_screen.gd:470, scenes/creator_panel.gd:43
+msgid "Outfit"
+msgstr ""
+
 #: scenes/main.gd:331
 msgid "Own cards in the HUD"
 msgstr ""
@@ -916,12 +1128,20 @@ msgstr ""
 msgid "Pair of %s"
 msgstr ""
 
-#: scenes/avatar_screen.gd:373
+#: scenes/avatar_screen.gd:471
 msgid "Pick a base character. Face, hair and clothing come with the model."
 msgstr ""
 
 #: game/avatar/rocketbox_catalog.gd:19
 msgid "Pink blazer, light blue blouse"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:46
+msgid "Pixie"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:73
+msgid "Platinum"
 msgstr ""
 
 #: scenes/voice_panel.gd:146
@@ -952,6 +1172,10 @@ msgstr ""
 msgid "Pocket %s"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:76
+msgid "Porcelain"
+msgstr ""
+
 #: game/hud.gd:394
 msgid "Pot"
 msgstr ""
@@ -964,7 +1188,7 @@ msgstr ""
 msgid "Printed evening dress, earrings"
 msgstr ""
 
-#: scenes/avatar_screen.gd:476
+#: scenes/avatar_screen.gd:649
 msgid "Procedural character (legacy style)"
 msgstr ""
 
@@ -996,8 +1220,8 @@ msgstr ""
 msgid "Raise to %s"
 msgstr ""
 
-#: scenes/avatar_screen.gd:426
-msgid "Randomize"
+#: scenes/avatar_screen.gd:242
+msgid "Random"
 msgstr ""
 
 #: scenes/lan_menu.gd:378
@@ -1024,6 +1248,10 @@ msgstr ""
 msgid "Render scale"
 msgstr ""
 
+#: scenes/avatar_screen.gd:242
+msgid "Reset"
+msgstr ""
+
 #: scenes/main.gd:302
 msgid "Resolution (windowed)"
 msgstr ""
@@ -1048,7 +1276,7 @@ msgstr ""
 msgid "STACK"
 msgstr ""
 
-#: scenes/avatar_screen.gd:216
+#: scenes/avatar_screen.gd:260
 msgid "Save"
 msgstr ""
 
@@ -1092,12 +1320,24 @@ msgstr ""
 msgid "Sevens"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:39
+msgid "Shaved"
+msgstr ""
+
 #: scenes/main.gd:323
 msgid "Ship sway"
 msgstr ""
 
 #: game/hud.gd:258
 msgid "Show or hide the table log (L)"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:49
+msgid "Side fringe"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:74
+msgid "Silver"
 msgstr ""
 
 #: game/table_view.gd:867
@@ -1112,12 +1352,32 @@ msgstr ""
 msgid "Sixes"
 msgstr ""
 
+#: scenes/creator_panel.gd:43
+msgid "Skin & eyes"
+msgstr ""
+
+#: scenes/creator_panel.gd:120
+msgid "Skin detail"
+msgstr ""
+
+#: scenes/creator_panel.gd:119
+msgid "Skin tone"
+msgstr ""
+
 #: game/hud.gd:538, game/settings.gd:162
 msgid "Skip to next hand"
 msgstr ""
 
 #: game/hud.gd:553
 msgid "Skipping"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:42
+msgid "Slicked back"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:57
+msgid "Slight arch"
 msgstr ""
 
 #: game/settings.gd:199
@@ -1156,8 +1416,16 @@ msgstr ""
 msgid "Straight Flush, %s high"
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:50
+msgid "Straight bob"
+msgstr ""
+
 #: core/hand_names.gd:112
 msgid "Straight, %s high"
+msgstr ""
+
+#: scenes/creator_panel.gd:129
+msgid "Stubble"
 msgstr ""
 
 #: game/settings.gd:201
@@ -1178,6 +1446,10 @@ msgstr ""
 
 #: scenes/lan_menu.gd:239
 msgid "Tables on the Network"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:77
+msgid "Tan"
 msgstr ""
 
 #: core/hand_names.gd:17
@@ -1250,6 +1522,14 @@ msgstr ""
 
 #: scenes/updates_panel.gd:115
 msgid "The update's checksums are missing. Nothing was installed."
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:59
+msgid "Thick"
+msgstr ""
+
+#: game/avatar/creator_catalog.gd:58
+msgid "Thin"
 msgstr ""
 
 #: net/net_host.gd:332
@@ -1328,6 +1608,10 @@ msgstr ""
 msgid "Ultra"
 msgstr ""
 
+#: scenes/avatar_screen.gd:242
+msgid "Undo"
+msgstr ""
+
 #: scenes/main.gd:306
 msgid "Unlimited"
 msgstr ""
@@ -1352,6 +1636,10 @@ msgstr ""
 msgid "Updates are installed automatically on Windows."
 msgstr ""
 
+#: game/avatar/creator_catalog.gd:51
+msgid "Updo"
+msgstr ""
+
 #: scenes/main.gd:320
 msgid "Upscaling"
 msgstr ""
@@ -1368,7 +1656,7 @@ msgstr ""
 msgid "Video and Audio"
 msgstr ""
 
-#: scenes/avatar_screen.gd:421
+#: scenes/avatar_screen.gd:520
 msgid "Voice"
 msgstr ""
 
@@ -1488,11 +1776,11 @@ msgstr ""
 msgid "Your turn"
 msgstr ""
 
-#: scenes/avatar_screen.gd:439
+#: scenes/avatar_screen.gd:610
 msgid "female"
 msgstr ""
 
-#: scenes/avatar_screen.gd:439
+#: scenes/avatar_screen.gd:610
 msgid "male"
 msgstr ""
 
@@ -1504,7 +1792,7 @@ msgstr ""
 msgid "none"
 msgstr ""
 
-#: net/protocol.gd:66
+#: net/protocol.gd:68
 msgid "strs:6"
 msgstr ""
 

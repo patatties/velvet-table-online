@@ -12,6 +12,7 @@ uniform float skin_min_bright = 0.12; // donkerder dan dit is geen huid (haar op
 uniform float skin_sss = 0.5;
 uniform float albedo_gain = 1.0;
 uniform vec3 tint : source_color = vec3(1.0);   // tint van kleding (niet op huid)
+uniform vec3 skin_gain = vec3(1.0);   // huidtint (lineaire versterking): handen en hals gelijk aan een gemaakt gezicht
 uniform float glow = 0.0;             // gloed als de speler aan de beurt is
 uniform vec3 glow_color : source_color = vec3(0.55, 0.40, 0.12);
 
@@ -30,7 +31,7 @@ float skin_mask(vec3 c) {
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb * albedo_gain;
 	float sk = skin_mask(c);
-	ALBEDO = mix(c * tint, c, sk);
+	ALBEDO = mix(c * tint, c * skin_gain, sk);
 	float s = texture(spec_tex, UV).r;
 #ifndef LITE
 	NORMAL_MAP = texture(normal_tex, UV).rgb;

@@ -68,6 +68,7 @@ static var shot_turn := ""        # --shot-turn human|other: screenshot alleen a
 # MetaHuman-proef: --metahuman-seat N geeft stoel N een MetaHuman (als de assets er zijn, anders Rocketbox);
 # --metahuman ID kiest welke (standaard de eerste beschikbare, zie metahuman_catalog.gd)
 static var metahuman_seat := -1
+static var creator_bots := 0         # --creator-bots N: testmodus, de eerste N bots krijgen een willekeurig gemaakt gezicht (screenshots, FPS)
 static var metahuman_id := ""
 # --metahuman-body RBID: MetaHuman-hoofd op dat Rocketbox-lichaam (pak); "mh" = het eigen MetaHuman-lichaam met outfit.
 # Standaard: het lichaam uit metahuman_catalog.gd ("body").
@@ -126,6 +127,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--frame": frame_mode = _str_arg(args, i); i += 1
 			"--avatar": avatar_name = _str_arg(args, i); i += 1
 			"--emote": emote_demo = _str_arg(args, i); i += 1
+			"--creator-bots": creator_bots = int(_str_arg(args, i)); i += 1
 			"--rest": rest_demo = _str_arg(args, i); i += 1
 			"--gesture": gesture_demo = _str_arg(args, i); i += 1
 			"--win-demo": win_demo = _str_arg(args, i); i += 1

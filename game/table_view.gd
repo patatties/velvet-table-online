@@ -14,7 +14,8 @@ const Settings = preload("settings.gd")
 const Session = preload("session.gd")
 const Cinematic = preload("cinematic.gd")
 const AvatarActor = preload("res://game/avatar/avatar_actor.gd")
-const AvatarBuilder = preload("res://game/avatar/rocketbox_avatar_builder.gd")
+const AvatarBuilder = preload("res://game/avatar/creator_avatar_builder.gd")      # gemaakt gezicht, anders Rocketbox
+const CreatorCatalog = preload("res://game/avatar/creator_catalog.gd")
 const MetaHumanBuilder = preload("res://game/avatar/metahuman_avatar_builder.gd")
 const MetaHumanCatalog = preload("res://game/avatar/metahuman_catalog.gd")
 const AvatarDirector = preload("res://game/avatar/avatar_director.gd")
@@ -490,7 +491,7 @@ func _chair_mats() -> Array:
 	chair_mat.set_shader_parameter("stitch_density", 14.0)
 	return [chair_mat, _mat(Color(0.05, 0.04, 0.04), 0.35, 0.7)]
 
-## Personage voor stoel i: Rocketbox, of (proef, --metahuman-seat) een MetaHuman als die assets er zijn.
+## Personage voor stoel i: Rocketbox, een gezicht uit de character creator, of (proef, --metahuman-seat) een MetaHuman als die assets er zijn.
 func _build_avatar(i: int, look) -> Node3D:
 	if i == Session.metahuman_seat:
 		var id: String = Session.metahuman_id if Session.metahuman_id != "" else MetaHumanCatalog.first_available()
@@ -499,6 +500,12 @@ func _build_avatar(i: int, look) -> Node3D:
 			if mh != null:
 				return mh
 		push_warning("MetaHuman voor stoel %d niet beschikbaar (assets ontbreken), Rocketbox gebruikt" % i)
+	if i >= 1 and i <= Session.creator_bots and look.model >= 0:
+		look = look.duplicate_app()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 100 + i
+		while look.face.is_empty() or CreatorCatalog.frame_of(look.face) != look.frame:
+			look.face = CreatorCatalog.random_face(rng)
 	return builder.build(look)
 
 func _build_seats() -> void:
