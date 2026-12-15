@@ -8,10 +8,15 @@ extends CanvasLayer
 const UiTheme = preload("ui_theme.gd")
 const Mats = preload("materials.gd")
 const TurnRing = preload("turn_ring.gd")
+const ChipStack = preload("chip_stack.gd")
+
+## Een opgetelde stack is klaar (zie count_stack).
+signal stack_counted(seat: int)
 
 const ANCHOR_Y := 1.5          # boven het hoofd (stoel-lokaal; zitting 0,48 m), als er geen personage is
 const HEAD_CLEAR := 0.2        # zoveel boven het midden tussen de ogen
 const EDGE := 10.0
+const BOT_CLOCK_MIN := 20.0     # seconden: de klok van een bot loopt minstens zo lang; een bot beslist veel sneller
 
 var view
 var plates: Array = []         # per stoel: Dictionary
@@ -30,7 +35,9 @@ func setup(p_view) -> void:
 	# beurt-ring rond het plaatje: met beurttijd loopt hij leeg, zonder (bots) pulseert hij
 	view.ctrl.turn_started.connect(func(seat: int, _h: bool, secs: float):
 		if seat >= 0 and seat < plates.size():
-			plates[seat]["ring"].start(secs))
+			# bots hebben geen echte beurttijd: dezelfde klok als bij een mens laten lopen (loopt nooit af op het moment van
+			# de actie, dus verraadt de uitkomst niet)
+			plates[seat]["ring"].start(secs if secs > 0.0 else maxf(float(view.ctrl.get("turn_time") if view.ctrl.get("turn_time") != null else 0.0), BOT_CLOCK_MIN)))
 	view.ctrl.turn_ended.connect(func(seat: int):
 		if seat >= 0 and seat < plates.size():
 			plates[seat]["ring"].stop())
@@ -54,16 +61,40 @@ func _make_plate(parent: Control) -> Dictionary:
 	v.add_theme_constant_override("separation", -3)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(v)
+	var name_row := HBoxContainer.new()
+	name_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	name_row.add_theme_constant_override("separation", 5)
+	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(name_row)
+	# dealerknop / kleine blind / grote blind als rond label naast de naam
+	var badge := PanelContainer.new()
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var bsb := UiTheme.box(Color(0.95, 0.91, 0.80), Color(UiTheme.GOLD, 1.0), 1, 9, 5)
+	bsb.content_margin_top = 0
+	bsb.content_margin_bottom = 0
+	badge.add_theme_stylebox_override("panel", bsb)
+	var badge_l := Label.new()
+	badge_l.add_theme_font_override("font", Mats.ui(700))
+	badge_l.add_theme_font_size_override("font_size", 12)
+	badge_l.add_theme_color_override("font_color", UiTheme.INK)
+	badge.add_child(badge_l)
+	badge.visible = false
+	name_row.add_child(badge)
 	var name_l := Label.new()
 	name_l.add_theme_font_override("font", Mats.heading(700))
 	name_l.add_theme_font_size_override("font_size", 17)
 	name_l.add_theme_color_override("font_color", UiTheme.CREAM)
+	name_l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	name_l.add_theme_constant_override("shadow_offset_y", 1)
 	name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(name_l)
+	name_row.add_child(name_l)
 	var stack_l := Label.new()
 	stack_l.add_theme_font_override("font", Mats.ui(500))
-	stack_l.add_theme_font_size_override("font_size", 13)
-	stack_l.add_theme_color_override("font_color", UiTheme.GOLD)
+	stack_l.add_theme_font_size_override("font_size", 17)
+	stack_l.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+	stack_l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	stack_l.add_theme_constant_override("outline_size", 4)
 	stack_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(stack_l)
 	# actie-label: klein pilletje onder het plaatje
@@ -85,7 +116,7 @@ func _make_plate(parent: Control) -> Dictionary:
 	act_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pill.add_child(act_l)
 	pill.visible = false
-	return {"holder": holder, "panel": panel, "sb": sb, "name": name_l, "stack": stack_l, "pill": pill, "psb": psb,
+	return {"holder": holder, "panel": panel, "sb": sb, "name": name_l, "stack": stack_l, "badge": badge, "badge_l": badge_l, "bsb": bsb, "stack_val": -1, "counting": false, "pill": pill, "psb": psb,
 		"act": act_l, "ring": ring, "turn": false, "fade": 1.0, "fade_to": 1.0, "win": false, "shown": true, "last_act": "",
 		"flash": 0.0}
 
@@ -97,19 +128,53 @@ func flash(i: int) -> void:
 	p["flash"] = 1.0
 	p["pop"] = true
 
+## Laat het stackgetal van een stoel geanimeerd oplopen naar `to` (bv. na winst, parallel aan de fiches-animatie).
+## Tijdens het tellen laat refresh() het getal met rust; aan het eind staat de echte waarde en komt `stack_counted`.
+## `from` < 0: begin bij wat nu getoond wordt.
+func count_stack(i: int, to: int, secs := 1.2, from := -1) -> void:
+	if i < 0 or i >= plates.size():
+		return
+	var p: Dictionary = plates[i]
+	var start: int = from if from >= 0 else maxi(int(p["stack_val"]), 0)
+	if p.get("count_tw") != null and (p["count_tw"] as Tween).is_valid():
+		(p["count_tw"] as Tween).kill()
+	p["counting"] = true
+	p["stack"].text = ChipStack.format_amount(start)
+	var tw: Tween = (p["holder"] as Control).create_tween()
+	p["count_tw"] = tw
+	tw.tween_method(func(v: float): p["stack"].text = ChipStack.format_amount(int(round(v))), float(start), float(to), maxf(secs, 0.05)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func():
+		p["counting"] = false
+		p["stack"].text = ChipStack.format_amount(to)
+		stack_counted.emit(i))
+
+func is_counting(i: int) -> bool:
+	return i >= 0 and i < plates.size() and plates[i]["counting"]
+
 ## Werkt de inhoud bij. state: "normal", "turn", "folded", "out", "win". kind: soort actie (fold, call, raise, allin, ...)
 ## voor de kleur van het label.
-func refresh(i: int, name: String, stack_text: String, action: String, state: String, visible_on: bool, kind := "") -> void:
+## badge: "D" (dealerknop), "SB", "BB", "D/SB" (heads-up) of "". status: vaste tekst als er geen actie is (bv.
+## "All-in", "Sitting out"). stack_val: het bedrag zelf (voor count_stack).
+func refresh(i: int, name: String, stack_text: String, action: String, state: String, visible_on: bool, kind := "",
+		badge := "", status := "", stack_val := -1) -> void:
 	if i < 0 or i >= plates.size():
 		return
 	var p: Dictionary = plates[i]
 	p["shown"] = visible_on and name != ""
 	p["name"].text = name
-	p["stack"].text = stack_text
+	p["stack_val"] = stack_val
+	if not p["counting"]:
+		p["stack"].text = stack_text
+	var bd: Control = p["badge"]
+	bd.visible = badge != ""
+	if badge != "":
+		p["badge_l"].text = badge
+		var bsb: StyleBoxFlat = p["bsb"]
+		bsb.bg_color = Color(0.95, 0.91, 0.80) if badge.begins_with("D") else (Color(0.62, 0.74, 0.92) if badge == "SB" else Color(0.92, 0.62, 0.30))
 	p["turn"] = state == "turn"
 	p["win"] = state == "win"
-	p["fade_to"] = 0.42 if (state == "folded" or state == "out") else 1.0
-	var act := action
+	p["fade_to"] = 0.55 if (state == "folded" or state == "out") else 1.0
+	var act := action if action != "" else status
 	if act != p["last_act"] or p.get("pop", false):
 		p["last_act"] = act
 		p["pill"].visible = act != ""
@@ -128,7 +193,7 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		psb.bg_color = Color(0.80, 0.62, 0.26, 0.95)
 		psb.border_color = UiTheme.GOLD_BRIGHT
 		p["act"].add_theme_color_override("font_color", UiTheme.INK)
-	elif kind == "allin" or action.to_lower().begins_with("all-in"):
+	elif kind == "allin" or act.to_lower().begins_with("all-in"):
 		psb.bg_color = Color(0.45, 0.06, 0.10, 0.95)
 		psb.border_color = UiTheme.GOLD
 		p["act"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
@@ -224,7 +289,9 @@ func _process(delta: float) -> void:
 			ring.visible = false
 
 	_separate(vis, vp_size)
-	_avoid_faces(vis, _face_rects(cam), vp_size)
+	var obstacles := _face_rects(cam)
+	obstacles.append_array(_extra_obstacles(cam))
+	avoid(vis, obstacles, vp_size)
 
 ## Plaatjes mogen elkaar niet overlappen (close-ups, stoelen aan de rand van het beeld): eerst zijwaarts uit elkaar
 ## duwen binnen het beeld, en wat dan nog overlapt een rij lager zetten. Plaatjes van stoelen buiten beeld blijven
@@ -308,54 +375,42 @@ func _face_rects(cam: Camera3D) -> Array:
 			continue
 		var hs := cam.unproject_position(head)
 		var r := hs.distance_to(cam.unproject_position(head + cam.global_basis.y * 0.12))
-		out.append(Rect2(hs.x - r * 1.05, hs.y - r * 1.55, r * 2.1, r * 2.95))
+		out.append(Rect2(hs.x - r * 1.15, hs.y - r * 1.7, r * 2.3, r * 3.2))
 	return out
 
-## Laatste stap: een plaatje mag nooit een gezicht raken, ook niet in extreme close-ups of na het uit elkaar duwen.
-## Raakt het er een, dan naar de dichtstbijzijnde vrije plek (rechts, links, boven of onder dat gezicht); is er
-## nergens plek (gezicht vult het beeld), dan verdwijnt het plaatje zolang dat zo is.
-func _avoid_faces(vis: Array, faces: Array, vp_size: Vector2) -> void:
-	if faces.is_empty():
-		return
+## Laatste stap: een plaatje mag nooit een gezicht, de eigen kaarten of een HUD-paneel raken, en ook geen ander
+## plaatje. Raakt het er een, dan naar de dichtstbijzijnde vrije plek (rechts, links, boven of onder een hindernis);
+## is er nergens plek, dan verdwijnt het plaatje zolang dat zo is. vis: [[Control, Vector2 maat, docked], ...]
+## (volgorde = voorrang). Statisch en zonder boom, zodat het te testen is.
+static func avoid(vis: Array, obstacles: Array, vp_size: Vector2) -> void:
 	var placed: Array = []
 	for v in vis:
 		var c: Control = v[0]
 		var sz: Vector2 = v[1]
-		var rect := Rect2(c.position, sz)
-		var hit := -1
-		for f in faces.size():
-			if (faces[f] as Rect2).intersects(rect):
-				hit = f
-				break
-		if hit < 0:
-			placed.append(rect)
+		if _free(Rect2(c.position, sz), obstacles, placed):
+			placed.append(Rect2(c.position, sz))
 			continue
-		var fr: Rect2 = faces[hit]
-		var cands := [
-			Vector2(fr.end.x + 8.0, c.position.y), Vector2(fr.position.x - sz.x - 8.0, c.position.y),
-			Vector2(c.position.x, fr.position.y - sz.y - 8.0), Vector2(c.position.x, fr.end.y + 8.0),
-			Vector2(fr.end.x + 8.0, fr.end.y - sz.y), Vector2(fr.position.x - sz.x - 8.0, fr.end.y - sz.y),
-		]
+		var cands: Array = []
+		for o in obstacles:
+			var fr: Rect2 = o
+			cands.append_array([
+				Vector2(fr.end.x + 8.0, c.position.y), Vector2(fr.position.x - sz.x - 8.0, c.position.y),
+				Vector2(c.position.x, fr.position.y - sz.y - 8.0), Vector2(c.position.x, fr.end.y + 8.0),
+				Vector2(fr.end.x + 8.0, fr.end.y - sz.y), Vector2(fr.position.x - sz.x - 8.0, fr.end.y - sz.y),
+				Vector2(fr.end.x + 8.0, fr.position.y), Vector2(fr.position.x - sz.x - 8.0, fr.position.y)])
+		for q in placed:
+			var pr: Rect2 = q
+			cands.append_array([
+				Vector2(pr.end.x + 6.0, c.position.y), Vector2(pr.position.x - sz.x - 6.0, c.position.y),
+				Vector2(c.position.x, pr.position.y - sz.y - 6.0), Vector2(c.position.x, pr.end.y + 6.0)])
 		var best := Vector2.INF
 		var best_d := INF
 		for cp in cands:
 			var p: Vector2 = cp
-			var top := _top_for(p.x, sz.x, vp_size)
 			p.x = clampf(p.x, EDGE, vp_size.x - sz.x - EDGE)
-			p.y = clampf(p.y, top, vp_size.y - sz.y - 210.0)
-			var r2 := Rect2(p, sz)
-			var ok := true
-			for f2 in faces:
-				if (f2 as Rect2).intersects(r2):
-					ok = false
-					break
-			if ok:
-				for q in placed:
-					if (q as Rect2).grow(3.0).intersects(r2):
-						ok = false
-						break
+			p.y = clampf(p.y, _top_for(p.x, sz.x, vp_size), vp_size.y - sz.y - EDGE)
 			var d := p.distance_squared_to(c.position)
-			if ok and d < best_d:
+			if d < best_d and _free(Rect2(p, sz), obstacles, placed):
 				best_d = d
 				best = p
 		if best == Vector2.INF:
@@ -363,6 +418,39 @@ func _avoid_faces(vis: Array, faces: Array, vp_size: Vector2) -> void:
 		else:
 			c.position = best.round()
 			placed.append(Rect2(c.position, sz))
+
+static func _free(r: Rect2, obstacles: Array, placed: Array) -> bool:
+	for o in obstacles:
+		if (o as Rect2).intersects(r):
+			return false
+	for q in placed:
+		if (q as Rect2).grow(3.0).intersects(r):
+			return false
+	return true
+
+## Schermrechthoeken die plaatjes moeten vrijlaten buiten de gezichten: HUD-panelen (groep "plate_avoid") en de eigen
+## kaarten op tafel (alleen zichtbaar in het overzicht).
+func _extra_obstacles(cam: Camera3D) -> Array:
+	var out: Array = []
+	for n in get_tree().get_nodes_in_group("plate_avoid"):
+		var c := n as Control
+		if c != null and c.is_visible_in_tree() and c.size.x > 1.0:
+			out.append(c.get_global_rect())
+	if view.seats.size() > 0 and view.seats[0]["root"].visible:
+		var rect := Rect2()
+		var first := true
+		for card in view.seats[0]["cards"]:
+			var n3 := card as Node3D
+			if n3 == null or not n3.is_inside_tree() or cam.is_position_behind(n3.global_position):
+				continue
+			var s := cam.unproject_position(n3.global_position)
+			var rr := s.distance_to(cam.unproject_position(n3.global_position + cam.global_basis.y * 0.05)) * 1.6
+			var cr := Rect2(s - Vector2(rr, rr), Vector2(rr, rr) * 2.0)
+			rect = cr if first else rect.merge(cr)
+			first = false
+		if not first:
+			out.append(rect)
+	return out
 
 ## Hoogste plek voor een plaatje: niet onder de pot-/knoppenbalk bovenin (links en rechts), elders mag het hoger.
 static func _top_for(x: float, w: float, vp_size: Vector2) -> float:

@@ -798,7 +798,22 @@ func _refresh_seat(i: int) -> void:
 		state = "turn"
 	var stack_txt := ChipStack.format_amount(stack) if not (out_of_game and ctrl.hand != null) else tr("out")
 	if plates != null:
-		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or overview) and ctrl.seat_name(i) != "", d.get("act_kind", ""))
+		var badge := ""
+		var status := ""
+		if ctrl.hand != null and not out_of_game:
+			var h = ctrl.hand
+			var bl: Array = _blind_seats(h)
+			if i == h.button:
+				badge = "D/SB" if bl[0] == i else "D"
+			elif i == bl[0]:
+				badge = "SB"
+			elif i == bl[1]:
+				badge = "BB"
+			if h.seats[i].all_in and not d["folded"]:
+				status = tr("All-in")
+		elif out_of_game:
+			status = tr("Sitting out")
+		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or overview) and ctrl.seat_name(i) != "", d.get("act_kind", ""), badge, status, stack)
 	d["avatar"].visible = (i != 0 or overview) and not out_of_game
 	d["root"].visible = i != 0 or overview
 
@@ -1593,3 +1608,20 @@ func _muck(cards: Array) -> void:
 		get_tree().create_timer(0.6 / maxf(spd(), 0.1)).timeout.connect(func():
 			if is_instance_valid(dealer):
 				dealer.muck())
+
+## Stoelen van de kleine en grote blind. De host-hand (PokerHand) weet ze; de spiegel op een LAN-client niet, daar
+## volgen ze uit de knop en wie meedoet (zelfde regel als PokerHand, ook heads-up).
+func _blind_seats(h) -> Array:
+	if "sb_seat" in h:
+		return [h.sb_seat, h.bb_seat]
+	var n: int = h.seats.size()
+	var live: Array = []
+	for k in range(1, n + 1):
+		var s: int = (h.button + k) % n
+		if h.seats[s].in_hand:
+			live.append(s)
+	if live.size() < 2:
+		return [-1, -1]
+	if live.size() == 2:
+		return [h.button, live[0]] if h.seats[h.button].in_hand else [live[0], live[1]]
+	return [live[0], live[1]]

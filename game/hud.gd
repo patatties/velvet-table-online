@@ -147,6 +147,7 @@ func _build_top() -> void:
 	var panel := PanelContainer.new()
 	panel.name = "PotPanel"
 	pot_panel = panel
+	pot_panel.add_to_group("plate_avoid")
 	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.position.y = 8
@@ -219,6 +220,7 @@ func _build_log() -> void:
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	safe.add_child(col)
 	log_panel = PanelContainer.new()
+	log_panel.add_to_group("plate_avoid")
 	var sb := UiTheme.glow_box(Color(0.05, 0.038, 0.042, 0.7), Color(UiTheme.GOLD_DIM, 0.45), Color(0, 0, 0, 0.3), 8, 1, 9, 10)
 	sb.content_margin_top = 4
 	log_panel.add_theme_stylebox_override("panel", sb)
@@ -281,6 +283,7 @@ func _apply_log_collapsed() -> void:
 func _build_me() -> void:
 	me_panel = PanelContainer.new()
 	me_panel.name = "MePanel"
+	me_panel.add_to_group("plate_avoid")
 	me_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	me_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	me_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -348,6 +351,7 @@ func _build_me() -> void:
 ## Actieknoppen rechtsonder, alleen zichtbaar als je aan de beurt bent.
 func _build_actions() -> void:
 	action_panel = PanelContainer.new()
+	action_panel.add_to_group("plate_avoid")
 	action_panel.name = "ActionPanel"
 	action_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	action_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
