@@ -1,0 +1,24 @@
+extends "case_base.gd"
+## Filmische camera: het win-shot mag nooit door het personage van de winnaar vliegen.
+
+const Cinematic = preload("res://game/cinematic.gd")
+
+func test_win_shot_blijft_aan_de_tafelkant() -> void:
+	# stoelen rondom een ovale tafel: stack iets binnen de rand, stoel (personage) erachter
+	for k in 12:
+		var ang := TAU * k / 12.0
+		var out := Vector3(sin(ang), 0.0, cos(ang))
+		var sp := Vector3(out.x * 0.95, 0.78, out.z * 0.6)
+		var root := Vector3(out.x * 1.45, 0.0, out.z * 1.1)
+		var body := Vector3(root.x, 0.0, root.z)          # romp/hoofd van het personage, horizontaal
+		var sp_h := Vector3(sp.x, 0.0, sp.z)
+		for s in 11:
+			var w := s / 10.0
+			var pt: Array = Cinematic.win_path(sp, root, w)
+			var cam: Vector3 = pt[0]
+			var cam_h := Vector3(cam.x, 0.0, cam.z)
+			assert_true(cam_h.distance_to(body) > sp_h.distance_to(body) + 0.2,
+				"stoel %d, w=%.1f: camera blijft voor de stack, ver van het personage (%.2f m)" % [k, w, cam_h.distance_to(body)])
+			assert_true(cam_h.length() < sp_h.length(), "stoel %d, w=%.1f: camera staat dichter bij het midden dan de stack" % [k, w])
+			var tgt: Vector3 = pt[1]
+			assert_true(tgt.y > sp.y, "kijkpunt boven de stack (gezicht in beeld)")

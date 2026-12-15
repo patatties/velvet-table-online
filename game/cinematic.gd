@@ -61,14 +61,25 @@ func request_win(seat: int, amount: int) -> void:
 		return
 	var d: Dictionary = view.seats[seat]
 	var sp: Vector3 = d["stack_pos"]
-	var inward := Vector3(-sp.x, 0, -sp.z).normalized()
-	var base_a := atan2(sp.x, sp.z)
-	var tgt := sp + Vector3(0, 0.03, 0)
+	var rp: Vector3 = (d["root"] as Node3D).position
+	var tgt: Vector3 = win_path(sp, rp, 0.0)[1]
 	_play("win", func(w: float) -> Transform3D:
-		var a := base_a + lerpf(deg_to_rad(-55), deg_to_rad(30), w)
-		var r := lerpf(0.78, 0.52, w)
-		return _look_at(Vector3(sp.x + sin(a) * r, sp.y + lerpf(0.36, 0.25, w), sp.z + cos(a) * r), tgt),
+		var pt: Array = win_path(sp, rp, w)
+		return _look_at(pt[0], pt[1]),
 		func(_w: float) -> Vector3: return tgt, 3.6, seat)
+
+## Baan van het win-shot: [camerapositie, kijkpunt] op moment w (0..1). `sp` = stack van de winnaar, `root_pos` = zijn
+## stoel. De camera blijft aan de tafelkant van de stack (richting het midden) en kijkt naar buiten, naar de stack met
+## de winnaar erachter. Vroeger liep de boog om de stack heen langs de buitenkant en vloog hij bij een grote pot dwars
+## door het personage van de winnaar.
+static func win_path(sp: Vector3, root_pos: Vector3, w: float) -> Array:
+	var inward := Vector3(-sp.x, 0, -sp.z).normalized()
+	var base_a := atan2(inward.x, inward.z)
+	var head := root_pos + Vector3(0, 1.18, 0)
+	var tgt := sp.lerp(head, 0.3)          # stack onderin beeld, het gezicht van de winnaar erboven
+	var a := base_a + lerpf(deg_to_rad(-40), deg_to_rad(30), w)
+	var r := lerpf(0.85, 0.6, w)
+	return [Vector3(sp.x + sin(a) * r, sp.y + lerpf(0.32, 0.22, w), sp.z + cos(a) * r), tgt]
 
 ## Voor schermafbeeldingen en tests: speel een shot ongeacht de instellingen.
 func play_demo() -> void:
