@@ -15,6 +15,7 @@ extends RefCounted
 const Social = preload("avatar_social.gd")
 const Tells = preload("avatar_tells.gd")
 const Idle = preload("avatar_idle.gd")
+const EmotePlay = preload("emote_play.gd")
 const Bot = preload("res://core/bot.gd")
 const GameLog = preload("res://game/game_log.gd")
 const Winnings = preload("res://core/winnings.gd")
@@ -22,6 +23,7 @@ const Winnings = preload("res://core/winnings.gd")
 var view                      # TableView
 var rng := RandomNumberGenerator.new()
 var idle := Idle.new()
+var emotes: EmotePlay           # emotes van spelers en bots, winstmomenten
 var tells := {}               # stoel -> Tells (alleen bots)
 var _next_glance: Array = []  # per stoel: tijdstip van de volgende blikwisseling
 var _t := 0.0
@@ -32,6 +34,7 @@ var _fast := false            # testmodus met hoge snelheid: geen gebaren (alles
 
 func setup(p_view) -> void:
 	view = p_view
+	emotes = EmotePlay.new(self)
 	rng.randomize()
 	for i in view.seats.size():
 		_next_glance.append(rng.randf_range(0.5, 3.0))
@@ -89,6 +92,7 @@ func glance_all(pos: Vector3, secs: float, chance := 1.0, except := -1, prio := 
 func tick(delta: float) -> void:
 	_t += delta
 	_tick_idles()
+	emotes.tick()
 	for i in view.seats.size():
 		if _t < _next_glance[i]:
 			continue
@@ -174,6 +178,7 @@ func _log(msg: String) -> void:
 # ------------------------------------------------------------------ spelgebeurtenissen
 
 func on_hand_started(hand) -> void:
+	emotes.on_hand_started()
 	var n: int = view.seats.size()
 	var total := 0
 	var count := 0
@@ -249,6 +254,7 @@ func _local(i: int, world_pos: Vector3) -> Vector3:
 
 func on_turn_started(seat: int, _is_human: bool) -> void:
 	_turn = seat
+	emotes.on_turn_started(seat)
 	idle.cancel(seat, _t)
 	var a = actor(seat)
 	if a != null:
@@ -277,6 +283,7 @@ func on_action(seat: int, entry: Dictionary) -> void:
 	if kind == "fold":
 		_folded[seat] = true
 	_invested[seat] += int(entry.get("amount", 0))
+	emotes.on_action(seat, kind, _invested[seat])
 	idle.cancel(seat, _t)
 	# stemmingen
 	var big: int = view.ctrl.big_blind
@@ -374,7 +381,7 @@ func _busy(i: int) -> bool:
 	var a = actor(i)
 	if a == null:
 		return true
-	return maxf(a.gw_r, a.gw_l) > 0.01 or _turn == i
+	return maxf(a.gw_r, a.gw_l) > 0.01 or _turn == i or a.has_meta(Social.META)
 
 # ------------------------------------------------------------------ idle-leven
 
@@ -442,6 +449,7 @@ func on_showdown(hands: Dictionary) -> void:
 
 func on_hand_finished(result: Dictionary) -> void:
 	idle.hush(_t, 3.0)
+	emotes.on_hand_finished(result)
 	var payouts: Array = Winnings.won(result)      # een teruggegeven inzet is geen winst
 	var big: int = view.ctrl.big_blind
 	var showdown: bool = result.get("showdown", false)
@@ -478,7 +486,7 @@ func on_hand_finished(result: Dictionary) -> void:
 				cands.append(i)
 		if not cands.is_empty() and rng.randf() < 0.55:
 			var who: int = cands[rng.randi() % cands.size()]
-			actor(who).play_emote(Social.APPLAUD if rng.randf() < 0.5 else Social.NOD)
+			emotes.on_big_pot(who)
 
 # ------------------------------------------------------------------ spelers (mens, LAN)
 
@@ -489,10 +497,7 @@ func on_mood(seat: int, m: int) -> void:
 		a.set_mood(m)
 
 func on_emote(seat: int, e: int, level := 1) -> void:
-	var a = actor(seat)
-	if a != null:
-		a.play_emote(e, level)
-		glance_all(_seat_head(seat), 1.6, 0.6, seat)
+	emotes.play(seat, e, level)
 
 ## Harkt de winnaar de pot zelf binnen (met beide handen), in plaats van dat de fiches naar de stapel vliegen? Ook een
 ## kleine pot: het reiken begint al tijdens het schuiven, dus het kost geen tijd.

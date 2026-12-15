@@ -350,6 +350,7 @@ func _build_settings() -> void:
 	_check(v2, tr("Fast animations"), Settings.fast_anim, func(on): Settings.fast_anim = on)
 	_check(v2, tr("Camera reacts to all-in"), Settings.camera_shake, func(on): Settings.camera_shake = on)
 	_check(v2, tr("Own cards in the HUD"), Settings.card_preview, func(on): Settings.card_preview = on)
+	_check(v2, tr("Hide emotes of other players"), Settings.mute_emotes, func(on): Settings.mute_emotes = on)
 	_option(v2, tr("Card deck"), Settings.card_deck_names(), Settings.card_deck, func(i):
 		Settings.card_deck = i
 		CardArt.apply_deck())
