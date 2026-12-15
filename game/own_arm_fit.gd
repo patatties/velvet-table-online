@@ -1,11 +1,12 @@
 extends RefCounted
-## Eigen armen passend maken voor een stoelcamera die achter de speler staat (5 of 6 spelers, zie SeatCam): daar vallen de
-## schouders binnen beeld, terwijl er geen romp bij te zien is. De bovenarm loopt dan verder door, tot onder de beeldrand,
+## Eigen armen passend maken voor een stoelcamera die iets achter de speler staat (zie SeatCam): daar kan een schouder net
+## binnen beeld vallen, terwijl er geen romp bij te zien is. De bovenarm loopt dan iets verder door, tot onder de beeldrand,
 ## en de hand komt van onderaf in beeld en gaat daar weer weg. Hand en onderarm blijven tijdens het gebaar op hun echte
-## plek. Vallen schouder en hand al buiten beeld (2 t/m 4 spelers), dan verandert er niets.
+## plek. Vallen schouder en hand al buiten beeld, dan verandert er niets.
 ## Werkt op de bindstanden van een eigen Skin, dus skelet en gebaren merken er niets van.
 
-const MARGIN := 2.3          # zo ver (deel van de halve beeldhoogte) onder het midden is iets zeker uit beeld
+const MARGIN := 1.6          # zo ver (deel van de halve beeldhoogte) onder het midden is iets zeker uit beeld
+const LONGEST := 1.3         # verder dan dit wordt een bovenarm nooit uitgerekt (OwnBody.FAR: staat de camera ver weg, dan geen arm)
 const IN_AT := 0.45          # bij dit gebaargewicht is de hand op zijn echte plek
 const UNDER := Vector3(0.24, -0.85, -0.25)     # onder de camera (cameraruimte, rechterarm): daar gaat de arm heen
 
@@ -43,6 +44,7 @@ var _binds: Array = []       # [bind, bot, hoort bij onderarm of hand, hoort bij
 var _side := 1.0
 var _hem := Vector3.DOWN      # richting waarin de zoom van de mouw langs de romp hangt (netruimte, zie OwnBody.TAIL)
 var _on := false
+var longer := 1.0            # zo veel langer dan echt is de bovenarm nu getekend (tests)
 
 func _init(mi: MeshInstance3D, sk: Skeleton3D, up: int, low: int, side: String, hem: Vector3, bone_of: Callable) -> void:
 	_mi = mi
@@ -84,6 +86,8 @@ func update(cam: Camera3D, weight: float) -> void:
 	var out := 1.0 - smoothstep(0.0, IN_AT, weight)
 	var slide := (end - h) * below(h, end, t) * out
 	var s2 := s.lerp(end, below(s, end, t))
+	s2 = e + (s2 - e).limit_length(maxf(s.distance_to(e), 0.01) * LONGEST)
+	longer = s2.distance_to(e) / maxf(s.distance_to(e), 0.01)
 	if slide.length() < 0.001 and s2.distance_to(s) < 0.001:
 		if _on:
 			_on = false

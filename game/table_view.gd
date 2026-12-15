@@ -1810,6 +1810,10 @@ func cam_dolly() -> float:
 		return overview_frame().x
 	return _seat_dolly()
 
+## Zo ver (m) staat de stoelcamera nu achter de eigen ogen.
+func seat_cam_back() -> float:
+	return _seat_dolly() + _attn.z
+
 ## Terugschuif van de stoelcamera (m), ook als er net een shot of het bovenaanzicht in beeld is.
 func _seat_dolly() -> float:
 	var t := tan(deg_to_rad(SEAT_CAM_FOV) * 0.5)

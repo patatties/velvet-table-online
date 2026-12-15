@@ -101,6 +101,9 @@ class View extends Node3D:
 	var cinema := Cinema.new()
 	var camera = null
 	var changes := 0
+	var back := 0.2
+	func seat_cam_back() -> float:
+		return back
 	func own_body_changed() -> void:
 		changes += 1
 
@@ -124,6 +127,22 @@ func test_wat_je_van_jezelf_ziet() -> void:
 	a.gw_r = 0.5
 	o.refresh()
 	assert_true(_vis(a, "OwnArmR") and not _vis(a, "OwnArmL") and o.busy(), "alleen de arm die iets doet")
+	v.back = 0.9
+	o.refresh()
+	assert_true(_vis(a, "OwnArmR"), "tijdens een gebaar wisselt het niet")
+	a.gw_r = 0.0
+	o.refresh()
+	a.gw_r = 0.5
+	o.refresh()
+	assert_true(not _vis(a, "OwnArmR") and not _vis(a, "Body") and not o.hands_seen(), "camera ver weg: geen uitgerekte arm")
+	v.back = 0.2
+	o.refresh()
+	assert_true(not _vis(a, "OwnArmR"), "en ook niet halverwege alsnog")
+	a.gw_r = 0.0
+	o.refresh()
+	a.gw_r = 0.5
+	o.refresh()
+	assert_true(_vis(a, "OwnArmR"), "weer dichtbij: arm bij het volgende gebaar")
 	v.rig.position = Vector3(0, 2.8, 1.5)
 	v.overview = true
 	o.refresh()
@@ -153,3 +172,16 @@ func test_arm_loopt_door_tot_onder_beeld() -> void:
 	assert_true((m * e).distance_to(e) < 0.001 and (m * s).distance_to(s2) < 0.001, "elleboog blijft, schouder verhuist")
 	assert_true(absf((m.basis * (e - s).cross(Vector3.UP).normalized()).length() - 1.0) < 0.01, "de arm wordt niet dikker of dunner")
 	assert_true((Fit.fold(s, Vector3.DOWN) * (s + Vector3(0.05, -0.45, 0))).distance_to(s + Vector3(0.05, 0, 0)) < 0.001, "de zoom vouwt in")
+
+## Handel je terwijl je nog in je kaarten kijkt, dan gaat de arm die niet meedoet uit beeld.
+func test_andere_arm_blijft_niet_hangen() -> void:
+	var t = T.new()
+	var a = t._actor(Catalog.index_of("bm05"), 3)
+	a.first_person = true
+	a.gw_l = 1.0
+	a.gw_r = 1.0
+	a.gesture_bet(Vector3(0.17, 0.755, -0.4), Vector3(-0.03, 0.755, -0.55))
+	if a._w_tween != null:
+		a._w_tween.custom_step(0.5)
+	assert_true(a.gw_l < 0.01 and a.gw_r > 0.9, "links weg, rechts bezig: %.2f %.2f" % [a.gw_l, a.gw_r])
+	a.queue_free()

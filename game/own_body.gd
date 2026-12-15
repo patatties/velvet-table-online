@@ -16,6 +16,8 @@ const LEAVE := 0.65          # zo ver (m) van de eigen ogen: het hele personage
 const ENTER := 0.55          # op de terugweg pas hierbinnen weer alleen de armen
 const FP_SPEED := 1.35       # je eigen gebaar loopt wat vlotter dan dat van de anderen: je hebt al gekozen
 const REST := "lap"
+const FAR := 0.40            # staat de stoelcamera verder (m) achter de ogen dan dit, dan zou een arm uitgerekt moeten worden om
+                             # het beeld uit te lopen: dan geen arm, kaarten en fiches bewegen zelf
 
 const CUT := 0.12            # de armen beginnen net onder de schouder (0 = schouder, 1 = elleboog)
 
@@ -25,6 +27,8 @@ static var _cut := {}        # mesh -> uitgesneden armen (zie cut_arms)
 
 var view
 var mode := -1
+var _arms_on := false        # armen tonen: ligt vast zolang een gebaar loopt
+var _in_gesture := false
 var _actor = null            # personage waarvoor de uitsnede gemaakt is
 var _body: Array = []        # gewone meshes van het personage (en van de stoel)
 var _arms: Array = []        # uitgesneden armen: [MeshInstance3D, "R"/"L", ArmFit]
@@ -44,6 +48,13 @@ func busy() -> bool:
 
 func full() -> bool:
 	return mode == FULL
+
+## Zie je jezelf je handen gebruiken? Nee: de stoelcamera staat te ver weg voor alleen armen.
+func hands_seen() -> bool:
+	return mode == FULL or _near()
+
+func _near() -> bool:
+	return view.seat_cam_back() <= FAR
 
 func _process(dt: float) -> void:
 	refresh()
@@ -78,10 +89,14 @@ func _apply() -> void:
 	_actor.first_person = fp
 	view.own_body_changed()
 
-## Alleen de arm die iets doet.
+## Alleen de arm die iets doet. Of er een arm komt, staat bij het begin van het gebaar vast en wisselt niet halverwege.
 func _show_arms() -> void:
+	var now := maxf(_actor.gw_r, _actor.gw_l) > 0.01
+	if now != _in_gesture or not now:
+		_in_gesture = now
+		_arms_on = _near()
 	for m in _arms:
-		var on: bool = mode == FP and (_actor.gw_r if m[1] == "R" else _actor.gw_l) > 0.01
+		var on: bool = mode == FP and _arms_on and (_actor.gw_r if m[1] == "R" else _actor.gw_l) > 0.01
 		if m[0].visible != on:
 			m[0].visible = on
 		if on and view.camera != null:

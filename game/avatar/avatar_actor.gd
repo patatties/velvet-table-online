@@ -557,8 +557,16 @@ func _new_gesture(arms := "R") -> Tween:
 		# alleen een tween als er een arm over te nemen is: een lege tween geeft "Tween started with no Tweeners"
 		# (gebaren zonder armen: knikken, hoofdschudden, verloren)
 		_w_tween = null
-		if arms != "":
+		# je eigen andere arm was nog bezig (kaarten kijken): die gaat nu uit beeld in plaats van te blijven hangen
+		var idle := ""
+		if first_person:
+			idle = ("R" if gw_r > 0.0 and not arms.contains("R") else "") + ("L" if gw_l > 0.0 and not arms.contains("L") else "")
+		if arms + idle != "":
 			_w_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT).set_parallel(true)
+		if idle.contains("R"):
+			_w_tween.tween_property(self, "gw_r", 0.0, 0.28)
+		if idle.contains("L"):
+			_w_tween.tween_property(self, "gw_l", 0.0, 0.28)
 		if arms.contains("R"):
 			if gw_r < 0.05:
 				hand_r = _eff["R"]
@@ -592,6 +600,8 @@ func hands_busy() -> bool:
 
 func _finish_to_rest(tw: Tween, dur := 0.4) -> void:
 	tw.tween_callback(func(): rig.set_hand_pose("R", "relaxed"); rig.set_hand_pose("L", "relaxed"); _remove_chip())
+	if first_person:
+		dur *= 0.6      # je eigen arm gaat meteen weer uit beeld
 	if mocap != null:
 		# terug naar de mocap-houding: het gebaargewicht zakt weg, de hand glijdt naar waar de mocap hem wil
 		dur *= 1.5
@@ -645,11 +655,12 @@ func gesture_fold(card_local: Vector3) -> void:
 	tw.tween_property(self, "hand_r", c + Vector3(0.0, 0.02, 0.09), 0.35)
 	tw.parallel().tween_property(self, "lean_add", 0.08, 0.35)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); _ev("fold_push"))
-	tw.tween_property(self, "hand_r", c + Vector3(0.0, 0.0, -0.22), 0.4).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(0.1)
-	tw.tween_property(self, "lean_add", -0.1, 0.6)
-	tw.parallel().tween_property(self, "hand_r", c + Vector3(0.02, 0.03, 0.14), 0.6)
-	tw.parallel().tween_property(self, "smile_add", -0.1, 0.6)
+	tw.tween_property(self, "hand_r", c + Vector3(0.0, 0.0, -0.02 if first_person else -0.22), 0.2 if first_person else 0.4).set_ease(Tween.EASE_OUT)
+	var back := 0.25 if first_person else 0.6
+	tw.tween_interval(back / 6.0)
+	tw.tween_property(self, "lean_add", -0.1, back)
+	tw.parallel().tween_property(self, "hand_r", c + Vector3(0.02, 0.03, 0.14), back)
+	tw.parallel().tween_property(self, "smile_add", -0.1, back)
 	_finish_to_rest(tw, 0.5)
 
 ## Inzetten: hand naar de stapel, fiches aftellen (duim laat ze klikken), naar voren schuiven.
@@ -701,11 +712,15 @@ func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 	tw.parallel().tween_property(self, "lean_add", 0.2, 0.55)
 	tw.tween_callback(func(): _ev("chips_release"))
 	tw.tween_interval(0.25)
+	if first_person:
+		_finish_to_rest(tw, 0.4)      # in een keer weg uit beeld
+		return
 	# terug in de stoel: handen glijden terug, romp leunt achterover, kin omhoog
-	tw.tween_property(self, "lean_add", -0.16, 0.8).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(self, "hand_r", s + Vector3(0.1, 0.03, 0.16), 0.8)
-	tw.parallel().tween_property(self, "hand_l", s + Vector3(-0.1, 0.03, 0.16), 0.8)
-	tw.parallel().tween_property(self, "head_nod", -0.08, 0.8)
+	var back := 0.8
+	tw.tween_property(self, "lean_add", -0.16, back).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(self, "hand_r", s + Vector3(0.1, 0.03, 0.16), back)
+	tw.parallel().tween_property(self, "hand_l", s + Vector3(-0.1, 0.03, 0.16), back)
+	tw.parallel().tween_property(self, "head_nod", -0.08, back)
 	tw.tween_interval(0.6)
 	_finish_to_rest(tw, 0.6)
 

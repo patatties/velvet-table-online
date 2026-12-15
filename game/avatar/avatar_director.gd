@@ -217,6 +217,8 @@ func _peek(i: int, hand, tries := 12) -> void:
 	if a.has_method("hands_busy") and a.hands_busy():
 		view.get_tree().create_timer(0.25 / maxf(view.spd(), 0.1)).timeout.connect(func(): _peek(i, hand, tries - 1))
 		return
+	if i == 0 and view.own_body != null and not view.own_body.hands_seen():
+		return      # geen hand in beeld: de kaarten blijven liggen
 	idle.cancel(i, _t)
 	a.gesture_peek(_local(i, _own_cards_point(i)))
 
