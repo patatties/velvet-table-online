@@ -16,6 +16,8 @@ const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
+const MetaHumanCatalog = preload("res://game/avatar/metahuman_catalog.gd")
+const Session = preload("res://game/session.gd")
 
 static var BOT_NAMES: Array = AvatarAppearance.preset_names()   # = namen van de personage-presets
 
@@ -102,6 +104,7 @@ func setup() -> void:
 	if names.has(me.name) and names.size() - 1 >= num_bots:
 		names.erase(me.name)           # kiest de mens een preset, dan krijgt geen bot dezelfde look
 	names.shuffle()
+	MetaHumanCatalog.seat_name_first(names, Session.metahuman_seat - 1, Session.metahuman_id)
 	for i in num_bots:
 		var s: int = table.add_seat(names[i], start_stack)
 		bots[s] = Bot.new(i % 3, _bot_rng(i))

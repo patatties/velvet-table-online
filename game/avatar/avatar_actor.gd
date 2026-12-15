@@ -259,7 +259,7 @@ func _tempo() -> float:
 ## Personages op een eigen renderlaag (naast laag 1), zodat de contactschaduwen niet op henzelf vallen.
 func _set_layers(n: Node) -> void:
 	if n is VisualInstance3D:
-		(n as VisualInstance3D).layers = AVATAR_LAYER
+		(n as VisualInstance3D).layers = AVATAR_LAYER | int(n.get_meta("extra_layers", 0))
 	for c in n.get_children():
 		_set_layers(c)
 

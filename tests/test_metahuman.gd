@@ -93,6 +93,9 @@ func test_coverage_mipmaps_houden_dunne_haren() -> void:
 	assert_eq(t.get_size(), Vector2(64, 64))
 	var full: Image = t.get_image()
 	assert_true(full.has_mipmaps(), "eigen mipmaps bewaard")
+	if full.is_compressed():                      # de import bewaart ze als BC7
+		assert_eq(full.decompress(), OK)
+	full.convert(Image.FORMAT_RGBA8)
 	var naive := img.duplicate() as Image
 	naive.generate_mipmaps()
 	var lvl := 3                                   # 8x8: elke texel middelt één haar over 8 kolommen
@@ -101,3 +104,56 @@ func test_coverage_mipmaps_houden_dunne_haren() -> void:
 	var nb := naive.get_data().slice(naive.get_mipmap_offset(lvl), naive.get_mipmap_offset(lvl) + 8 * 8 * 4)
 	assert_gt(Imp._coverage(b, thr), Imp._coverage(nb, thr), "dekking blijft beter staan dan met gewone mipmaps")
 	assert_gt(Imp._coverage(b, thr), 0.05, "haren niet verdwenen op mip 3")
+
+func test_naam_hoort_bij_de_metahuman() -> void:
+	var id := MhCatalog.first_available()
+	var names := ["Isa", "Elena", "Bruno", "Victor"]
+	MhCatalog.seat_name_first(names, 0, "bestaat_niet")
+	assert_eq(names, ["Isa", "Elena", "Bruno", "Victor"], "onbekend personage: namen ongemoeid")
+	MhCatalog.seat_name_first(names, -2, id)
+	assert_eq(names, ["Isa", "Elena", "Bruno", "Victor"], "geen MetaHuman-stoel: namen ongemoeid")
+	if id != "mh01":
+		return
+	MhCatalog.seat_name_first(names, 0, id)
+	assert_eq(names, ["Victor", "Elena", "Bruno", "Isa"], "de man heet Victor (en krijgt dus een mannenstem)")
+	var taken := ["Isa", "Elena", "Bruno"]
+	MhCatalog.seat_name_first(taken, 0, id)
+	assert_eq(taken[0], "Bruno", "Victor is de speler zelf: een andere mannennaam")
+
+func test_hybride_gezicht_en_manchet() -> void:
+	var id := MhCatalog.first_available()
+	if id == "" or String(MhCatalog.entry(id).get("body", "")) == "":
+		return
+	var av: Node3D = MhBuilder.new().build_for_table(null, id, "")
+	var a := Actor.new()
+	var root := (Engine.get_main_loop() as SceneTree).root
+	root.add_child(a)
+	a.setup(av, true, 7)
+	var rig = a.rig
+	var head := av.find_child("Head", true, false) as MeshInstance3D
+	assert_true(head != null and (head.layers & MhBuilder.FACE_LAYER) != 0, "gezicht op de gezichtslichtlaag")
+	assert_true((head.layers & Actor.AVATAR_LAYER) != 0, "en nog op de personagelaag (tafellicht)")
+	# geen enkele Rocketbox-mesh mag het gezichtslicht vangen
+	var body := 0
+	for n in av.find_children("*", "MeshInstance3D", true, false):
+		if n.name.begins_with("Body") and (n.layers & MhBuilder.FACE_LAYER) != 0:
+			body += 1
+	assert_eq(body, 0, "lijf vangt het gezichtslicht niet")
+	# knipperen: ooglid dicht en oogbol iets terug, en weer precies op zijn plek als het oog open is
+	var ei: int = rig.skel.find_bone("Bip01 LEye")
+	rig.set_lids(0.0)
+	assert_gt(rig.face.get_blend_shape_value(rig._bs["EyeBlinkLeft"]), 0.95, "ooglid dicht")
+	assert_gt(rig.skel.get_bone_pose_position(ei).distance_to(rig.skel.get_bone_rest(ei).origin), 0.001, "oogbol terug")
+	rig.set_eye_dir(0.0, 0.0)
+	rig.set_lids(0.86)
+	assert_true(rig.skel.get_bone_pose_position(ei).distance_to(rig.skel.get_bone_rest(ei).origin) < 1e-5, "oogbol op zijn plek")
+	# praten: de kaak van het MetaHuman-gezicht beweegt
+	rig.set_jaw(0.2)
+	assert_gt(rig.face.get_blend_shape_value(rig._bs["JawOpen"]), 0.15, "kaak volgt de stem")
+	# LOD's van het hoofd blijven na het overzetten bestaan
+	var lods := 0
+	for s in head.mesh.get_surface_count():
+		lods += RenderingServer.mesh_get_surface(head.mesh.get_rid(), s).get("lods", []).size()
+	assert_gt(lods, 0, "hoofd heeft LOD's")
+	root.remove_child(a)
+	a.free()

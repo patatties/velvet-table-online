@@ -109,6 +109,20 @@ static func create(p_root: Node3D, p_skel: Skeleton3D, p_face: MeshInstance3D):
 	r._setup(p_root, p_skel, p_face)
 	return r
 
+## Oogbollen zoveel (m) naar achteren bij gesloten ogen: de hoornvliesbolling van een MetaHuman-oog prikt anders door het
+## ooglid als het oog niet recht vooruit staat (UE lost dat op met correctives). Nul bij Rocketbox.
+var _eye_tuck := Vector3.ZERO
+
+func set_eye_tuck(m: float) -> void:
+	var hb := _bi("Bip01 Head")
+	var g := skel.get_bone_rest(hb)
+	var p := skel.get_bone_parent(hb)
+	while p >= 0:
+		g = skel.get_bone_rest(p) * g
+		p = skel.get_bone_parent(p)
+	# skelet kijkt naar +Z
+	_eye_tuck = g.basis.orthonormalized().inverse() * Vector3(0, 0, -m)
+
 ## Extra gezichtsmeshes die dezelfde blendshapes volgen (MetaHuman: wenkbrauwen, wimpers). Leeg bij Rocketbox.
 var face_followers: Array = []
 
@@ -453,6 +467,11 @@ func _apply_lids() -> void:
 	_set_bs("EyeBlinkRight", blink)
 	_set_bs("EyeWideLeft", wide)
 	_set_bs("EyeWideRight", wide)
+	if _eye_tuck != Vector3.ZERO:
+		for en in ["Bip01 LEye", "Bip01 REye"]:
+			var ei := _bi(en)
+			if ei >= 0:
+				skel.set_bone_pose_position(ei, skel.get_bone_rest(ei).origin + _eye_tuck * blink)
 
 ## inner: -1 fronsen .. +1 verdrietig (binnenkant omhoog); raise: -1 laag .. 1 hoog.
 func set_brows(inner: float, raise: float) -> void:

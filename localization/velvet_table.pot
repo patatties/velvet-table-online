@@ -172,7 +172,7 @@ msgstr ""
 msgid "+ %d bot(s) added at the start"
 msgstr ""
 
-#: game/net_table_controller.gd:241, game/table_controller.gd:211
+#: game/net_table_controller.gd:241, game/table_controller.gd:214
 msgid "--- Hand %d, button: %s ---"
 msgstr ""
 
@@ -288,7 +288,7 @@ msgstr ""
 msgid "Blue hour"
 msgstr ""
 
-#: game/table_controller.gd:330
+#: game/table_controller.gd:333
 msgid "Board"
 msgstr ""
 
@@ -592,7 +592,7 @@ msgstr ""
 msgid "Fives"
 msgstr ""
 
-#: game/net_table_controller.gd:280, game/table_controller.gd:327
+#: game/net_table_controller.gd:280, game/table_controller.gd:330
 msgid "Flop"
 msgstr ""
 
@@ -1036,7 +1036,7 @@ msgstr ""
 msgid "Restart to update"
 msgstr ""
 
-#: game/net_table_controller.gd:280, game/table_controller.gd:329
+#: game/net_table_controller.gd:280, game/table_controller.gd:332
 msgid "River"
 msgstr ""
 
@@ -1188,7 +1188,7 @@ msgstr ""
 msgid "Tens"
 msgstr ""
 
-#: game/net_table_controller.gd:448, game/table_controller.gd:473
+#: game/net_table_controller.gd:448, game/table_controller.gd:476
 msgid "That action is not available right now"
 msgstr ""
 
@@ -1288,11 +1288,11 @@ msgstr ""
 msgid "Time is up for %s: automatic fold."
 msgstr ""
 
-#: game/table_controller.gd:462
+#: game/table_controller.gd:465
 msgid "Time is up: automatic check"
 msgstr ""
 
-#: game/table_controller.gd:462
+#: game/table_controller.gd:465
 msgid "Time is up: automatic fold"
 msgstr ""
 
@@ -1300,7 +1300,7 @@ msgstr ""
 msgid "Time of day"
 msgstr ""
 
-#: game/net_table_controller.gd:280, game/table_controller.gd:328
+#: game/net_table_controller.gd:280, game/table_controller.gd:331
 msgid "Turn"
 msgstr ""
 
@@ -1408,7 +1408,7 @@ msgstr ""
 msgid "YOU FOLDED"
 msgstr ""
 
-#: game/table_controller.gd:99
+#: game/table_controller.gd:101
 msgid "You"
 msgstr ""
 

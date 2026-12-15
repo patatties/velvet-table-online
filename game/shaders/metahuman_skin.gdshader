@@ -1,0 +1,45 @@
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx, sss_mode_skin;
+// Huid van een MetaHuman (hoofd): kleur, normal en SRMF uit UE, met wat de standaardhuid van Godot mist:
+//   COLOR.r = ingebakken occlusie per vertex (oogkassen, onder neus, lippen en kin, achter de oren), zie
+//             tools/import_metahuman.gd. Zonder dat is een gezicht in vooral hemellicht vlak;
+//   COLOR.g = haarlijn: stoppelschaduw op de hoofdhuid langs het haar, zodat de overgang niet als een rand oogt;
+// Geen clearcoat als tweede glanslaag: die geeft in Godot harde, natte vlekken.
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic;
+uniform sampler2D srmf_tex : hint_default_white, filter_linear_mipmap;      // G = ruwheid
+uniform sampler2D scatter_tex : hint_default_white, filter_linear_mipmap;   // sterkte van de subsurface scattering
+uniform sampler2D micro_tex : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform float micro_tiling = 45.0;    // herhalingen over de UV van het hoofd (~6 mm per tegel)
+uniform float micro_mix = 0.3;
+uniform float normal_depth = 1.15;
+uniform vec3 tint : source_color = vec3(1.0);
+uniform float saturation = 1.0;
+uniform float rough_mul = 0.9;
+uniform float spec = 0.45;
+uniform float sss = 0.4;
+uniform float ao_strength = 1.0;
+uniform float ao_light = 0.35;        // deel van de occlusie dat ook direct licht dempt (er is geen contactschaduw)
+uniform vec3 hair_color : source_color = vec3(0.09, 0.062, 0.042);
+uniform float hairline = 0.55;
+
+void fragment() {
+	vec3 c = texture(albedo_tex, UV).rgb * tint;
+	c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, saturation);
+	float ao = mix(1.0, COLOR.r, ao_strength);
+	// holtes kleuren warm (licht dat door de huid stuitert), niet grijs
+	c *= mix(vec3(1.0), vec3(1.0, 0.9, 0.86), (1.0 - ao) * 0.6);
+	ALBEDO = mix(c, c * 0.25 + hair_color * 0.3, COLOR.g * hairline);
+	vec3 n = texture(normal_tex, UV).rgb;
+	vec2 m = texture(micro_tex, UV * micro_tiling).rg - 0.5;
+	NORMAL_MAP = vec3(clamp(n.rg + m * micro_mix, 0.0, 1.0), n.b);
+	NORMAL_MAP_DEPTH = normal_depth;
+	ROUGHNESS = clamp(texture(srmf_tex, UV).g * rough_mul + COLOR.g * 0.3, 0.05, 1.0);
+	SPECULAR = spec * mix(0.5, 1.0, ao);
+	AO = ao;
+	AO_LIGHT_AFFECT = ao_light;
+	SSS_STRENGTH = sss * texture(scatter_tex, UV).r * (1.0 - COLOR.g);
+	SSS_TRANSMITTANCE_COLOR = vec4(0.85, 0.3, 0.2, 1.0);
+	SSS_TRANSMITTANCE_DEPTH = 0.08;
+	SSS_TRANSMITTANCE_BOOST = 0.1;
+}

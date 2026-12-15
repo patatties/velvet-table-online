@@ -11,6 +11,7 @@ const ATTRIBUTION := [
 ## Disclaimer (§4): eindgebruikers krijgen de Epic-technologie zonder garanties.
 const DISCLAIMER := "MetaHuman assets are Licensed Technology under the Unreal Engine End User License Agreement and are provided without any representations, warranties, conditions or liabilities from Epic Games."
 
+const Appearance = preload("avatar_appearance.gd")
 const DIR := "res://assets_private/metahuman/"
 
 ## id, frame (m/f: welke mocap-set), naam, body (optioneel: Rocketbox-lichaam in pak waarop het MetaHuman-hoofd komt,
@@ -42,3 +43,24 @@ static func first_available() -> String:
 		if available(e["id"]):
 			return e["id"]
 	return ""
+
+## Zet de naam die bij de MetaHuman hoort op plek k van de botnamen (naam, stem en tells volgen uit de naam: anders
+## praat een man met de stem van Isa). Is die naam bezet door de speler, dan een andere naam van hetzelfde geslacht.
+static func seat_name_first(names: Array, k: int, id := "") -> void:
+	if k < 0 or k >= names.size():
+		return
+	var mid := id if id != "" else first_available()
+	if not available(mid):
+		return
+	var e := entry(mid)
+	var j := names.find(e["name"])
+	if j < 0:
+		for n in names.size():
+			var pr = Appearance.preset_by_name(names[n])
+			if pr != null and pr.frame == e["frame"]:
+				j = n
+				break
+	if j >= 0:
+		var t = names[k]
+		names[k] = names[j]
+		names[j] = t

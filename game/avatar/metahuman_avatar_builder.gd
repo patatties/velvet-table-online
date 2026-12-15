@@ -5,10 +5,12 @@ extends "avatar_builder.gd"
 ## Zonder assets: build_id() geeft null en de aanroeper gebruikt Rocketbox.
 ##
 ## Materialen (op runtime, per grafische kwaliteit):
-##   huid (hoofd en lichaam): StandardMaterial3D met subsurface scattering in skin-modus (Forward+), SRMF-textuur:
-##     G = roughness; scatter-map als SSS-sterkte; UE-normal maps (groen omgedraaid bij import)
-##   ogen: glanzende laag (clearcoat), "eyeshell" als dunne natte laag, "eyeEdge" als zachte schaduw in de ooghoek
-##   wimpers/wenkbrauwen/haar: alpha-scissor met alpha-to-coverage (MSAA) of alpha-hash, haar met anisotropie
+##   hoofd: metahuman_skin.gdshader (SSS, occlusie en haarlijn per vertex); op Laag een StandardMaterial3D
+##   lichaam (alleen zonder Rocketbox-lichaam): StandardMaterial3D met subsurface scattering en SRMF-textuur
+##   ogen: glanzende laag (clearcoat), "eyeshell" (natte laag) onzichtbaar, "eyeEdge" als zachte schaduw in de ooghoek
+##   haar: de haarshaders van Rocketbox (scissor-kern + zachte randpas), zodat het kapsel bij de buren past
+##   wimpers/wenkbrauwen: alpha-blend (dunne kaarten vlak op de huid; scissor geeft zwarte blokjes en losse puntjes)
+## Licht: key en rim die alleen het hoofd raken (FACE_LAYER), zie _face_lights.
 ## Zonder texturen (het archetype) krijgen huid/ogen/tanden vaste kleuren.
 
 const Catalog = preload("metahuman_catalog.gd")
@@ -16,6 +18,7 @@ const MhRig = preload("metahuman_rig.gd")
 const RbRig = preload("rocketbox_rig.gd")
 const Graphics = preload("res://game/graphics.gd")
 
+const SKIN_SHADER := "res://game/shaders/metahuman_skin.gdshader"
 const SKIN_TONE := Color(0.72, 0.53, 0.45)
 
 static var _scenes := {}
@@ -84,6 +87,47 @@ static func _apply(mi: MeshInstance3D, mats: Dictionary) -> void:
 		var key := _surface_key(String(mi.name), sn)
 		if mats.has(key):
 			mi.set_surface_override_material(s, mats[key])
+
+## Dekking van de wenkbrauwkaarten (er liggen er meerdere over elkaar; 1.0 geeft een dichte, getekende balk).
+const BROW_ALPHA := 0.6
+
+## Renderlaag voor het MetaHuman-hoofd: het gezichtslicht raakt alleen deze laag (niet de buren, het pak of de scène).
+const FACE_LAYER := 1 << 11
+
+## Zachte key (schuin van voren boven, warm) en rim (schuin van achteren, koel) voor het gezicht. Geen schaduwen: de
+## occlusie zit in de vertexkleur. Coördinaten in de ruimte van het personage (kijkt naar -Z, zittend hoofd op ~1,2 m).
+static func _face_lights(root: Node3D) -> void:
+	for l in [["FaceKey", Vector3(-0.75, 1.95, -0.85), Color(1.0, 0.93, 0.85), KEY_ENERGY, 0.35],
+			["FaceRim", Vector3(0.6, 1.85, 0.75), Color(0.82, 0.9, 1.0), RIM_ENERGY, 0.6]]:
+		var s := SpotLight3D.new()
+		s.name = l[0]
+		s.transform = Transform3D(Basis.looking_at(Vector3(0, 1.2, -0.05) - l[1], Vector3.UP), l[1])
+		s.light_color = l[2]
+		s.light_energy = l[3]
+		s.light_specular = l[4]
+		s.light_size = 0.15
+		s.spot_range = 2.2
+		s.spot_angle = 24.0
+		s.spot_angle_attenuation = 0.8
+		s.shadow_enabled = false
+		s.light_volumetric_fog_energy = 0.0
+		s.light_cull_mask = FACE_LAYER
+		root.add_child(s)
+
+const KEY_ENERGY := 0.6
+const RIM_ENERGY := 0.8
+
+## Hoofd, haar en ogen op FACE_LAYER (avatar_actor neemt "extra_layers" mee als hij de lagen zet).
+static func _on_face_layer(mi: MeshInstance3D) -> void:
+	mi.set_meta("extra_layers", FACE_LAYER)
+	mi.layers |= FACE_LAYER
+
+## Schaduw van het kapsel komt van de dichte helm; kaarten, wenkbrauwen en wimpers in elke schaduwpas tekenen kost
+## alleen tijd (21k driehoeken x 4 zon-splits + spot).
+static func _shadow_mode(mi: MeshInstance3D) -> void:
+	var n := String(mi.name).to_lower()
+	if n.contains("brow") or (n.contains("hair") and not n.contains("helmet")):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## Haarhelm een fractie naar binnen (om het midden van de helm), zodat de haarkaarten er altijd boven liggen.
 const HELMET_SHRINK := 0.975
@@ -186,6 +230,46 @@ static func _detail_mix() -> Texture2D:
 		_detail_tex = ImageTexture.create_from_image(im)
 	return _detail_tex
 
+## Huid van het hoofd met eigen shader (alles boven Laag).
+static func _face_skin(dir: String, hair_col: Color) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load(SKIN_SHADER)
+	m.set_shader_parameter("albedo_tex", _tex(dir, "head_color"))
+	m.set_shader_parameter("normal_tex", _tex(dir, "head_normal"))
+	m.set_shader_parameter("srmf_tex", _tex(dir, "head_srmf"))
+	m.set_shader_parameter("scatter_tex", _tex(dir, "head_scatter"))
+	m.set_shader_parameter("micro_tex", _tex(dir, "skin_micro_normal"))
+	m.set_shader_parameter("hair_color", hair_col)
+	return m
+
+## Haarkaarten met de haarshaders van Rocketbox: kern met alpha-scissor, daarna de zachte randen (niet op Laag).
+static func _hair_cards(tex: Texture2D, lite: bool) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load(RbBuilder.HAIR_SHADER)
+	var mats := [m]
+	if not lite:
+		var fringe := ShaderMaterial.new()
+		fringe.shader = load(RbBuilder.HAIR_FRINGE_SHADER)
+		fringe.render_priority = 1
+		m.next_pass = fringe
+		mats.append(fringe)
+	for x in mats:
+		x.set_shader_parameter("albedo_tex", tex)
+		x.set_shader_parameter("rough", 0.66)
+		x.set_shader_parameter("spec", 0.16)
+	return m
+
+## Wimpers en wenkbrauwen: dunne kaarten vlak op de huid, alpha-blend zonder diepte.
+static func _soft_card(tex: Texture2D, col: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.albedo_color = col
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.8
+	m.metallic_specular = 0.1
+	return m
+
 static func _alpha_card(tex: Texture2D, col: Color, aniso: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = col
@@ -209,7 +293,8 @@ static func _materials(id: String, lite: bool) -> Dictionary:
 		return _mats[key]
 	var dir := Catalog.dir_of(id)
 	var d := {}
-	d["head"] = _skin(dir, "head", lite)
+	var hair_col: Color = Catalog.entry(id).get("hair_color", Color(0.09, 0.062, 0.042))
+	d["head"] = _skin(dir, "head", true) if lite or _tex(dir, "head_color") == null else _face_skin(dir, hair_col)
 	d["body"] = _skin(dir, "body", lite)
 	var eye := StandardMaterial3D.new()
 	var et := _tex(dir, "eye_color")
@@ -222,11 +307,10 @@ static func _materials(id: String, lite: bool) -> Dictionary:
 	eye.clearcoat = 1.0
 	eye.clearcoat_roughness = 0.03
 	d["eye"] = eye
-	var shell := StandardMaterial3D.new()          # natte laag over oog en ooglid
+	var shell := StandardMaterial3D.new()          # natte laag: onzichtbaar, hij spiegelt de lucht als grijze waas over iris en pupil
 	shell.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	shell.albedo_color = Color(1, 1, 1, 0.04)
-	shell.roughness = 0.02
-	shell.metallic_specular = 0.9
+	shell.albedo_color = Color(1, 1, 1, 0)
+	shell.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	d["eyeshell"] = shell
 	var edge := StandardMaterial3D.new()           # zachte schaduw in de ooghoeken (eye occlusion)
 	edge.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -237,24 +321,23 @@ static func _materials(id: String, lite: bool) -> Dictionary:
 	var tt := _tex(dir, "teeth_color")
 	if tt != null:
 		teeth.albedo_texture = tt
+		teeth.albedo_color = Color(0.5, 0.42, 0.4)      # mondholte: geen eigen occlusie, dus hier donkerder
 	else:
 		teeth.albedo_color = Color(0.86, 0.82, 0.74)
-	teeth.roughness = 0.35
+	teeth.roughness = 0.5
+	teeth.metallic_specular = 0.25
 	d["teeth"] = teeth
 	var lash_tex := _tex(dir, "eyelashes")
-	var lashes := _alpha_card(lash_tex, Color(0.05, 0.035, 0.03), 0.0)
-	if lash_tex == null:
+	var lashes: StandardMaterial3D
+	if lash_tex != null:
+		lashes = _soft_card(lash_tex, Color(1, 1, 1, 0.8))
+	else:
+		lashes = StandardMaterial3D.new()
 		lashes.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		lashes.albedo_color = Color(0.05, 0.035, 0.03, 0.0)   # zonder textuur onzichtbaar (UE verbergt ze ook)
 	d["eyelashes"] = lashes
-	# haar: gedempte, brede glans (UE M_hair_v4: Roughness ~0.6, Spec ~0.45); hoge anisotropie oogt als plastic
-	d["hair"] = _alpha_card(_tex(dir, "hair"), Color(1, 1, 1), 0.3)
-	d["hair"].roughness = 0.62
-	d["hair"].metallic_specular = 0.3
-	if _tex(dir, "hair_normal") != null:
-		d["hair"].normal_enabled = true
-		d["hair"].normal_texture = _tex(dir, "hair_normal")
-	d["brows"] = _alpha_card(_tex(dir, "brows"), Color(1, 1, 1), 0.4)
+	d["hair"] = _hair_cards(_tex(dir, "hair"), lite)
+	d["brows"] = _soft_card(_tex(dir, "brows"), Color(1, 1, 1, BROW_ALPHA))
 	# haarhelm (UE: verre LOD van het kapsel): dichte, matte laag onder de haarkaarten, zodat de hoofdhuid niet doorschijnt
 	var htex := _tex(dir, "hair_helmet")
 	var helmet: StandardMaterial3D
@@ -319,6 +402,10 @@ const GRAFT_BONES := {
 const GRAFT_SCALE_MIN := 0.94
 const GRAFT_SCALE_MAX := 1.06
 
+## Kleur van de "aan de beurt"-rand op het pak. De standaardkleur (goud) geeft op dit gladde, zwarte pak een brede
+## geelbruine gloed; een zwakke, neutrale rand leest als licht van de beurtspot (yacht.set_active_seat).
+const TURN_RIM := Color(0.3, 0.29, 0.28)
+
 static var _grafts := {}          # "mh|rb" -> {"parts": [[naam, ArrayMesh]], "attach": [[naam, Mesh, Transform3D]], "eyes": {...}}
 static var _culled := {}          # rb-id -> ArrayMesh (lichaam zonder hoofd)
 
@@ -371,7 +458,7 @@ func build_hybrid(app, id: String, rb_id: String) -> Node3D:
 			skel.set_bone_rest(bi, g["eyes"][en])
 	skel.reset_bone_poses()
 	if not _culled.has(rb_id):
-		_culled[rb_id] = _cull_head(body.mesh as ArrayMesh, body.skin, skel)
+		_culled[rb_id] = _cull_head(body.mesh as ArrayMesh, body.skin, skel, _image(RbBuilder._tex(RbCatalog.dir_of(idx), "body_color")))
 	body.mesh = _culled[rb_id]
 	skel.remove_child(rb_head)
 	rb_head.free()
@@ -379,6 +466,8 @@ func build_hybrid(app, id: String, rb_id: String) -> Node3D:
 	var lite := q <= 0
 	var rbm: Dictionary = RbBuilder._materials(idx, lite)
 	var body_mat: ShaderMaterial = rbm["body"].duplicate()
+	body_mat.set_shader_parameter("dark_neutral", 1.0)      # bm01 is in de textuur olijfgroen: naast een echt zwart pak valt dat op
+	body_mat.set_shader_parameter("glow_color", TURN_RIM)
 	body.set_surface_override_material(0, body_mat)
 	body.lod_bias = 0.6 if lite else 1.0
 	var mats := _materials(id, lite)
@@ -394,6 +483,7 @@ func build_hybrid(app, id: String, rb_id: String) -> Node3D:
 		_apply(mi, mats)
 		mi.lod_bias = 0.6 if lite else 1.0
 		if part[0] == "Head":
+			_on_face_layer(mi)
 			face = mi
 	var hb := skel.find_bone("Bip01 Head")
 	for a in g["attach"]:
@@ -408,7 +498,12 @@ func build_hybrid(app, id: String, rb_id: String) -> Node3D:
 		ba.add_child(mi)
 		_apply(mi, mats)
 		_shrink_helmet(mi)
+		_shadow_mode(mi)
+		_on_face_layer(mi)
+	if not lite:
+		_face_lights(root)
 	var rig = RbRig.create(root, skel, face)
+	rig.set_eye_tuck(0.0015)
 	rig.cloth_mats.append(body_mat)
 	root.set_meta("rig", rig)
 	root.set_meta("person", str(app.name) if app != null else Catalog.entry(id).get("name", id))
@@ -478,7 +573,7 @@ static func _make_graft(mh_ps: PackedScene, rsk: Skeleton3D) -> Dictionary:
 	var rot := basis.orthonormalized()
 	for c in msk.get_children():
 		if c is MeshInstance3D and c.name != "Body" and not String(c.name).to_lower().contains("outfit"):
-			out["parts"].append([String(c.name), _graft_mesh((c as MeshInstance3D).mesh as ArrayMesh, xf, rot, remap)])
+			out["parts"].append([String(c.name), _graft_mesh((c as MeshInstance3D).mesh as ArrayMesh, xf, rot, remap, hr, (rg[rsk.find_bone("Bip01 Neck")] as Transform3D).origin)])
 		elif c is BoneAttachment3D:
 			var hg: Transform3D = mg[msk.find_bone((c as BoneAttachment3D).bone_name)]
 			for cc in c.get_children():
@@ -488,16 +583,28 @@ static func _make_graft(mh_ps: PackedScene, rsk: Skeleton3D) -> Dictionary:
 	mh.free()
 	return out
 
-static func _graft_mesh(src: ArrayMesh, xf: Transform3D, rot: Basis, remap: PackedInt32Array) -> ArrayMesh:
+## De hals onder de kaaklijn wordt naar de hals-as toe iets smaller: anders prikt hij bij een gekanteld hoofd door de kraag.
+const NECK_TUCK := 0.12
+const NECK_FROM := 0.035      # onder het hoofdbot begint het versmallen (m)
+const NECK_FULL := 0.1        # en hier is het volledig
+
+static func _graft_mesh(src: ArrayMesh, xf: Transform3D, rot: Basis, remap: PackedInt32Array, head_o: Vector3, neck_o: Vector3) -> ArrayMesh:
 	var m := ArrayMesh.new()
 	m.blend_shape_mode = src.blend_shape_mode
 	for i in src.get_blend_shape_count():
 		m.add_blend_shape(src.get_blend_shape_name(i))
 	for s in src.get_surface_count():
+		if src.surface_get_name(s) == "eyeshell":      # wordt niet getoond, zie _materials
+			continue
 		var a := src.surface_get_arrays(s)
 		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		for k in v.size():
 			v[k] = xf * v[k]
+			var k_in := NECK_TUCK * smoothstep(NECK_FROM, NECK_FULL, head_o.y - v[k].y)
+			if k_in > 0.0:
+				var ax := neck_o.lerp(head_o, clampf((v[k].y - neck_o.y) / maxf(head_o.y - neck_o.y, 0.001), 0.0, 1.0))
+				v[k].x = lerpf(v[k].x, ax.x, k_in)
+				v[k].z = lerpf(v[k].z, ax.z, k_in)
 		a[Mesh.ARRAY_VERTEX] = v
 		if a[Mesh.ARRAY_NORMAL] != null:
 			var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
@@ -536,13 +643,19 @@ static func _graft_mesh(src: ArrayMesh, xf: Transform3D, rot: Basis, remap: Pack
 				sa[Mesh.ARRAY_TANGENT] = st
 			shapes.append(sa)
 		var flags := src.surface_get_format(s) & (Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
-		m.add_surface_from_arrays(src.surface_get_primitive_type(s), a, shapes, {}, flags)
-		m.surface_set_name(s, src.surface_get_name(s))
+		m.add_surface_from_arrays(src.surface_get_primitive_type(s), a, shapes, _lods(src, s), flags)
+		m.surface_set_name(m.get_surface_count() - 1, src.surface_get_name(s))
 	return m
 
 ## Lichaam zonder hoofd: driehoeken met een vertex die vooral door het hoofd (of een bot daaronder) bewogen wordt, weg.
 ## De hals blijft (die verdwijnt onder de hals van de MetaHuman en de kraag).
-static func _cull_head(src: ArrayMesh, skin: Skin, sk: Skeleton3D) -> ArrayMesh:
+static func _image(t: Texture2D) -> Image:
+	var im := t.get_image() if t != null else null
+	if im != null and im.is_compressed():
+		im.decompress()
+	return im
+
+static func _cull_head(src: ArrayMesh, skin: Skin, sk: Skeleton3D, albedo: Image) -> ArrayMesh:
 	var head := sk.find_bone("Bip01 Head")
 	var in_head := {}
 	for b in sk.get_bone_count():
@@ -577,12 +690,187 @@ static func _cull_head(src: ArrayMesh, skin: Skin, sk: Skeleton3D) -> ArrayMesh:
 				if in_head.has(bone):
 					hw += we[k * nb + j]
 			drop[k] = 1 if hw > 0.5 else 0
-		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
-		var keep := PackedInt32Array()
-		for t in range(0, idx.size(), 3):
-			if drop[idx[t]] == 0 and drop[idx[t + 1]] == 0 and drop[idx[t + 2]] == 0:
-				keep.append(idx[t]); keep.append(idx[t + 1]); keep.append(idx[t + 2])
-		a[Mesh.ARRAY_INDEX] = keep
-		m.add_surface_from_arrays(src.surface_get_primitive_type(s), a, [], {}, src.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+		a[Mesh.ARRAY_INDEX] = _keep(a[Mesh.ARRAY_INDEX], drop)
+		var ring_mark := PackedByteArray()      # vertices van het oude manchetringetje
+		ring_mark.resize(v.size())
+		var cuffs := _add_cuffs(a, skin, sk, albedo, ring_mark)
+		var lods := _lods(src, s)
+		for e in lods:
+			var li := _keep(_keep(lods[e], drop), ring_mark)
+			li.append_array(cuffs)
+			lods[e] = li
+		m.add_surface_from_arrays(src.surface_get_primitive_type(s), a, [], lods, src.surface_get_format(s) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
 		m.surface_set_name(s, src.surface_get_name(s))
 	return m
+
+## Alleen de driehoeken waarvan geen enkele hoek in `drop` gemarkeerd is.
+static func _keep(idx: PackedInt32Array, drop: PackedByteArray) -> PackedInt32Array:
+	var keep := PackedInt32Array()
+	for t in range(0, idx.size(), 3):
+		if drop[idx[t]] == 0 and drop[idx[t + 1]] == 0 and drop[idx[t + 2]] == 0:
+			keep.append(idx[t]); keep.append(idx[t + 1]); keep.append(idx[t + 2])
+	return keep
+
+## LOD-indexlijsten van een oppervlak ({randlengte: indices}), in de vorm die add_surface_from_arrays verwacht. Zonder dit
+## verliest een omgerekende mesh zijn LOD's en staat het hoofd ook aan de overkant van de tafel op vol detail.
+static func _lods(src: ArrayMesh, s: int) -> Dictionary:
+	var out := {}
+	var sd := RenderingServer.mesh_get_surface(src.get_rid(), s)
+	var wide: bool = int(sd.get("vertex_count", 0)) > 65535
+	for l in sd.get("lods", []):
+		var raw: PackedByteArray = l["index_data"]
+		var ix := PackedInt32Array()
+		if wide:
+			ix = raw.to_int32_array()
+		else:
+			ix.resize(raw.size() / 2)
+			for i in ix.size():
+				ix[i] = raw.decode_u16(i * 2)
+		if ix.size() >= 3:
+			out[float(l["edge_length"])] = ix
+	return out
+
+# ------------------------------------------------------------------ manchetten
+
+const CUFF_SEG := 28
+## Doorsneden van de manchet langs de onderarm (m, 0 = pols): begint in de mouw en eindigt net voorbij de mouwrand.
+## Per doorsnede: [plaats, straal-toeslag]. Het gewicht op de hand volgt _wrist_w, net als de mouw en de huid eronder.
+const CUFF_RINGS := [[-0.010, -0.005], [0.000, 0.001], [0.010, 0.0035], [0.022, 0.0045], [0.0232, 0.0035], [0.021, 0.001]]
+
+## Aandeel van het handbot rond de pols (t = plaats langs de onderarm, 0 = pols). bm01 springt daar van 0,5 naar 1,0:
+## de handrug schuift dan bij een gebogen pols centimeters over de manchet heen.
+static func _wrist_w(t: float) -> float:
+	return smoothstep(-0.055, 0.07, t)
+
+## bm01 heeft per pols alleen een ringetje van ~5 mm dat helemaal aan de hand hangt, met daarachter een huidkleurig
+## buisje. Buigt de pols, dan zie je huid tussen mouw en ring: een losse witte armband. Deze manchet loopt door tot in
+## de mouw en buigt geleidelijk mee. De straal volgt het bestaande ringetje. Wit komt uit de textuur (UV van het ringetje).
+static func _add_cuffs(a: Array, skin: Skin, sk: Skeleton3D, albedo: Image, is_ring: PackedByteArray) -> PackedInt32Array:
+	if skin == null or albedo == null:
+		return PackedInt32Array()
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+	var bo: PackedInt32Array = a[Mesh.ARRAY_BONES]
+	var we: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+	var ix: PackedInt32Array
+	var tg = a[Mesh.ARRAY_TANGENT]
+	var nb := bo.size() / maxi(v.size(), 1)
+	var count := v.size()
+	for side in ["L", "R"]:
+		var bf := -1
+		var bh := -1
+		for i in skin.get_bind_count():
+			var nm := String(skin.get_bind_name(i))
+			if nm == "":
+				nm = sk.get_bone_name(skin.get_bind_bone(i))
+			if nm == "Bip01 %s Forearm" % side:
+				bf = i
+			elif nm == "Bip01 %s Hand" % side:
+				bh = i
+		var hb := sk.find_bone("Bip01 %s Hand" % side)
+		if bf < 0 or bh < 0 or hb < 0:
+			continue
+		var bind := skin.get_bind_pose(bf)
+		var inv := bind.affine_inverse()
+		var wrist := sk.get_bone_rest(hb).origin
+		var ax := wrist.normalized()
+		var ux := ax.cross(Vector3.UP if absf(ax.y) < 0.9 else Vector3.RIGHT).normalized()
+		var uy := ax.cross(ux)
+		# het bestaande ringetje: lichte, kleurloze vertices vlak voor de pols
+		# gewichten rond de pols gladstrijken (vingers en duimmuis blijven zoals ze zijn)
+		for k in count:
+			var dw := bind * v[k] - wrist
+			var tw := dw.dot(ax)
+			if absf(tw) > 0.08 or (dw - ax * tw).length() > 0.08:
+				continue
+			var jf := -1
+			var jh := -1
+			var free := -1
+			for j in nb:
+				var q := k * nb + j
+				if we[q] <= 0.0:
+					free = q
+				elif bo[q] == bf:
+					jf = q
+				elif bo[q] == bh:
+					jh = q
+			var tot := (we[jf] if jf >= 0 else 0.0) + (we[jh] if jh >= 0 else 0.0)
+			var want := _wrist_w(tw)
+			if tot < 0.9:
+				continue
+			if jf < 0:
+				jf = free
+			elif jh < 0:
+				jh = free
+			if jf < 0 or jh < 0:
+				continue
+			bo[jf] = bf
+			bo[jh] = bh
+			we[jh] = tot * want
+			we[jf] = tot * (1.0 - want)
+		var ring: Array = []
+		var best := 0.0
+		var white := Vector2.ZERO
+		for k in count:
+			var d := bind * v[k] - wrist
+			var t := d.dot(ax)
+			if t < 0.005 or t > 0.03 or (d - ax * t).length() > 0.07:
+				continue
+			var c := albedo.get_pixel(int(fposmod(uv[k].x, 1.0) * (albedo.get_width() - 1)), int(fposmod(uv[k].y, 1.0) * (albedo.get_height() - 1)))
+			if c.b < 0.6 or c.r - c.b > 0.1:
+				continue
+			is_ring[k] = 1
+			ring.append(Vector2(d.dot(ux), d.dot(uy)))
+			if c.b > best:
+				best = c.b
+				white = uv[k]
+		if ring.size() < 8:
+			continue
+		a[Mesh.ARRAY_INDEX] = _keep(a[Mesh.ARRAY_INDEX], is_ring)      # het oude ringetje weg
+		var mid := Vector2.ZERO
+		for p in ring:
+			mid += p / ring.size()
+		var rad := PackedFloat32Array()
+		rad.resize(CUFF_SEG)
+		for j in CUFF_SEG:
+			# draagvlak van het ringetje in deze richting (grootste projectie): een gladde, bolle doorsnede
+			var dir := Vector2.from_angle(TAU * j / CUFF_SEG)
+			for p in ring:
+				rad[j] = maxf(rad[j], (p - mid).dot(dir))
+		var base := v.size()
+		for r in CUFF_RINGS.size():
+			var cw := _wrist_w(CUFF_RINGS[r][0])
+			for j in CUFF_SEG:
+				var dir := Vector2.from_angle(TAU * j / CUFF_SEG)
+				var p2 := mid + dir * (rad[j] + float(CUFF_RINGS[r][1]))
+				var p := wrist + ax * float(CUFF_RINGS[r][0]) + ux * p2.x + uy * p2.y
+				var nl := (ux * dir.x + uy * dir.y)
+				if r >= 4:
+					nl = (nl * (0.3 if r == 4 else -1.0) + ax).normalized()
+				v.append(inv * p)
+				n.append((inv.basis * nl).normalized())
+				uv.append(white)
+				if tg != null:
+					var tv := (inv.basis * ax).normalized()
+					tg.append_array([tv.x, tv.y, tv.z, 1.0])
+				for b in nb:
+					bo.append(bf if b == 0 else (bh if b == 1 else 0))
+					we.append(1.0 - cw if b == 0 else (cw if b == 1 else 0.0))
+		for r in CUFF_RINGS.size() - 1:
+			for j in CUFF_SEG:
+				var j1 := (j + 1) % CUFF_SEG
+				var q := [base + r * CUFF_SEG + j, base + r * CUFF_SEG + j1, base + (r + 1) * CUFF_SEG + j, base + (r + 1) * CUFF_SEG + j1]
+				# beide kanten: de binnenkant is zichtbaar als de hand wegbuigt
+				ix.append_array([q[0], q[1], q[2], q[1], q[3], q[2], q[0], q[2], q[1], q[1], q[2], q[3]])
+	a[Mesh.ARRAY_VERTEX] = v
+	a[Mesh.ARRAY_NORMAL] = n
+	a[Mesh.ARRAY_TEX_UV] = uv
+	a[Mesh.ARRAY_BONES] = bo
+	a[Mesh.ARRAY_WEIGHTS] = we
+	var all: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	all.append_array(ix)
+	a[Mesh.ARRAY_INDEX] = all
+	if tg != null:
+		a[Mesh.ARRAY_TANGENT] = tg
+	return ix

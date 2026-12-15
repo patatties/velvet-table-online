@@ -567,6 +567,8 @@ func _bake_face(mi: MeshInstance3D, fsk: Skeleton3D, dst: Skeleton3D, dg: Array,
 			sa[Mesh.ARRAY_VERTEX] = dv
 			sa[Mesh.ARRAY_NORMAL] = cs[1]
 		_p("    %s: %d vertices, %d driehoeken" % [sn, verts.size(), arr[Mesh.ARRAY_INDEX].size() / 3])
+		if sn == "head":
+			arr[Mesh.ARRAY_COLOR] = _face_colors(arr)
 		if deform:
 			# geen attribuutcompressie met blendshapes: dat geeft in Godot 4.8 kapotte vormen
 			head.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr, shapes, {}, null, sn, 0)
@@ -719,6 +721,98 @@ static func _skin_positions(verts: PackedVector3Array, norms: PackedVector3Array
 		on[v] = nn
 	return [op, on]
 
+# ------------------------------------------------------------------ occlusie en haarlijn per vertex
+
+## Vertexkleur van de huid (game/shaders/metahuman_skin.gdshader): r = ambient occlusion (stralen over de halve bol,
+## reikwijdte AO_REACH), g = nabijheid van het haar (1 onder het kapsel, 0 vanaf HAIRLINE_REACH erbuiten).
+const AO_RAYS := 64
+const AO_REACH := 0.09
+const HAIRLINE_REACH := 0.012
+
+func _face_colors(arr: Array) -> PackedColorArray:
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var faces := PackedVector3Array()
+	faces.resize(idx.size())
+	for i in idx.size():
+		faces[i] = v[idx[i]]
+	var tm := TriangleMesh.new()
+	tm.create_from_faces(faces)
+	# cosinus-gewogen richtingen (Fibonacci-spiraal op de eenheidsschijf)
+	var dirs := PackedVector3Array()
+	for k in AO_RAYS:
+		var r := sqrt((k + 0.5) / AO_RAYS)
+		var a := k * 2.399963
+		dirs.append(Vector3(r * cos(a), r * sin(a), sqrt(maxf(0.0, 1.0 - r * r))))
+	var hair := _helmet_points()
+	# naadvertices (zelfde plek, andere UV) delen hun waarde, anders zie je de UV-naad
+	var memo := {}
+	var out := PackedColorArray()
+	out.resize(v.size())
+	for i in v.size():
+		var key := Vector3i(v[i] * 20000.0)
+		if memo.has(key):
+			out[i] = memo[key]
+			continue
+		var nn := n[i].normalized()
+		var tx := nn.cross(Vector3.UP if absf(nn.y) < 0.9 else Vector3.RIGHT).normalized()
+		var ty := nn.cross(tx)
+		var from := v[i] + nn * 0.0006
+		var occ := 0.0
+		for d in dirs:
+			var hit := tm.intersect_ray(from, tx * d.x + ty * d.y + nn * d.z)
+			if not hit.is_empty():
+				occ += 1.0 - clampf(from.distance_to(hit["position"]) / AO_REACH, 0.0, 1.0)
+		var near := INF
+		for h in hair:
+			near = minf(near, v[i].distance_squared_to(h))
+		var c := Color(1.0 - occ / AO_RAYS, 1.0 - smoothstep(0.002, HAIRLINE_REACH, sqrt(near)), 0.0, 1.0)
+		memo[key] = c
+		out[i] = c
+	var lo := 1.0
+	var hn := 0
+	for c in out:
+		lo = minf(lo, c.r)
+		hn += 1 if c.g > 0.0 else 0
+	_p("    occlusie per vertex: minimum %.2f; haarlijn op %d vertices (%d haarpunten)" % [lo, hn, hair.size()])
+	return out
+
+## Punten van de haarhelm (skelet-ruimte, net als het gezicht) waar de helmtextuur echt haar heeft.
+func _helmet_points() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var p := _src.path_join("extra/hair_helmet.gltf")
+	var t := _src.path_join("textures/hair_helmet.png")
+	if not FileAccess.file_exists(p) or not FileAccess.file_exists(t):
+		return out
+	var img := Image.load_from_file(t)
+	img.convert(Image.FORMAT_RGBA8)
+	var sc := _load_gltf(p)
+	if sc == null:
+		return out
+	var mis: Array = []
+	_find_all(sc, "MeshInstance3D", mis)
+	for m in mis:
+		var xf: Transform3D = (m as MeshInstance3D).transform
+		for s in m.mesh.get_surface_count():
+			var a: Array = m.mesh.surface_get_arrays(s)
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+			var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+			# vertices en driehoeksmiddens: de helm is grof
+			for q in range(0, ix.size(), 3):
+				for w in [Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1), Vector3(0.34, 0.33, 0.33)]:
+					var u: Vector2 = uv[ix[q]] * w.x + uv[ix[q + 1]] * w.y + uv[ix[q + 2]] * w.z
+					var px := img.get_pixel(clampi(int(fposmod(u.x, 1.0) * img.get_width()), 0, img.get_width() - 1), clampi(int(fposmod(u.y, 1.0) * img.get_height()), 0, img.get_height() - 1))
+					if px.a > 0.35:
+						out.append(xf * (v[ix[q]] * w.x + v[ix[q + 1]] * w.y + v[ix[q + 2]] * w.z))
+	sc.free()
+	# dubbele punten (gedeelde vertices) eruit
+	var uniq := {}
+	for q in out:
+		uniq[Vector3i(q * 1000.0)] = q
+	return PackedVector3Array(uniq.values())
+
 # ------------------------------------------------------------------ extra's en texturen
 
 ## extra/<naam>.gltf: haarkaarten, wenkbrauwen, kleding. Geskind (met skin) -> op het eindskelet zetten;
@@ -785,7 +879,7 @@ func _textures(out: String) -> void:
 		if alpha:
 			img.fix_alpha_edges()
 			var res: String = out + t[1] + ".res"
-			ResourceSaver.save(_coverage_texture(img, ALPHA_SCISSOR), res)
+			ResourceSaver.save(_soft_texture(img) if SOFT_TEX.has(t[1]) else _coverage_texture(img, ALPHA_SCISSOR), res)
 			if FileAccess.file_exists(out + t[1] + ".webp"):
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(out + t[1] + ".webp"))
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(out + t[1] + ".webp.import"))
@@ -799,9 +893,20 @@ func _textures(out: String) -> void:
 ## Drempel van de alpha-scissor in de haar-/wimpermaterialen (metahuman_avatar_builder._alpha_card).
 const ALPHA_SCISSOR := 0.35
 
+## Kaarten die met alpha-blend getekend worden (wenkbrauwen, wimpers): gewone mipmaps, anders worden ze op afstand dik.
+const SOFT_TEX := ["brows", "eyelashes"]
+
+static func _soft_texture(src: Image) -> PortableCompressedTexture2D:
+	var img := src.duplicate() as Image
+	img.generate_mipmaps()
+	PortableCompressedTexture2D.set_keep_all_compressed_buffers(true)
+	var t := PortableCompressedTexture2D.new()
+	t.create_from_image(img, PortableCompressedTexture2D.COMPRESSION_MODE_BPTC)
+	return t
+
 ## Alpha-kaarten met gewone mipmaps "verdunnen" op afstand: dunne haren middelen weg tot onder de scissor-drempel en
 ## het kapsel wordt kaal. Hier per mipniveau de alpha opschalen zodat het deel boven de drempel gelijk blijft aan
-## niveau 0 (coverage-preserving mipmaps). Opslag als PortableCompressedTexture2D (lossless, mipmaps blijven behouden).
+## niveau 0 (coverage-preserving mipmaps). Opslag als PortableCompressedTexture2D in BC7 (eigen mipmaps blijven behouden, een kwart van het geheugen).
 static func _coverage_texture(src: Image, thr: float) -> PortableCompressedTexture2D:
 	var img := src.duplicate() as Image
 	img.convert(Image.FORMAT_RGBA8)
@@ -822,7 +927,7 @@ static func _coverage_texture(src: Image, thr: float) -> PortableCompressedTextu
 	var full := Image.create_from_data(img.get_width(), img.get_height(), true, Image.FORMAT_RGBA8, data)
 	PortableCompressedTexture2D.set_keep_all_compressed_buffers(true)   # anders slaat ResourceSaver een lege textuur op
 	var t := PortableCompressedTexture2D.new()
-	t.create_from_image(full, PortableCompressedTexture2D.COMPRESSION_MODE_LOSSLESS)
+	t.create_from_image(full, PortableCompressedTexture2D.COMPRESSION_MODE_BPTC)
 	return t
 
 static func _coverage(b: PackedByteArray, thr: float) -> float:
