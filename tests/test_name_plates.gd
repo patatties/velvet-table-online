@@ -52,3 +52,19 @@ func _check_layout(vp: Vector2, n: int, phase: float) -> void:
 			assert_true(not (rects[a] as Rect2).intersects(rects[b]), "plaatjes %d en %d overlappen (%s)" % [a, b, tag])
 	for c in holders:
 		c.free()
+
+func test_plaatje_blijft_buiten_het_tafelpolygoon() -> void:
+	var vp := Vector2(1920, 1080)
+	var poly := PackedVector2Array()
+	for k in 32:
+		var t := TAU * k / 32.0
+		poly.append(Vector2(960 + cos(t) * 440, 520 + sin(t) * 190))
+	var sz := Vector2(124, 70)
+	for start in [Vector2(900, 480), Vector2(700, 420), Vector2(1100, 560), Vector2(500, 500)]:
+		var c := Control.new()
+		c.position = start
+		NamePlates.avoid([[c, sz, false]], [], vp, [poly])
+		assert_true(c.visible, "plaatje blijft zichtbaar")
+		var rp := PackedVector2Array([c.position, c.position + Vector2(sz.x, 0), c.position + sz, c.position + Vector2(0, sz.y)])
+		assert_true(Geometry2D.intersect_polygons(rp, poly).is_empty(), "plaatje van %s staat buiten het vilt" % str(start))
+		c.free()
