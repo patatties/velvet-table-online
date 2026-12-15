@@ -32,11 +32,11 @@ msgstr ""
 msgid "  - you"
 msgstr ""
 
-#: game/net_table_controller.gd:96
+#: game/net_table_controller.gd:97
 msgid " (offline)"
 msgstr ""
 
-#: game/hud.gd:894
+#: game/hud.gd:895
 msgid " and "
 msgstr ""
 
@@ -76,7 +76,7 @@ msgstr ""
 msgid "%s checks"
 msgstr ""
 
-#: net/net_host.gd:251
+#: net/net_host.gd:252
 msgid "%s did not come back and leaves the table after this hand."
 msgstr ""
 
@@ -84,7 +84,7 @@ msgstr ""
 msgid "%s folds"
 msgstr ""
 
-#: game/hud.gd:898
+#: game/hud.gd:899
 msgid "%s get %s each"
 msgstr ""
 
@@ -92,23 +92,23 @@ msgstr ""
 msgid "%s is all-in (%d)"
 msgstr ""
 
-#: net/net_host.gd:386
+#: net/net_host.gd:387
 msgid "%s is back at the table."
 msgstr ""
 
-#: net/net_host.gd:386
+#: net/net_host.gd:387
 msgid "%s joins the table."
 msgstr ""
 
-#: net/net_host.gd:598
+#: net/net_host.gd:602
 msgid "%s left the table."
 msgstr ""
 
-#: net/net_host.gd:277
+#: net/net_host.gd:278
 msgid "%s left the waiting room."
 msgstr ""
 
-#: net/net_host.gd:283
+#: net/net_host.gd:284
 msgid "%s lost connection (%d s to return)."
 msgstr ""
 
@@ -128,11 +128,11 @@ msgstr ""
 msgid "%s shows %s (%s)"
 msgstr ""
 
-#: game/hud.gd:780
+#: game/hud.gd:781
 msgid "%s to act"
 msgstr ""
 
-#: game/hud.gd:884
+#: game/hud.gd:885
 msgid "%s wins"
 msgstr ""
 
@@ -164,7 +164,7 @@ msgstr ""
 msgid "+ %d bot(s) added at the start"
 msgstr ""
 
-#: game/net_table_controller.gd:221, game/table_controller.gd:194
+#: game/net_table_controller.gd:222, game/table_controller.gd:195
 msgid "--- Hand %d, button: %s ---"
 msgstr ""
 
@@ -204,7 +204,7 @@ msgstr ""
 msgid "All your chips"
 msgstr ""
 
-#: game/hud.gd:395, game/hud.gd:815, game/hud_text.gd:23
+#: game/hud.gd:395, game/hud.gd:816, game/hud_text.gd:23
 msgid "All-in"
 msgstr ""
 
@@ -272,7 +272,7 @@ msgstr ""
 msgid "Blue hour"
 msgstr ""
 
-#: game/table_controller.gd:287
+#: game/table_controller.gd:288
 msgid "Board"
 msgstr ""
 
@@ -352,7 +352,7 @@ msgstr ""
 msgid "Charcoal pinstripe"
 msgstr ""
 
-#: game/hud.gd:962
+#: game/hud.gd:974
 msgid "Chat (press Enter to send)"
 msgstr ""
 
@@ -408,7 +408,7 @@ msgstr ""
 msgid "Cinematic camera shots"
 msgstr ""
 
-#: game/hud.gd:942
+#: game/hud.gd:954
 msgid "Click or press any key to skip"
 msgstr ""
 
@@ -448,7 +448,7 @@ msgstr ""
 msgid "Connection lost, reconnecting..."
 msgstr ""
 
-#: game/net_table_controller.gd:79
+#: game/net_table_controller.gd:80
 msgid "Connection to the host lost; reconnecting..."
 msgstr ""
 
@@ -456,7 +456,7 @@ msgstr ""
 msgid "Could not connect to the host"
 msgstr ""
 
-#: net/net_host.gd:98
+#: net/net_host.gd:99
 msgid "Could not open the table"
 msgstr ""
 
@@ -480,7 +480,7 @@ msgstr ""
 msgid "Diamonds"
 msgstr ""
 
-#: net/net_host.gd:333
+#: net/net_host.gd:334
 msgid "Different version: the host uses protocol %d, you use %d. Please update Velvet Table."
 msgstr ""
 
@@ -524,7 +524,7 @@ msgstr ""
 msgid "Enter an IP address, optionally with a port (e.g. 192.168.1.20:%d)."
 msgstr ""
 
-#: game/hud.gd:885
+#: game/hud.gd:886
 msgid "Everyone folded"
 msgstr ""
 
@@ -532,7 +532,7 @@ msgstr ""
 msgid "Everything (cards, actions, winner)"
 msgstr ""
 
-#: game/hud.gd:766
+#: game/hud.gd:767
 msgid "FLOP"
 msgstr ""
 
@@ -564,7 +564,7 @@ msgstr ""
 msgid "Fives"
 msgstr ""
 
-#: game/net_table_controller.gd:257, game/table_controller.gd:284
+#: game/net_table_controller.gd:258, game/table_controller.gd:285
 msgid "Flop"
 msgstr ""
 
@@ -588,7 +588,7 @@ msgstr ""
 msgid "Focused"
 msgstr ""
 
-#: game/hud.gd:392, game/hud.gd:489, game/hud.gd:808
+#: game/hud.gd:392, game/hud.gd:489, game/hud.gd:809
 msgid "Fold"
 msgstr ""
 
@@ -708,7 +708,7 @@ msgstr ""
 msgid "Irritated"
 msgstr ""
 
-#: net/net_host.gd:433
+#: net/net_host.gd:434
 msgid "It is not your turn."
 msgstr ""
 
@@ -880,7 +880,7 @@ msgstr ""
 msgid "PRE-SELECT YOUR ACTION"
 msgstr ""
 
-#: game/hud.gd:714, game/hud.gd:766
+#: game/hud.gd:715, game/hud.gd:767
 msgid "PREFLOP"
 msgstr ""
 
@@ -936,7 +936,7 @@ msgstr ""
 msgid "Procedural character (legacy style)"
 msgstr ""
 
-#: game/hud.gd:395, game/hud.gd:816
+#: game/hud.gd:395, game/hud.gd:817
 msgid "Put all your chips in (A)"
 msgstr ""
 
@@ -952,7 +952,7 @@ msgstr ""
 msgid "Quit"
 msgstr ""
 
-#: game/hud.gd:766
+#: game/hud.gd:767
 msgid "RIVER"
 msgstr ""
 
@@ -1000,7 +1000,7 @@ msgstr ""
 msgid "Restart to update"
 msgstr ""
 
-#: game/net_table_controller.gd:257, game/table_controller.gd:286
+#: game/net_table_controller.gd:258, game/table_controller.gd:287
 msgid "River"
 msgstr ""
 
@@ -1040,7 +1040,7 @@ msgstr ""
 msgid "Select a table first."
 msgstr ""
 
-#: game/hud.gd:932
+#: game/hud.gd:944
 msgid "Session over"
 msgstr ""
 
@@ -1064,7 +1064,7 @@ msgstr ""
 msgid "Show or hide the table log (L)"
 msgstr ""
 
-#: game/table_view.gd:817
+#: game/table_view.gd:821
 msgid "Sitting out"
 msgstr ""
 
@@ -1088,7 +1088,7 @@ msgstr ""
 msgid "Spades"
 msgstr ""
 
-#: game/hud.gd:901
+#: game/hud.gd:913
 msgid "Split pot"
 msgstr ""
 
@@ -1124,7 +1124,7 @@ msgstr ""
 msgid "TABLE LOG"
 msgstr ""
 
-#: game/hud.gd:766
+#: game/hud.gd:767
 msgid "TURN"
 msgstr ""
 
@@ -1144,11 +1144,11 @@ msgstr ""
 msgid "Tens"
 msgstr ""
 
-#: game/net_table_controller.gd:375, game/table_controller.gd:376
+#: game/net_table_controller.gd:376, game/table_controller.gd:380
 msgid "That action is not available right now"
 msgstr ""
 
-#: net/net_host.gd:437
+#: net/net_host.gd:438
 msgid "That action is not available right now."
 msgstr ""
 
@@ -1164,7 +1164,7 @@ msgstr ""
 msgid "The game is starting."
 msgstr ""
 
-#: net/net_host.gd:117
+#: net/net_host.gd:118
 msgid "The host closed the table."
 msgstr ""
 
@@ -1188,11 +1188,11 @@ msgstr ""
 msgid "The size of the pot"
 msgstr ""
 
-#: game/hud.gd:931
+#: game/hud.gd:943
 msgid "The table has stopped."
 msgstr ""
 
-#: net/net_host.gd:357
+#: net/net_host.gd:358
 msgid "The table is full."
 msgstr ""
 
@@ -1208,11 +1208,11 @@ msgstr ""
 msgid "The update's checksums are missing. Nothing was installed."
 msgstr ""
 
-#: net/net_host.gd:330
+#: net/net_host.gd:331
 msgid "This is not a Velvet Table table."
 msgstr ""
 
-#: net/net_host.gd:336
+#: net/net_host.gd:337
 msgid "This table has ended."
 msgstr ""
 
@@ -1236,19 +1236,19 @@ msgstr ""
 msgid "Thumbs up"
 msgstr ""
 
-#: net/net_host.gd:476
+#: net/net_host.gd:477
 msgid "Time is up for %s: automatic check."
 msgstr ""
 
-#: net/net_host.gd:476
+#: net/net_host.gd:477
 msgid "Time is up for %s: automatic fold."
 msgstr ""
 
-#: game/table_controller.gd:365
+#: game/table_controller.gd:369
 msgid "Time is up: automatic check"
 msgstr ""
 
-#: game/table_controller.gd:365
+#: game/table_controller.gd:369
 msgid "Time is up: automatic fold"
 msgstr ""
 
@@ -1256,7 +1256,7 @@ msgstr ""
 msgid "Time of day"
 msgstr ""
 
-#: game/net_table_controller.gd:257, game/table_controller.gd:285
+#: game/net_table_controller.gd:258, game/table_controller.gd:286
 msgid "Turn"
 msgstr ""
 
@@ -1356,7 +1356,7 @@ msgstr ""
 msgid "Windowed"
 msgstr ""
 
-#: game/table_controller.gd:86
+#: game/table_controller.gd:87
 msgid "You"
 msgstr ""
 
@@ -1364,7 +1364,7 @@ msgstr ""
 msgid "You are all-in (%d)"
 msgstr ""
 
-#: game/net_table_controller.gd:210
+#: game/net_table_controller.gd:211
 msgid "You are seated at the table (seat %d)."
 msgstr ""
 
@@ -1384,7 +1384,7 @@ msgstr ""
 msgid "You fold"
 msgstr ""
 
-#: game/hud.gd:930
+#: game/hud.gd:942
 msgid "You have been eliminated"
 msgstr ""
 
@@ -1408,7 +1408,7 @@ msgstr ""
 msgid "You show %s (%s)"
 msgstr ""
 
-#: game/hud.gd:884
+#: game/hud.gd:885
 msgid "You win"
 msgstr ""
 
@@ -1416,7 +1416,7 @@ msgstr ""
 msgid "You win %d%s"
 msgstr ""
 
-#: game/hud.gd:929
+#: game/hud.gd:941
 msgid "You won all the chips!"
 msgstr ""
 
@@ -1432,7 +1432,7 @@ msgstr ""
 msgid "Your name"
 msgstr ""
 
-#: game/hud.gd:780
+#: game/hud.gd:781
 msgid "Your turn"
 msgstr ""
 
@@ -1452,7 +1452,7 @@ msgstr ""
 msgid "none"
 msgstr ""
 
-#: game/table_view.gd:801
+#: game/table_view.gd:805
 msgid "out"
 msgstr ""
 
@@ -1464,11 +1464,11 @@ msgstr ""
 msgid "v%s installed. Restart to update."
 msgstr ""
 
-#: game/table_view.gd:1386
+#: game/table_view.gd:1400
 msgid "wins %s"
 msgstr ""
 
-#: game/hud.gd:892
+#: game/hud.gd:893
 msgid "you"
 msgstr ""
 
