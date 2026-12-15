@@ -156,13 +156,30 @@ static func board_lines(phase: int, cards: Array) -> Array:
 			out.append(l)
 	return out
 
-## Dealer meldt een handeling: "Seat three, raise to four hundred." (de eigen stoel: zonder stoelnummer).
-static func dealer_action_lines(seat: int, entry: Dictionary) -> Array:
-	var act := action_lines(entry, false, true)
-	if act.is_empty():
-		return act
+## Wat de dealer zegt bij een nieuw bord. Alleen als het precies de nieuwe kaarten zijn (flop 3, turn en river 1): na herverbinden
+## midden in een hand komt het hele bord in een keer binnen ("The turn" met vier kaarten), dan blijft de dealer stil. `fast`:
+## versneld afspelen, dan alleen de kop ("The flop.") in plaats van een halve opsomming.
+static func board_announcement(phase: int, cards: Array, fast := false) -> Array:
+	var expected := 3 if phase == 2 else 1
+	if cards.size() != expected:
+		return []
+	var lines := board_lines(phase, cards)
+	return lines.slice(0, 1) if fast else lines
+
+## Dealer meldt bij een inzet het bedrag: "Seat three, four hundred." (de eigen stoel: zonder stoelnummer). De handeling
+## zelf ("Raise.") zegt de speler al; de dealer herhaalt die niet, anders klinkt elke actie dubbel. Alleen bij
+## bet en raise (daar staat een bedrag bij). with_action: de spelers zijn stil (stemmen uit), dan zegt de dealer het hele
+## "Seat three, raise to four hundred." en ook check, call, fold en all-in.
+static func dealer_action_lines(seat: int, entry: Dictionary, with_action := false) -> Array:
+	var t := str(entry.get("t", ""))
 	var out: Array = [] if seat == 0 else ["d_seat", "n%d" % (seat + 1)]
-	return out + act
+	if with_action:
+		var act := action_lines(entry, false, true)
+		return [] if act.is_empty() else out + act
+	if t != "bet" and t != "raise":
+		return []
+	var amount := number_keys(int(entry.get("to", entry.get("amount", 0))))
+	return [] if amount.is_empty() else out + amount
 
 ## Wat een stoel zegt bij een handeling uit het actielog ({"t": ..., "amount": ..., "to": ...}).
 ## chatter: soms een losse zin in plaats van "Fold.".
@@ -202,9 +219,20 @@ static func base_line(line: String) -> String:
 	var i := line.rfind("_")
 	return line.substr(0, i) if i > 0 and line.substr(i + 1).is_valid_int() else line
 
+## Tafelpraat die je zelf niet inspreekt: bij een eigen stem blijft die stil (of valt terug op je "Fold."/"Thank you.") in
+## plaats van ineens met een vreemde stem te klinken. Handelingen (Check, Call, ...) vallen wel terug op je automatische stem.
+const OWN_ALIAS := {"fold_chat": "fold", "win_big": "win"}
+const CHATTER := ["fold_chat", "win", "win_big", "split", "nice_hand", "unlucky", "bust", "think", "greet"]
+## Doelniveau van eigen opnames (RMS over de spraak, dBFS): gelijk aan de TTS-clips.
+const OWN_TARGET_DB := -21.5
+
+static func is_chatter(line: String) -> bool:
+	return CHATTER.has(base_line(line))
+
 ## Eigen opname voor een regel, of null.
 static func own_stream(line: String) -> AudioStream:
 	var b := base_line(line)
+	b = OWN_ALIAS.get(b, b)
 	if not OWN_LINES.has(b):
 		return null
 	var key := OWN + "/" + b
@@ -213,9 +241,74 @@ static func own_stream(line: String) -> AudioStream:
 	var s: AudioStream = null
 	var path := own_path(b)
 	if FileAccess.file_exists(path):
-		s = AudioStreamWAV.load_from_file(path)
+		s = normalize_wav(AudioStreamWAV.load_from_file(path))
 	_cache[key] = s
 	return s
+
+## Eigen opname op gelijk volume en zonder stilte voor en na: stilte (meer dan 30 dB onder het luidste stuk) wordt eraf
+## geknipt (met 20 ms marge), het spraakdeel krijgt RMS `target_db`, zonder dat de piek boven -1 dBFS komt
+## (max. +24 dB versterking). Alleen 16-bit; ander formaat of stilte blijft ongewijzigd.
+static func normalize_wav(s: AudioStreamWAV, target_db := OWN_TARGET_DB) -> AudioStreamWAV:
+	if s == null or s.format != AudioStreamWAV.FORMAT_16_BITS:
+		return s
+	var d := s.data
+	var ch := 2 if s.stereo else 1
+	var n := d.size() / (2 * ch)
+	var win := maxi(int(s.mix_rate * 0.01), 16)
+	if n < win * 3:
+		return s
+	var mono := PackedFloat32Array()
+	mono.resize(n)
+	for i in n:
+		var v := 0.0
+		for c in ch:
+			v += float(d.decode_s16((i * ch + c) * 2)) / 32768.0
+		mono[i] = v / ch
+	var nw := n / win
+	var wr := PackedFloat32Array()
+	wr.resize(nw)
+	var top := 0.0
+	for k in nw:
+		var acc := 0.0
+		for i in win:
+			acc += mono[k * win + i] * mono[k * win + i]
+		wr[k] = sqrt(acc / win)
+		top = maxf(top, wr[k])
+	if top < 0.0005:
+		return s
+	var thr := top * 0.0316
+	var first := -1
+	var last := -1
+	var acc2 := 0.0
+	var cnt := 0
+	for k in nw:
+		if wr[k] > thr:
+			if first < 0:
+				first = k
+			last = k
+			acc2 += wr[k] * wr[k]
+			cnt += 1
+	var pad := int(s.mix_rate * 0.02)
+	var a := maxi(first * win - pad, 0)
+	var b := mini((last + 1) * win + pad, n)
+	var rms := sqrt(acc2 / maxf(cnt, 1))
+	var peak := 0.0
+	for i in range(a, b):
+		peak = maxf(peak, absf(mono[i]))
+	var gain := minf(db_to_linear(target_db) / rms, 0.891 / maxf(peak, 0.0001))
+	gain = minf(gain, db_to_linear(24.0))
+	var out := PackedByteArray()
+	out.resize((b - a) * ch * 2)
+	for i in range(a, b):
+		for c in ch:
+			var v := clampf(float(d.decode_s16((i * ch + c) * 2)) / 32768.0 * gain, -1.0, 1.0)
+			out.encode_s16(((i - a) * ch + c) * 2, int(round(v * 32767.0)))
+	var r := AudioStreamWAV.new()
+	r.format = AudioStreamWAV.FORMAT_16_BITS
+	r.mix_rate = s.mix_rate
+	r.stereo = s.stereo
+	r.data = out
+	return r
 
 static func forget_own(line := "") -> void:
 	if line == "":

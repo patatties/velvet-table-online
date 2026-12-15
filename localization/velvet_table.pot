@@ -32,7 +32,7 @@ msgstr ""
 msgid "  - you"
 msgstr ""
 
-#: game/net_table_controller.gd:106
+#: game/net_table_controller.gd:107
 msgid " (offline)"
 msgstr ""
 
@@ -172,7 +172,7 @@ msgstr ""
 msgid "+ %d bot(s) added at the start"
 msgstr ""
 
-#: game/net_table_controller.gd:241, game/table_controller.gd:211
+#: game/net_table_controller.gd:242, game/table_controller.gd:212
 msgid "--- Hand %d, button: %s ---"
 msgstr ""
 
@@ -288,7 +288,7 @@ msgstr ""
 msgid "Blue hour"
 msgstr ""
 
-#: game/table_controller.gd:330
+#: game/table_controller.gd:341
 msgid "Board"
 msgstr ""
 
@@ -472,7 +472,7 @@ msgstr ""
 msgid "Connection lost, reconnecting..."
 msgstr ""
 
-#: game/net_table_controller.gd:89
+#: game/net_table_controller.gd:90
 msgid "Connection to the host lost; reconnecting..."
 msgstr ""
 
@@ -600,7 +600,7 @@ msgstr ""
 msgid "Fives"
 msgstr ""
 
-#: game/net_table_controller.gd:280, game/table_controller.gd:327
+#: game/net_table_controller.gd:285, game/table_controller.gd:338
 msgid "Flop"
 msgstr ""
 
@@ -968,7 +968,7 @@ msgstr ""
 msgid "Pot"
 msgstr ""
 
-#: game/game.gd:48
+#: game/game.gd:50
 msgid "Press E for moods and emotes."
 msgstr ""
 
@@ -1048,7 +1048,7 @@ msgstr ""
 msgid "Restart to update"
 msgstr ""
 
-#: game/net_table_controller.gd:280, game/table_controller.gd:329
+#: game/net_table_controller.gd:285, game/table_controller.gd:340
 msgid "River"
 msgstr ""
 
@@ -1200,7 +1200,7 @@ msgstr ""
 msgid "Tens"
 msgstr ""
 
-#: game/net_table_controller.gd:448, game/table_controller.gd:473
+#: game/net_table_controller.gd:453, game/table_controller.gd:484
 msgid "That action is not available right now"
 msgstr ""
 
@@ -1300,11 +1300,11 @@ msgstr ""
 msgid "Time is up for %s: automatic fold."
 msgstr ""
 
-#: game/table_controller.gd:462
+#: game/table_controller.gd:473
 msgid "Time is up: automatic check"
 msgstr ""
 
-#: game/table_controller.gd:462
+#: game/table_controller.gd:473
 msgid "Time is up: automatic fold"
 msgstr ""
 
@@ -1312,7 +1312,7 @@ msgstr ""
 msgid "Time of day"
 msgstr ""
 
-#: game/net_table_controller.gd:280, game/table_controller.gd:328
+#: game/net_table_controller.gd:285, game/table_controller.gd:339
 msgid "Turn"
 msgstr ""
 
@@ -1420,7 +1420,7 @@ msgstr ""
 msgid "YOU FOLDED"
 msgstr ""
 
-#: game/table_controller.gd:99
+#: game/table_controller.gd:100
 msgid "You"
 msgstr ""
 
@@ -1428,7 +1428,7 @@ msgstr ""
 msgid "You are all-in (%d)"
 msgstr ""
 
-#: game/net_table_controller.gd:228
+#: game/net_table_controller.gd:229
 msgid "You are seated at the table (seat %d)."
 msgstr ""
 
@@ -1524,7 +1524,7 @@ msgstr ""
 msgid "v%s installed. Restart to update."
 msgstr ""
 
-#: game/table_view.gd:1433
+#: game/table_view.gd:1444
 msgid "wins %s"
 msgstr ""
 

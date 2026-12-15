@@ -49,6 +49,7 @@ var tempo: int = Pacing.Speed.NORMAL   # "Game speed" (Settings.tempo_index): de
 ## Wacht na elke handeling en bordkaart tot stem en gebaar (grotendeels) klaar zijn (presentation_busy), zodat
 ## niets door elkaar loopt. Uit bij autoplay/--fast/tests: dan de oude vaste, korte pauzes.
 var wait_for_presentation := false
+var dealer_busy := Callable()          # () -> bool: de dealer moet nog bordkaarten of een melding uitspreken
 var presentation_busy := Callable()     # () -> bool, zie TableView.presentation_busy
 var payout_busy := Callable()            # () -> bool: gaat de pot nog naar de winnaar(s) (WinChips.busy)
 var log_tempo := false                  # testmodus: per handeling de tijd sinds de vorige in het log ("TEMPO")
@@ -282,6 +283,7 @@ func _flush_log() -> void:
 					await _settle(0.45, 1.1)     # de dealer veegt de inzetten naar de pot
 				else:
 					await _delay(0.5)
+				await _wait_dealer()
 				board_dealt.emit(e["phase"], e["cards"])
 				log_line.emit("%s: %s" % [_street_name(e["phase"]), _board_text(e["phase"])])
 				if wait_for_presentation and _human_up_next():
@@ -306,6 +308,15 @@ func _await_presentation() -> void:
 	if not wait_for_presentation or not presentation_busy.is_valid() or ff_mult > 1.0:
 		return
 	while presentation_busy.call() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+
+## Het volgende bord komt pas als de dealer de vorige kaarten helemaal heeft genoemd (ook bij all-in runouts en na een
+## eigen fold): liever even wachten dan dat beeld en tekst uit elkaar lopen. Veiligheidsgrens 15 s.
+func _wait_dealer() -> void:
+	if not wait_for_presentation or not dealer_busy.is_valid():
+		return
+	var t0 := Time.get_ticks_msec()
+	while dealer_busy.call() and Time.get_ticks_msec() - t0 < 15000:
 		await get_tree().process_frame
 
 ## Minstens `min_sec` wachten, en daarna (als dat aan staat) tot stem en gebaar klaar zijn, hooguit `cap` seconden.

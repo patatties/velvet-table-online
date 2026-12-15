@@ -26,7 +26,10 @@ var _t := 0.0
 var _dealer                               # dealerstem: AudioStreamPlayer3D bij de mond van de dealer (TableView.dealer)
 var _dealer_queue: Array = []
 var _greeted := false
-var _waiting: Array = []                  # [stoel, regels]: wachten tot niemand meer praat (stoel -1 = dealer)
+var _waiting: Array = []                  # [stoel, regels, tijd_ms, handnummer, is_handeling]: wachten tot niemand meer praat (stoel -1 = dealer)
+var _hand_serial := 0                     # telt de handen: oude spraak van een vorige hand vervalt
+var _hand_over := false                   # de uitslag is er: handelingen van daarvoor klinken niet meer
+var _your_turn := false                   # de mens is nu aan de beurt (voor "Your action")
 var _dealer_busy := false                 # de dealer is aan het woord
 var _pending := 0                         # uitgestelde dealermeldingen (timer loopt nog)
 
@@ -75,7 +78,13 @@ func setup(table_view) -> void:
 	ctrl.action_taken.connect(_on_action)
 	ctrl.hand_started.connect(_on_hand_started)
 	ctrl.hand_finished.connect(_on_hand_finished)
+	ctrl.turn_ended.connect(_on_turn_ended)
 	ctrl.appearance_changed.connect(func(_i): _assign())
+	# fiches en stings wijken voor de stem (Audio.DUCK)
+	Audio.speech_active = func() -> bool: return is_instance_valid(self) and busy()
+
+func _exit_tree() -> void:
+	Audio.speech_active = Callable()
 
 func _assign() -> void:
 	var looks: Array = []
@@ -97,16 +106,31 @@ func chatter() -> bool:
 ## zijn eigen rij (_dealer_queue: bordkaarten, "your turn") speelt zodra niemand meer praat, vóór de wachtende spelers.
 ## Een handeling uitspreken: om de beurt, zodat "Raise." niet over de volgende "Call." heen valt.
 ## Wachten er te veel (tempo, snelle animaties), dan vallen de oudste weg.
-const MAX_WAITING := 3
+const MAX_WAITING := 6
+
+## Een handeling die achterloopt blijft hoorbaar, maar vervalt als hij te oud is (ca. 3 s, schaalt met het tempo), bij
+## een nieuwe hand of na de uitslag: dan klinkt hij tijdens de beurt van een ander of als "Check." na "Henri wins.".
+const MAX_AGE_MS := 4000.0
 
 func say_in_turn(seat: int, lines: Array) -> void:
-	say(seat, lines)
+	say(seat, lines, 0.0, true)
 
-## Wachtende regels: [stoel, regels]; stoel -1 = de dealer die een handeling meldt (Settings.dealer_mode 2).
-func _enqueue(seat: int, lines: Array) -> void:
-	_waiting.append([seat, lines])
+## Wachtende regels: [stoel, regels, tijd, hand, is_handeling]; stoel -1 = de dealer die een handeling meldt (dealer_mode 2).
+func _enqueue(seat: int, lines: Array, action := false) -> void:
+	_waiting.append([seat, lines, Time.get_ticks_msec(), _hand_serial, action])
 	while _waiting.size() > MAX_WAITING:
 		_waiting.pop_front()
+
+func _stale(w: Array) -> bool:
+	if w.size() < 5:
+		return false
+	if int(w[3]) != _hand_serial:
+		return true
+	if not bool(w[4]):
+		return false
+	if _hand_over:
+		return true
+	return float(Time.get_ticks_msec() - int(w[2])) > MAX_AGE_MS / maxf(view.spd(), 0.1)
 
 func player_talking() -> bool:
 	for t in _talking:
@@ -116,6 +140,11 @@ func player_talking() -> bool:
 
 func dealer_talking() -> bool:
 	return _dealer_busy
+
+## Heeft de dealer nog iets te zeggen (bezig, in de rij of met een korte vertraging onderweg)? Het bord wacht hierop,
+## zodat elke bordkaart volledig wordt genoemd voordat de volgende straat komt.
+func dealer_pending() -> bool:
+	return _dealer_busy or not _dealer_queue.is_empty() or _pending > 0
 
 func anyone_talking() -> bool:
 	return player_talking() or _dealer_busy
@@ -134,6 +163,8 @@ func _pump() -> void:
 			return
 	while not _waiting.is_empty() and not anyone_talking():
 		var w: Array = _waiting.pop_front()
+		if _stale(w):
+			continue
 		if int(w[0]) < 0:
 			_dealer_queue.append_array(w[1])
 			_dealer_next()
@@ -141,7 +172,7 @@ func _pump() -> void:
 			_start(int(w[0]), w[1])
 
 ## Laat een stoel een reeks clips zeggen. Praat er al iemand (of de dealer), dan wacht hij zijn beurt af.
-func say(seat: int, lines: Array, delay := 0.0) -> void:
+func say(seat: int, lines: Array, delay := 0.0, action := false) -> void:
 	if not enabled() or seat < 0 or seat >= _players.size() or voices[seat] == "":
 		return
 	var clean: Array = []
@@ -151,10 +182,10 @@ func say(seat: int, lines: Array, delay := 0.0) -> void:
 	if clean.is_empty():
 		return
 	if delay > 0.0:
-		get_tree().create_timer(delay / maxf(view.spd(), 0.1)).timeout.connect(func(): say(seat, clean))
+		get_tree().create_timer(delay / maxf(view.spd(), 0.1)).timeout.connect(func(): say(seat, clean, 0.0, action))
 		return
 	if anyone_talking() or not _waiting.is_empty() or not _dealer_queue.is_empty():
-		_enqueue(seat, clean)
+		_enqueue(seat, clean, action)
 		_pump()
 		return
 	_start(seat, clean)
@@ -169,6 +200,8 @@ func _next(seat: int) -> void:
 	while not q.is_empty():
 		var line: String = q.pop_front()
 		var s: AudioStream = Voice.own_stream(line) if own[seat] else null
+		if s == null and own[seat] and Voice.is_chatter(line):
+			continue      # eigen stem, zin niet opgenomen: liever stil dan ineens een vreemde stem
 		if s == null:
 			s = Voice.stream(voices[seat], line)
 		if s == null:
@@ -190,6 +223,7 @@ func is_talking(seat: int) -> bool:
 ## Mond: zolang een stoel praat, beweegt de kaak een beetje mee (AvatarActor.jaw_add, als het personage die kent).
 func _process(delta: float) -> void:
 	_t += delta
+	_dealer_mouth()
 	for i in _talking.size():
 		var a = view.seats[i].get("actor")
 		if a == null or not is_instance_valid(a) or not ("jaw_add" in a):
@@ -201,15 +235,29 @@ func _process(delta: float) -> void:
 			a.jaw_add = 0.0
 			a.remove_meta("voice_jaw")
 
+## Mond van de dealer: klein meebewegen zolang hij praat (zelfde kaakbeweging als bij de spelers, maar zachter).
+func _dealer_mouth() -> void:
+	var d = view.get("dealer")
+	var a = d.actor if d != null and "actor" in d else null
+	if a == null or not is_instance_valid(a) or not ("jaw_add" in a):
+		return
+	if _dealer_busy:
+		a.jaw_add = 0.04 + 0.1 * absf(sin(_t * 14.0 + 1.3)) * (0.6 + 0.4 * absf(sin(_t * 5.1)))
+		a.set_meta("voice_jaw", true)
+	elif a.has_meta("voice_jaw"):
+		a.jaw_add = 0.0
+		a.remove_meta("voice_jaw")
+
 func _on_action(seat: int, entry: Dictionary) -> void:
 	if dealer_mode() == 2:
-		# de dealer meldt het; praten de personages ook, dan wacht hij tot de zin klaar is
-		var lines := Voice.dealer_action_lines(seat, entry)
+		# de personages zeggen hun handeling zelf; de dealer voegt bij een inzet alleen stoel en bedrag toe (na hun zin).
+		# Zijn de personages stil (stemmen uit), dan meldt de dealer de hele handeling.
+		var lines := Voice.dealer_action_lines(seat, entry, Settings.voice_mode == 2)
 		if enabled():
 			say_in_turn(seat, Voice.action_lines(entry, chatter()))
 		if not lines.is_empty():
 			# na wat de speler zelf zegt, in de gewone rij (niet voor de speler uit)
-			_enqueue(-1, lines)
+			_enqueue(-1, lines, true)
 			_pump()
 		return
 	if not enabled():
@@ -233,25 +281,17 @@ func dealer_say(lines: Array, delay := 0.0, interrupt := false) -> void:
 			_pending -= 1
 			dealer_say(lines, 0.0, interrupt))
 		return
-	if interrupt:
-		# nieuwe bordkaarten: de dealer gaat voor. Oude meldingen en wat spelers nog wilden zeggen vervallen; in het
-		# normale tempo is iedereen dan al uitgesproken (het spel wacht erop), alleen bij hoge snelheid breekt dit af.
-		_dealer_queue.clear()
-		_waiting.clear()
-		if _dealer_busy:
-			_dealer.stop()
-			_dealer_busy = false
-		for i in _players.size():
-			if _talking[i]:
-				_queue[i] = []
-				_players[i].stop()
-				_talking[i] = false
+	# Nooit iets afbreken of weggooien: wat al klinkt wordt uitgesproken en de dealer volgt direct daarna (_pump:
+	# de dealer gaat voor de wachtende spelers). Het spel wacht met de volgende straat tot dit klaar is.
+	# `interrupt` bestaat nog voor oude aanroepen en doet niets meer.
 	_dealer_queue.append_array(lines)
 	_pump()
 
 func _dealer_next() -> void:
 	while not _dealer_queue.is_empty():
 		var line: String = _dealer_queue.pop_front()
+		if line == "d_your_turn" and not _your_turn:
+			continue      # de speler heeft al gehandeld
 		var s := Voice.stream(Voice.DEALER, line)
 		if s != null and force:
 			GameLog.info("DEALER: %s" % line)
@@ -268,25 +308,48 @@ func _dealer_next() -> void:
 func _on_board(phase: int, cards: Array) -> void:
 	if dealer_mode() == 0:
 		return
-	dealer_say(Voice.board_lines(phase, cards), 0.25, true)
+	# versneld (na een eigen fold): alleen de kop ("The flop."), geen halve opsomming van kaarten
+	var fast: bool = float(view.ctrl.get("ff_mult")) > 1.0
+	# een kaart van de vorige straat die nog in de rij staat, hoort niet meer bij het bord dat nu ligt
+	_dealer_queue = _dealer_queue.filter(func(l): return not (str(l).begins_with("c_") or str(l).begins_with("d_flop") or str(l).begins_with("d_turn") or str(l).begins_with("d_river")))
+	dealer_say(Voice.board_announcement(phase, cards, fast), 0.25, true)
 
 func _on_turn(seat: int, is_human: bool, _seconds: float) -> void:
-	if is_human and seat == 0 and dealer_mode() >= 1:
-		dealer_say(["d_your_turn"], 0.35)
+	if is_human and seat == 0:
+		_your_turn = true
+		if dealer_mode() >= 1:
+			dealer_say(["d_your_turn"], 0.35)
+
+## De mens heeft gehandeld: "Your action." die nog moet klinken vervalt.
+func _on_turn_ended(seat: int) -> void:
+	if seat == 0:
+		_your_turn = false
+		_dealer_queue = _dealer_queue.filter(func(l): return str(l) != "d_your_turn")
+
+## Zijn er lege stoelen (LAN)? Die groeten niet.
+func _occupied(i: int) -> bool:
+	var t = view.ctrl.get("table")
+	if t != null and "kinds" in t and i < t.kinds.size():
+		return str(t.kinds[i]) != "empty"
+	return true
 
 func _on_hand_started(_hand) -> void:
+	_hand_serial += 1
+	_hand_over = false
 	_waiting.clear()
 	_dealer_queue.clear()
 	if _greeted or not enabled() or not chatter():
 		return
 	_greeted = true
-	# bij de eerste hand groeten een of twee andere spelers (niet de eigen stoel)
-	var others: Array = range(1, view.seats.size())
+	# bij de eerste hand groeten een of twee andere spelers (niet de eigen stoel, niet een lege stoel)
+	var others: Array = range(1, view.seats.size()).filter(func(i): return _occupied(i))
 	others.shuffle()
 	for k in mini(2, others.size()):
 		say(others[k], [Voice.variant("greet")], 0.6 + k * 1.4)
 
 func _on_hand_finished(result: Dictionary) -> void:
+	_hand_over = true
+	_your_turn = false
 	_dealer_winner(result)
 	if not enabled() or not chatter():
 		return
