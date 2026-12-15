@@ -240,10 +240,10 @@ func test_testmodus_verdient_niets() -> void:
 
 func test_beloningen() -> void:
 	assert_eq(Rewards.for_hand({}), [])
-	assert_eq(Rewards.total(Rewards.for_hand({"played": true})), 2)
-	assert_eq(Rewards.total(Rewards.for_hand({"played": true, "won": 80})), 6, "gewonnen zonder showdown")
-	assert_eq(Rewards.total(Rewards.for_hand({"played": true, "category": 8, "won": 10})), 6, "geen bonus voor kaarten die niemand zag")
-	assert_eq(Rewards.total(Rewards.for_hand({"played": true, "showdown": true, "won": 80, "category": 6, "knockouts": 2, "hand_of_day": 10})), 2 + 2 + 25 + 4 + 40 + 60)
+	assert_eq(Rewards.total(Rewards.for_hand({"played": true})), Rewards.PLAYED)
+	assert_eq(Rewards.total(Rewards.for_hand({"played": true, "won": 80})), Rewards.PLAYED + Rewards.WON_POT, "gewonnen zonder showdown")
+	assert_eq(Rewards.total(Rewards.for_hand({"played": true, "category": 8, "won": 10})), Rewards.PLAYED + Rewards.WON_POT, "geen bonus voor kaarten die niemand zag")
+	assert_eq(Rewards.total(Rewards.for_hand({"played": true, "showdown": true, "won": 80, "category": 6, "knockouts": 2, "hand_of_day": 10})), Rewards.PLAYED + Rewards.SHOWDOWN + 25 + Rewards.WON_POT + 2 * Rewards.KNOCKOUT + 60)
 	for r in Rewards.for_hand({"played": true, "showdown": true, "won": 1, "category": 4, "knockouts": 1, "hand_of_day": 10}):
 		assert_true(r["amount"] > 0 and r["reason"] is String)
 
