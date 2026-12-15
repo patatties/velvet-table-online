@@ -220,6 +220,26 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		p["act"].add_theme_color_override("font_color", UiTheme.CREAM)
 	p["name"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if state == "win" else UiTheme.CREAM)
 
+## Het ontwijken in het bovenaanzicht (tafel-polygoon, ringzoeken) kost tot enkele ms CPU per frame; het draait daarom
+## om de AVOID_EVERY frames. Tussendoor krijgen de plaatjes hun vorige plek, zolang hun eigen plek nauwelijks verschoof.
+const AVOID_EVERY := 4
+var _avoid_frame := 0
+var _avoid_cache := {}          # holder -> [plek vóór het ontwijken, plek erna, zichtbaar]
+
+func _reuse_avoid(vis: Array) -> bool:
+	if vis.size() != _avoid_cache.size():
+		return false
+	for v in vis:
+		var hc: Control = v[0]
+		var e = _avoid_cache.get(hc)
+		if e == null or (e[0] as Vector2).distance_to(hc.position) > 6.0:
+			return false
+	for v in vis:
+		var e: Array = _avoid_cache[v[0]]
+		(v[0] as Control).position = e[1]
+		(v[0] as Control).visible = e[2]
+	return true
+
 func _process(delta: float) -> void:
 	_t += delta
 	if view == null or view.camera == null:
@@ -310,16 +330,28 @@ func _process(delta: float) -> void:
 			ring.visible = false
 
 	_separate(vis, vp_size)
-	var obstacles := _face_rects(cam)
-	obstacles.append_array(_extra_obstacles(cam))
-	var polys: Array = []
-	if view.overview and not cine:
-		# bovenaanzicht: plaatjes buiten het vilt en de tafelrand, en niet over kaarten of fiches van iemand
-		var tp := _table_poly(cam)
-		if tp.size() > 2:
-			polys.append(tp)
-		obstacles.append_array(_table_stuff_rects(cam))
-	avoid(vis, obstacles, vp_size, polys)
+	var over: bool = view.overview and not cine
+	_avoid_frame += 1
+	if over and _avoid_frame % AVOID_EVERY != 0 and _reuse_avoid(vis):
+		pass       # bovenaanzicht: de zoekstap (duur, polygoon) niet elk frame; tussendoor de vorige plekken
+	else:
+		var obstacles := _face_rects(cam)
+		obstacles.append_array(_extra_obstacles(cam))
+		var polys: Array = []
+		if over:
+			# bovenaanzicht: plaatjes buiten het vilt en de tafelrand, en niet over kaarten of fiches van iemand
+			var tp := _table_poly(cam)
+			if tp.size() > 2:
+				polys.append(tp)
+			obstacles.append_array(_table_stuff_rects(cam))
+		var natural: Array = []
+		for v in vis:
+			natural.append((v[0] as Control).position)
+		avoid(vis, obstacles, vp_size, polys)
+		_avoid_cache.clear()
+		for k in vis.size():
+			var hc: Control = vis[k][0]
+			_avoid_cache[hc] = [natural[k], hc.position, hc.visible]
 	# zacht naar de plek schuiven (de zoekstap kan van frame tot frame een andere plek kiezen)
 	for v in vis:
 		var hd: Control = v[0]
