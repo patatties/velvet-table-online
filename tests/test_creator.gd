@@ -246,3 +246,43 @@ func test_bril_staat_voor_het_gezicht() -> void:
 	assert_true(Builder._glasses_gap(n) > 0.0, "bril schuift naar voren")
 	assert_true(n.find_child("Glasses", true, false).position.z < 0.0, "toegepast")
 	n.free()
+
+func test_haarlijn_is_zacht() -> void:
+	# elk kapsel heeft haarwortels op de huid met een verloop (geen harde rand) en nergens een kale plek
+	if not Builder.creator_available():
+		assert_true(true, "geen MetaHuman-bestanden: overgeslagen")
+		return
+	var n: int = Head.data("topo")["surf"][0]["n"]
+	var core: PackedByteArray = Head.data("hair_Hair_S_Clean")["core"]
+	assert_eq(core.size(), n, "kern van de hoofdhuid")
+	for i in Cat.HAIRS.size():
+		var src: String = Cat.hairline_src(i)
+		if src == "":
+			continue
+		var d: Dictionary = Head.data("hair_" + src)
+		var r: PackedByteArray = d.get("roots" if Cat.src_of("hair", i) != "" else "scalp", PackedByteArray())
+		assert_eq(r.size(), n, "wortels bij " + Cat.HAIRS[i]["desc"])
+		var full := 0
+		var soft := 0
+		for v in r:
+			full += int(v > 240)
+			soft += int(v > 15 and v < 240)
+		assert_gt(full, 500, "behaarde huid bij " + Cat.HAIRS[i]["desc"])
+		var bare := 0                          # blote plek op kruin of achterhoofd: scheen door lang haar heen
+		for k in n:
+			bare += int(core[k] > 128 and r[k] < 128)
+		assert_eq(bare, 0, "kale plek onder " + Cat.HAIRS[i]["desc"])
+		assert_gt(soft, 100, "zachte rand bij " + Cat.HAIRS[i]["desc"])
+
+func test_wortels_ook_op_laag() -> void:
+	if not Builder.creator_available():
+		assert_true(true, "geen MetaHuman-bestanden: overgeslagen")
+		return
+	for lite in [false, true]:
+		for h in Cat.HAIRS.size():
+			var f := Cat.unpack(Cat.default_face(3))
+			f["hair"] = h
+			var m: ShaderMaterial = Builder._face_mats(f, lite)["head"]
+			var want := 0.0 if h == 0 else (0.42 if h == 1 else 1.0)
+			var got = m.get_shader_parameter("roots")
+			assert_true(absf((float(got) if got != null else 0.0) - want) < 0.001, "%s laag=%s" % [Cat.HAIRS[h]["desc"], lite])

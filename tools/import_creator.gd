@@ -6,7 +6,7 @@ extends SceneTree
 ## Uitvoer in res://assets_private/metahuman/creator/ (NIET in git, zie work\notes\metahuman.md):
 ##   topo.res           gedeelde topologie: UV, botten, gewichten, indices, LOD's, gebiedsmaskers
 ##   face_<basis>.res   per basis: vorm, normalen, occlusie en uitdrukkingen (ijl), alles t.o.v. het hoofdbot
-##   hair_<naam>.res    kaarten + binding aan het hoofd + haarlijn; hair_<naam>_tex.res / _helm.res: texturen (neutraal grijs)
+##   hair_<naam>.res    kaarten + binding aan het hoofd + haarlijn; hair_<naam>_tex.res: textuur (neutraal grijs)
 ##
 ## MetaHuman-hoofden hebben dezelfde topologie, maar de volgorde van de vertices verschilt per export: we koppelen op
 ## UV (en positie bij dubbele UV's) en controleren dat de driehoeken daarna gelijk zijn.
@@ -351,6 +351,10 @@ func _hairs(list: Array) -> void:
 			h["helmet"] = helm
 		_bind(h, t, face_hair, src.begins_with("Mustache"))
 		_near(h, t, dir, face_hair)
+		if not face_hair:
+			_roots(h, t, dir, src == "Hair_S_Clean")
+			h.erase("helmet")                     # alleen voor de haargrens; als laag gaf hij een harde rand en vlekken
+			_out_of_skin(h, t)
 		_save(h, OUT + "hair_%s.res" % src)
 		_hair_textures(src, dir, 512 if face_hair else 1024)
 
@@ -594,6 +598,291 @@ func _near(h: Dictionary, t: Dictionary, dir: String, fine: bool) -> void:
 	h["near"] = near
 	print("    haarlijn op %d hoofdvertices (%d punten)" % [cnt, pts.size()])
 
+## Punten op de driehoeken van een haardeel waar de textuur dekt, hooguit ~`step` uit elkaar. `ch`: kanaal met de dekking.
+func _samples(part: Dictionary, img: Image, ch: int, thr: float, step: float) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var ix: PackedInt32Array = part["index"]
+	var v: PackedVector3Array = part["pos"]
+	var uv: PackedVector2Array = part["uv"]
+	var w := img.get_width() if img != null else 1
+	var hh := img.get_height() if img != null else 1
+	for q in range(0, ix.size(), 3):
+		var a := v[ix[q]]
+		var b := v[ix[q + 1]]
+		var c := v[ix[q + 2]]
+		var n := clampi(ceili(maxf(a.distance_to(b), maxf(b.distance_to(c), c.distance_to(a))) / step), 1, 24)
+		for i in n + 1:
+			for j in n + 1 - i:
+				var x := float(i) / n
+				var y := float(j) / n
+				if img != null:
+					var u := uv[ix[q]] * (1.0 - x - y) + uv[ix[q + 1]] * x + uv[ix[q + 2]] * y
+					if img.get_pixel(mini(int(fposmod(u.x, 1.0) * w), w - 1), mini(int(fposmod(u.y, 1.0) * hh), hh - 1))[ch] < thr:
+						continue
+				out.append(a * (1.0 - x - y) + b * x + c * y)
+	return out
+
+func _fit_normals(t: Dictionary) -> PackedVector3Array:
+	var fit: PackedVector3Array = t["fit"]
+	var ix: PackedInt32Array = t["surf"][0]["index"]
+	var o := PackedVector3Array()
+	o.resize(fit.size())
+	for q in range(0, ix.size(), 3):
+		var c := (fit[ix[q + 2]] - fit[ix[q]]).cross(fit[ix[q + 1]] - fit[ix[q]])
+		for j in 3:
+			o[ix[q + j]] += c
+	# naden (dubbele vertices) samenvoegen
+	var sum := {}
+	for i in fit.size():
+		var k := Vector3i((fit[i] * 20000.0).round())
+		sum[k] = sum.get(k, Vector3.ZERO) + o[i]
+	for i in fit.size():
+		o[i] = (sum[Vector3i((fit[i] * 20000.0).round())] as Vector3).normalized()
+	return o
+
+const ROOT_FAR := 0.03
+const ROOT_IN := 0.013
+## Haarwortels op de huid (0..255, zie metahuman_roots.gdshaderinc): vol vanaf ROOT_IN binnen de haarlijn, 0 vlak erbuiten; en tot 1,6 cm
+## buiten de haarlijn waar haar boven de huid hangt, zodat er tussen de kaarten geen blote huid doorschijnt.
+func _roots(h: Dictionary, t: Dictionary, dir: String, clean: bool) -> void:
+	var fit: PackedVector3Array = t["fit"]
+	var nrm := _fit_normals(t)
+	var n: int = t["surf"][0]["n"]
+	var atlas := Image.load_from_file(dir.path_join("textures/hair_atlas.png"))
+	var all := _samples(h["cards"], atlas, 0, 0.19, 0.003)
+	var strands := all.duplicate()
+	var ru := dir.path_join("textures/hair_rootuv.png")
+	var pts := PackedVector3Array()
+	if h.has("helmet"):
+		pts = _samples(h["helmet"], Image.load_from_file(ru) if FileAccess.file_exists(ru) else null, 3, 0.35, 0.003)
+		all.append_array(pts)
+	else:
+		var part: Dictionary = h["cards"]
+		for i in part["pos"].size():
+			if part["pos"][i].distance_to(fit[h["ctrl"][part["bi"][i * BIND_K]]]) < 0.005:
+				pts.append(part["pos"][i])
+	const VX := 0.003
+	var vox := {}
+	var cards := {}                              # alleen kaarten: de helm rafelt aan de rand uit en telt daar niet
+	for p in all:
+		vox[Vector3i((p / VX).floor())] = true
+	for p in strands:
+		cards[Vector3i((p / VX).floor())] = true
+	var loose: bool = h.has("helmet") and not FileAccess.file_exists(ru)
+	if loose:      # helm zonder wortels (los van de huid): wat eronder ligt is behaard
+		for i in n:
+			for s in range(1, 8):
+				if vox.has(Vector3i(((fit[i] + nrm[i] * VX * s) / VX).floor())):
+					pts.append(fit[i])
+					break
+	var grid := {}
+	for p in pts:
+		var c := Vector3i((p / 0.0025).floor())      # uitdunnen
+		grid[c] = p
+	var coarse := {}
+	for c in grid:
+		var k := Vector3i((grid[c] / ROOT_FAR).floor())
+		if not coarse.has(k):
+			coarse[k] = PackedVector3Array()
+		coarse[k].append(grid[c])
+	var cover := PackedFloat32Array()
+	var dist := PackedFloat32Array()
+	var dens := PackedFloat32Array()            # ligt er een kaart boven dit punt?
+	for i in n:
+		var c := Vector3i((fit[i] / ROOT_FAR).floor())
+		var d := ROOT_FAR
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for z in range(-1, 2):
+					for p in coarse.get(c + Vector3i(x, y, z), PackedVector3Array()):
+						d = minf(d, p.distance_to(fit[i]))
+		dist.append(d)
+		var over := 0.0
+		for s in 8:
+			if cards.has(Vector3i(((fit[i] + nrm[i] * VX * s) / VX).floor())):
+				over = 1.0
+				break
+		dens.append(over)
+		var hit := 0.0
+		if d < ROOT_FAR:
+			# alleen wat van voren, schuin en van opzij achter haar zit; anders krijgt het voorhoofd naast een gordijn vegen
+			var side := signf(fit[i].x) if absf(fit[i].x) > 0.004 else 0.0
+			for dir2: Vector3 in [Vector3(0, 0, 1), Vector3(side * 0.7, 0, 0.7), Vector3(-side * 0.45, 0, 0.9), nrm[i]]:
+				for s in range(1, 25):
+					if vox.has(Vector3i(((fit[i] + nrm[i] * 0.002 + dir2 * VX * s) / VX).floor())):
+						hit += 0.25
+						break
+			hit = smoothstep(0.6, 1.0, hit)
+		cover.append(hit)
+	# gladstrijken over de buren
+	var ix: PackedInt32Array = t["surf"][0]["index"]
+	for k in 4:
+		if k == 2:                                   # eerst cover twee keer, dan dens twee keer
+			var tmp := cover
+			cover = dens
+			dens = tmp
+		var s := cover.duplicate()
+		var m := PackedFloat32Array()
+		m.resize(n)
+		m.fill(1.0)
+		for q in range(0, ix.size(), 3):
+			for j in 3:
+				s[ix[q + j]] += cover[ix[q + (j + 1) % 3]]
+				m[ix[q + j]] += 1.0
+		for i in n:
+			cover[i] = s[i] / m[i]
+	var sw := cover
+	cover = dens
+	dens = sw
+	var bald := {}
+	for i in n:
+		if dist[i] >= 0.004:
+			var k := Vector3i((fit[i] / ROOT_FAR).floor())
+			if not bald.has(k):
+				bald[k] = PackedVector3Array()
+			bald[k].append(fit[i])
+	var out := PackedByteArray()
+	out.resize(n)
+	for i in n:
+		var sg := -dist[i]
+		if dist[i] < 0.004:                       # binnen: afstand tot de blote huid
+			sg = ROOT_IN
+			var c := Vector3i((fit[i] / ROOT_FAR).floor())
+			for x in range(-1, 2):
+				for y in range(-1, 2):
+					for z in range(-1, 2):
+						for p in bald.get(c + Vector3i(x, y, z), PackedVector3Array()):
+							sg = minf(sg, p.distance_to(fit[i]) - 0.004)
+		out[i] = int(255.0 * maxf(smoothstep(-0.013 if loose else -0.005, 0.007 if loose else ROOT_IN, sg) * lerpf(0.8 if loose else 0.4, 1.0, smoothstep(0.35, 0.95, dens[i])), cover[i] * (1.0 - smoothstep(0.016, 0.028, dist[i]))))
+	if clean:
+		h["scalp"] = _scalp(fit, ix, dist)
+	if not t.has("core"):
+		t["core"] = _core(fit, h["scalp"]) if clean else (load(OUT + "hair_Hair_S_Clean.res").get_meta("d")["core"] as PackedByteArray)
+	if clean:
+		h["core"] = t["core"]
+	for i in n:                                  # kruin: los van het haar, maar wel behaard
+		out[i] = maxi(out[i], t["core"][i])
+		if t["core"][i] > 128:
+			dist[i] = 0.0
+	h["roots"] = out
+	h["root_d"] = dist
+
+## De hele behaarde huid (geschoren hoofd). Op de kruin ligt het haar los van de huid en telt die als bloot: alles wat
+## vanaf de neus niet te bereiken is zonder de haarlijn over te steken, hoort bij de hoofdhuid.
+func _scalp(fit: PackedVector3Array, ix: PackedInt32Array, dist: PackedFloat32Array) -> PackedByteArray:
+	var n := fit.size()
+	var weld := {}
+	var id := PackedInt32Array()
+	id.resize(n)
+	for i in n:
+		var k := Vector3i((fit[i] * 20000.0).round())
+		if not weld.has(k):
+			weld[k] = i
+		id[i] = weld[k]
+	var nb := {}
+	for q in range(0, ix.size(), 3):
+		for j in 3:
+			var a := id[ix[q + j]]
+			var b := id[ix[q + (j + 1) % 3]]
+			for e in [[a, b], [b, a]]:
+				if not nb.has(e[0]):
+					nb[e[0]] = PackedInt32Array()
+				nb[e[0]].append(e[1])
+	var tip := 0
+	for i in n:
+		if fit[i].z > fit[tip].z:
+			tip = i
+	var face := {id[tip]: true}
+	var todo := [id[tip]]
+	while not todo.is_empty():
+		for b in nb.get(todo.pop_back(), PackedInt32Array()):
+			if not face.has(b) and dist[b] >= 0.0065:
+				face[b] = true
+				todo.append(b)
+	var v := PackedFloat32Array()
+	v.resize(n)
+	for i in n:
+		v[i] = 0.0 if face.has(id[i]) else 1.0
+	for k in 5:                                  # zachte rand van ongeveer een centimeter
+		var s := v.duplicate()
+		for a in nb:
+			var t := v[a]
+			for b in nb[a]:
+				t += v[b]
+			s[a] = t / (nb[a].size() + 1)
+		v = s
+	var out := PackedByteArray()
+	out.resize(n)
+	for i in n:
+		out[i] = int(255.0 * v[id[i]])
+	print("    hoofdhuid: %d van %d punten, %d bij het gezicht" % [n - face.size(), n, face.size()])
+	return out
+
+## Kern van de hoofdhuid, ruim binnen de haargrens van Clean cut. Alle hoofden hebben dezelfde vertices, dus dit geldt voor elk
+## kapsel: bij lang haar staan de wortels te ver uit elkaar en scheen de blote huid door het achterhoofd.
+func _core(fit: PackedVector3Array, scalp: PackedByteArray) -> PackedByteArray:
+	const C := 0.02
+	var grid := {}
+	for i in fit.size():
+		if scalp[i] <= 250:
+			var c := Vector3i((fit[i] / C).floor())
+			if not grid.has(c):
+				grid[c] = PackedVector3Array()
+			grid[c].append(fit[i])
+	var out := PackedByteArray()
+	out.resize(fit.size())
+	for i in fit.size():
+		if scalp[i] <= 250:
+			continue
+		var d := C
+		var c := Vector3i((fit[i] / C).floor())
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for z in range(-1, 2):
+					for p in grid.get(c + Vector3i(x, y, z), PackedVector3Array()):
+						d = minf(d, p.distance_to(fit[i]))
+		out[i] = int(255.0 * smoothstep(0.004, 0.016, d))
+	return out
+
+## Kaarten die door de huid snijden, gaven losse zwarte streepjes op wang en slaap. Alles wat niet op de haarlijn zelf
+## staat, komt minstens OUT_GAP boven de huid te liggen.
+const OUT_GAP := 0.003
+func _out_of_skin(h: Dictionary, t: Dictionary) -> void:
+	var fit: PackedVector3Array = t["fit"]
+	var nrm := _fit_normals(t)
+	var n: int = t["surf"][0]["n"]
+	var cs := 0.012
+	var grid := {}
+	for i in n:
+		var c := Vector3i((fit[i] / cs).floor())
+		if not grid.has(c):
+			grid[c] = PackedInt32Array()
+		grid[c].append(i)
+	var v: PackedVector3Array = h["cards"]["pos"]
+	var cnt := 0
+	for k in v.size():
+		var c := Vector3i((v[k] / cs).floor())
+		var bd := INF
+		var b := -1
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for z in range(-1, 2):
+					for i in grid.get(c + Vector3i(x, y, z), PackedInt32Array()):
+						var d := v[k].distance_squared_to(fit[i])
+						if d < bd:
+							bd = d
+							b = i
+		if b < 0 or h["root_d"][b] < 0.004:
+			continue
+		var gap := (v[k] - fit[b]).dot(nrm[b])
+		var want: float = OUT_GAP * smoothstep(0.004, 0.012, h["root_d"][b]) * (1.0 + 1.5 * smoothstep(0.015, 0.03, h["root_d"][b]))
+		if gap < want:
+			v[k] += nrm[b] * (want - gap)
+			cnt += 1
+	h["cards"]["pos"] = v
+	h.erase("root_d")
+	print("    %d kaartvertices uit de huid getild" % cnt)
+
 ## Neusgaten donker maken. Het gat is in dit detailniveau een ondiep kuiltje waar de stralen van de occlusie uit ontsnappen;
 ## zonder schaduw van de gezichtslampen glom het als een neusring. Alles wat naast het neustussenschot omlaag kijkt telt mee.
 static func nostrils(pos: PackedVector3Array, nrm: PackedVector3Array, ao: PackedByteArray, n: int) -> PackedByteArray:
@@ -610,29 +899,22 @@ static func nostrils(pos: PackedVector3Array, nrm: PackedVector3Array, ao: Packe
 
 ## Texturen zonder kleur: grijs (0,5 = de gekozen haarkleur) met dekking; de kleur komt in het materiaal.
 func _hair_textures(src: String, dir: String, size: int) -> void:
-	for q in [["hair_atlas", "_tex", size], ["hair_rootuv", "_helm", 512]]:
-		var p := dir.path_join("textures/%s.png" % q[0])
-		if q[1] == "_helm" and not FileAccess.file_exists(p) and FileAccess.file_exists(dir.path_join("extra/hair_helmet.gltf")):
-			var flat := Image.create(16, 16, false, Image.FORMAT_RGBA8)      # helm zonder textuur: effen
-			flat.fill(Color8(86, 86, 86))
-			ResourceSaver.save(Imp._coverage_texture(flat, Imp.ALPHA_SCISSOR), OUT + "hair_%s_helm.res" % src)
-			continue
-		if not FileAccess.file_exists(p) or (q[1] == "_helm" and not FileAccess.file_exists(dir.path_join("extra/hair_helmet.gltf"))):
-			continue
-		var img := Image.load_from_file(p)
-		img.convert(Image.FORMAT_RGBA8)
-		if img.get_width() > q[2]:
-			img.resize(q[2], q[2], Image.INTERPOLATE_LANCZOS)
-		var b := img.get_data()
-		for i in range(0, b.size(), 4):
-			var al := mini(255, int(b[i] * 2.2)) if q[1] == "_tex" else b[i + 3]
-			var g := int(lerpf(96.0, 168.0, b[i + 2] / 255.0)) if q[1] == "_tex" else int(lerpf(62.0, 120.0, b[i + 2] / 255.0))
-			b[i] = g
-			b[i + 1] = g
-			b[i + 2] = g
-			b[i + 3] = al
-		img = Image.create_from_data(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8, b)
-		var soft: bool = src.begins_with("Eyebrows")
-		var path := OUT + "hair_%s%s.res" % [src, q[1]]
-		ResourceSaver.save(Imp._soft_texture(img) if soft else Imp._coverage_texture(img, Imp.ALPHA_SCISSOR), path)
-		print("  %s: %dx%d %d KB" % [path.get_file(), img.get_width(), img.get_height(), FileAccess.get_file_as_bytes(path).size() / 1024])
+	var p := dir.path_join("textures/hair_atlas.png")
+	if not FileAccess.file_exists(p):
+		return
+	var img := Image.load_from_file(p)
+	img.convert(Image.FORMAT_RGBA8)
+	if img.get_width() > size:
+		img.resize(size, size, Image.INTERPOLATE_LANCZOS)
+	var b := img.get_data()
+	for i in range(0, b.size(), 4):
+		var al := mini(255, int(b[i] * 2.2))
+		var g := int(lerpf(96.0, 168.0, b[i + 2] / 255.0))
+		b[i] = g
+		b[i + 1] = g
+		b[i + 2] = g
+		b[i + 3] = al
+	img = Image.create_from_data(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8, b)
+	var path := OUT + "hair_%s_tex.res" % src
+	ResourceSaver.save(Imp._soft_texture(img) if src.begins_with("Eyebrows") else Imp._coverage_texture(img, Imp.ALPHA_SCISSOR), path)
+	print("  %s: %dx%d %d KB" % [path.get_file(), img.get_width(), img.get_height(), FileAccess.get_file_as_bytes(path).size() / 1024])

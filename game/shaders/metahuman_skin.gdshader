@@ -23,11 +23,13 @@ uniform float stubble = 0.0;
 uniform float saturation = 1.0;
 uniform float rough_mul = 0.9;
 uniform float spec = 0.45;
+uniform float rough_min = 0.36;
 uniform float sss = 0.4;
 uniform float ao_strength = 1.0;
 uniform float ao_light = 0.35;        // deel van de occlusie dat ook direct licht dempt (er is geen contactschaduw)
 uniform vec3 hair_color : source_color = vec3(0.09, 0.062, 0.042);
 uniform float hairline = 0.75;
+#include "metahuman_roots.gdshaderinc"
 
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb;
@@ -44,13 +46,15 @@ void fragment() {
 	// lichte haren op een donkere huid: hooguit de huidkleur, anders lijkt het witte verf
 	c = mix(c, c * 0.3 + min(hair_color * 0.35, c * 0.55), COLOR.b * stubble);
 	ALBEDO = mix(c, c * 0.25 + min(hair_color * 0.3, c * 0.6), COLOR.g * hairline);
+	float r = roots > 0.0 ? root_mask(UV, COLOR.g) * roots : 0.0;
+	ALBEDO = mix(ALBEDO, root_color, r);
 	vec2 m = texture(micro_tex, UV * micro_tiling).rg - 0.5;
 	NORMAL_MAP = vec3(clamp(n.rg + m * micro_mix, 0.0, 1.0), n.b);
 	NORMAL_MAP_DEPTH = normal_depth;
-	ROUGHNESS = clamp(texture(srmf_tex, UV).g * rough_mul + COLOR.g * 0.3, 0.36, 1.0);
+	ROUGHNESS = clamp(texture(srmf_tex, UV).g * rough_mul + COLOR.g * 0.3, rough_min, 1.0);
 	float deep = smoothstep(0.15, 0.6, ao);      // neusgaten en mondholte: de gezichtslampen hebben geen schaduw
 	ALBEDO *= mix(0.25, 1.0, deep);
-	SPECULAR = spec * mix(0.5, 1.0, ao) * deep;      // ruwheid minstens 0,36: natte randen van lip en ooglid spiegelden de lucht als witte streep
+	SPECULAR = spec * mix(0.5, 1.0, ao) * deep * (1.0 - 0.7 * r);      // ruwheid minstens 0,36: natte randen van lip en ooglid spiegelden de lucht als witte streep
 	AO = ao;
 	AO_LIGHT_AFFECT = ao_light;
 	// donkere huid strooit minder licht (anders wordt hij rood in de zon)

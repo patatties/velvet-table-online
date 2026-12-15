@@ -5,6 +5,7 @@ render_mode specular_schlick_ggx;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform vec3 iris : source_color = vec3(0.4, 0.23, 0.11);
 uniform float recolor = 0.0;
+uniform float gain = 1.0;             // lager op donkere huid, anders lijken lichte ogen licht te geven
 uniform float iris_r = 0.165;        // straal van de iris in UV (work/metahuman/scripts/prep_textures.gd)
 
 void fragment() {
@@ -15,7 +16,7 @@ void fragment() {
 	// de textuur is opgelicht voor de spelverlichting; donkerbruin werd daardoor barnsteen
 	c *= mix(1.0, 0.62, ring * (1.0 - recolor));
 	float m = recolor * ring * smoothstep(iris_r * 0.26, iris_r * 0.36, r);
-	ALBEDO = mix(c, iris * clamp(0.35 + l * 5.0, 0.0, 1.9), m);
+	ALBEDO = mix(c, iris * clamp(0.35 + l * 5.0, 0.0, 1.9), m) * gain;
 	ROUGHNESS = 0.12;
 	SPECULAR = 0.5;
 	CLEARCOAT = 1.0;

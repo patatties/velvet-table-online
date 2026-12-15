@@ -6,6 +6,7 @@ extends "metahuman_avatar_builder.gd"
 const CreatorHead = preload("creator_head.gd")
 const CreatorCat = preload("creator_catalog.gd")
 const EYE_SHADER := "res://game/shaders/creator_eye.gdshader"
+const SKIN_LITE_SHADER := "res://game/shaders/metahuman_skin_lite.gdshader"
 ## Bewaarde hoofden (samen met hun lichaam); een tafel heeft er hooguit zes.
 const KEEP := 8
 
@@ -58,6 +59,9 @@ func build_face(app) -> Node3D:
 	var root := _hybrid(app, key, _heads[key], _face_mats(f, q <= 0), rb_id)
 	if root == null:
 		return null
+	var hm: MeshInstance3D = root.find_child("Hair", true, false)
+	if hm != null:                         # ook op Laag van dichtbij alle kaarten: anders gaten bij de scheiding
+		hm.lod_bias = 1.0
 	var body_mat: ShaderMaterial = root.get_meta("body_mat")
 	var to := _tone(f)
 	var from := _body_skin(app.model)
@@ -144,8 +148,12 @@ static func _face_mats(f: Dictionary, lite: bool) -> Dictionary:
 	var to := _tone(f)
 	var gain := Vector3(to.r / avg.r, to.g / avg.g, to.b / avg.b)
 	if lite:
-		var m := _skin(da if sk < 0.5 else db, "head", true)
-		m.albedo_color = Color(gain.x, gain.y, gain.z).linear_to_srgb()
+		var dn := da if sk < 0.5 else db
+		var m := ShaderMaterial.new()
+		m.shader = load(SKIN_LITE_SHADER)
+		for t in ["albedo_tex:head_color", "normal_tex:head_normal", "srmf_tex:head_srmf"]:
+			m.set_shader_parameter(t.get_slice(":", 0), _tex(dn, t.get_slice(":", 1)))
+		m.set_shader_parameter("gain", gain)
 		d["head"] = m
 	else:
 		var m := _face_skin(da, hair)
@@ -159,21 +167,28 @@ static func _face_mats(f: Dictionary, lite: bool) -> Dictionary:
 		if int(f["beard"]) > 0 or int(f["moustache"]) > 0:
 			st = maxf(st, 0.35)
 		m.set_shader_parameter("stubble", st)
-		var buzz: bool = CreatorCat.src_of("hair", f["hair"]) == "" and CreatorCat.hairline_src(f["hair"]) != ""
-		m.set_shader_parameter("hairline", 0.8 if buzz else 0.4)      # sterker geeft vegen op een blank voorhoofd
+		m.set_shader_parameter("hairline", 0.0)
+		m.set_shader_parameter("rough_min", 0.56)       # minder felle glans op neus en voorhoofd in het studiolicht
+		m.set_shader_parameter("spec", 0.3)
 		d["head"] = m
+	if CreatorCat.hairline_src(f["hair"]) != "":         # geschoren: alleen een waas van stoppels
+		d["head"].set_shader_parameter("roots", 1.0 if CreatorCat.src_of("hair", f["hair"]) != "" else 0.42)
+		d["head"].set_shader_parameter("root_color", hair.darkened(0.2))
 	var eye := ShaderMaterial.new()
 	eye.shader = load(EYE_SHADER)
+	var dark := 1.0 - smoothstep(0.06, 0.3, to.get_luminance())
 	eye.set_shader_parameter("albedo_tex", _tex(da, "eye_color"))
 	if int(f["eye_color"]) > 0:
-		eye.set_shader_parameter("iris", CreatorCat.EYE_COLORS[f["eye_color"]]["c"])
+		var ic: Color = CreatorCat.EYE_COLORS[f["eye_color"]]["c"]
+		ic.s *= lerpf(1.0, 0.6, dark)          # felle kleuren lijken op een donkere huid licht te geven
+		ic.v *= lerpf(1.0, 0.72, dark)
+		eye.set_shader_parameter("iris", ic)
 		eye.set_shader_parameter("recolor", 1.0)
+	eye.set_shader_parameter("gain", lerpf(1.0, 0.62, dark))
 	d["eye"] = eye
 	d["hair"] = _tinted(_hair_tex("hair", f, "_tex"), lite, hair)
-	# de helm ziet het licht net als de kaarten, anders steekt hij er als doffe vlekken tussen
-	var hm := _tinted(_hair_tex("hair", f, "_helm"), true, hair)
-	hm.render_priority = -1
-	d["helmet"] = hm
+	if lite:                                  # zonder de zachte tweede pas: dunnere strengen meetellen, anders vallen er gaten
+		d["hair"].set_shader_parameter("alpha_cut", 0.05 if f["hair"] in [4, 5, 7] else 0.16)      # korte zijkanten zijn bijna doorzichtig
 	# wenkbrauwen iets donkerder dan het hoofdhaar; grijs en blond niet te licht
 	d["brows"] = _soft_card(_hair_tex("brows", f, "_tex"), Color(_dye(hair.darkened(0.25)), 0.85))
 	d["beard"] = _tinted(_hair_tex("beard", f, "_tex"), lite, hair)

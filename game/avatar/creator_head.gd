@@ -265,7 +265,7 @@ static func build_scene(f: Dictionary, with_shapes := true, closed := false) -> 
 	if hairs.has("hair"):
 		var h: Dictionary = hairs["hair"]
 		var cd := _ctrl(h, delta[h["fit"]])
-		for p in [["HairHelmet", "helmet"], ["Hair", "cards"]]:
+		for p in [["Hair", "cards"]]:            # geen helm: de haarwortels op de huid doen dat werk (zie _colors)
 			if not h.has(p[1]):
 				continue
 			var am := ArrayMesh.new()
@@ -330,7 +330,8 @@ static func _colors(ao: PackedByteArray, t: Dictionary, f: Dictionary) -> Packed
 	var hl := PackedByteArray()
 	var hs := Cat.hairline_src(f["hair"])
 	if hs != "":
-		hl = data("hair_" + hs).get("near", PackedByteArray())
+		var hd := data("hair_" + hs)
+		hl = hd.get("roots" if Cat.src_of("hair", f["hair"]) != "" else "scalp", PackedByteArray())
 	var st := PackedByteArray()
 	if int(f["stubble"]) > 0 or int(f["beard"]) > 0 or int(f["moustache"]) > 0:
 		st = data("hair_" + Cat.BEARDS[1]["src"]).get("near", PackedByteArray()).duplicate()
