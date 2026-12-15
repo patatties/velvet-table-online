@@ -20,7 +20,8 @@ const CHIP_H := 0.0034          # 3,4 mm dik
 const MAX_COLUMN := 20          # casino: kolommen van 20
 const MAX_COLUMNS := 8
 const PER_ROW := 4
-const CHIPS_PER_SQRT := 2.6     # aantal fiches ~ 2,6 x wortel(bedrag in tienden van de grote blind): 100 bb ~ 82 fiches
+const CHIPS_EXP := 0.75         # aantal fiches ~ CHIPS_K x (bedrag in tienden van de grote blind)^0,75: 100 bb ~ 82 fiches
+const CHIPS_K := 0.4611         # (82 / 1000^0,75); bijna lineair: een pot van 10% van je stack maakt de stapel zo'n 7% hoger
 const WOBBLE := 0.45            # zo lang wiebelt een gelande fiche na (s)
 const EMBLEM := "res://assets/brand/chip_emblem.png"   # wit masker van het embleem (tools/brand/make_brand.gd)
 
@@ -179,17 +180,18 @@ static func layout(value: int, p_pile := false) -> Array:
 			out.append([denom, Transform3D(Basis(Vector3.UP, _jit(k + 3, j + 11) * TAU), p)])
 	return out
 
-## Hoeveel fiches een stapel met deze waarde laat zien: groeit met de wortel van het bedrag (in verhouding tot de grote
-## blind, `unit`), zodat een dubbele stack zo'n 40% meer fiches heeft; plafond MAX_COLUMN x MAX_COLUMNS.
+## Hoeveel fiches een stapel met deze waarde laat zien: groeit met het bedrag^0,75 (in verhouding tot de grote blind,
+## `unit`), zodat een dubbele stack zo'n 68% meer fiches heeft en ook een kleine pot de stapel zichtbaar verhoogt;
+## plafond MAX_COLUMN x MAX_COLUMNS.
 static func target_chips(value: int) -> int:
 	if value <= 0:
 		return 0
 	var vn := float(value) * 10.0 / float(maxi(unit, 1))
-	return clampi(int(round(CHIPS_PER_SQRT * sqrt(vn))), 1, MAX_COLUMN * MAX_COLUMNS)
+	return clampi(int(round(CHIPS_K * pow(vn, CHIPS_EXP))), 1, MAX_COLUMN * MAX_COLUMNS)
 
 ## Aantallen per denominatie zoals een echte stapel eruitziet. Begint bij zo weinig mogelijk fiches (breakdown()) en wisselt
 ## dan steeds een fiche van de grootste waarde om in kleinere (zoals een speler kleingeld heeft), tot het aantal fiches
-## bij het bedrag past (target_chips: 100 bb ~ 82 fiches, 200 bb ~ 116, 400 bb ~ 160 = het plafond). Boven het plafond
+## bij het bedrag past (target_chips: 100 bb ~ 82 fiches, 200 bb ~ 138, ~250 bb en meer = het plafond van 160). Boven het plafond
 ## stoppen het wisselen eerder: de stapel krijgt dan steeds hogere waarden (andere kleuren) in plaats van meer fiches.
 ## Hoogstens MAX_COLUMNS kolommen van MAX_COLUMN.
 static func display_breakdown(value: int) -> Array:
@@ -266,14 +268,32 @@ static func _jit(a: int, b: int) -> float:
 
 func _update_label() -> void:
 	_label.visible = show_label and amount > 0 and not label_muted
-	_label.text = format_amount(amount)
+	_label.text = format_label(amount)
 	_label.position.y = _height + 0.045
+
+## Voor het ontwijken door naamplaatjes: staat het zwevende getal zichtbaar, waar (wereldpositie) en welke tekst.
+func label_info() -> Dictionary:
+	if _label == null or not _label.visible or not is_inside_tree():
+		return {}
+	return {"pos": _label.global_position, "text": _label.text}
 
 ## Label meteen verbergen (bv. zodra de inzet naar de pot schuift).
 func mute_label() -> void:
 	label_muted = true
 	if _label != null:
 		_update_label()
+
+## Zwevend inzetgetal boven de fiches: hele grote bedragen afgekort (12.5M, 1.29B), zodat het label smal blijft en geen
+## naamplaatje bedekt. Onder 10 miljoen gewoon met duizendtallen.
+static func format_label(v: int) -> String:
+	var f := float(v)
+	if v >= 1000000000000:
+		return String.num(f / 1e12, 2) + "T"
+	if v >= 1000000000:
+		return String.num(f / 1e9, 2) + "B"
+	if v >= 10000000:
+		return String.num(f / 1e6, 1) + "M"
+	return format_amount(v)
 
 static func format_amount(v: int) -> String:
 	var s := str(v)
@@ -293,6 +313,14 @@ func chip_transforms_global() -> Array:
 	for d in _xfs:
 		for xf in _xfs[d]:
 			out.append([d, g * (xf as Transform3D)])
+	return out
+
+## Kolommen van deze stapel: [[x, z, hoogte van de bovenkant], ...] (lokale ruimte), bv. om handen ernaast te leggen.
+func columns() -> Array:
+	var out: Array = []
+	if amount > 0:
+		for xf in _column_tops():
+			out.append([xf.origin.x, xf.origin.z, xf.origin.y + CHIP_H * 0.5])
 	return out
 
 func animating() -> bool:

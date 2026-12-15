@@ -5,6 +5,7 @@ const Card = preload("res://core/card.gd")
 const Audio = preload("res://game/audio.gd")
 const Settings = preload("res://game/settings.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+const TableVoices = preload("res://game/table_voices.gd")
 
 func test_bedragen_als_woorden() -> void:
 	assert_eq(Voice.number_keys(0), [], "0: niets")
@@ -84,7 +85,8 @@ func test_dealer() -> void:
 		assert_true(Voice.stream(Voice.DEALER, l) != null, "dealer %s" % l)
 	var lines := Voice.dealer_action_lines(2, {"t": "raise", "to": 300})
 	assert_eq(lines.slice(0, 2), ["d_seat", "n3"], "stoel 2 heet 'seat three'")
-	assert_eq(Voice.dealer_action_lines(0, {"t": "check"}).size(), 1, "eigen stoel zonder nummer")
+	assert_eq(Voice.dealer_action_lines(0, {"t": "raise", "to": 300}), ["n3", "hundred"], "eigen stoel zonder nummer")
+	assert_eq(Voice.dealer_action_lines(0, {"t": "check"}, true).size(), 1, "stemmen uit: dealer meldt de hele handeling")
 	Voice.clear_cache()
 
 ## De dealer noemde tot en met 0.3.1 de verkeerde kaart: card_line rekende met rang = c / 4, kleur = c % 4, terwijl
@@ -178,7 +180,7 @@ func test_aan_tafel_spreken_zonder_fouten() -> void:
 	var text := "\n".join(out)
 	assert_eq(code, 0, "exitcode")
 	assert_true(text.contains("INFO STEM "), "personages spreken")
-	assert_true(text.contains("INFO DEALER: d_flop"), "dealer meldt de flop")
+	assert_true(text.contains("INFO DEALER: d_"), "dealer meldt het bord (versneld alleen de kop; volledig: test_all_in_runout_...)")
 	assert_true(not text.contains("SCRIPT ERROR"), "geen scriptfouten: " + text.right(400))
 
 func test_spelers_noemen_geen_bedragen() -> void:
@@ -197,3 +199,189 @@ func test_spelers_noemen_geen_bedragen() -> void:
 	assert_true(Voice.action_lines({"t": "raise", "to": 450}, false)[0].begins_with("raise_") and not Voice.action_lines({"t": "raise", "to": 450}, false)[0].begins_with("raise_to"), "raise zonder 'to'")
 	assert_true(Voice.variant("raise") != "", "raise-clips bestaan")
 	assert_true(Voice.OWN_LINES.has("raise") and not Voice.OWN_LINES.has("raise_to"), "eigen opname: Raise zonder bedrag")
+
+## Bij "Everything" zegt de speler zijn handeling en voegt de dealer alleen stoel en bedrag toe: geen dubbele melding.
+func test_dealer_alles_geen_dubbele_melding() -> void:
+	for t in ["check", "call", "fold", "allin", "post_sb"]:
+		assert_eq(Voice.dealer_action_lines(3, {"t": t, "amount": 50, "to": 50}), [], "%s: de dealer zegt niets extra" % t)
+	for t in ["bet", "raise"]:
+		var l := Voice.dealer_action_lines(3, {"t": t, "amount": 400, "to": 450})
+		assert_eq(l, ["d_seat", "n4", "n4", "hundred", "n50"], "%s: alleen stoel en bedrag" % t)
+		for w in l:
+			assert_true(not str(w).begins_with(t) and not str(w).begins_with("raise_to"), "dealer herhaalt het woord %s niet" % t)
+	# stemmen uit: dan meldt de dealer de hele handeling, mét bedrag
+	assert_eq(Voice.dealer_action_lines(2, {"t": "raise", "to": 300}, true).slice(0, 3).size(), 3, "volledige melding als de spelers zwijgen")
+	assert_true(str(Voice.dealer_action_lines(2, {"t": "raise", "to": 300}, true)[2]).begins_with("raise_to"), "raise to ...")
+	# de spelers zelf blijven zonder bedrag
+	for t in ["bet", "raise", "allin", "call"]:
+		for l in Voice.action_lines({"t": t, "amount": 400, "to": 450}, true):
+			assert_true(Voice.base_line(str(l)) in ["call", "bet", "raise", "allin"], "speler %s zegt geen bedrag (%s)" % [t, l])
+
+## Geen afgekapte woorden: nieuwe bordmeldingen breken niets af en gooien niets weg.
+func test_dealer_kapt_niets_af() -> void:
+	var tv = TableVoices.new()
+	TableVoices.force = true
+	tv._dealer_busy = true                          # de dealer is aan het woord
+	tv._dealer_queue = ["d_flop", "c_Ah", "c_7c"]
+	var p := AudioStreamPlayer3D.new()
+	tv._players = [p]
+	tv._queue = [["fold_0"]]
+	tv._talking = [true]                            # en een speler ook
+	tv.dealer_say(["d_turn", "c_Td"], 0.0, true)     # interrupt = true was de oorzaak
+	assert_eq(tv._dealer_queue, ["d_flop", "c_Ah", "c_7c", "d_turn", "c_Td"], "alle bordregels blijven, in volgorde")
+	assert_true(tv._dealer_busy, "de dealer wordt niet gestopt")
+	assert_true(tv._talking[0] and tv._queue[0] == ["fold_0"], "de speler wordt niet gestopt")
+	assert_true(tv.dealer_pending(), "dealer heeft nog te zeggen: het bord wacht")
+	tv._dealer_busy = false
+	tv._dealer_queue.clear()
+	assert_true(not tv.dealer_pending(), "klaar: het bord mag door")
+	TableVoices.force = false
+	p.free()
+	tv.free()
+
+## Fiches en stings wijken voor de stem.
+func test_fiches_wijken_voor_stem() -> void:
+	Audio.speech_active = func() -> bool: return true
+	assert_true(Audio._duck("chip_fiddle") <= -6.0, "fichetik zachter tijdens spraak")
+	assert_true(Audio._duck("allin_sting") <= -9.0 and Audio._duck("chip_allin") <= -9.0, "all-in-sting en chip_push wijken")
+	assert_eq(Audio._duck("knock"), 0.0, "andere geluiden blijven")
+	Audio.speech_active = func() -> bool: return false
+	assert_eq(Audio._duck("chip_fiddle"), 0.0, "stil: geen demping")
+	Audio.speech_active = Callable()
+	assert_eq(Audio._duck("allin_sting"), 0.0, "zonder stemlaag: geen demping")
+
+func _tone_wav(amp: float, lead_s: float, tone_s: float, trail_s: float, stereo := false) -> AudioStreamWAV:
+	var rate := 44100
+	var n_lead := int(lead_s * rate)
+	var n_tone := int(tone_s * rate)
+	var n_trail := int(trail_s * rate)
+	var ch := 2 if stereo else 1
+	var d := PackedByteArray()
+	d.resize((n_lead + n_tone + n_trail) * ch * 2)
+	for i in n_tone:
+		var v := int(sin(float(i) * 0.05) * amp * 32767.0)
+		for c in ch:
+			d.encode_s16(((n_lead + i) * ch + c) * 2, v)
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.stereo = stereo
+	w.data = d
+	return w
+
+## Eigen opnames komen op gelijk volume (RMS -21,5 dBFS) zonder stilte ervoor en erna, ook als ze veel te zacht of te hard zijn.
+func test_eigen_opname_gelijk_volume() -> void:
+	for amp in [0.02, 0.1, 0.6]:
+		for stereo in [false, true]:
+			var src := _tone_wav(amp, 0.4, 0.6, 0.5, stereo)
+			var out := Voice.normalize_wav(src)
+			assert_true(out.get_length() < src.get_length() * 0.6, "stilte eraf (amp %.2f)" % amp)
+			var ch := 2 if stereo else 1
+			var n := out.data.size() / (2 * ch)
+			var acc := 0.0
+			var cnt := 0
+			var peak := 0.0
+			for i in n:
+				var v := float(out.data.decode_s16(i * ch * 2)) / 32768.0
+				peak = maxf(peak, absf(v))
+				if absf(v) > 0.0001:
+					acc += v * v
+					cnt += 1
+			var rms_db := 20.0 * log(sqrt(acc / maxf(cnt, 1))) / log(10.0)
+			assert_true(absf(rms_db - Voice.OWN_TARGET_DB) < 1.0, "RMS %.1f dBFS bij amp %.2f (doel %.1f)" % [rms_db, amp, Voice.OWN_TARGET_DB])
+			assert_true(peak <= 0.9, "piek onder -1 dBFS (%.2f)" % peak)
+	var silent := _tone_wav(0.0, 0.5, 0.5, 0.5)
+	assert_eq(Voice.normalize_wav(silent), silent, "stilte blijft ongemoeid")
+	assert_eq(Voice.normalize_wav(null), null, "geen opname")
+
+## Eigen stem: tafelpraat die je niet insprak blijft stil (of gebruikt je "Fold."/"Thank you."), handelingen vallen terug op je TTS-stem.
+func test_eigen_stem_valt_niet_terug_op_vreemde_stem() -> void:
+	for l in ["fold_chat_0", "win_big_1", "win_2", "split_0", "nice_hand_1", "unlucky_0", "bust_1", "think_0", "greet_2"]:
+		assert_true(Voice.is_chatter(l), "%s is tafelpraat" % l)
+	for l in ["check_0", "call_2", "fold_1", "bet_0", "raise_1", "allin_0", "raise_to_0"]:
+		assert_true(not Voice.is_chatter(l), "%s is een handeling" % l)
+	assert_eq(Voice.OWN_ALIAS.get("fold_chat"), "fold", "fold_chat gebruikt je eigen Fold.")
+	assert_eq(Voice.OWN_ALIAS.get("win_big"), "win", "win_big gebruikt je eigen Thank you.")
+	assert_true(Voice.own_stream("split_0") == null and Voice.own_stream("unlucky_1") == null, "geen eigen opname voor split/unlucky")
+
+## All-in runout op gewoon tempo: de dealer noemt elke bordkaart volledig en in volgorde, de volgende straat komt pas als
+## hij klaar is, en er wordt niets afgekapt. Echte sessie (headless, stemmen "spelen" naar de dummy-driver): de mens gaat
+## elke hand all-in met een kleine stack, zodat er runouts komen.
+func test_all_in_runout_dealer_noemt_alle_kaarten() -> void:
+	var out: Array = []
+	var code := OS.execute(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--script",
+		"res://tests/drivers/voice_flow.gd", "--", "T", "2", "31", "3", "1", "-", "400", "allin", "0"], out, true)
+	var text := "\n".join(out)
+	assert_eq(code, 0, "exitcode: " + text.right(300))
+	assert_true(not text.contains("SCRIPT ERROR"), "geen scriptfouten")
+	var line := ""
+	for l in text.split("\n"):
+		if l.begins_with("VOICEFLOW"):
+			line = l
+	assert_true(line != "", "driver meldt een resultaat: " + text.right(300))
+	assert_true(line.contains("runouts=1") or line.contains("runouts=2"), "er was een all-in runout: " + line)
+	assert_true(line.contains("ontbrekend=0"), "geen bordkaart overgeslagen: " + line)
+	assert_true(line.contains("verkeerd=0"), "geen verkeerde kaart: " + line)
+	assert_true(line.contains("straten_onaf=0"), "dealer was klaar voor de volgende straat: " + line)
+	assert_true(line.contains("afgekapt=0"), "geen afgekapte woorden: " + line)
+
+func _stub(src: String):
+	var g := GDScript.new()
+	g.source_code = src
+	g.reload()
+	return g.new()
+
+## "Your action." klinkt niet meer nadat de speler al gehandeld heeft.
+func test_your_turn_vervalt_na_handelen() -> void:
+	var tv = TableVoices.new()
+	tv._your_turn = true
+	tv._dealer_queue = ["d_flop", "d_your_turn"]
+	tv._on_turn_ended(0)
+	assert_eq(tv._dealer_queue, ["d_flop"], "wacht-regel gewist zodra de mens handelt")
+	assert_true(not tv._your_turn, "niet meer aan de beurt")
+	tv._dealer_queue = ["d_your_turn"]
+	tv._dealer_next()          # speler al klaar: overslaan, niets afspelen
+	assert_true(tv._dealer_queue.is_empty() and not tv._dealer_busy, "oude regel wordt niet afgespeeld")
+	tv._on_turn_ended(3)
+	assert_true(not tv._your_turn, "andere stoel doet niets")
+	tv.free()
+
+## Oude spraak vervalt (te oud, vorige hand, na de uitslag), maar een verse handeling blijft hoorbaar.
+func test_oude_stemmen_vervallen() -> void:
+	var tv = TableVoices.new()
+	tv.view = _stub("extends RefCounted\nfunc spd():\n\treturn 1.0\n")
+	tv._hand_serial = 4
+	var now := Time.get_ticks_msec()
+	assert_true(not tv._stale([1, ["call_0"], now, 4, true]), "vers: hoorbaar")
+	assert_true(not tv._stale([1, ["call_0"], now - 2000, 4, true]), "2 s achter: nog hoorbaar")
+	assert_true(tv._stale([1, ["call_0"], now - 5000, 4, true]), "5 s achter: vervalt")
+	assert_true(tv._stale([1, ["call_0"], now, 3, true]), "vorige hand: vervalt")
+	assert_true(tv._stale([1, ["call_0"], now, 3, false]), "tafelpraat uit de vorige hand ook")
+	assert_true(not tv._stale([1, ["win_0"], now - 4000, 4, false]), "tafelpraat na de uitslag blijft")
+	tv._hand_over = true
+	assert_true(tv._stale([1, ["check_0"], now, 4, true]), "'Check.' na de uitslag vervalt")
+	assert_true(not tv._stale([1, ["win_0"], now, 4, false]), "'Thank you.' na de uitslag mag")
+	tv.free()
+
+## LAN: lege stoelen groeten niet.
+func test_lege_stoelen_groeten_niet() -> void:
+	var tv = TableVoices.new()
+	var table = _stub("extends RefCounted\nvar kinds = ['human', 'empty', 'bot', 'empty', 'human']\n")
+	var ctrl = _stub("extends RefCounted\nvar table = null\n")
+	ctrl.table = table
+	tv.view = _stub("extends RefCounted\nvar ctrl = null\n")
+	tv.view.ctrl = ctrl
+	assert_true(tv._occupied(0) and tv._occupied(2) and tv._occupied(4), "bezette stoelen")
+	assert_true(not tv._occupied(1) and not tv._occupied(3), "lege stoelen zijn stil")
+	tv.free()
+
+## Herverbinden midden in een hand: het hele bord komt in een keer binnen; de dealer noemt dat niet als "The turn".
+func test_dealer_herverbinden_geen_hele_bord_als_turn() -> void:
+	var board := Card.parse("Ah 7c 2s Td Qh")
+	assert_eq(Voice.board_announcement(2, board.slice(0, 3)), ["d_flop", "c_Ah", "c_7c", "c_2s"], "flop: kop en drie kaarten")
+	assert_eq(Voice.board_announcement(3, board.slice(3, 4)), ["d_turn", "c_Td"], "turn: een kaart")
+	assert_eq(Voice.board_announcement(4, board.slice(4, 5)), ["d_river", "c_Qh"], "river: een kaart")
+	assert_eq(Voice.board_announcement(3, board.slice(0, 4)), [], "herverbinden bij de turn: vier kaarten, geen melding")
+	assert_eq(Voice.board_announcement(4, board), [], "herverbinden bij de river: vijf kaarten, geen melding")
+	assert_eq(Voice.board_announcement(2, board.slice(0, 3), true), ["d_flop"], "versneld: alleen de kop")
+	assert_eq(Voice.board_announcement(3, board.slice(3, 4), true), ["d_turn"], "versneld: alleen de kop")

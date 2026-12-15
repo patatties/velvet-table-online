@@ -38,6 +38,7 @@ static var shot_live := false      # --shot-live: spel loopt door tijdens de ree
 static var no_hud := false         # --no-hud: geen HUD en naamplaatjes (schone screenshots)
 static var speed_override := 0.0
 static var paced := false         # --paced: autoplay in het echte tempo (Game speed, wachten op stem en gebaar), voor tempotests
+static var card_deck := -1        # --card-deck 0|1: kaartrug voor deze run (screenshots)
 static var after_fold := -1       # --after-fold watch|ff|skip: "After I fold" voor deze run (ook bij autoplay: tests)
 # LAN (zie net/): --host, --join ip:poort, --name N, --port P, --bind IP, --min-players K, --table-name T
 static var net_mode := ""          # "", "host", "join"
@@ -110,6 +111,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--shot-interval": shot_interval = clampf(float(_str_arg(args, i)), 0.02, 10.0); i += 1
 			"--shot-live": shot_live = true
 			"--paced": paced = true
+			"--card-deck": card_deck = clampi(_int_arg(args, i), 0, 1); i += 1
 			"--after-fold": after_fold = ["watch", "ff", "skip"].find(_str_arg(args, i)); i += 1
 			"--no-hud": no_hud = true
 			"--speed": speed_override = float(args[i + 1]) if i + 1 < args.size() else 0.0; i += 1
@@ -117,6 +119,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--host": net_mode = "host"
 			"--join": net_mode = "join"; net_address = _str_arg(args, i); i += 1
 			"--name": player_name = _str_arg(args, i); i += 1
+			"--data-dir": i += 1      # alleen voor Paths (leest de opdrachtregel zelf): eigen opslagmap voor deze run
 			"--port": net_port = clampi(_int_arg(args, i), 1024, 65535); i += 1
 			"--bind": net_bind = _str_arg(args, i); i += 1
 			"--min-players": min_players = clampi(_int_arg(args, i), 1, 6); i += 1

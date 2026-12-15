@@ -62,7 +62,7 @@ static func teak_deck() -> ShaderMaterial:
 
 ## Massief teak (meubels, trap, kist): geolied, zijdeglans.
 static func teak(scale := 1.6) -> StandardMaterial3D:
-	var m := pbr("teak_veneer", Color(0.78, 0.55, 0.36), scale, -0.25)
+	var m := pbr("teak_veneer", Color(0.60, 0.53, 0.43), scale, -0.25)
 	return m
 
 ## Hoogglans gelakt mahonie (reling, deurlijsten, bar): kersen-/mahoniefineer met een dikke laklaag.

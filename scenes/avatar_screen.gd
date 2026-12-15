@@ -206,7 +206,7 @@ func _build_left() -> void:
 	_left.offset_bottom = -18
 	_left.custom_minimum_size.x = 510      # zelfde breedte in elke sectie
 	_left.offset_right = 470
-	_left.add_theme_stylebox_override("panel", UiTheme.box(Color(0.06, 0.045, 0.05, 0.92), UiTheme.GOLD_DIM, 1, 10, 14))
+	_left.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.PANEL, 0.92), UiTheme.GOLD_DIM, 1, 10, 14))
 	add_child(_left)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
@@ -269,7 +269,7 @@ func _build_left() -> void:
 	mood_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	mood_box.grow_vertical = Control.GROW_DIRECTION_BOTH
 	mood_box.offset_right = -18
-	mood_box.add_theme_stylebox_override("panel", UiTheme.box(Color(0.06, 0.045, 0.05, 0.8), UiTheme.GOLD_DIM, 1, 8, 10))
+	mood_box.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.PANEL, 0.8), UiTheme.GOLD_DIM, 1, 8, 10))
 	add_child(mood_box)
 	var mh := VBoxContainer.new()
 	mh.add_theme_constant_override("separation", 5)

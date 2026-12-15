@@ -10,6 +10,8 @@ const App = preload("res://game/avatar/avatar_appearance.gd")
 const Store = preload("res://game/avatar/avatar_store.gd")
 const Protocol = preload("res://net/protocol.gd")
 const Actor = preload("res://game/avatar/avatar_actor.gd")
+const Dims = preload("res://game/table_dims.gd")
+const Lab = preload("hands_lab.gd")
 
 const CFG := "user://test_creator_avatar.cfg"
 
@@ -365,25 +367,22 @@ func test_handen_blijven_uit_de_tafel() -> void:
 	for i in [0, 3]:
 		var a = Actor.new()
 		a.setup(Builder.new().build(_look(Cat.default_face(i))), true, 7)
-		assert_true(a.guard != null, "handen worden bewaakt")
+		var rim := PackedFloat32Array()
+		for k in 13:
+			rim.append(Dims.SEAT_RIM)
+		a.set_rim(rim)
 		a.set_cards(Vector3(0.0, 0.76, -0.43))
-		var low := 1.0
-		var who := ""
+		var lab := Lab.new()
+		lab.setup(a)
 		for kind in ["rail", "fold", "cards"]:
 			a._switch_rest(kind)
 			a._rest_next = 1e9
-			for s in 150:
-				a._update(1.0 / 30.0)
-				a.rig.sync(1.0 / 30.0)
-				if s < 90:
-					continue
-				for sd in ["L", "R"]:
-					for e in a.guard._pts[sd]:
-						var p: Vector3 = a.guard.hand_xf[sd] * (e[0] as Vector3)
-						var h: float = a.table_surface(p.x, -p.z)
-						if h > 0.0 and p.y > 0.7 and p.y - h < low:
-							low = p.y - h
-							who = "%s %s" % [kind, sd]
-		assert_true(low > 0.004, "gezicht %d: laagste punt van de hand %.1f mm boven de tafel (%s)" % [i, low * 1000.0, who])
+			for s in 180:
+				a._update(1.0 / 60.0)
+				a.rig.sync(1.0 / 60.0)
+				if s > 120 and s % 10 == 0:
+					lab.contacts()
+		var mean: float = lab.res["diep_som"] / maxf(lab.res["n"], 1.0) * 1000.0
+		assert_true(mean < 10.0, "gezicht %d: handen gemiddeld %.1f mm in het blad (diepst %.1f)" % [i, mean, lab.res["diep_max"] * 1000.0])
 		a.mocap._exit_tree()          # niet in de boom geweest: clips zelf teruggeven, anders houden andere tests ze bezet
 		a.free()

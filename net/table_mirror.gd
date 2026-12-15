@@ -60,10 +60,21 @@ func _rotate_from(real_list: Array) -> Array:
 	return out
 
 ## Personages uit een lobby-bericht (echte stoelindex -> weergave-index). Geeft true als er iets veranderde.
-func apply_lobby_apps(lobby: Dictionary) -> bool:
+## Met `seating` ook wie er zit: wie er tussen de handen bij komt of weggaat, staat alleen in de lobby, en de dealer
+## hangt af van de bezette stoelen.
+func apply_lobby_apps(lobby: Dictionary, seating := false) -> bool:
 	var changed := false
 	if n == 0:
 		return false
+	if seating and lobby.has("players"):
+		var now: Array = []
+		now.resize(n)
+		now.fill("empty")
+		for pl in lobby["players"]:
+			if pl["seat"] >= 0 and pl["seat"] < n:
+				now[d(pl["seat"])] = pl["kind"]
+		changed = now != kinds
+		kinds = now
 	for pl in lobby.get("players", []):
 		var real: int = pl["seat"]
 		if real < 0 or real >= n or not pl.has("app"):

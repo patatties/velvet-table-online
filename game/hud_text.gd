@@ -4,13 +4,14 @@ extends RefCounted
 
 const ChipStack = preload("chip_stack.gd")
 const LogText = preload("log_text.gd")
+const Winnings = preload("res://core/winnings.gd")
 
 const SUIT_SYMBOLS := {"c": "♣", "d": "♦", "h": "♥", "s": "♠"}
 const RED_SUIT := "e8656b"
 const BLACK_SUIT := "dfe3ea"
 const KIND_COLORS := {
 	"fold": "8f8a84", "check": "efe8d6", "call": "efe8d6", "blind": "b7ab92",
-	"bet": "e7c06a", "raise": "e7c06a", "allin": "ffd27a", "win": "8fd694", "show": "efe8d6",
+	"bet": "e7c06a", "raise": "e7c06a", "allin": "ffd27a", "win": "8fd694", "returned": "b7ab92", "show": "efe8d6",
 	"board": "efe8d6", "header": "8c7444", "info": "b7ab92", "chat": "c9d6e8",
 }
 
@@ -40,7 +41,7 @@ static func call_parts(lg: Dictionary) -> Array:
 static var _patterns: Array = []
 static var _patterns_locale := ""
 
-## Soort regel: fold, check, call, bet, raise, allin, blind, show, win, board, header, info, chat.
+## Soort regel: fold, check, call, bet, raise, allin, blind, show, win, returned, board, header, info, chat.
 static func classify(text: String) -> String:
 	if text.begins_with("---"):
 		return "header"
@@ -72,7 +73,7 @@ static func _to_regex(tpl: String) -> String:
 	while i < tpl.length():
 		var ch := tpl[i]
 		if ch == "%" and i + 1 < tpl.length() and (tpl[i + 1] == "s" or tpl[i + 1] == "d"):
-			out += "(.*?)" if tpl[i + 1] == "s" else "(\\d+)"
+			out += "(.*?)" if tpl[i + 1] == "s" else "([\\d,]+)"
 			i += 2
 			continue
 		if "\\^$.|?*+()[]{}".contains(ch):
@@ -137,7 +138,7 @@ static func _hands_of(group: Array, names: Array, texts: Dictionary) -> String:
 ## seat_names: naam per stoel; texts: handnaam per stoel (alleen bij showdown gevuld).
 static func win_banner(result: Dictionary, seat_names: Array, human_seat: int, big_blind: int, texts: Dictionary) -> Dictionary:
 	var out := {"show": false, "title": "", "sub": "", "extra": "", "secs": 3.0}
-	var payouts: Array = result.get("payouts", [])
+	var payouts: Array = Winnings.won(result)      # alleen echte winst: een teruggegeven inzet is geen "side pot"
 	var showdown: bool = result.get("showdown", false)
 	var winners: Array = []
 	for i in payouts.size():
@@ -159,6 +160,8 @@ static func win_banner(result: Dictionary, seat_names: Array, human_seat: int, b
 	var groups: Array = []      # [{"seats": [...], "amount": int, "main": bool}]
 	var pots: Array = result.get("pots", [])
 	for pi in pots.size():
+		if pots[pi].get("refund", false):
+			continue
 		var ws: Array = (pots[pi].get("winners", []) as Array).duplicate()
 		ws.sort()
 		if ws.is_empty():

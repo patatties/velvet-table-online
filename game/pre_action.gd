@@ -23,10 +23,30 @@ func on_bet_changed(to_call: int) -> bool:
 	return false
 
 ## De speler is aan de beurt: de actie die bij de keuze hoort, of {} (dan kiest de speler zelf).
-func decide(lg: Dictionary) -> Dictionary:
-	return resolve(mode, lg)
+func decide(lg: Dictionary, stack := -1) -> Dictionary:
+	return resolve(mode, lg, stack)
 
-static func resolve(m: int, lg: Dictionary) -> Dictionary:
+## Zou deze keuze nu een all-in call betekenen (de call kost alle eigen fiches, `stack`; -1 = onbekend)? Dan wordt hij
+## nooit stilletjes gedaan: de speler krijgt het gewone actiepaneel en bevestigt die ene keer zelf met Call.
+static func needs_confirm(m: int, lg: Dictionary, stack: int) -> bool:
+	return m == CALL_ANY and stack >= 0 and not lg.get("can_check", false) and lg.get("can_call", false) \
+		and int(lg.get("to_call", 0)) >= stack
+
+## Een echte inzet van een tegenstander (bet, raise, all-in): alleen dan krijgt de speler de melding dat Check verviel.
+## Blinds laten de keuze ook vervallen (preflop is er altijd iets bij te leggen), maar stilletjes.
+static func is_real_bet(kind: String) -> bool:
+	return kind == "bet" or kind == "raise" or kind == "allin"
+
+## Tekst op de Call any-knop: het werkelijke bedrag (niet "x+"), en duidelijk als het een all-in zou zijn.
+## `fmt`: bedrag -> tekst (ChipStack.format_amount).
+static func call_any_label(to_call: int, stack: int, fmt: Callable) -> String:
+	if to_call <= 0:
+		return TranslationServer.translate("Call any")
+	if stack >= 0 and to_call >= stack:
+		return TranslationServer.translate("Call any (all-in %s)") % fmt.call(stack)
+	return TranslationServer.translate("Call any (%s)") % fmt.call(to_call)
+
+static func resolve(m: int, lg: Dictionary, stack := -1) -> Dictionary:
 	if lg.is_empty():
 		return {}
 	var can_check: bool = lg.get("can_check", false)
@@ -39,6 +59,8 @@ static func resolve(m: int, lg: Dictionary) -> Dictionary:
 			if can_check:
 				return {"action": "check"}
 			if lg.get("can_call", false):
+				if needs_confirm(m, lg, stack):
+					return {}
 				return {"action": "call"}
 	return {}
 

@@ -1,11 +1,13 @@
 extends RefCounted
-## Kaartatlas, eigen ontwerp: crème papier, bordeaux en gouden accenten, serif-cijfers en vectorachtige symbolen.
-## Alle 52 voorkanten plus de achterkant (huisstijl, assets/brand/card_back.png) worden één keer met anti-aliasing in een SubViewport getekend
+## Kaartatlas, eigen ontwerp: crème papier, groene en gouden accenten, serif-cijfers en vectorachtige symbolen.
+## Alle 52 voorkanten plus de achterkant (gekozen deck, zie BACKS) worden één keer met anti-aliasing in een SubViewport getekend
 ## (Control._draw) en daarna als mipmapped texture in één gedeeld materiaal gezet.
 ## Kaartcodering: cel = (rank-2, suit); achterkant = cel (0, 4). Suits: 0 klaveren, 1 ruiten, 2 harten, 3 schoppen.
 
 const Card = preload("res://core/card.gd")
 const Mats = preload("materials.gd")
+const Settings = preload("settings.gd")
+const Session = preload("session.gd")
 
 const CW := 256
 const CH := 358
@@ -16,9 +18,9 @@ const PAPER_EDGE := Color(0.90, 0.87, 0.80)
 const RED := Color(0.70, 0.07, 0.13)
 const BLACK := Color(0.09, 0.08, 0.11)
 const GOLD := Color(0.78, 0.60, 0.24)
-const BURGUNDY := Color(0.40, 0.05, 0.10)
-const BURGUNDY_DARK := Color(0.27, 0.03, 0.07)
-const BACK_PATH := "res://assets/brand/card_back.png"
+const GREEN := Color(0.05, 0.30, 0.21)
+## Kaartruggen in de volgorde van Settings.card_deck: Laurel Royale (standaard) en Bordeaux.
+const BACKS := ["res://assets/brand/card_back.png", "res://assets/brand/card_back_bordeaux.png"]
 
 static var _mat: ShaderMaterial = null
 static var _building := false
@@ -31,17 +33,20 @@ static func material() -> ShaderMaterial:
 	if _mat == null:
 		_mat = ShaderMaterial.new()
 		_mat.shader = load("res://game/shaders/card.gdshader")
-		var back := back_texture()
-		if back != null:
-			_mat.set_shader_parameter("back_tex", back)
-			_mat.set_shader_parameter("has_back", true)
+		apply_deck()
 	return _mat
+
+## Zet de kaartrug van het gekozen deck; geldt meteen voor alle kaarten (gedeeld materiaal).
+static func apply_deck() -> void:
+	var back := back_texture()
+	if _mat != null and back != null:
+		_mat.set_shader_parameter("back_tex", back)
+		_mat.set_shader_parameter("has_back", true)
 
 ## Achterkant in hoge resolutie (1536 x 2151, mipmaps), gemaakt door tools/brand/make_brand.gd.
 static func back_texture() -> Texture2D:
-	if ResourceLoader.exists(BACK_PATH):
-		return load(BACK_PATH)
-	return null
+	var path: String = BACKS[clampi(Session.card_deck if Session.card_deck >= 0 else Settings.card_deck, 0, BACKS.size() - 1)]
+	return load(path) if ResourceLoader.exists(path) else null
 
 static func cell_for(card: int) -> Vector2:
 	return Vector2(Card.rank(card) - 2, Card.suit(card))
@@ -108,7 +113,7 @@ static func _face(c: Control, rank: int, suit: int) -> void:
 	c.draw_rect(Rect2(0, 0, CW, CH), PAPER)
 	# zachte rand en dubbele lijst
 	_rr(c, Rect2(7, 7, CW - 14, CH - 14), Color(0, 0, 0, 0), 20, PAPER_EDGE, 3)
-	_rr(c, Rect2(15, 15, CW - 30, CH - 30), Color(0, 0, 0, 0), 12, BURGUNDY.lerp(PAPER, 0.55), 2)
+	_rr(c, Rect2(15, 15, CW - 30, CH - 30), Color(0, 0, 0, 0), 12, GREEN.lerp(PAPER, 0.55), 2)
 	var label: String = "10" if rank == 10 else ("JQKA"[rank - 11] if rank >= 11 else str(rank))
 	# hoekindex linksboven en (gedraaid) rechtsonder
 	for k in 2:
@@ -219,7 +224,7 @@ static func _diamond(c: Control, p: Vector2, r: float, col: Color) -> void:
 
 ## Atlascel van de achterkant: dezelfde huisstijl-texture (de shader gebruikt zelf de hoge-resolutieversie).
 static func _back(c: Control) -> void:
-	c.draw_rect(Rect2(0, 0, CW, CH), BURGUNDY_DARK)
+	c.draw_rect(Rect2(0, 0, CW, CH), GREEN.darkened(0.5))
 	var tex := back_texture()
 	if tex != null:
 		c.draw_texture_rect(tex, Rect2(0, 0, CW, CH), false)

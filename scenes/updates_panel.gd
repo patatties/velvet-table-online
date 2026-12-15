@@ -11,6 +11,8 @@ const Session = preload("res://game/session.gd")
 const GameLog = preload("res://game/game_log.gd")
 
 const CTRL_W := 220
+const STATUS_W := 300
+const STATUS_H := 52
 
 var manager: Node
 var _status: Label
@@ -40,7 +42,13 @@ func _build() -> void:
 	_last = UiTheme.label("", 18, UiTheme.GOLD_DIM)
 	h.add_child(_pair(tr("Last checked"), "", UiTheme.GOLD_DIM, _last))
 	_check_btn = _button(h, tr("Check for updates"), _on_check)
-	_action_btn = _button(h, tr("Download & install"), _on_action)
+	# De actieknop en de voortgangsbalk delen een vaste plek (nooit allebei zichtbaar): de rij blijft even breed.
+	var slot := VBoxContainer.new()
+	slot.custom_minimum_size = Vector2(CTRL_W, 40)
+	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slot.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_child(slot)
+	_action_btn = _button(slot, tr("Download & install"), _on_action)
 	_bar = ProgressBar.new()
 	_bar.custom_minimum_size = Vector2(120, 14)
 	_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -48,13 +56,19 @@ func _build() -> void:
 	_bar.step = 0.001
 	_bar.show_percentage = false
 	_bar.visible = false
-	h.add_child(_bar)
-	_status = UiTheme.label("", 18, UiTheme.CREAM)
+	slot.add_child(_bar)
+	# De statustekst heeft een vaste plek: altijd twee regels hoog en minstens STATUS_W breed, langere tekst wordt
+	# afgekapt. Zo verandert de hoogte van de rij niet, en dus ook niet de schaal van het scherm (_fit_settings).
+	_status = UiTheme.label("", 16, UiTheme.CREAM)
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_status.custom_minimum_size = Vector2(200, 0)
+	_status.custom_minimum_size = Vector2(STATUS_W, STATUS_H)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.max_lines_visible = 2
+	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_status.add_theme_constant_override("line_spacing", -4)
 	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	h.add_child(_status)
+	h.move_child(slot, h.get_child_count() - 1)      # de actieknop staat rechts, de status naast "Check for updates"
 
 ## Bijschrift + waarde naast elkaar. Is `value_label` gegeven, dan wordt dat label gebruikt (later te vullen).
 func _pair(caption: String, value: String, col: Color, value_label: Label) -> HBoxContainer:
@@ -127,7 +141,7 @@ func _refresh() -> void:
 	_check_btn.disabled = manager.is_busy() or st == S.INSTALLED
 	_bar.visible = st == S.DOWNLOADING
 	_bar.value = manager.progress
-	_action_btn.visible = st == S.AVAILABLE or st == S.DOWNLOADING or st == S.INSTALLED
+	_action_btn.visible = st == S.AVAILABLE or st == S.INSTALLED      # tijdens het downloaden neemt de voortgangsbalk de plek over
 	if st == S.INSTALLED:
 		_action_btn.text = tr("Restart to update")
 		_action_btn.disabled = false

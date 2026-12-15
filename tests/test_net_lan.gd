@@ -175,6 +175,17 @@ func test_lan_host_twee_clients_spelen_handen_met_reconnect() -> void:
 		if msg["t"] == "show":
 			shows += 1
 	assert_gt(shows, 0, "er was minstens één showdown om te controleren")
+	# een teruggegeven inzet komt bij alle clients gelijk binnen (veld "refund" in "result", nooit meer dan de uitbetaling)
+	var results := 0
+	for c in [a, b]:
+		for msg in c.received:
+			if msg["t"] != "result":
+				continue
+			results += 1
+			assert_true(msg.has("refund"), "result bevat refund")
+			for i in msg.get("refund", []).size():
+				assert_true(msg["refund"][i] >= 0 and msg["refund"][i] <= msg["payouts"][i], "refund hoogstens de uitbetaling")
+	assert_gt(results, 0, "result-berichten gezien")
 	print("    lan: %d handen, %d showdowns gezien door Anna, reconnects B=%d, stacks=%s" % [host.hands_played, shows, b.reconnects, str(host._stacks())])
 	host.close()
 	for c in clients:
@@ -285,3 +296,71 @@ func test_lan_host_valt_weg_client_stopt_met_melding() -> void:
 	assert_true(stopped, "client stopt als de host weg blijft")
 	assert_true(a.closed_reason.contains("lost"), "duidelijke melding: " + a.closed_reason)
 	assert_gt(a.reconnects, 0, "client probeerde opnieuw te verbinden")
+
+## Een speler die hard wegvalt (geen afmelding, geen antwoord meer; hier: de client wordt niet meer bediend) wordt door de
+## host binnen 10 s opgemerkt (ENet-time-out, EnetTransport.PEER_TIMEOUT_*) in plaats van na ~30 s, en komt binnen de
+## terugkeertijd met zijn token terug op dezelfde stoel. Een korte hapering gooit niemand eruit.
+func test_lan_hard_weggevallen_speler_wordt_snel_opgemerkt_en_komt_terug() -> void:
+	_pick_ports()
+	var host = _make_host(2, 4)
+	host.reconnect_time = 60.0
+	var me = _client("Host")
+	me.connect_local(host)
+	var a = _client("Anna")
+	a.reconnect_window = 30.0
+	a.connect_remote("127.0.0.1:%d" % _port, _factory())
+	assert_true(_pump(host, [me, a], 6.0, func(): return a.status == "waiting"), "Anna verbonden")
+	host.max_hands = 0
+	assert_true(host.start_game())
+	assert_true(_pump(host, [me, a], 30.0, func(): return host.hands_played >= 2), "2 handen")
+	var seat: int = a.seat
+	var recon0: int = a.reconnects
+
+	# 1. korte hapering (2,5 s): niemand valt weg
+	_pump(host, [me], 2.5, func(): return not host.meta[seat]["conn"])
+	assert_true(host.meta[seat]["conn"], "na 2,5 s stilte is Anna nog gewoon verbonden")
+	_pump(host, [me, a], 1.5, func(): return false)
+	assert_eq(a.reconnects, recon0, "Anna hoefde niet opnieuw te verbinden")
+	assert_true(host.meta[seat]["conn"])
+
+	# 2. hard weggevallen: de host merkt het binnen 10 s en de tafel speelt door
+	var h0: int = host.hands_played
+	var t0 := Time.get_ticks_msec()
+	var noticed := _pump(host, [me], 14.0, func(): return not host.meta[seat]["conn"])
+	var secs := (Time.get_ticks_msec() - t0) / 1000.0
+	assert_true(noticed, "host merkt dat Anna weg is")
+	assert_true(secs <= 10.0, "binnen 10 s opgemerkt, duurde %.1f s" % secs)
+	print("    lan: hard weggevallen speler opgemerkt na %.1f s" % secs)
+	assert_true(_pump(host, [me], 30.0, func(): return host.hands_played >= h0 + 2), "de tafel speelt door zonder Anna")
+	assert_true(host.meta[seat]["kind"] == "human" and not host.meta[seat]["leaving"], "Anna zit nog op haar stoel (60 s terugkeertijd)")
+
+	# 3. terugkeren binnen de terugkeertijd: zelfde stoel, zelfde stack-boekhouding
+	var back := _pump(host, [me, a], 30.0, func(): return host.meta[seat]["conn"] and a.status == "playing")
+	assert_true(back, "Anna is teruggekomen (status=%s)" % a.status)
+	assert_eq(a.seat, seat, "zelfde stoel na terugkeer")
+	_pump(host, [me, a], 8.0, func(): return host.hands_played >= h0 + 4)
+	assert_eq(host.chips_on_table(), host.expected_total, "chipbehoud na terugkeer")
+	assert_eq(a.model.desyncs, 0, "Anna ziet na terugkeer dezelfde publieke toestand")
+	host.close()
+	a.leave()
+
+## Wie langer wegblijft dan de terugkeertijd verliest zijn stoel (na de lopende hand); de fiches verdwijnen van tafel.
+func test_lan_terugkeertijd_verloopt_na_hard_wegvallen() -> void:
+	_pick_ports()
+	var host = _make_host(2, 4)
+	host.reconnect_time = 12.0
+	var me = _client("Host")
+	me.connect_local(host)
+	var a = _client("Anna")
+	a.reconnect_window = 1.0
+	a.connect_remote("127.0.0.1:%d" % _port, _factory())
+	assert_true(_pump(host, [me, a], 6.0, func(): return a.status == "waiting"))
+	host.max_hands = 0
+	assert_true(host.start_game())
+	assert_true(_pump(host, [me, a], 30.0, func(): return host.hands_played >= 2))
+	var seat: int = a.seat
+	assert_true(_pump(host, [me], 14.0, func(): return not host.meta[seat]["conn"]), "weggevallen opgemerkt")
+	var freed := _pump(host, [me], 40.0, func(): return host.meta[seat]["kind"] == "empty")
+	assert_true(freed, "stoel komt vrij nadat de terugkeertijd (12 s) om is")
+	assert_eq(host.chips_on_table(), host.expected_total, "chipbehoud na het vertrek")
+	host.close()

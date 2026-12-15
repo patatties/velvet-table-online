@@ -18,8 +18,8 @@ const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
 const MetaHumanCatalog = preload("res://game/avatar/metahuman_catalog.gd")
 const Session = preload("res://game/session.gd")
+const Winnings = preload("res://core/winnings.gd")
 
-static var BOT_NAMES: Array = AvatarAppearance.preset_names()   # = namen van de personage-presets
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)     # blinds, fold/check/call/bet/raise/allin
@@ -51,6 +51,7 @@ var tempo: int = Pacing.Speed.NORMAL   # "Game speed" (Settings.tempo_index): de
 ## Wacht na elke handeling en bordkaart tot stem en gebaar (grotendeels) klaar zijn (presentation_busy), zodat
 ## niets door elkaar loopt. Uit bij autoplay/--fast/tests: dan de oude vaste, korte pauzes.
 var wait_for_presentation := false
+var dealer_busy := Callable()          # () -> bool: de dealer moet nog bordkaarten of een melding uitspreken
 var presentation_busy := Callable()     # () -> bool, zie TableView.presentation_busy
 var payout_busy := Callable()            # () -> bool: gaat de pot nog naar de winnaar(s) (WinChips.busy)
 var log_tempo := false                  # testmodus: per handeling de tijd sinds de vorige in het log ("TEMPO")
@@ -100,9 +101,7 @@ func setup() -> void:
 	table = PokerTable.new(rng, small_blind, big_blind)
 	table.add_seat(tr("You"), start_stack)
 	var me = AvatarStore.load_current()
-	var names := BOT_NAMES.duplicate()
-	if names.has(me.name) and names.size() - 1 >= num_bots:
-		names.erase(me.name)           # kiest de mens een preset, dan krijgt geen bot dezelfde look
+	var names := AvatarAppearance.bot_names([me.model])     # niet de look van de mens en niet die van de dealer
 	names.shuffle()
 	MetaHumanCatalog.seat_name_first(names, Session.metahuman_seat - 1, Session.metahuman_id)
 	for i in num_bots:
@@ -285,6 +284,7 @@ func _flush_log() -> void:
 					await _settle(0.45, 1.1)     # de dealer veegt de inzetten naar de pot
 				else:
 					await _delay(0.5)
+				await _wait_dealer()
 				board_dealt.emit(e["phase"], e["cards"])
 				log_line.emit("%s: %s" % [_street_name(e["phase"]), _board_text(e["phase"])])
 				if wait_for_presentation and _human_up_next():
@@ -309,6 +309,15 @@ func _await_presentation() -> void:
 	if not wait_for_presentation or not presentation_busy.is_valid() or ff_mult > 1.0:
 		return
 	while presentation_busy.call() and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+
+## Het volgende bord komt pas als de dealer de vorige kaarten helemaal heeft genoemd (ook bij all-in runouts en na een
+## eigen fold): liever even wachten dan dat beeld en tekst uit elkaar lopen. Veiligheidsgrens 15 s.
+func _wait_dealer() -> void:
+	if not wait_for_presentation or not dealer_busy.is_valid():
+		return
+	var t0 := Time.get_ticks_msec()
+	while dealer_busy.call() and Time.get_ticks_msec() - t0 < 15000:
 		await get_tree().process_frame
 
 ## Minstens `min_sec` wachten, en daarna (als dat aan staat) tot stem en gebaar klaar zijn, hooguit `cap` seconden.
@@ -375,12 +384,8 @@ func _finish_hand() -> void:
 			log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(hands[i]), res["descriptions"].get(i, "")))
 		await _delay(Showdown.duration(hands.size()) + 0.3)
 	var payouts: Array = res["payouts"]
-	for i in payouts.size():
-		if payouts[i] > 0:
-			var how := ""
-			if res.get("showdown", false):
-				how = res["descriptions"].get(i, "")
-			log_line.emit(LogText.wins(seat_name(i), i == human_seat, payouts[i], how))
+	var won := Winnings.won(res)
+	var refunds := Winnings.refunds(res)
 	for i in payouts.size():
 		disp_stack[i] += payouts[i]
 	disp_pot = 0
@@ -390,6 +395,13 @@ func _finish_hand() -> void:
 	if not ff_payout:
 		_set_ff(1.0)
 	hand_finished.emit(res)
+	# na de uitslag, zodat de HUD de regel kan vasthouden tot de fiches bij de winnaar zijn
+	for i in payouts.size():
+		if won[i] > 0:
+			var how: String = res["descriptions"].get(i, "") if res.get("showdown", false) else ""
+			log_line.emit(LogText.wins(seat_name(i), i == human_seat, won[i], how))
+		if refunds[i] > 0:
+			log_line.emit(LogText.returned(seat_name(i), i == human_seat, refunds[i]))
 	if table.total_chips() != expected_total:
 		chip_violations += 1
 		GameLog.error("fiches kloppen niet: %d, verwacht %d" % [table.total_chips(), expected_total])

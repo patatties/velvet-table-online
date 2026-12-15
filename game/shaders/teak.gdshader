@@ -3,12 +3,15 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "common.gdshaderinc"
 // Teakhouten scheepsdek: smalle planken in de lengterichting (z), zwarte kitnaden, verspringende kopse naden.
 // De nerf komt uit een gefotografeerde teak-textuur (Poly Haven "teak_veneer", CC0); elke plank pakt een eigen
-// stuk van de textuur en krijgt een kleine kleurvariatie. Werkt in objectruimte, zodat het dek meeschommelt.
+// stuk van de textuur. Het hout is verweerd: de rode veneerfoto wordt grotendeels ontkleurd tot grijzig teak, met grote,
+// zachte weersvlekken over de planken heen zodat het patroon van ver niet herhaalt. Werkt in objectruimte, zodat het dek meeschommelt.
 
 uniform sampler2D teak_albedo : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D teak_normal : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D teak_rough : hint_roughness_r, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec3 tint : source_color = vec3(0.76, 0.63, 0.52);
+uniform vec3 weathered : source_color = vec3(0.86, 0.80, 0.60);   // kleur van het verweerde hout
+uniform float weathering = 0.66;
 uniform vec3 seam_color : source_color = vec3(0.02, 0.018, 0.016);
 uniform float plank_width = 0.085;
 uniform float plank_length = 2.4;
@@ -52,9 +55,11 @@ void fragment() {
 	vec3 tex = texture(teak_albedo, puv).rgb;
 	vec3 base = tex * tint * 1.3;
 	// per plank iets lichter/donkerder/grijzer (verwering)
-	base *= 0.85 + 0.3 * id;
-	float grey = smoothstep(0.7, 1.0, hash11(id * 91.7)) * 0.25;
-	base = mix(base, vec3(dot(base, vec3(0.33))) * vec3(1.0, 0.95, 0.88), grey);
+	float lum = dot(base, vec3(0.30, 0.55, 0.15));
+	float patch_big = fbm(p * 0.55 + 4.7);
+	float grey = clamp(weathering + (hash11(id * 91.7) - 0.5) * 0.22 + (patch_big - 0.5) * 0.35, 0.0, 1.0);
+	base = mix(base, lum * weathered * 1.75, grey);
+	base *= (0.92 + 0.16 * id) * (0.84 + 0.32 * patch_big);
 	vec3 col = mix(base, seam_color, g);
 	ALBEDO = col * (1.0 - wetness * 0.3);
 	float r = texture(teak_rough, puv).r;
