@@ -203,10 +203,8 @@ static func wears(app, it: Dictionary) -> bool:
 static func practice(profile, id: String) -> Dictionary:
 	var level: int = profile.mastery(id)
 	var steps: Array = profile.MASTERY
-	# Profile heeft (nog) geen functie voor "vandaag geoefend"
-	var today: int = profile._practice.get(id, 0) if profile._practice_day == Time.get_date_string_from_system() else 0
 	return {"level": level, "uses": profile.uses(id), "from": steps[level - 1], "next": steps[level] if level < steps.size() else 0,
-		"today": today, "per_day": profile.PRACTICE_PER_DAY}
+		"today": profile.practised_today(id), "per_day": profile.PRACTICE_PER_DAY}
 
 ## Item op een plek van het wiel zetten. Ligt het al op het wiel, dan ruilen de twee plekken.
 static func put_on_wheel(profile, i: int, id: String) -> bool:

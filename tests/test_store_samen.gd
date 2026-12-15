@@ -1,0 +1,149 @@
+extends "case_base.gd"
+## Samenhang tussen de storepakketten: dagdoelen en wielbewerker in het storescherm, en een beweging telt precies een keer,
+## in de store en aan tafel (lokaal en LAN).
+
+const NEEDS_TREE := true
+
+const Profile = preload("res://game/store/profile.gd")
+const Items = preload("res://game/store/item_catalog.gd")
+const Social = preload("res://game/avatar/avatar_social.gd")
+const AvatarStore = preload("res://game/avatar/avatar_store.gd")
+const Screen = preload("res://scenes/store_screen.gd")
+const Pages = preload("res://scenes/store_pages.gd")
+const TableController = preload("res://game/table_controller.gd")
+const NetTableController = preload("res://game/net_table_controller.gd")
+
+class CountingClient extends Node:
+	var sent: Array = []
+	var ok := true
+	func send_emote(e: int, lv := 1) -> bool:
+		if ok:
+			sent.append([e, lv])
+		return ok
+
+const ENV := ["VT_PROFILE_FILE", "VT_AVATAR_FILE"]
+var _files := [ProjectSettings.globalize_path("user://test_samen_profile.cfg"), ProjectSettings.globalize_path("user://test_samen_avatar.cfg")]
+var _was_env := []
+var _was_override = AvatarStore.override
+var s
+
+func _begin() -> void:
+	_wipe()
+	for i in 2:
+		_was_env.append(OS.get_environment(ENV[i]))
+		OS.set_environment(ENV[i], _files[i])
+	AvatarStore.override = null
+	Profile.use(null)
+
+func _end() -> void:
+	if s != null:
+		s.free()
+		s = null
+	for i in 2:
+		OS.set_environment(ENV[i], _was_env[i])
+	AvatarStore.override = _was_override
+	Profile.use(null)
+	_wipe()
+
+func _wipe() -> void:
+	for f in _files:
+		for e in ["", ".bak", ".tmp"]:
+			if FileAccess.file_exists(f + e):
+				DirAccess.remove_absolute(f + e)
+
+func _open() -> void:
+	s = Screen.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(s)
+	Pages.attach(s)
+	s.open()
+
+func _run(secs: float) -> void:
+	for i in int(secs / 0.05):
+		s.stage._process(0.05)
+		s._process(0.05)
+
+func test_tabs_met_dagdoelen_en_wiel() -> void:
+	_begin()
+	_open()
+	assert_true(s._tabs["goals"].visible and s._tabs["wheel"].visible)
+	s.show_page("goals")
+	var page = s.goals_slot().get_child(0)
+	assert_true(page.panel.is_visible_in_tree() and not s._shop.visible)
+	assert_true(s.stage.free_area.position.x > page.panel_w, "het personage staat naast het paneel")
+	s.show_page("wheel")
+	assert_eq(s.stage.view, "emote")
+	s.key(KEY_ESCAPE)
+	assert_eq(s.page, "shop")
+	assert_eq(s.stage.view, "figure")
+	_end()
+
+func test_gekochte_emote_naar_het_wiel() -> void:
+	_begin()
+	_open()
+	var p = Profile.current()
+	p.earn(5000, "test")
+	assert_eq(s.buy("emote_wave"), OK)
+	s.show_page("wheel")
+	var ed = s.wheel_slot().get_child(0).panel.get_child(0)
+	assert_true(ed.owned(["emote"]).has("emote_wave"))
+	ed.pick(6)
+	ed.assign("emote_wave")
+	assert_eq(p.loadout()[6], "emote_wave")
+	assert_true(s.stage.playing(), "de beweging is op het personage te zien")
+	_run(6.0)
+	assert_eq(p.uses("emote_wave"), 0, "kijken in de bewerker is geen oefening")
+	_end()
+
+func test_oefenen_telt_een_keer() -> void:
+	_begin()
+	_open()
+	var p = Profile.current()
+	s.select("trick_knuckles")
+	_run(8.0)
+	assert_eq(p.uses("trick_knuckles"), 0, "alleen bekeken")
+	s.practise()
+	_run(8.0)
+	assert_eq(p.uses("trick_knuckles"), 1)
+	assert_eq(p.practised_today("trick_knuckles"), 1)
+	s.practise()
+	_run(1.0)
+	s.show_page("wheel")                   # halverwege weg: telt niet
+	_run(8.0)
+	assert_eq(p.uses("trick_knuckles"), 1)
+	p._practice_day = "2000-01-01"
+	assert_eq(p.practised_today("trick_knuckles"), 0, "nieuwe dag")
+	_end()
+
+func test_aan_tafel_telt_een_keer() -> void:
+	_begin()
+	var p = Profile.current()
+	var shown: Array = []
+	var c := TableController.new()
+	c.emote_played.connect(func(seat, e, lv): shown.append([seat, e, lv]))
+	c.human_emote(Social.CHIP_TRICK)
+	c.human_emote(Social.CHIP_TRICK)       # meteen erachteraan: genegeerd
+	assert_eq(shown.size(), 1)
+	assert_eq(p.uses("trick_knuckles"), 1)
+	c.human_emote(Social.emote_index("wave"))
+	assert_eq(p.uses("emote_wave"), 0, "niet van de speler")
+	c.free()
+	_end()
+
+func test_lan_telt_een_keer() -> void:
+	_begin()
+	var p = Profile.current()
+	var shown: Array = []
+	var cl := CountingClient.new()
+	var c := NetTableController.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(cl)
+	c.client = cl
+	c.emote_played.connect(func(seat, e, lv): shown.append([seat, e, lv]))
+	cl.add_child(c)
+	c.human_emote(Social.CHIP_TRICK)
+	assert_eq(cl.sent, [[Social.CHIP_TRICK, 1]])
+	assert_eq(p.uses("trick_knuckles"), 1)
+	cl.ok = false                          # te snel achter elkaar: niet verstuurd, dus ook niet geteld
+	c.human_emote(Social.CHIP_TRICK)
+	assert_eq(p.uses("trick_knuckles"), 1)
+	cl.free()
+	_end()

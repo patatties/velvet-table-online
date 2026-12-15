@@ -124,6 +124,7 @@ func wheel_slot() -> Control:
 func show_page(p: String) -> void:
 	if not _pages.has(p) or (p != "shop" and _pages[p].get_child_count() == 0):
 		p = "shop"
+	var was := page
 	page = p
 	for k in _pages:
 		_pages[k].visible = k == p
@@ -133,6 +134,30 @@ func show_page(p: String) -> void:
 		for c in _pages[p].get_children():
 			if c.has_method("open"):
 				c.open()
+	_layout()
+	if stage != null and trying != null and p != was:
+		stage.stop()
+		stage.show_look(trying, _page_view())
+
+## Eigenschap van het paneel op de open pagina (StorePages), of `fallback`.
+func _page_prop(prop: String, fallback):
+	var c: Node = _pages[page].get_child(0) if page != "shop" and _pages[page].get_child_count() > 0 else null
+	var v = c.get(prop) if c != null else null
+	return v if v != null else fallback
+
+## Camerastand bij de open pagina; terug op het schap die van het gekozen item.
+func _page_view() -> String:
+	if page != "shop":
+		return _page_prop("view", "figure")
+	var it := Items.by_id(selected)
+	return L.view_of(it) if not it.is_empty() else "figure"
+
+## Beweging laten zien op het personage (wielbewerker); alleen kijken, telt niet als oefening.
+func preview_move(e: int) -> void:
+	if profile == null or stage == null:
+		return
+	practising = ""
+	stage.play(e, maxi(1, profile.emote_level(e)))
 
 # ------------------------------------------------------------------ opbouw
 
@@ -333,6 +358,9 @@ func _layout() -> void:
 	var free := Rect2(EDGE + lw, TOP, size.x - lw - DETAIL_W - EDGE * 2, size.y - TOP)
 	if stage != null:
 		stage.free_area = free
+		if page != "shop":                      # tabblad met een paneel links
+			var left: float = EDGE * 2 + _page_prop("panel_w", 0.0)
+			stage.free_area = Rect2(left, TOP, size.x - left, size.y - TOP)
 	var w := minf(free.size.x - 24, 400)
 	_fit_strip.position = Vector2(free.get_center().x - w * 0.5, TOP)
 	_fit_strip.size = Vector2(w, 0)

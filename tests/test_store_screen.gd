@@ -120,7 +120,7 @@ func test_rommel_in_de_lijst_valt_weg() -> void:
 
 func test_filter_en_volgorde() -> void:
 	_begin()
-	_priced({"glasses_reading": 400, "emote_nod": 150})
+	_priced({"glasses_reading": 99999, "emote_nod": 150})      # duurder dan elk echt item
 	var p = Profile.current()
 	var app = _faced(0)
 	var up := L.pick(Items.ITEMS, {"dept": "all"}, p, app)

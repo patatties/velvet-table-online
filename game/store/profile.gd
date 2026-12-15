@@ -110,6 +110,10 @@ func add_use(id: String, practice := false) -> bool:
 	_store()
 	return true
 
+## Hoe vaak deze truc vandaag in de store geoefend is (telt mee tot PRACTICE_PER_DAY).
+func practised_today(id: String) -> int:
+	return _practice.get(id, 0) if _practice_day == Time.get_date_string_from_system() else 0
+
 ## Beheersing: 1 beginner, 2 geoefend, 3 meester.
 func mastery(id: String) -> int:
 	var u := uses(id)
