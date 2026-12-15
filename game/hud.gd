@@ -568,15 +568,16 @@ func _build_banner() -> void:
 	sb.set_corner_radius_all(22)
 	banner.add_theme_stylebox_override("panel", sb)
 	root.add_child(banner)
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 12)
+	# twee regels: wie wint (en hoeveel), daaronder de handnaam groot en sierlijk
+	var h := VBoxContainer.new()
+	h.add_theme_constant_override("separation", -4)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	banner.add_child(h)
 	banner_title = UiTheme.heading("", 26, UiTheme.GOLD_BRIGHT, 700)
-	banner_title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.add_child(banner_title)
-	banner_sub = UiTheme.label("", 15, UiTheme.CREAM)
-	banner_sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	banner_sub = UiTheme.heading("", 22, UiTheme.CREAM, 600)
+	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.add_child(banner_sub)
 	banner.visible = false
 
@@ -584,7 +585,7 @@ const BANNER_Y := 8.0
 
 func show_banner(title: String, sub: String, secs := 3.0) -> void:
 	banner_title.text = title
-	banner_sub.text = ("·  " + sub) if sub != "" else ""
+	banner_sub.text = sub
 	banner_sub.visible = sub != ""
 	banner.visible = true
 	banner.reset_size()
@@ -892,9 +893,20 @@ func _on_hand_finished(result: Dictionary) -> void:
 		for a in amounts:
 			same = same and a == amounts[0]
 		var sub2 := tr("%s get %s each") % [who2, amounts[0]] if same else "%s: %s" % [who2, " / ".join(amounts)]
-		if hand_name != "":
+		# zelfde hand: één handnaam; verschillende handen (bv. een zijpot): per winnaar zijn eigen hand
+		var hand_texts_same := true
+		for w in winners:
+			hand_texts_same = hand_texts_same and texts.get(w, "") == hand_name
+		if showdown and hand_texts_same and hand_name != "":
 			sub2 += "  ·  " + hand_name
-		show_banner(tr("Split pot"), sub2[0].to_upper() + sub2.substr(1), 3.6)
+		elif showdown:
+			var parts: Array = []
+			for k in winners.size():
+				if texts.get(winners[k], "") != "":
+					parts.append("%s: %s" % [names[k], texts[winners[k]]])
+			if not parts.is_empty():
+				sub2 = "  ·  ".join(parts)
+		show_banner(tr("Split pot"), sub2[0].to_upper() + sub2.substr(1), 4.2)
 
 func _on_log(text: String) -> void:
 	log_box.append_text(HudText.log_bbcode(text) + "\n")

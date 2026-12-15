@@ -15,6 +15,7 @@ const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Pacing = preload("res://core/pacing.gd")
+const Showdown = preload("res://core/showdown.gd")
 
 static var BOT_NAMES: Array = AvatarAppearance.preset_names()   # = namen van de personage-presets
 
@@ -317,14 +318,17 @@ func _finish_hand() -> void:
 	await _delay(0.5)
 	var res: Dictionary = hand.result
 	if res.get("showdown", false):
-		var hands := {}
+		var hands := {}      # in showvolgorde: laatste agressor eerst, dan met de klok mee
+		var active: Array = []
 		for i in table.seats.size():
 			if table.seats[i].active():
-				hands[i] = table.seats[i].hole.duplicate()
+				active.append(i)
+		for i in Showdown.order(active, table.seats.size(), hand.button, hand.last_aggressor):
+			hands[i] = table.seats[i].hole.duplicate()
 		showdown.emit(hands)
 		for i in hands:
 			log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(hands[i]), res["descriptions"].get(i, "")))
-		await _delay(1.6)
+		await _delay(Showdown.duration(hands.size()) + 0.3)
 	var payouts: Array = res["payouts"]
 	for i in payouts.size():
 		if payouts[i] > 0:

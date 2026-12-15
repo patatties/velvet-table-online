@@ -58,6 +58,8 @@ func _ready() -> void:
 		view.plates.hide()
 	if Session.screenshot_path != "" and Session.view_mode == "auto:result":
 		ctrl.hand_finished.connect(_on_result_shot)
+	elif Session.screenshot_path != "" and Session.view_mode == "auto:reveal":
+		ctrl.showdown.connect(_on_reveal_shots)
 	elif Session.screenshot_path != "" and Session.view_mode in ["auto:showdown", "auto:runout"]:
 		view.auto_overview_started.connect(_on_overview_shot)
 	elif Session.screenshot_path != "" and Session.view_mode.begins_with("auto:"):
@@ -297,6 +299,19 @@ func _on_result_shot(result: Dictionary) -> void:
 	DirAccess.make_dir_recursive_absolute(Session.screenshot_path.get_base_dir())
 	img.save_png(Session.screenshot_path)
 	GameLog.info("screenshot (resultaat) %s %dx%d" % [Session.screenshot_path, img.get_width(), img.get_height()])
+	get_tree().quit(0)
+
+## --view auto:reveal : reeks van --shots K beelden (elke --shot-interval s) vanaf het begin van de eerste showdown (volgorde van omdraaien).
+func _on_reveal_shots(_hands: Dictionary) -> void:
+	if _shot_done:
+		return
+	_shot_done = true
+	for k in Session.shots:
+		await get_tree().create_timer(Session.shot_interval).timeout
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		img.save_png(Session.screenshot_path.get_basename() + "_%d.png" % k)
+	GameLog.info("screenshot (reveal) %s_0..%d" % [Session.screenshot_path.get_basename(), Session.shots - 1])
 	get_tree().quit(0)
 
 ## --view auto:allin|showdown|win : screenshot midden in het eerste echte filmische shot van dat soort.

@@ -12,6 +12,7 @@ const HandNames = preload("res://core/hand_names.gd")
 const GameLog = preload("game_log.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Pacing = preload("res://core/pacing.gd")
+const Showdown = preload("res://core/showdown.gd")
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)
@@ -297,7 +298,7 @@ func _on_show(msg: Dictionary) -> void:
 		_shown_desc[i] = dtxt
 		log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(h["c"]), dtxt))
 	showdown.emit(hands)
-	await _delay(Protocol.PACE_SHOWDOWN)
+	await _delay(Showdown.duration(hands.size()) + 0.3)
 
 func _on_result(msg: Dictionary) -> void:
 	_sweep()

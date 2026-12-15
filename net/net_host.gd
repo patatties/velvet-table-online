@@ -12,6 +12,7 @@ const CryptoRng = preload("res://core/crypto_rng.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Pacing = preload("res://core/pacing.gd")
+const Showdown = preload("res://core/showdown.gd")
 
 signal log_line(text: String)
 signal lobby_changed
@@ -569,12 +570,15 @@ func _finish_hand() -> void:
 	var res: Dictionary = hand.result
 	_wait += Protocol.PACE_SWEEP
 	if res.get("showdown", false):
-		var shown: Array = []
+		var shown: Array = []      # in showvolgorde (laatste agressor eerst, met de klok mee)
+		var active: Array = []
 		for i in table.seats.size():
 			if table.seats[i].active():
-				shown.append({"s": i, "c": table.seats[i].hole.duplicate(), "d": str(res["descriptions"].get(i, "")).left(40)})
+				active.append(i)
+		for i in Showdown.order(active, table.seats.size(), hand.button, hand.last_aggressor):
+			shown.append({"s": i, "c": table.seats[i].hole.duplicate(), "d": str(res["descriptions"].get(i, "")).left(40)})
 		_to_all({"t": "show", "hands": shown})
-		_wait += Protocol.PACE_SHOWDOWN
+		_wait += Showdown.duration(shown.size()) + 0.3
 	var desc: Array = []
 	for i in table.seats.size():
 		desc.append(str(res["descriptions"].get(i, "")).left(40))

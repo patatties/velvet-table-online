@@ -3,6 +3,7 @@ extends Node3D
 ## Luistert naar de signalen van de TableController en animeert met Tweens.
 
 const CardNode = preload("card_node.gd")
+const Showdown = preload("res://core/showdown.gd")
 const CardArt = preload("card_art.gd")
 const ChipStack = preload("chip_stack.gd")
 const Yacht = preload("yacht.gd")
@@ -43,7 +44,9 @@ var MUCK_POS := Vector3(-0.21, TOP_Y + 0.002, -0.33)
 var TRAY_POS := Vector3(0.0, TOP_Y, -0.43)
 const TRAY_SIZE := Vector2(0.37, 0.10)   # fichebak: breedte x diepte
 const BOARD_Z := 0.05         # iets naar de speler toe: leesbaarder vanuit de stoelcamera, pot erachter
-const BOARD_SCALE := 1.28    # bordkaarten iets groter dan echt (81 x 113 mm), voor leesbaarheid vanuit de stoel
+const BOARD_SCALE := 1.45    # bordkaarten groter dan echt (91 x 128 mm), voor leesbaarheid vanuit de stoel (1080p tot ultrawide)
+const BOARD_OV_SCALE := 1.3    # in het bovenaanzicht (showdown) nog eens groter en naar de camera gekanteld, zoals de open handen
+const BOARD_OV_TILT := 0.35
 const BOARD_STEP := 0.072 * BOARD_SCALE   # met een vingerbreedte ertussen
 ## Plekken per stoel in stoelruimte: [x (rechts van de speler), afstand voorbij de middellijn van de rand]
 const CARD_SPOT := [0.026, 0.135]
@@ -705,6 +708,7 @@ func toggle_camera(auto := false) -> void:
 		_cam_flags(true)
 	else:
 		_cam_tween.tween_callback(func(): _cam_flags(false))
+	_board_pose()
 
 ## Showdown en all-in-runout: de camera schuift naar het bovenaanzicht, zodat alle handen, het bord en de pot
 ## (ook als die naar de winnaar gaat) in beeld zijn. Geen draaiende camera. Volgt de instelling "Cinematic camera shots".
@@ -1152,15 +1156,17 @@ func _on_board(_phase: int, cards: Array) -> void:
 		var idx := _board_count()
 		var card := _make_card(c)
 		board_cards.append(card)
-		card.scale = Vector3.ONE * BOARD_SCALE
-		var dest := Vector3((idx - 2) * BOARD_STEP, TOP_Y + 0.002, BOARD_Z)
+		card.scale = Vector3.ONE * _board_scale()
+		var dest := _board_dest(idx)
 		var t := _tween_on(card)
 		t.tween_interval(delay)
 		_fly(t, card, dest, 0.0, 0.4, 0.05)
 		t.tween_callback(func(): Audio.play_at(ship, dest, "card_flip", -9.0))
 		t.tween_property(card, "rotation:z", 0.0, 0.28).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		t.parallel().tween_property(card, "position:y", TOP_Y + 0.03, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		t.tween_property(card, "position:y", TOP_Y + 0.002, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		t.tween_property(card, "position:y", dest.y, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		if overview:
+			t.parallel().tween_property(card, "rotation:x", BOARD_OV_TILT, 0.14)
 		dests.append([dest, delay])
 		delay += 0.24 if by_hand else 0.18
 	if by_hand:
@@ -1227,8 +1233,11 @@ func _on_showdown(hands: Dictionary) -> void:
 	auto_overview("showdown")
 	var board := _board_ints()
 	var k := 0
+	# De handen staan in showvolgorde (laatste agressor eerst, met de klok mee): één voor één omdraaien, met de handnaam
+	# op het moment dat de hand open gaat. Hand voor hand een vaste tik (Showdown.STEP), zodat je elke hand kunt lezen.
 	for i in hands:
 		var cards: Array = seats[i]["cards"]
+		var at := 0.2 + k * Showdown.STEP
 		for j in cards.size():
 			var c = cards[j]
 			# netwerk: kaarten van anderen zijn tot de showdown onbekend (-1); nu pas het echte gezicht
@@ -1237,19 +1246,24 @@ func _on_showdown(hands: Dictionary) -> void:
 			if c.has_meta("lifted"):
 				continue
 			var t := _tween_on(c)
-			t.tween_interval(k * 0.12)
+			t.tween_interval(at + j * 0.1)
 			t.tween_callback(func(): Audio.play_at(ship, c.position, "card_flip", -10.0))
 			t.tween_property(c, "rotation:z", 0.0, 0.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 			t.parallel().tween_property(c, "position:y", TOP_Y + 0.03, 0.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 			t.tween_property(c, "position:y", TOP_Y + 0.002 + 0.002 * j, 0.2)
 			if overview:
 				_present_step(t, c, i, j)
-		k += 1
 		if board.size() >= 3:
 			hand_texts[i] = HandNames.describe(hands[i] + board)
-			seats[i]["action"] = hand_texts[i]
-			seats[i]["act_kind"] = "show"
-		_refresh_seat(i)
+			var seat: int = i
+			var tt := _tween_on(self)
+			tt.tween_interval(at + 0.35)
+			tt.tween_callback(func():
+				if seat < seats.size():
+					seats[seat]["action"] = hand_texts.get(seat, "")
+					seats[seat]["act_kind"] = "show"
+					_refresh_seat(seat))
+		k += 1
 	_flatten_own_cards()
 
 ## Open kaarten bij het bovenaanzicht: groter, rechtop voor de camera (niet meer gedraaid naar de stoel) en licht naar
@@ -1279,23 +1293,23 @@ func _flatten_own_cards() -> void:
 ## Winnende vijf kaarten (van alle winnaars bij de showdown) laten oplichten; de rest iets dimmen.
 func _highlight_winners(winners: Array) -> void:
 	var board := _board_ints()
-	var win_set := {}
+	var holes := {}
 	for i in winners:
 		var hole: Array = []
 		for c in seats[i]["cards"]:
 			hole.append(c.card)
-		for c in HandNames.best_five(hole + board):
-			win_set["%d:%d" % [i, c]] = true
-			win_set["b:%d" % c] = true
+		holes[i] = hole
+	var fives := Showdown.winning_fives(holes, board, winners)
+	var lit_board := Showdown.lit_board(fives, board)
 	var lit: Array = []
 	for c in board_cards:
-		lit.append([c, win_set.has("b:%d" % c.card)])
+		lit.append([c, lit_board.has(c.card)])
 	for i in seats.size():
 		if seats[i]["folded"]:
 			continue
 		for c in seats[i]["cards"]:
 			if c.visible and c.is_open():
-				lit.append([c, win_set.has("%d:%d" % [i, c.card])])
+				lit.append([c, fives.has(i) and fives[i].has(c.card)])
 	for pair in lit:
 		var c = pair[0]
 		var on: bool = pair[1]
@@ -1593,3 +1607,30 @@ func _muck(cards: Array) -> void:
 		get_tree().create_timer(0.6 / maxf(spd(), 0.1)).timeout.connect(func():
 			if is_instance_valid(dealer):
 				dealer.muck())
+
+# ------------------------------------------------------------------ bordkaarten: maat per camera
+
+func _board_scale() -> float:
+	return BOARD_SCALE * (BOARD_OV_SCALE if overview else 1.0)
+
+## Plek van bordkaart `idx` (0..4): in het bovenaanzicht groter, iets uit elkaar en schuin naar de camera.
+func _board_dest(idx: int) -> Vector3:
+	var s := _board_scale()
+	var lift := 0.0
+	if overview:
+		lift = sin(BOARD_OV_TILT) * Dims.CARD_SIZE.y * 0.5 * s     # de onderrand blijft op het vilt
+	return Vector3((idx - 2) * 0.072 * s, TOP_Y + 0.002 + lift, BOARD_Z)
+
+## Bordkaarten die al liggen meebewegen met de camerawissel (bovenaanzicht = groot en gekanteld).
+func _board_pose() -> void:
+	var idx := 0
+	for c in board_cards:
+		if c.has_meta("burn") or c.card < 0:
+			continue
+		var t := _tween_on(c)
+		var d := _board_dest(idx)
+		t.tween_property(c, "scale", Vector3.ONE * _board_scale(), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		t.parallel().tween_property(c, "position:x", d.x, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		t.parallel().tween_property(c, "position:y", d.y, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		t.parallel().tween_property(c, "rotation:x", BOARD_OV_TILT if overview else 0.0, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		idx += 1
