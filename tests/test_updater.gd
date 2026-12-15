@@ -70,7 +70,7 @@ func test_platformsleutel() -> void:
 func test_versielabel() -> void:
 	assert_eq(BuildInfo.format_version("0.1.0", true, "abc1234"), "v0.1.0")
 	assert_eq(BuildInfo.format_version("0.1.0", false, "abc1234"), "v0.1.0-dev+abc1234")
-	assert_eq(BuildInfo.version(), "0.3.1", "versie komt uit project.godot")
+	assert_eq(BuildInfo.version(), "0.3.2", "versie komt uit project.godot")
 
 # ------------------------------------------------------------------ hulp voor end-to-end
 
@@ -246,23 +246,23 @@ func _srv_end() -> void:
 func test_end_to_end_via_lokale_http_server() -> void:
 	var tmp := _tmp()
 	_write(tmp.path_join("app/Velvet Table.exe"), OLD_BYTES)
-	var zip := tmp.path_join("srv/VelvetTable-0.3.1-windows-x64.zip")
+	var zip := tmp.path_join("srv/VelvetTable-0.3.2-windows-x64.zip")
 	DirAccess.make_dir_recursive_absolute(zip.get_base_dir())
 	_make_zip(zip)
 	var port := _srv_start()
 	var base := "http://127.0.0.1:%d" % port
-	var rel := {"tag_name": "v0.3.1", "assets": [
-		{"name": "VelvetTable-0.3.1-windows-x64.zip", "browser_download_url": base + "/dl/VelvetTable-0.3.1-windows-x64.zip", "size": 1},
+	var rel := {"tag_name": "v0.3.2", "assets": [
+		{"name": "VelvetTable-0.3.2-windows-x64.zip", "browser_download_url": base + "/dl/VelvetTable-0.3.2-windows-x64.zip", "size": 1},
 		{"name": "checksums.txt", "browser_download_url": base + "/checksums.txt", "size": 1}]}
 	_srv_files["/api/latest"] = JSON.stringify(rel).to_utf8_buffer()
-	_srv_files["/checksums.txt"] = ("%s  VelvetTable-0.3.1-windows-x64.zip\n" % FileAccess.get_sha256(zip)).to_utf8_buffer()
-	_srv_files["/files/VelvetTable-0.3.1-windows-x64.zip"] = FileAccess.get_file_as_bytes(zip)
+	_srv_files["/checksums.txt"] = ("%s  VelvetTable-0.3.2-windows-x64.zip\n" % FileAccess.get_sha256(zip)).to_utf8_buffer()
+	_srv_files["/files/VelvetTable-0.3.2-windows-x64.zip"] = FileAccess.get_file_as_bytes(zip)
 	var cfg := _cfg(tmp, base + "/api/latest")
 	var r := Updater.run(HttpTransport.new(), cfg)
 	_srv_end()
 	assert_eq(r["state"], "installed", str(r["log"]))
 	assert_eq(FileAccess.get_file_as_string(cfg["exe_path"]), NEW_BYTES)
-	assert_true(_srv_hits.has("/files/VelvetTable-0.3.1-windows-x64.zip"), "asset via redirect opgehaald: " + str(_srv_hits))
+	assert_true(_srv_hits.has("/files/VelvetTable-0.3.2-windows-x64.zip"), "asset via redirect opgehaald: " + str(_srv_hits))
 	_rm(tmp)
 
 func test_http_transport_offline_en_time_out() -> void:
