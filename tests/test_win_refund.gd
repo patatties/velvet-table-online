@@ -180,3 +180,62 @@ func test_teruggave_is_een_eigen_soort_logregel() -> void:
 	# de HUD houdt de regel vast tot de fiches terug zijn, en kleurt hem niet als winst
 	for t in [LogText.returned("Casper", false, 625), LogText.returned("Casper", true, 625)]:
 		assert_eq(HudText.classify(t), "returned", t)
+
+# ---------------------------------------------------------------- iedereen past: de eigen niet-gecallde inzet is geen winst
+
+func test_allin_iedereen_past_teruggave_apart() -> void:
+	var h = _hand([100, 2000], 1, ["As Ah", "Ks Kh"], "2c 7d 9h Js 3c")
+	assert_eq(h.current, 1)
+	assert_true(h.act(1, "allin"))
+	assert_true(h.act(0, "fold"))
+	assert_true(h.is_over())
+	var res: Dictionary = h.result
+	assert_eq(res["payouts"], [0, 2010], "totale uitbetaling ongewijzigd (pot 2010)")
+	assert_eq(res["refunds"], [0, 1990], "wat tegenstander (10) niet gecalld heeft komt terug")
+	assert_eq(res["won"], [0, 20], "echte pot: 10 + 10")
+	assert_eq(res["winners"], [1])
+	assert_eq(h.seats[1].stack, 2010)
+	assert_eq(h.seats[0].stack, 90)
+
+func test_alleen_blinds_walk_voor_de_big_blind() -> void:
+	var h = _hand([1000, 1000, 1000], 0, [], "")
+	# knop 0, SB 1, BB 2; stoel 0 past, SB past: de BB wint de SB, zijn eigen overschot (5) komt terug
+	assert_true(h.act(0, "fold"))
+	assert_true(h.act(1, "fold"))
+	assert_true(h.is_over())
+	var res: Dictionary = h.result
+	assert_eq(res["payouts"], [0, 0, 15])
+	assert_eq(res["refunds"], [0, 0, 5])
+	assert_eq(res["won"], [0, 0, 10])
+	assert_eq(h.seats[2].stack, 1005, "stacks als altijd: +5")
+
+func test_raise_waarop_iedereen_past() -> void:
+	var h = _hand([1000, 1000, 1000], 0, [], "")
+	assert_true(h.act(0, "raise", 30))
+	assert_true(h.act(1, "fold"))
+	assert_true(h.act(2, "fold"))
+	var res: Dictionary = h.result
+	assert_eq(res["payouts"], [45, 0, 0])
+	assert_eq(res["refunds"], [20, 0, 0], "de raise boven de big blind (30 - 10) komt terug")
+	assert_eq(res["won"], [25, 0, 0])
+	assert_eq(h.seats[0].stack, 1015)
+
+func test_hud_banner_na_allin_en_fold() -> void:
+	var h = _hand([100, 2000], 1, ["As Ah", "Ks Kh"], "2c 7d 9h Js 3c")
+	h.act(1, "allin")
+	h.act(0, "fold")
+	var bn := HudText.win_banner(h.result, ["S0", "S1"], 1, 10, {})
+	assert_eq(bn["title"], "You win 20")
+	assert_eq(bn["sub"], "Everyone folded")
+
+func test_win_chips_stromen_na_fold() -> void:
+	var h = _hand([100, 2000], 1, ["As Ah", "Ks Kh"], "2c 7d 9h Js 3c")
+	h.act(1, "allin")
+	h.act(0, "fold")
+	var list := WinChips.streams(h.result)
+	assert_eq(list.size(), 2)
+	assert_true(list[0]["refund"])
+	assert_eq(list[0]["amount"], 1990)
+	assert_true(not list[1]["refund"])
+	assert_eq(list[1]["amount"], 20)
+	assert_gt(list[1]["wave"], list[0]["wave"])

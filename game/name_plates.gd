@@ -182,11 +182,14 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 	p["name"].text = name
 	p["stack_val"] = stack_val
 	var sitting := state == "out"
+	# een uitgeschakelde speler: klein en stil plaatje (leesbaar, maar het neemt geen ruimte in)
+	p["name"].add_theme_font_size_override("font_size", 13 if sitting else 17)
+	(p["panel"] as Control).custom_minimum_size.x = 0 if sitting else 104
 	var sl: Label = p["stack"]
 	if sitting:
 		# geen fiches meer: geen "0" maar een rustig, gedimd "Sitting out"
 		sl.text = tr("Sitting out")
-		sl.add_theme_font_size_override("font_size", 15)
+		sl.add_theme_font_size_override("font_size", 12)
 		sl.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.92))
 		sl.add_theme_constant_override("outline_size", 0)
 	else:

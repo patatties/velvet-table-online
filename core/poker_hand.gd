@@ -299,7 +299,15 @@ func _finish_uncontested() -> void:
 			winner = i
 	var payouts := _zeros()
 	payouts[winner] = pot_total()
-	_conclude(payouts, [], false)
+	# wat de winnaar meer inzette dan wie dan ook (ook wie al gepast had) komt ongebruikt terug: dat is geen winst
+	# ("You win 75" met 1.830 terug, niet "You win 1,905"). Totale uitbetaling en stacks blijven gelijk.
+	var most_other := 0
+	for i in seats.size():
+		if i != winner:
+			most_other = maxi(most_other, seats[i].total)
+	var extra := _zeros()
+	extra[winner] = maxi(0, seats[winner].total - most_other)
+	_conclude(payouts, [], false, {}, extra)
 
 static func build_pots(totals: Array, folded: Array) -> Array:
 	var levels: Array = []
@@ -363,9 +371,11 @@ func _showdown() -> void:
 			pot["refund"] = true
 	_conclude(payouts, pots, true, scores)
 
-func _conclude(payouts: Array, pots: Array, showdown: bool, scores: Dictionary = {}) -> void:
+func _conclude(payouts: Array, pots: Array, showdown: bool, scores: Dictionary = {}, extra_refunds: Array = []) -> void:
 	var net: Array = []
 	var refunds := Winnings.refunds_from_pots(pots, seats.size())
+	for i in extra_refunds.size():
+		refunds[i] += extra_refunds[i]
 	var won: Array = []
 	var winners: Array = []
 	for i in seats.size():
