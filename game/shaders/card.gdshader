@@ -46,10 +46,11 @@ void fragment() {
 	c *= mix(0.78, 1.0, edge);
 	c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), dim * 0.45);
 	c *= 1.0 - dim * 0.84;
-	float rim = smoothstep(-0.11, -0.004, sdf) * glow;
+	// smal houden: de hoekcijfers beginnen op 3% van de kaartbreedte; een brede rand wist de 1 van een 10
+	float rim = smoothstep(-0.034, -0.004, sdf) * glow;
 	c = mix(c, vec3(0.98, 0.78, 0.34), rim * 0.95);
 	ALBEDO = c;
-	EMISSION = (vec3(1.0, 0.82, 0.5) * 0.16 + vec3(1.0, 0.7, 0.3) * rim * 2.6) * glow;
+	EMISSION = (vec3(1.0, 0.82, 0.5) * 0.05 + vec3(1.0, 0.7, 0.3) * rim * 2.6) * glow;
 	ROUGHNESS = mix(0.82, 0.32, foil);   // mat papier: geen lampreflectie over de cijfers van een gekantelde kaart
 	METALLIC = foil * 0.75;
 	SPECULAR = mix(0.08, 0.4, foil);
