@@ -43,8 +43,11 @@ func busy() -> bool:
 func full() -> bool:
 	return mode == FULL
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	refresh()
+	if _actor != null and is_instance_valid(_actor):
+		var back := 1.0 if view.overview and not view.cinema.active else 0.0
+		_actor.recline = move_toward(_actor.recline, back, dt * 1.6)
 
 func refresh() -> void:
 	var a = actor()

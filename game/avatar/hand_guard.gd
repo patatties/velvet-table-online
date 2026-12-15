@@ -429,6 +429,11 @@ func _elbow(side: String, pole: Vector3, shoulder: Vector3, p: Vector3, dt: floa
 	var over: bool = a.seated and -p.z > a.rim_at(p.x) - Dims.RAIL_R and p.y > Dims.TOP_Y
 	if not over and sw == 0.0:
 		return pole
+	# armen bewegen traag tegenover de beelden: in rust een op de acht beelden zoeken, en zonder draai niets rekenen
+	var every := OFF_EVERY if _off or maxf(a.gw_r, a.gw_l) < 0.02 else 4
+	var look := _n % every == (0 if side == "R" else every / 2) or dt <= 0.0
+	if not look and sw == 0.0 and _swing_want[side] == 0.0:
+		return pole
 	var v := p - shoulder
 	var l1: float = a.rig.dims["upper_len"]
 	var l2: float = a.rig.dims["fore_len"]
@@ -436,7 +441,7 @@ func _elbow(side: String, pole: Vector3, shoulder: Vector3, p: Vector3, dt: floa
 	var dir := v.normalized()
 	var flat := (pole - dir * pole.dot(dir)).normalized()
 	var axis := dir * (1.0 if (dir.cross(flat)).dot(Vector3(-1.0 if side == "L" else 1.0, 0.6, 0.0)) > 0.0 else -1.0)
-	if _n % (OFF_EVERY if _off else 4) == (0 if side == "R" else 2) or dt <= 0.0:
+	if look:
 		var want := 0.0
 		if over:
 			var along := (l1 * l1 - l2 * l2 + dist * dist) / (2.0 * dist)

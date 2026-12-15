@@ -69,8 +69,9 @@ const SEAT_CAM_FOV := 54.0       # verticaal bij 16:9 (horizontaal ~84 graden)
 const CAM_MAX_HFOV := 96.0       # bredere schermen (21:9, 32:9): horizontaal nooit breder, verticaal wordt dan kleiner
 var SEAT_CAM_POS := Vector3(0.0, SEAT_CAM_EYE_Y, 0.9)
 var SEAT_CAM_TARGET := Vector3(0.0, SEAT_CAM_LOOK_Y, -0.45)
-var OVERVIEW_POS := Vector3(0.0, 2.75, 1.8)      # voor de 6-max-tafel; kleinere tafels: dichterbij (zie _build_camera)
-const OVERVIEW_TARGET := Vector3(0.0, 0.6, -0.08)
+const OVERVIEW_FULL := Vector3(0.0, 2.85, 1.5)   # steil genoeg om over het eigen hoofd heen op het bord te kijken, met de hanglamp net buiten beeld
+var OVERVIEW_POS := OVERVIEW_FULL      # voor de 6-max-tafel; kleinere tafels: dichterbij (zie _build_camera)
+const OVERVIEW_TARGET := Vector3(0.0, 0.6, 0.06)
 const AVATAR_COLORS := [Color(0.16, 0.19, 0.30), Color(0.34, 0.14, 0.14), Color(0.13, 0.27, 0.22), Color(0.30, 0.24, 0.12), Color(0.24, 0.14, 0.30), Color(0.14, 0.22, 0.30)]
 const SKIN_COLORS := [Color(0.78, 0.60, 0.50), Color(0.55, 0.38, 0.28), Color(0.86, 0.70, 0.60), Color(0.42, 0.28, 0.2), Color(0.72, 0.55, 0.42), Color(0.9, 0.75, 0.65)]
 
@@ -714,7 +715,7 @@ func _build_camera() -> void:
 	var seat_z := B + SEAT_RIM
 	SEAT_CAM_POS = Vector3(0.0, SEAT_CAM_EYE_Y, seat_z + SEAT_CAM_BACK)
 	var ov := lerpf(1.0, A / Dims.A, 0.6)   # kleinere tafel: overzicht dichterbij
-	OVERVIEW_POS = OVERVIEW_TARGET + (Vector3(0.0, 2.75, 1.8) - OVERVIEW_TARGET) * ov   # zelfde hoek, kortere afstand
+	OVERVIEW_POS = OVERVIEW_TARGET + (OVERVIEW_FULL - OVERVIEW_TARGET) * ov   # zelfde hoek, kortere afstand
 	SEAT_CAM_TARGET = SEAT_CAM_POS + Vector3(0.0, SEAT_CAM_LOOK_Y - SEAT_CAM_EYE_Y, -(SEAT_CAM_EYE_Y - SEAT_CAM_LOOK_Y) / tan(deg_to_rad(SEAT_CAM_PITCH)))
 	rig = Node3D.new()
 	rig.name = "CameraRig"

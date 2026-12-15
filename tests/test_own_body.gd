@@ -88,3 +88,52 @@ func test_onderarmen_boven_de_leren_rand() -> void:
 			var r := rail_hits(a, 20.0)
 			assert_true(r["raak"] < r["n"] * 0.05 and r["max"] < 0.03, "%s %s: %d van %d, %.0f mm" % [id, kind, r["raak"], r["n"], r["max"] * 1000.0])
 			t._free(a)
+
+## Net genoeg van TableView voor OwnBody.
+class View extends Node3D:
+	class Cinema:
+		var active := false
+	const SEAT_CAM_POS := Vector3(0, 1.25, 0.9)
+	var seats: Array = []
+	var rig := Node3D.new()
+	var debug_pose = null
+	var overview := false
+	var cinema := Cinema.new()
+	var changes := 0
+	func own_body_changed() -> void:
+		changes += 1
+
+func _vis(a, name: String) -> bool:
+	return (a.rig.skel.get_node(name) as Node3D).visible
+
+func test_wat_je_van_jezelf_ziet() -> void:
+	var t = T.new()
+	var a = t._actor(Catalog.index_of("bm05"), 3)
+	var v := View.new()
+	a.get_parent().add_child(v)
+	v.add_child(v.rig)
+	a.reparent(v)
+	v.seats = [{"root": v, "actor": a, "avatar": a}]
+	v.rig.position = v.SEAT_CAM_POS + Vector3(0, 0, 0.4)      # stoelcamera, iets teruggeschoven
+	var o := OwnBody.new()
+	v.add_child(o)
+	o.setup(v)
+	assert_true(not o.full() and not _vis(a, "Body") and not _vis(a, "Head"), "vanuit je ogen geen romp, hoofd of haar")
+	assert_true(not _vis(a, "OwnArmR") and not _vis(a, "OwnArmL") and not o.busy(), "handen in rust: buiten beeld")
+	a.gw_r = 0.5
+	o.refresh()
+	assert_true(_vis(a, "OwnArmR") and not _vis(a, "OwnArmL") and o.busy(), "alleen de arm die iets doet")
+	v.rig.position = Vector3(0, 2.8, 1.5)
+	v.overview = true
+	o.refresh()
+	assert_true(o.full() and _vis(a, "Body") and _vis(a, "Head") and not _vis(a, "OwnArmR"), "bovenaanzicht: helemaal")
+	assert_true((a.rig.skel.get_node("Body") as GeometryInstance3D).transparency == 0.0, "niet doorzichtig")
+	for k in 120:
+		o._process(1.0 / 60.0)
+	assert_true(a.recline > 0.99, "bovenaanzicht: achterover")
+	v.rig.position = v.SEAT_CAM_POS
+	v.overview = false
+	o.refresh()
+	assert_true(not o.full() and not _vis(a, "Head"), "terug in je eigen ogen")
+	v.get_parent().remove_child(v)
+	v.free()

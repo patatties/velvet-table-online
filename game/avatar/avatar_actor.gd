@@ -35,6 +35,7 @@ const MOODS := [
 ]
 
 const SEAT_BASE_LEAN := 0.13
+const RECLINE := -0.4            # romp bij `recline` = 1 (radialen, achterover)
 ## Mocap aan de pokertafel: polsen zoveel voorbij de middellijn van de rand, en de romp iets voorover (radialen,
 ## per geslacht: de vrouwelijke opnames houden de handen dichter bij het lichaam).
 const TABLE_REACH := 0.05
@@ -1127,6 +1128,7 @@ func set_cards(local_center) -> void:
 ## handen komen dan niet in beeld. `false`: weer de vorige rusthouding, met normale wissels.
 var _rest_saved := ""
 var first_person := false        # OwnBody: alleen de armen zijn te zien, vanuit de ogen van dit personage
+var recline := 0.0               # 0..1: ontspannen achterover tegen de leuning (OwnBody in het bovenaanzicht)
 var own_speed := 1.0             # vast tempo van de eigen gebaren
 
 ## Eigen personage (OwnBody): tussen gebaren altijd in deze rusthouding, rustig en iets achterover.
@@ -1521,6 +1523,8 @@ func _update(dt: float) -> void:
 	_reach_r = lerpf(_reach_r, reach_w["R"], kr)
 	_reach_l = lerpf(_reach_l, reach_w["L"], kr)
 	var spine_pitch: float = lean_base + _p["lean"] + float(_tp["lean"]) + lean_add + _reach_lean - 0.014 * b01 * bamp
+	if recline > 0.0:
+		spine_pitch = lerpf(spine_pitch, RECLINE, recline * (1.0 - smoothstep(0.0, 0.6, maxf(gw_r, gw_l))))
 	var spine_roll: float = _shift.x + sin(tt * 0.5) * 0.006 * sw + roll_add
 	var spine_yaw: float = gaze_yaw_body + spine_yaw_add + sway * 0.4 + _shift.y + 0.1 * (_reach_r - _reach_l)
 	rig.set_spine(-spine_pitch, spine_roll, spine_yaw)
