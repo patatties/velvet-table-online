@@ -11,6 +11,7 @@ const WINDOW_BORDERLESS := 1
 const WINDOW_FULLSCREEN := 2
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3440, 1440), Vector2i(3840, 2160)]
 const FPS_CAPS := [0, 30, 60, 120, 144, 240]   # 0 = ongecapt
+const RENDER_SCALES := [0.0, 1.0, 0.85, 0.77, 0.67, 0.5]   # "Render scale"; 0.0 = Auto (lager bij hoge resoluties, zie Graphics.auto_scale)
 const VSYNC_MODES := [DisplayServer.VSYNC_ENABLED, DisplayServer.VSYNC_DISABLED, DisplayServer.VSYNC_ADAPTIVE]
 
 static var window_mode := WINDOW_WINDOWED
@@ -32,6 +33,8 @@ static var log_collapsed := false      # actielog ingeklapt
 static var tempo_index := 1   # "Game speed": 0 snel, 1 normaal, 2 rustig (= Pacing.Speed; denktijd van bots en pauzes)
 static var after_fold := 1    # "After I fold": 0 kijken, 1 versneld afspelen, 2 door naar de volgende hand (= Pacing.AfterFold)
 static var quality_index := 2          # 0 Laag, 1 Middel, 2 Hoog, 3 Ultra
+static var render_scale_index := 0     # "Render scale": index in RENDER_SCALES (0 = Auto)
+static var upscaler_index := 0         # "Upscaling": 0 FSR 1.0 (scherp, licht), 1 FSR 2.2 (temporeel, eigen anti-aliasing)
 static var ship_sway := true           # schommelen van het schip (uit tegen bewegingsziekte)
 static var cinematic := true           # automatische filmische shots
 static var time_mode := 0              # 0 langzaam, 1 sneller, 2 bevroren
@@ -65,6 +68,8 @@ static func load_settings() -> void:
 	tempo_index = clampi(int(cfg.get_value("game", "tempo", tempo_index)), 0, 2)
 	after_fold = clampi(int(cfg.get_value("game", "after_fold", after_fold)), 0, 2)
 	quality_index = clampi(int(cfg.get_value("graphics", "quality", quality_index)), 0, 3)
+	render_scale_index = clampi(int(cfg.get_value("graphics", "render_scale", render_scale_index)), 0, RENDER_SCALES.size() - 1)
+	upscaler_index = clampi(int(cfg.get_value("graphics", "upscaler", upscaler_index)), 0, 1)
 	ship_sway = bool(cfg.get_value("graphics", "ship_sway", ship_sway))
 	cinematic = bool(cfg.get_value("graphics", "cinematic", cinematic))
 	time_mode = clampi(int(cfg.get_value("graphics", "time_mode", time_mode)), 0, 2)
@@ -99,6 +104,8 @@ static func save_settings() -> void:
 	cfg.set_value("game", "tempo", tempo_index)
 	cfg.set_value("game", "after_fold", after_fold)
 	cfg.set_value("graphics", "quality", quality_index)
+	cfg.set_value("graphics", "render_scale", render_scale_index)
+	cfg.set_value("graphics", "upscaler", upscaler_index)
 	cfg.set_value("graphics", "ship_sway", ship_sway)
 	cfg.set_value("graphics", "cinematic", cinematic)
 	cfg.set_value("graphics", "time_mode", time_mode)
@@ -180,6 +187,14 @@ static func apply_test_mode(mute: bool) -> void:
 
 static func quality_names() -> Array:
 	return [TranslationServer.translate("Low"), TranslationServer.translate("Medium"), TranslationServer.translate("High"), TranslationServer.translate("Ultra")]
+## "Render scale" in de volgorde van RENDER_SCALES.
+static func render_scale_names() -> Array:
+	var out: Array = [TranslationServer.translate("Auto (lower at high resolutions)")]
+	for i in range(1, RENDER_SCALES.size()):
+		out.append("%d%%" % roundi(RENDER_SCALES[i] * 100.0))
+	return out
+static func upscaler_names() -> Array:
+	return [TranslationServer.translate("FSR 1.0 (sharp, fastest)"), TranslationServer.translate("FSR 2.2 (temporal)")]
 static func time_mode_names() -> Array:
 	return [TranslationServer.translate("Slow (about 45 min)"), TranslationServer.translate("Faster (about 10 min)"), TranslationServer.translate("Frozen")]
 static func start_time_names() -> Array:

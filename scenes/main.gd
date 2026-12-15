@@ -316,6 +316,8 @@ func _build_settings() -> void:
 	_option(v, tr("Dealer announces"), Settings.dealer_mode_names(), Settings.dealer_mode, func(i): Settings.dealer_mode = i)
 	v2.add_child(UiTheme.label(tr("Scene and Camera"), 18, UiTheme.GOLD_DIM))
 	_option(v2, tr("Graphics quality"), Settings.quality_names(), Settings.quality_index, func(i): Settings.quality_index = i)
+	_option(v2, tr("Render scale"), Settings.render_scale_names(), Settings.render_scale_index, func(i): Settings.render_scale_index = i)
+	_option(v2, tr("Upscaling"), Settings.upscaler_names(), Settings.upscaler_index, func(i): Settings.upscaler_index = i)
 	_option(v2, tr("Time of day"), Settings.time_mode_names(), Settings.time_mode, func(i): Settings.time_mode = i)
 	_option(v2, tr("Start time"), Settings.start_time_names(), Settings.start_time_index, func(i): Settings.start_time_index = i)
 	_check(v2, tr("Ship sway"), Settings.ship_sway, func(on): Settings.ship_sway = on)
