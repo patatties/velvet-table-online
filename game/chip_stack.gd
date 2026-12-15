@@ -295,6 +295,14 @@ func chip_transforms_global() -> Array:
 			out.append([d, g * (xf as Transform3D)])
 	return out
 
+## Kolommen van deze stapel: [[x, z, hoogte van de bovenkant], ...] (lokale ruimte), bv. om handen ernaast te leggen.
+func columns() -> Array:
+	var out: Array = []
+	if amount > 0:
+		for xf in _column_tops():
+			out.append([xf.origin.x, xf.origin.z, xf.origin.y + CHIP_H * 0.5])
+	return out
+
 func animating() -> bool:
 	return _anim != null
 

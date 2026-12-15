@@ -8,6 +8,7 @@ const Social = preload("avatar_social.gd")
 const ChipStack = preload("res://game/chip_stack.gd")
 const MocapLayer = preload("mocap_layer.gd")
 const Temperament = preload("avatar_temperament.gd")
+const HandGuard = preload("hand_guard.gd")
 const Graphics = preload("res://game/graphics.gd")
 
 ## Tafelmaten (avatar-ruimte = stoelruimte, vloer op y=0): leren rand (buis rond de middellijn, zie table_view.gd)
@@ -114,8 +115,12 @@ var _reach_lean := 0.0           # extra voorover buigen om een gebaardoel te be
 var _eff :={"R": Vector3.ZERO, "L": Vector3.ZERO}   # waar de polsen nu echt zijn (voor de start van een gebaar)
 # rusthoudingen van de handen (zie _update_rest)
 var cards_local = null            # midden van de eigen kaarten op het vilt (avatar-ruimte); null = geen kaarten
+var stack_cols: Array = []        # kolommen van die stapel: [[x, z, bovenkant], ...] (avatar-ruimte), zie HandGuard.aside
+var guard := HandGuard.new(self)
+var _must: Array = []             # gebeurtenissen die het lopende gebaar nog moet melden (zie finish_events)
 var stack_local = null            # midden van de eigen fichesstapel (avatar-ruimte), zie AvatarDirector; null = onbekend
 var rest_kind := "rail"
+var fold_spot := Vector2(0.045, 1.0)   # gevouwen handen: afstand voorbij de middellijn van de rand (m), draai naar binnen (rad)
 var _rest_w := 0.0                # 0 = armen van de mocap, 1 = rusthouding
 var _rest_next := 0.0
 var _rest_t := 1.0                # voortgang van een wissel (0..1)
@@ -534,6 +539,8 @@ var _w_tween: Tween
 
 ## Nieuw gebaar. `arms`: welke armen het gebaar overneemt van de mocap ("R", "L" of "RL").
 func _new_gesture(arms := "R") -> Tween:
+	finish_events()
+	guard.chips_ok = false
 	if _g_tween != null and _g_tween.is_valid():
 		_g_tween.kill()
 	if _glass_hold:
@@ -567,7 +574,18 @@ func _new_gesture(arms := "R") -> Tween:
 	return _g_tween
 
 func _ev(kind: String) -> void:
+	_must.erase(kind)
 	gesture_event.emit(kind)
+
+## Wordt een gebaar afgebroken, dan toch melden wat er nog moest gebeuren (fiches loslaten, kaart neerleggen): anders
+## blijven fiches en bedrag aan de hand hangen.
+func finish_events() -> void:
+	while not _must.is_empty():
+		_ev(_must[0])
+
+## Is dit personage met de handen bezig (gebaar of fiches vast)?
+func hands_busy() -> bool:
+	return maxf(gw_r, gw_l) > 0.01 or not _must.is_empty()
 
 func _finish_to_rest(tw: Tween, dur := 0.4) -> void:
 	tw.tween_callback(func(): rig.set_hand_pose("R", "relaxed"); rig.set_hand_pose("L", "relaxed"); _remove_chip())
@@ -604,21 +622,22 @@ func gesture_peek(card_local: Vector3) -> void:
 	tw.parallel().tween_property(self, "flex_l", -0.25, 0.5)
 	tw.parallel().tween_property(self, "lean_add", 0.12, 0.5)
 	tw.parallel().tween_property(self, "pron_r", 0.55, 0.45)
-	tw.tween_callback(func(): rig.set_hand_pose("L", "open"); _ev("peek_lift"))
-	tw.tween_property(self, "hand_r", c + Vector3(0.04, 0.085, 0.1), 0.35)
-	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.045, 0.075, 0.035), 0.35)
+	tw.tween_callback(func(): rig.set_hand_pose("L", "open"); _must = ["peek_drop"]; _ev("peek_lift"))
+	tw.tween_property(self, "hand_r", c + Vector3(0.06, 0.085, 0.1), 0.35)
+	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.07, 0.075, 0.035), 0.35)
 	tw.parallel().tween_property(self, "pron_r", 0.2, 0.35)
 	tw.parallel().tween_property(self, "head_nod", 0.12, 0.35)
 	tw.tween_interval(0.9)
 	tw.tween_callback(func(): _ev("peek_drop"))
 	tw.tween_property(self, "hand_r", c + Vector3(0.05, 0.02, 0.07), 0.3)
-	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.07, 0.03, 0.06), 0.3)
+	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.09, 0.03, 0.06), 0.3)
 	_finish_to_rest(tw, 0.45)
 
 ## Fold: kaarten naar de dealer schuiven en daarna achterover leunen.
 func gesture_fold(card_local: Vector3) -> void:
 	var c := Vector3(card_local.x, felt_y, card_local.z)
 	var tw := _new_gesture()
+	_must = ["fold_push"]
 	_glance_local(c, 0.8)
 	tw.tween_property(self, "hand_r", c + Vector3(0.0, 0.02, 0.09), 0.35)
 	tw.parallel().tween_property(self, "lean_add", 0.08, 0.35)
@@ -635,6 +654,8 @@ func gesture_bet(stack_local: Vector3, bet_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.07)
 	var b := Vector3(bet_local.x, felt_y, bet_local.z + 0.05)
 	var tw := _new_gesture()
+	guard.chips_ok = true
+	_must = ["chips_grab", "chips_release"]
 	_glance_local(s, 0.7)
 	create_tween().tween_callback(func(): _glance_local(b, 0.9)).set_delay(0.45)
 	tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.05, 0.0), 0.3)
@@ -663,15 +684,17 @@ func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.08)
 	var b := Vector3(bet_local.x, felt_y, bet_local.z + 0.05)
 	var tw := _new_gesture("RL")
+	guard.chips_ok = true
+	_must = ["chips_grab", "chips_release"]
 	_glance_local(s, 0.6)
 	create_tween().tween_callback(func(): _glance_local(b, 1.2)).set_delay(0.4)
-	tw.tween_property(self, "hand_r", s + Vector3(0.07, 0.035, 0.0), 0.35)
-	tw.parallel().tween_property(self, "hand_l", s + Vector3(-0.07, 0.035, 0.0), 0.35)
+	tw.tween_property(self, "hand_r", s + Vector3(0.085, 0.035, 0.0), 0.35)
+	tw.parallel().tween_property(self, "hand_l", s + Vector3(-0.085, 0.035, 0.0), 0.35)
 	tw.parallel().tween_property(self, "lean_add", 0.12, 0.35)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "cup"); rig.set_hand_pose("L", "cup"); _ev("chips_grab"))
 	tw.tween_interval(0.12)
-	tw.tween_property(self, "hand_r", b + Vector3(0.07, 0.0, 0.0), 0.55).set_ease(Tween.EASE_IN_OUT)
-	tw.parallel().tween_property(self, "hand_l", b + Vector3(-0.07, 0.0, 0.0), 0.55)
+	tw.tween_property(self, "hand_r", b + Vector3(0.085, 0.0, 0.0), 0.55).set_ease(Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(self, "hand_l", b + Vector3(-0.085, 0.0, 0.0), 0.55)
 	tw.parallel().tween_property(self, "lean_add", 0.2, 0.55)
 	tw.tween_callback(func(): _ev("chips_release"))
 	tw.tween_interval(0.25)
@@ -700,6 +723,7 @@ func gesture_check() -> void:
 func gesture_fiddle(stack_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.06)
 	var tw := _new_gesture()
+	guard.chips_ok = true
 	_glance_local(s, 1.2)
 	tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.05, 0.0), 0.4)
 	tw.parallel().tween_property(self, "lean_add", 0.05, 0.4)
@@ -718,6 +742,7 @@ func gesture_fiddle(stack_local: Vector3) -> void:
 func gesture_stack(stack_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.05)
 	var tw := _new_gesture()
+	guard.chips_ok = true
 	_glance_local(s, 2.6)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "cup"))
 	tw.tween_property(self, "hand_r", s + Vector3(0.06, 0.04, 0.0), 0.5)
@@ -744,6 +769,7 @@ func gesture_stack(stack_local: Vector3) -> void:
 func gesture_riffle(stack_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.06)
 	var tw := _new_gesture()
+	guard.chips_ok = true
 	_glance_local(s, 1.0)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "grip"))
 	tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.045, 0.0), 0.45)
@@ -788,6 +814,8 @@ func gesture_collect(pile_local: Vector3, stack_local := Vector3.INF) -> void:
 	var st: Vector3 = stack_local if stack_local != Vector3.INF else p + Vector3(0, 0, 0.18)
 	var e := Vector3(st.x, felt_y, st.z + 0.02)
 	var tw := _new_gesture("RL")
+	guard.chips_ok = true
+	_must = ["rake_grab", "rake_end"]
 	_glance_local(p, 1.6)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "rake"); rig.set_hand_pose("L", "rake"))
 	tw.tween_property(self, "hand_r", p + Vector3(0.11, 0.04, -0.03), 0.3)
@@ -800,13 +828,19 @@ func gesture_collect(pile_local: Vector3, stack_local := Vector3.INF) -> void:
 	tw.tween_property(self, "hand_r", p + Vector3(0.08, 0.008, -0.05), 0.12).set_ease(Tween.EASE_IN)
 	tw.parallel().tween_property(self, "hand_l", p + Vector3(-0.08, 0.008, -0.05), 0.12)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "cup"); rig.set_hand_pose("L", "cup"); _ev("rake_grab"))
-	tw.tween_property(self, "hand_r", e + Vector3(0.08, 0.008, -0.05), 0.45).set_ease(Tween.EASE_IN_OUT)
-	tw.parallel().tween_property(self, "hand_l", e + Vector3(-0.08, 0.008, -0.05), 0.45)
-	tw.parallel().tween_property(self, "lean_add", 0.03, 0.45)
-	tw.parallel().tween_property(self, "smile_add", 0.6, 0.45)
+	# de fiches springen nu over op de stapel: de hand aan die kant gaat eerst uit de weg (opzij en omhoog, dan achter de
+	# stapel), de andere schuift ze na
+	var side := 1.0 if e.x >= p.x else -1.0
+	var lead := "hand_r" if side > 0.0 else "hand_l"
+	var follow := "hand_l" if side > 0.0 else "hand_r"
+	tw.tween_property(self, lead, e + Vector3(side * 0.13, 0.09, 0.03), 0.22)
+	tw.tween_property(self, lead, e + Vector3(side * 0.12, 0.02, 0.0), 0.23)
+	tw.parallel().tween_property(self, follow, p.lerp(e, 0.4) + Vector3(-side * 0.1, 0.008, -0.02), 0.23).set_ease(Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(self, "lean_add", 0.03, 0.23)
+	tw.parallel().tween_property(self, "smile_add", 0.6, 0.23)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); rig.set_hand_pose("L", "open"); _ev("rake_end"))
-	tw.tween_property(self, "hand_r", e + Vector3(0.12, 0.03, 0.02), 0.15)
-	tw.parallel().tween_property(self, "hand_l", e + Vector3(-0.12, 0.03, 0.02), 0.15)
+	tw.tween_property(self, lead, e + Vector3(side * 0.13, 0.03, 0.03), 0.15)
+	tw.parallel().tween_property(self, follow, p.lerp(e, 0.5) + Vector3(-side * 0.12, 0.03, 0.03), 0.15)
 	tw.tween_interval(0.15)
 	_finish_to_rest(tw, 0.45)
 
@@ -862,7 +896,7 @@ func gesture_drink() -> bool:
 	var lips := Vector3(0.0, eyes.y - 0.075, eyes.z - 0.03)    # midden: tijdens het drinken kijkt iemand recht vooruit
 	# handpalm (grip_point ligt ~8 cm voorbij de pols, in de richting van de onderarm) vlak voor en onder de lippen;
 	# de elleboog hangt dan onder en buiten de schouder
-	var palm := lips + Vector3(0, -(gh - grip_h) - 0.012, -0.055)
+	var palm := lips + Vector3(0, -(gh - grip_h) - 0.012, -0.04)
 	var elbow := sh + Vector3(sg * 0.07, -0.24, -0.03)
 	var at_mouth := palm - (palm - elbow).normalized() * 0.085
 	var hp := "hand_r" if side == "R" else "hand_l"
@@ -1175,15 +1209,15 @@ func _rest_target(side: String) -> Array:
 	if kind == "fold":
 		# handen gevouwen op het vilt: links plat en naar binnen gedraaid, rechts er losjes overheen
 		var rim0 := rim_at(0.0)
-		var aL := 1.0 + _rest_turn * 0.5
+		var aL := fold_spot.y + _rest_turn * 0.5
 		var dirL := Vector3(sin(aL), 0, -cos(aL))
-		var wl := Vector3(-0.15 - _rest_width * 0.5, 0, -(rim0 + 0.045))
+		var wl := Vector3(-0.15 - _rest_width * 0.5, 0, -(rim0 + fold_spot.x))
 		var back_l := wl + dirL * 0.08
 		if side == "L":
 			var r2: Array = _lay_hand("L", Vector2(wl.x, wl.z), dirL, 0.0, 0.03)
 			r2.append("rest")
 			return r2
-		var aR := 0.85 + _rest_turn * 0.5
+		var aR := fold_spot.y - 0.15 + _rest_turn * 0.5
 		var dirR := Vector3(-sin(aR), 0, -cos(aR))
 		var wr := back_l - dirR * 0.07
 		var r3: Array = _lay_hand("R", Vector2(wr.x, wr.z), dirR, 0.032, 0.045)
@@ -1292,7 +1326,7 @@ func _solve_arm(side: String, target_local: Vector3, pron: float, flex: float, w
 
 ## Arm met mocap als basis: de mocap-pols (uit de tafel gehouden) en de mocap-elleboogrichting, overvloeiend naar
 ## het gebaardoel met gewicht `w`. De handstand komt uit de mocap, of (gebaar) uit pron/flex.
-func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: float, w: float) -> void:
+func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: float, w: float, dt: float) -> void:
 	var pre := "Left" if side == "L" else "Right"
 	var up: Node3D = rig.bone(pre + "UpperArm")
 	var low: Node3D = rig.bone(pre + "LowerArm")
@@ -1314,12 +1348,21 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 	if rb > 0.0:
 		var rc: Array = _rest_cur[side]
 		wrist = wrist.lerp(rc[0], rb)
-		hand_w = Basis(hand_w.get_rotation_quaternion().slerp((rc[1] as Basis).get_rotation_quaternion(), rb))
+		hand_w = Basis(guard.mix(side + "rest", hand_w.get_rotation_quaternion(), (rc[1] as Basis).get_rotation_quaternion(), rb))
+	# de andere hand maakt een gebaar: deze ligt zolang opzij op de rand (niet onder of door de andere arm)
+	var pk: float = smoothstep(0.0, 1.0, guard.park[side])
+	if pk > 0.0:
+		var px := sg * (0.16 if side == "R" else 0.18)
+		var pa := 0.7 if side == "R" else 0.25
+		var pr: Array = _lay_hand(side, Vector2(px, -(rim_at(px) + 0.012)), Vector3(-sg * sin(pa), 0, -cos(pa)))
+		wrist = wrist.lerp(pr[0], pk)
+		hand_w = Basis(guard.mix(side + "park", hand_w.get_rotation_quaternion(), (pr[1] as Basis).get_rotation_quaternion(), pk))
 	var tgt := wrist.lerp(gesture_target, ws)
 	if ws > 0.0:
 		tgt = table_safe(tgt) if tgt.y < gesture_target.y else tgt
 	elif rb > 0.0:
 		tgt = table_safe(tgt)    # overgang mocap <-> rust: nooit door de rand heen
+	tgt = guard.route(side, guard.aside(side, tgt, ws), ws, dt)
 	var pole_m: Vector3 = (lx.origin + off * 0.9) - (ux.origin + hx.origin + off) * 0.5
 	var pole_r := Vector3(sg * 0.75, -0.55, 0.35)      # rust: ellebogen iets naar buiten en omlaag
 	var pole_g := Vector3(sg * 0.6, -0.8, 0.4)
@@ -1327,8 +1370,11 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 	var bl: Basis = rig.solve_chain(up, low, hand, tgt, pole, ux.basis, lx.basis)
 	var hm: Quaternion = (bl.inverse() * hand_w).orthonormalized().get_rotation_quaternion()
 	var hg: Quaternion = (Basis(Vector3.UP, sg * pron * PI * 0.5) * Basis(Vector3.RIGHT, flex)).get_rotation_quaternion()
-	hand.basis = Basis(hm.slerp(hg, ws))
-	_eff[side] = tgt
+	var out: Array = guard.clear(side, tgt, guard.turn(side, bl * Basis(guard.mix(side + "gest", hm, hg, ws)), ws, dt), dt)
+	if out[0] != tgt:
+		bl = rig.solve_chain(up, low, hand, out[0], pole, ux.basis, lx.basis)
+	hand.basis = (bl.inverse() * out[1]).orthonormalized()
+	_eff[side] = out[0]
 
 func _update(dt: float) -> void:
 	_t += dt
@@ -1514,8 +1560,9 @@ func _update(dt: float) -> void:
 	# drinken: handdoel bijsturen tot de handpalm (met het glas) echt voor de mond is
 	if _drink_aim != Vector3.INF and _glass_hold and avatar.is_inside_tree():
 		# relatief t.o.v. de lippen van nu (het hoofd beweegt mee, bv. achterover bij het kantelen)
-		var ey: Vector3 = local_xf(rig.head_holder).origin
-		var err: Vector3 = Vector3(0.0, ey.y - 0.075, ey.z - 0.03) + _drink_aim - _avatar_local(_palm_world(_drink_side))
+		# met de stand van het hoofd erbij: wie voorover kijkt heeft zijn mond lager en verder naar achteren
+		var hh: Transform3D = local_xf(rig.head_holder).orthonormalized()
+		var err: Vector3 = hh * Vector3(0.0, -0.06, -0.035) + _drink_aim - _avatar_local(_palm_world(_drink_side))
 		_drink_corr = (_drink_corr + err * minf(1.0, 7.0 * dt)).limit_length(0.18)
 	else:
 		_drink_corr = _drink_corr.lerp(Vector3.ZERO, 1.0 - exp(-5.0 * dt))
@@ -1524,8 +1571,9 @@ func _update(dt: float) -> void:
 	else:
 		off_l += _drink_corr
 	if mocap != null:
-		_solve_arm_mocap("R", hand_r + off_r, pron_r, flex_r, gw_r)
-		_solve_arm_mocap("L", hand_l + off_l, pron_l, flex_l, gw_l)
+		guard.begin(dt)
+		_solve_arm_mocap("R", hand_r + off_r, pron_r, flex_r, gw_r, dt)
+		_solve_arm_mocap("L", hand_l + off_l, pron_l, flex_l, gw_l, dt)
 		for sd2 in [["R", gw_r], ["L", gw_l]]:
 			var cur_pose: String = rig.get_hand_pose(sd2[0])
 			if sd2[1] < 0.04 and (cur_pose == "relaxed" or cur_pose == _auto_pose.get(sd2[0], "")):

@@ -5,9 +5,9 @@ extends "avatar_actor.gd"
 ## schuiven, de muck rechtleggen en schudden. Alle doelen in avatar-ruimte (-Z = naar de tafel).
 ## Het tempo volgt de spelsnelheid (`speed`, zie TableView.spd()), zodat de hand en de kaarten gelijk lopen.
 
-## Rustige zit-idles en alleen kleine friemel-clips (rondkijken, nek losmaken): een dealer zit stil en professioneel.
+## Rustige zit-idles en alleen rondkijken: een dealer zit stil en professioneel (geen "rollhead": hoofd achterover).
 const CALM_BASES := ["breathe", "neutral1", "neutral2"]
-const CALM_FIDGETS := ["look", "rollhead"]
+const CALM_FIDGETS := ["look"]
 
 var speed := 1.0
 var deck_l := Vector3.ZERO          # waar de linkerhand het pak vasthoudt (avatar-ruimte), zie deck_point()
@@ -15,6 +15,7 @@ var deck_l := Vector3.ZERO          # waar de linkerhand het pak vasthoudt (avat
 func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	super(p_avatar, p_seated, seed_value)
 	rest_kind = "fold"
+	fold_spot = Vector2(-0.004, 0.95)  # handen gevouwen op de leren rand, voor de fichebak (niet erin)
 	_rest_next = 1.0e9                # geen wissel van rusthouding: handen gevouwen voor de fichebak
 	set_temperament(Temperament.CONFIDENT)
 	set_base_mood(Social.FOCUSED)
@@ -26,6 +27,7 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 func _new_gesture(arms := "R") -> Tween:
 	var tw := super(arms)
 	tw.set_speed_scale(speed)
+	guard.tempo = maxf(speed, 1.0)
 	return tw
 
 func busy() -> bool:
@@ -100,7 +102,7 @@ func gesture_board(dests: Array, muck: Vector3) -> void:
 			t += wait
 		tw.tween_callback(func(): _ev("pitch"))
 		# hand gaat mee tot halverwege het bord (de kaart glijdt verder), en terug naar het pak
-		var mid := home.lerp(Vector3(tgt.x, felt_y + 0.01, tgt.z + 0.06), 0.55)
+		var mid := home.lerp(Vector3(tgt.x, home.y, tgt.z + 0.06), 0.55)      # op hoogte: over de pot heen
 		tw.tween_property(self, "hand_r", mid, 0.16).set_ease(Tween.EASE_OUT)
 		tw.parallel().tween_property(self, "lean_add", 0.12, 0.16)
 		tw.tween_property(self, "hand_r", home, 0.14)
@@ -143,8 +145,9 @@ func gesture_sweep(points: Array, pot: Vector3) -> void:
 	tw.tween_interval(0.12)
 	_finish_to_rest(tw, 0.4)
 
-## Pot naar de winnaar schuiven: handen achter de pot, dan in de richting van de winnaar duwen ("push").
-func gesture_push(pot: Vector3, toward: Vector3) -> void:
+## Pot naar de winnaar schuiven: handen achter de pot, dan in de richting van de winnaar duwen ("push"). De fiches
+## schuiven in `dur` s over de hele afstand (WinChips._slide, zelfde verloop); de handen gaan zo ver mee als ze reiken.
+func gesture_push(pot: Vector3, toward: Vector3, dur := 0.5) -> void:
 	var p0 := Vector3(pot.x, felt_y, pot.z)
 	var dir := Vector3(toward.x - p0.x, 0.0, toward.z - p0.z)
 	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
@@ -152,7 +155,10 @@ func gesture_push(pot: Vector3, toward: Vector3) -> void:
 	if rs.x < 0.0:
 		rs = -rs                       # rechterhand rechts (+x)
 	var behind := p0 - dir * 0.08
+	var dist := Vector2(toward.x - p0.x, toward.z - p0.z).length()
 	var tw := _new_gesture("RL")
+	if _w_tween != null:
+		_w_tween.set_speed_scale(1.6 * speed)      # de handen zijn er als de fiches gaan schuiven
 	_glance_local(p0, 0.8)
 	create_tween().tween_callback(func(): _glance_local(toward + Vector3(0, 0.45, 0), 1.6)).set_delay(0.45 / maxf(speed, 0.1))
 	tw.tween_callback(func(): rig.set_hand_pose("R", "cup"); rig.set_hand_pose("L", "cup"))
@@ -160,14 +166,19 @@ func gesture_push(pot: Vector3, toward: Vector3) -> void:
 	tw.parallel().tween_property(self, "hand_l", behind - rs * 0.07 + Vector3(0, 0.03, 0), 0.18)
 	tw.parallel().tween_property(self, "lean_add", 0.12, 0.18)
 	tw.tween_callback(func(): _ev("push"))
-	var reach := 0.3
-	tw.tween_property(self, "hand_r", behind + rs * 0.07 + dir * reach + Vector3(0, 0.012, 0), 0.5).set_ease(Tween.EASE_IN_OUT)
-	tw.parallel().tween_property(self, "hand_l", behind - rs * 0.07 + dir * reach + Vector3(0, 0.012, 0), 0.5)
-	tw.parallel().tween_property(self, "lean_add", 0.24, 0.5)
-	tw.parallel().tween_property(self, "smile_add", 0.25, 0.5)
+	tw.tween_method(func(w: float):
+		var s := push_reach(w * dist)
+		hand_r = behind + rs * 0.07 + dir * s + Vector3(0, 0.012 + 0.018 * (1.0 - w), 0)
+		hand_l = behind - rs * 0.07 + dir * s + Vector3(0, 0.012 + 0.018 * (1.0 - w), 0), 0.0, 1.0, dur)
+	tw.parallel().tween_property(self, "lean_add", 0.24, dur)
+	tw.parallel().tween_property(self, "smile_add", 0.25, dur)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); rig.set_hand_pose("L", "open"))
 	tw.tween_interval(0.25)
 	_finish_to_rest(tw, 0.5)
+
+## Hoe ver de handen meegaan als de pot `s` m geschoven is: eerst gelijk op, dan blijven ze zacht achter.
+static func push_reach(s: float) -> float:
+	return s if s < 0.2 else 0.2 + 0.12 * (1.0 - exp(-(s - 0.2) / 0.12))
 
 ## Gefolde kaarten rechtleggen op de muck: rechterhand er plat overheen, kort aandrukken.
 func gesture_muck(muck: Vector3) -> void:

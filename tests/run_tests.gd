@@ -18,8 +18,13 @@ func _initialize() -> void:
 		if f.begins_with("test_") and f.ends_with(".gd") and (filter == "" or f.contains(filter)):
 			files.append(f)
 	files.sort()
+	# bestanden met NEEDS_TREE (echte tweens) draaien als laatste, na een beeld: dan pas zit de wortel in de boom
+	var late := files.filter(func(f): return load("res://tests/" + f).get_script_constant_map().has("NEEDS_TREE"))
+	files = files.filter(func(f): return not late.has(f)) + late
 	var t0 := Time.get_ticks_msec()
 	for f in files:
+		if late.has(f) and not root.is_inside_tree():
+			await process_frame
 		var script: GDScript = load("res://tests/" + f)
 		var methods: Array = []
 		for m in script.get_script_method_list():

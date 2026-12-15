@@ -11,6 +11,7 @@ const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
 const Mats = preload("materials.gd")
 const MeshUtil = preload("mesh_util.gd")
 const Session = preload("session.gd")
+const WinChips = preload("win_chips.gd")
 
 ## Voorkeursvolgorde van personages voor de dealer (het eerste dat niet aan tafel zit). bf01 en bm04 hebben een eigen
 ## dealertextuur (tools/make_dealer_texture.gd: wit overhemd, zwart vest); de andere dragen al een zwart pak.
@@ -190,7 +191,7 @@ func sweep(points: Array) -> void:
 func push(to: Vector3) -> void:
 	if not _prep():
 		return
-	actor.gesture_push(local(view.POT_POS), local(to))
+	actor.gesture_push(local(view.POT_POS), local(to), WinChips.slide_duration(view.POT_POS.distance_to(to)))
 
 func muck() -> void:
 	if not _prep():

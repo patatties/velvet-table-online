@@ -197,7 +197,8 @@ func _slide(s: Dictionary, gen: int) -> void:
 			if gen == _gen and is_instance_valid(pile):
 				view._rake(i, pile, func(): _enqueue(i, pile, s["amount"], gen), to, RAKE_RELEASE))
 	var t: Tween = view._tween_on(pile)
-	t.tween_property(pile, "position", to, dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	# zelfde verloop als de handen van de dealer (DealerActor.gesture_push), zodat hij de fiches echt duwt
+	t.tween_property(pile, "position", to, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	t.parallel().tween_property(pile, "rotation:y", pile.rotation.y + randf_range(-0.35, 0.35), dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	t.tween_callback(func(): _arrived(s, gen))
 
