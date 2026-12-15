@@ -327,6 +327,7 @@ func _build_settings() -> void:
 	_option(v2, tr("Start time"), Settings.start_time_names(), Settings.start_time_index, func(i): Settings.start_time_index = i)
 	_check(v2, tr("Ship sway"), Settings.ship_sway, func(on): Settings.ship_sway = on)
 	_check(v2, tr("Cinematic camera shots"), Settings.cinematic, func(on): Settings.cinematic = on)
+	_option(v2, tr("Turn camera"), Settings.turn_camera_names(), Settings.turn_camera, func(i): Settings.turn_camera = i)
 	_check(v2, tr("Camera breathing (subtle)"), Settings.breathing, func(on): Settings.breathing = on)
 	v2.add_child(UiTheme.label(tr("Game"), 18, UiTheme.GOLD_DIM))
 	_option(v2, tr("Game speed"), tempo_names(), 2 - Settings.tempo_index, func(i): Settings.tempo_index = 2 - i)

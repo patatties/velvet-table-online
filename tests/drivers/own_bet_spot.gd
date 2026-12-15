@@ -81,6 +81,17 @@ func _screen(view, what: String) -> void:
 func _space(view, n: int) -> void:
 	var at: Vector3 = view.seats[0]["bet_pos"]
 	for i in view.seats.size():
+		for j in view.seats.size():
+			# ieders inzet apart zichtbaar: niet door die van een ander, niet in andermans stapel of kaarten
+			if i == j:
+				continue
+			_checks += 1
+			var b: Vector3 = view.seats[i]["bet_pos"]
+			if b.distance_to(view.seats[j]["bet_pos"]) < 0.16 or b.distance_to(view.seats[j]["stack_pos"]) < 0.16:
+				_errors.append("%d spelers: inzet van stoel %d ligt tegen de fiches van stoel %d" % [n, i, j])
+			for c in view.seats[j]["card_pos"]:
+				if b.distance_to(c) < 0.10:
+					_errors.append("%d spelers: inzet van stoel %d ligt op de kaarten van stoel %d" % [n, i, j])
 		var d: Dictionary = view.seats[i]
 		var keys := ["stack_pos", "button_pos"] + (["bet_pos"] if i > 0 else [])
 		for k in keys:

@@ -92,7 +92,7 @@ msgstr ""
 msgid "%s get %s each"
 msgstr ""
 
-#: game/allin_moment.gd:158
+#: game/allin_moment.gd:161
 msgid "%s is all-in"
 msgstr ""
 
@@ -160,7 +160,7 @@ msgstr ""
 msgid "%s wins %d%s"
 msgstr ""
 
-#: scenes/lan_menu.gd:211, scenes/main.gd:422
+#: scenes/lan_menu.gd:211, scenes/main.gd:423
 msgid "%s's Table"
 msgstr ""
 
@@ -196,11 +196,11 @@ msgstr ""
 msgid "--- Hand %d, button: %s ---"
 msgstr ""
 
-#: scenes/main.gd:340
+#: scenes/main.gd:341
 msgid "16:9 (centred)"
 msgstr ""
 
-#: scenes/main.gd:340
+#: scenes/main.gd:341
 msgid "21:9"
 msgstr ""
 
@@ -216,11 +216,11 @@ msgstr ""
 msgid "Aces"
 msgstr ""
 
-#: game/settings.gd:172
+#: game/settings.gd:178
 msgid "Actions and table talk"
 msgstr ""
 
-#: game/settings.gd:172
+#: game/settings.gd:178
 msgid "Actions only"
 msgstr ""
 
@@ -228,7 +228,7 @@ msgstr ""
 msgid "Adaptive"
 msgstr ""
 
-#: scenes/main.gd:333
+#: scenes/main.gd:334
 msgid "After I fold"
 msgstr ""
 
@@ -238,6 +238,10 @@ msgstr ""
 
 #: game/hud.gd:429, game/hud.gd:1102, game/hud_text.gd:24
 msgid "All-in"
+msgstr ""
+
+#: game/allin_caption.gd:20
+msgid "All-in %s"
 msgstr ""
 
 #: scenes/main.gd:318
@@ -252,7 +256,7 @@ msgstr ""
 msgid "At least 2 players (or bots) are needed."
 msgstr ""
 
-#: game/settings.gd:199
+#: game/settings.gd:205
 msgid "Auto (lower at high resolutions)"
 msgstr ""
 
@@ -304,7 +308,7 @@ msgstr ""
 msgid "Blinds %d/%d, starting stack %d"
 msgstr ""
 
-#: game/settings.gd:208
+#: game/settings.gd:214
 msgid "Blue hour"
 msgstr ""
 
@@ -312,7 +316,7 @@ msgstr ""
 msgid "Board"
 msgstr ""
 
-#: game/settings.gd:169
+#: game/settings.gd:175
 msgid "Bordeaux"
 msgstr ""
 
@@ -352,11 +356,15 @@ msgstr ""
 msgid "Call any was paused: calling takes all your chips (%s). Press Call to confirm."
 msgstr ""
 
-#: scenes/main.gd:330
+#: game/settings.gd:168
+msgid "Calm"
+msgstr ""
+
+#: scenes/main.gd:331
 msgid "Camera breathing (subtle)"
 msgstr ""
 
-#: scenes/main.gd:335
+#: scenes/main.gd:336
 msgid "Camera reacts to all-in"
 msgstr ""
 
@@ -376,11 +384,11 @@ msgstr ""
 msgid "Cannot listen for LAN tables on port %d (error %d)"
 msgstr ""
 
-#: scenes/main.gd:337
+#: scenes/main.gd:338
 msgid "Card deck"
 msgstr ""
 
-#: game/settings.gd:161
+#: game/settings.gd:164
 msgid "Cards and your turn"
 msgstr ""
 
@@ -416,7 +424,7 @@ msgstr ""
 msgid "Check for updates"
 msgstr ""
 
-#: scenes/main.gd:341
+#: scenes/main.gd:342
 msgid "Check for updates on startup"
 msgstr ""
 
@@ -556,7 +564,7 @@ msgstr ""
 msgid "Downloading v%s… %d%%"
 msgstr ""
 
-#: game/settings.gd:208
+#: game/settings.gd:214
 msgid "Early evening"
 msgstr ""
 
@@ -588,7 +596,7 @@ msgstr ""
 msgid "Everyone folded"
 msgstr ""
 
-#: game/settings.gd:161
+#: game/settings.gd:164
 msgid "Everything (cards, actions, winner)"
 msgstr ""
 
@@ -596,11 +604,11 @@ msgstr ""
 msgid "FLOP"
 msgstr ""
 
-#: game/settings.gd:204
+#: game/settings.gd:210
 msgid "FSR 1.0 (sharp, fastest)"
 msgstr ""
 
-#: game/settings.gd:204
+#: game/settings.gd:210
 msgid "FSR 2.2 (temporal)"
 msgstr ""
 
@@ -608,15 +616,15 @@ msgstr ""
 msgid "Fast"
 msgstr ""
 
-#: scenes/main.gd:334
+#: scenes/main.gd:335
 msgid "Fast animations"
 msgstr ""
 
-#: game/hud.gd:577, game/settings.gd:165
+#: game/hud.gd:577, game/settings.gd:171
 msgid "Fast-forward"
 msgstr ""
 
-#: game/settings.gd:206
+#: game/settings.gd:212
 msgid "Faster (about 10 min)"
 msgstr ""
 
@@ -672,6 +680,10 @@ msgstr ""
 msgid "Fold to any bet"
 msgstr ""
 
+#: game/settings.gd:168
+msgid "Follow"
+msgstr ""
+
 #: core/hand_names.gd:11
 msgid "Four"
 msgstr ""
@@ -688,7 +700,7 @@ msgstr ""
 msgid "Frame rate limit"
 msgstr ""
 
-#: game/settings.gd:206
+#: game/settings.gd:212
 msgid "Frozen"
 msgstr ""
 
@@ -696,7 +708,7 @@ msgstr ""
 msgid "Full House, %s full of %s"
 msgstr ""
 
-#: scenes/main.gd:340
+#: scenes/main.gd:341
 msgid "Full screen"
 msgstr ""
 
@@ -708,11 +720,11 @@ msgstr ""
 msgid "G: close menu"
 msgstr ""
 
-#: scenes/main.gd:331
+#: scenes/main.gd:332
 msgid "Game"
 msgstr ""
 
-#: scenes/main.gd:252, scenes/main.gd:332
+#: scenes/main.gd:252, scenes/main.gd:333
 msgid "Game speed"
 msgstr ""
 
@@ -720,7 +732,7 @@ msgstr ""
 msgid "Glasses"
 msgstr ""
 
-#: game/settings.gd:208
+#: game/settings.gd:214
 msgid "Golden hour"
 msgstr ""
 
@@ -732,7 +744,7 @@ msgstr ""
 msgid "Gutshot Straight Draw"
 msgstr ""
 
-#: scenes/main.gd:340
+#: scenes/main.gd:341
 msgid "HUD width"
 msgstr ""
 
@@ -752,7 +764,7 @@ msgstr ""
 msgid "Hearts"
 msgstr ""
 
-#: game/settings.gd:196
+#: game/settings.gd:202
 msgid "High"
 msgstr ""
 
@@ -816,7 +828,7 @@ msgstr ""
 msgid "Later"
 msgstr ""
 
-#: game/settings.gd:169
+#: game/settings.gd:175
 msgid "Laurel Royale (green)"
 msgstr ""
 
@@ -836,7 +848,7 @@ msgstr ""
 msgid "Listen"
 msgstr ""
 
-#: game/settings.gd:196
+#: game/settings.gd:202
 msgid "Low"
 msgstr ""
 
@@ -860,7 +872,7 @@ msgstr ""
 msgid "Max"
 msgstr ""
 
-#: game/settings.gd:196
+#: game/settings.gd:202
 msgid "Medium"
 msgstr ""
 
@@ -932,7 +944,7 @@ msgstr ""
 msgid "Number of seats"
 msgstr ""
 
-#: game/settings.gd:161, game/settings.gd:172, scenes/main.gd:308
+#: game/settings.gd:164, game/settings.gd:168, game/settings.gd:178
 msgid "Off"
 msgstr ""
 
@@ -956,7 +968,7 @@ msgstr ""
 msgid "Others connect with: %s:%d  (or via 'Find Tables')"
 msgstr ""
 
-#: scenes/main.gd:336
+#: scenes/main.gd:337
 msgid "Own cards in the HUD"
 msgstr ""
 
@@ -1004,7 +1016,7 @@ msgstr ""
 msgid "Play-money poker. No real money."
 msgstr ""
 
-#: scenes/lan_menu.gd:128, scenes/main.gd:419
+#: scenes/lan_menu.gd:128, scenes/main.gd:420
 msgid "Player"
 msgstr ""
 
@@ -1112,7 +1124,7 @@ msgstr ""
 msgid "Save"
 msgstr ""
 
-#: scenes/main.gd:348
+#: scenes/main.gd:349
 msgid "Save and Back"
 msgstr ""
 
@@ -1160,7 +1172,7 @@ msgstr ""
 msgid "Show or hide the table log (L)"
 msgstr ""
 
-#: game/name_plates.gd:191, game/table_view.gd:1046
+#: game/name_plates.gd:191, game/table_view.gd:1074
 msgid "Sitting out"
 msgstr ""
 
@@ -1172,7 +1184,7 @@ msgstr ""
 msgid "Sixes"
 msgstr ""
 
-#: game/hud.gd:560, game/settings.gd:165
+#: game/hud.gd:560, game/settings.gd:171
 msgid "Skip to next hand"
 msgstr ""
 
@@ -1180,7 +1192,7 @@ msgstr ""
 msgid "Skipping"
 msgstr ""
 
-#: game/settings.gd:206
+#: game/settings.gd:212
 msgid "Slow (about 45 min)"
 msgstr ""
 
@@ -1220,7 +1232,7 @@ msgstr ""
 msgid "Straight, %s high"
 msgstr ""
 
-#: game/settings.gd:208
+#: game/settings.gd:214
 msgid "Sunset"
 msgstr ""
 
@@ -1368,7 +1380,11 @@ msgstr ""
 msgid "Turn"
 msgstr ""
 
-#: scenes/main.gd:342
+#: scenes/main.gd:330
+msgid "Turn camera"
+msgstr ""
+
+#: scenes/main.gd:343
 msgid "Turning off ship sway and camera breathing helps against motion sickness."
 msgstr ""
 
@@ -1388,7 +1404,7 @@ msgstr ""
 msgid "Twos"
 msgstr ""
 
-#: game/settings.gd:196
+#: game/settings.gd:202
 msgid "Ultra"
 msgstr ""
 
@@ -1456,7 +1472,7 @@ msgstr ""
 msgid "Waiting for the host to start the game..."
 msgstr ""
 
-#: game/settings.gd:165, game/avatar/avatar_appearance.gd:24
+#: game/settings.gd:171, game/avatar/avatar_appearance.gd:24
 msgid "Watch"
 msgstr ""
 
@@ -1476,7 +1492,7 @@ msgstr ""
 msgid "You"
 msgstr ""
 
-#: game/allin_moment.gd:158
+#: game/allin_moment.gd:161
 msgid "You are all-in"
 msgstr ""
 
@@ -1584,7 +1600,7 @@ msgstr ""
 msgid "none"
 msgstr ""
 
-#: game/table_view.gd:1729
+#: game/table_view.gd:1763
 msgid "returned %s"
 msgstr ""
 
@@ -1596,7 +1612,7 @@ msgstr ""
 msgid "v%s installed. Restart to update."
 msgstr ""
 
-#: game/table_view.gd:1723
+#: game/table_view.gd:1757
 msgid "wins %s"
 msgstr ""
 

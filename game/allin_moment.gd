@@ -154,6 +154,9 @@ func _later(secs: float, i: int, fn: Callable) -> void:
 func landed(seat: int, amount: int) -> void:
 	if view.spd() > 6.0:
 		return
+	if view.cinema != null and view.cinema.allin_shot() and view.cinema.shot_seat == seat:
+		_hush()
+		return      # naam en bedrag staan al onder het gezicht (allin_caption.gd)
 	var mine: bool = seat == view.ctrl.human_seat
 	title.text = tr("You are all-in") if mine else tr("%s is all-in") % view.ctrl.seat_name(seat)
 	amount_l.text = ChipStack.format_amount(amount)

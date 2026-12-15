@@ -6,7 +6,7 @@ extends RefCounted
 
 const REST := 0.55             # zo lang blijft de laatste inzet minstens liggen (s)
 const REST_ALLIN := 1.1        # een all-in (of een call met alles) langer: de handen moeten er eerst af zijn
-const CAP := 3.0               # nooit langer wachten dan dit, wat er ook met een gebaar gebeurt
+const CAP := 5.5               # nooit langer wachten dan dit, wat er ook met een gebaar gebeurt
 
 ## `left`: TableView.bet_rest_left (seconden die nog nodig zijn, > 0 = wachten). Geeft de gewachte tijd in seconden.
 static func wait(node: Node, left: Callable, rate := 1.0) -> float:

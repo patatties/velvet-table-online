@@ -7,6 +7,8 @@ const Settings = preload("settings.gd")
 const Session = preload("session.gd")
 const Graphics = preload("graphics.gd")
 const GameLog = preload("game_log.gd")
+const AllinShot = preload("allin_shot.gd")
+const AllinCaption = preload("allin_caption.gd")
 
 signal state_changed(active: bool)
 
@@ -15,9 +17,7 @@ const COOLDOWN_MS := 4500
 var view
 var active := false
 var returning := false           # op de terugweg: de stoelcamera draait dan al naar wie aan de beurt is (TableView._process)
-const ALLIN_MIN := 2.2           # zo lang (s, met aanloop) is de all-in minstens in beeld als de volgende speler al aan de beurt is
-var _start_ms := 0
-var _shot_id := 0
+const ALLIN_MIN := 3.0           # zo lang (s, met 0,7 s aanloop) is de all-in minstens in beeld als de volgende speler al aan de beurt is
 var _tween: Tween
 var _attr: CameraAttributesPractical
 var _focus := Vector3.ZERO
@@ -50,17 +50,50 @@ func request_allin(seat: int) -> void:
 		return    # het eigen all-in: geen shot, de speler wil direct verder
 	var d: Dictionary = view.seats[seat]
 	var root: Node3D = d["root"]
-	var head: Vector3 = root.position + Vector3(0, 1.18, 0)
-	var inward := (Vector3(0, 0, 0) - Vector3(root.position.x, 0, root.position.z)).normalized()
-	var side := Vector3(inward.z, 0, -inward.x)
-	var p0 := head + inward * 1.75 + Vector3(0, 0.45, 0) + side * 0.6
-	var p1 := head + inward * 1.05 + Vector3(0, 0.1, 0) - side * 0.14
-	var tgt0 := head + Vector3(0, -0.1, 0) + inward * 0.22
-	var tgt1 := head + Vector3(0, -0.1, 0)
-	GameLog.info("allin shot: stoel %d head=%s p0=%s p1=%s tgt0=%s" % [seat, str(head), str(p0), str(p1), str(tgt0)])
+	var actor = d.get("actor")
+	var head_of := func(a, dflt: Vector3) -> Vector3:      # echte plek van iemands hoofd, ook als hij voorover leunt
+		if a != null and is_instance_valid(a) and a.rig != null and a.rig.head_holder != null:
+			return view.ship.to_local(a.rig.head_holder.global_position)
+		return dflt
+	var face := func() -> Vector3: return head_of.call(actor, root.position + Vector3(0, 1.22, 0))
+	var others: Array = []
+	for i in view.seats.size():
+		if i != seat:
+			others.append(head_of.call(view.seats[i].get("actor") if i != view.ctrl.human_seat else null, view.seats[i]["root"].position + Vector3(0, 1.2, 0)))
+	if view.dealer != null and is_instance_valid(view.dealer.actor):
+		others.append(head_of.call(view.dealer.actor, view.ship.to_local(view.dealer.actor.global_position) + Vector3(0, 1.2, 0)))
+	var pts: Array = AllinShot.path(face.call(), -root.transform.basis.z, others)
+	var p0: Vector3 = pts[0]
+	var p1: Vector3 = pts[1]
+	GameLog.info("allin shot: stoel %d p0=%s p1=%s" % [seat, str(p0), str(p1)])
+	# kijkt op van zijn fiches, net naast de camera
+	if actor != null and is_instance_valid(actor) and actor.has_method("look_later"):
+		for k in 5:
+			actor.look_later(view.ship.to_global(p1 + Vector3(0, 0.02, 0)), 1.2, 0.3 + 0.6 * k, 3)
+	var tgt := {"p": face.call()}
+	_caption(seat)
+	_lower_neighbour_hands(seat, d["stack_pos"])      # buren rechtop, handen uit beeld
 	_play("allin", func(w: float) -> Transform3D:
-		return _look_at(p0.lerp(p1, w), tgt0.lerp(tgt1, w)),
-		func(w: float) -> Vector3: return tgt0.lerp(tgt1, w), 3.6, seat)
+		tgt["p"] = (tgt["p"] as Vector3).lerp(face.call(), 0.12)      # het gezicht blijft in het midden, ook als hij naar voren leunt
+		return _look_at(p0.lerp(p1, w), tgt["p"] + Vector3(0, -0.07, 0)),
+		func(_w: float) -> Vector3: return tgt["p"], 3.6, seat)
+
+var _cap: CanvasLayer
+## Naam en bedrag onder in beeld tijdens het all-in-shot.
+func _caption(seat: int) -> void:
+	if _cap != null and is_instance_valid(_cap):
+		_cap.queue_free()
+	_cap = AllinCaption.new()
+	add_child(_cap)
+	_cap.show_text(view.ctrl.seat_name(seat), int(view.ctrl.disp_bet[seat]))
+
+## Het all-in-shot is nog geen ALLIN_MIN bezig: het spel wacht met de volgende beurt (TableView.presentation_busy).
+func holding() -> bool:
+	return active and not returning and _kind == "allin" and _shot_t < ALLIN_MIN / maxf(view.spd(), 0.1)
+
+## Loopt het all-in-shot nog, ook op de terugweg?
+func allin_shot() -> bool:
+	return active and _kind == "allin"
 
 func request_win(seat: int, amount: int) -> void:
 	if not enabled():
@@ -122,8 +155,8 @@ func _play(kind: String, pose: Callable, focus: Callable, dur: float, seat: int)
 		_tween.kill()
 	_kind = kind
 	returning = false
-	_start_ms = Time.get_ticks_msec()
-	_shot_id += 1
+	_shot_t = 0.0
+	_next_up = false
 	shot_seat = seat
 	GameLog.info("cinematic shot: %s (stoel %d)" % [kind, seat])
 	var rig: Node3D = view.rig
@@ -159,17 +192,20 @@ func abort(fast := true) -> void:
 func next_player(seat: int) -> void:
 	if not active or returning or _kind != "allin" or seat == shot_seat:
 		return
-	var id := _shot_id
-	var left := ALLIN_MIN / maxf(view.spd(), 0.1) - (Time.get_ticks_msec() - _start_ms) / 1000.0
-	get_tree().create_timer(maxf(left, 0.01)).timeout.connect(func():
-		if active and not returning and _shot_id == id:
-			_return_to_base(0.7))
+	_next_up = true      # _process rondt af zodra het minimum om is
+
+## Verticale beeldhoek van het shot bij 16:9: het all-in-shot is een portret, zodat de buren buiten beeld blijven.
+func lens() -> float:
+	return 40.0 if _kind == "allin" else 54.0
 
 func skip() -> void:
 	abort(true)
 
 func _return_to_base(secs: float) -> void:
 	returning = true
+	if _cap != null and is_instance_valid(_cap):
+		_cap.fade_out()
+		_cap = null
 	var rig: Node3D = view.rig
 	var cur: Transform3D = rig.transform
 	var base: Transform3D = view.base_transform()
@@ -223,7 +259,13 @@ func warm_up(on: bool) -> void:
 	else:
 		view.camera.attributes = null
 
-func _process(_dt: float) -> void:
+var _shot_t := 0.0        # speltijd in dit shot (s); gelijk op met de beweging, ook als een frame lang duurt
+var _next_up := false
+func _process(dt: float) -> void:
+	_shot_t += dt
+	if _next_up and active and not returning and not holding():
+		_next_up = false
+		_return_to_base(0.7)
 	if _await_human and active and _human_shot and view.rig.transform.origin.distance_to(view.SEAT_CAM_POS) > HUMAN_SHOW_DIST:
 		_await_human = false
 		view.show_human_avatar(true)

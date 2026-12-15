@@ -317,7 +317,7 @@ func _on_board(msg: Dictionary) -> void:
 
 ## De laatste inzet even laten liggen voor het vegen (zie TableController), niet als er al veel berichten wachten.
 func _rest_bets() -> void:
-	if wait_for_presentation and ff_mult <= 1.0 and client.queue.size() <= 4:
+	if wait_for_presentation and client.queue.size() <= 4:
 		await BetRest.wait(self, bet_rest, speed)
 
 ## Adempauze voor de volgende straat van een runout. De host stuurt de kaarten zelf al met pauzes; hier wachten we

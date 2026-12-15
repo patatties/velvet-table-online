@@ -350,9 +350,9 @@ func _board_count(phase: int) -> int:
 func _board_text(phase: int) -> String:
 	return Card.list_to_str(hand.board.slice(0, _board_count(phase)))
 
-## De laatste inzet even laten liggen voor het vegen (niet bij versneld afspelen of in de snelle testmodus).
+## De laatste inzet even laten liggen voor het vegen (versneld alleen het all-in-shot afwachten; niet in de snelle testmodus).
 func _rest_bets() -> float:
-	if not wait_for_presentation or ff_mult > 1.0:
+	if not wait_for_presentation:
 		return 0.0
 	return await BetRest.wait(self, bet_rest, speed)
 
