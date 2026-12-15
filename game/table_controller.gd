@@ -46,6 +46,7 @@ var human_seat := 0            # de stoel van de speler (altijd stoel 0)
 var human_controlled := true   # false bij autoplay: de menselijke stoel wordt door een bot gespeeld
 var num_bots := 3
 var start_stack := 1000
+var human_stack := -1          # fiches van de speler (Bankroll.sit); -1 = gelijk aan start_stack
 var small_blind := 5
 var big_blind := 10
 var tempo: int = Pacing.Speed.NORMAL   # "Game speed" (Settings.tempo_index): denktijd van bots en pauzes
@@ -100,7 +101,7 @@ func setup() -> void:
 		rng = CryptoRng.new()
 		_ui_rng.randomize()
 	table = PokerTable.new(rng, small_blind, big_blind)
-	table.add_seat(tr("You"), start_stack)
+	table.add_seat(tr("You"), human_stack if human_stack >= 0 else start_stack)
 	var me = AvatarStore.load_current()
 	var names := AvatarAppearance.bot_names([me.model])     # niet de look van de mens en niet die van de dealer
 	names.shuffle()

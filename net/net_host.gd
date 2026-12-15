@@ -102,7 +102,7 @@ func open(p_transport) -> String:
 	return ""
 
 func _empty_meta() -> Dictionary:
-	return {"kind": "empty", "name": "", "peer": 0, "token": "", "conn": false, "dc_at": 0.0, "last_seq": 0, "leaving": false, "app": {}, "last_emote": -99.0, "last_mood": -99.0}
+	return {"kind": "empty", "name": "", "peer": 0, "token": "", "conn": false, "dc_at": 0.0, "last_seq": 0, "leaving": false, "app": {}, "buy": -1, "last_emote": -99.0, "last_mood": -99.0}
 
 ## Koppelt de speler op deze pc (NetClient) zonder netwerk.
 func attach_local(client) -> void:
@@ -185,7 +185,7 @@ func start_game() -> bool:
 			r.seed = (rng_seed * 31 + i) if rng_seed >= 0 else randi()
 			bots[i] = Bot.new(bots.size() % 3, r)
 		var occupied: bool = m["kind"] != "empty"
-		table.add_seat(m["name"], start_stack if occupied else 0)
+		table.add_seat(m["name"], stack_for(i) if occupied else 0)
 	expected_total = table.total_chips()
 	state = State.PLAYING
 	hands_played = 0
@@ -195,6 +195,12 @@ func start_game() -> bool:
 	_broadcast_lobby()
 	_log("spel gestart: %d spelers, blinds %d/%d, stack %d" % [table.players_with_chips(), small_blind, big_blind, start_stack])
 	return true
+
+## Waarmee deze stoel aanschuift: de startstack, of minder als de speler zelf meldt dat hij minder heeft ("buy" in hello). Nooit
+## meer dan de startstack en nooit niets; oudere clients melden niets en krijgen de startstack.
+func stack_for(i: int) -> int:
+	var b: int = meta[i]["buy"]
+	return clampi(b, 1, start_stack) if b >= 0 else start_stack
 
 func _bot_look(bot_name: String) -> Dictionary:
 	var p = AvatarAppearance.preset_by_name(bot_name)
@@ -361,13 +367,14 @@ func _on_hello(p: int, msg: Dictionary) -> void:
 		var m := _empty_meta()
 		m["kind"] = "human"
 		m["name"] = _unique_name(Protocol.clean_name(msg["name"]))
+		m["buy"] = msg.get("buy", -1)
 		m["token"] = Crypto.new().generate_random_bytes(16).hex_encode()
 		meta[seat] = m
 		if state == State.PLAYING:
 			# meedoen tussen handen: de stoel krijgt een startstack en speelt vanaf de volgende hand mee
 			table.seats[seat].name = m["name"]
-			table.seats[seat].stack = start_stack
-			expected_total += start_stack
+			table.seats[seat].stack = stack_for(seat)
+			expected_total += stack_for(seat)
 	var mm: Dictionary = meta[seat]
 	if msg.has("app"):
 		mm["app"] = msg["app"]
@@ -710,7 +717,7 @@ func lobby_msg() -> Dictionary:
 		var m: Dictionary = meta[i]
 		if m["kind"] == "empty":
 			continue
-		var st: int = table.seats[i].stack if table != null else start_stack
+		var st: int = table.seats[i].stack if table != null else stack_for(i)
 		players.append({"seat": i, "name": m["name"], "kind": m["kind"], "conn": m["conn"], "stack": st}.merged(_app_field(i)))
 	return {"t": "lobby", "name": table_name, "max": max_players, "sb": small_blind, "bb": big_blind,
 		"stack": start_stack, "bots": num_bots, "started": state != State.LOBBY, "players": players}

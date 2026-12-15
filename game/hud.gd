@@ -25,6 +25,8 @@ const TurnRing = preload("turn_ring.gd")
 const IconButton = preload("icon_button.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 
+const BankNote = preload("res://game/store/bank_note.gd")      # balans en gratis fiches op het eindscherm
+
 signal menu_requested
 signal restart_requested
 signal camera_requested
@@ -595,10 +597,13 @@ func _build_end_panel() -> void:
 	end_label = UiTheme.heading("", 34, UiTheme.GOLD)
 	end_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(end_label)
+	var note := BankNote.new()
+	v.add_child(note)
 	var b1 := Button.new()
 	b1.text = tr("New Session")
 	b1.visible = ctrl.get("is_network") != true      # netwerk: alleen de host start een nieuwe tafel
 	b1.pressed.connect(func(): restart_requested.emit())
+	note.gate = [b1]
 	v.add_child(b1)
 	var b2 := Button.new()
 	b2.text = tr("Main Menu")

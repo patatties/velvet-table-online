@@ -12,6 +12,7 @@ const NetSession = preload("res://net/net_session.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Fade = preload("res://game/fade.gd")
 const Pacing = preload("res://core/pacing.gd")
+const Bankroll = preload("res://game/store/bankroll.gd")
 
 var ctrl
 var view
@@ -28,6 +29,8 @@ func _ready() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		Engine.max_fps = 0
 	ctrl.setup()
+	if ctrl.get("is_network") != true:
+		Bankroll.follow(ctrl)       # voor de HUD: het eindscherm toont de verrekende balans
 	add_child(ctrl)
 	view = TableView.new()
 	view.name = "TableView"
@@ -127,6 +130,7 @@ func _make_local_controller() -> void:
 	ctrl.big_blind = bl.y
 	ctrl.num_bots = Session.num_bots
 	ctrl.start_stack = Session.start_stack
+	ctrl.human_stack = Bankroll.sit(Session.start_stack)
 	ctrl.rng_seed = Session.rng_seed
 	if Session.turn_time > 0.0:
 		ctrl.turn_time = Session.turn_time
@@ -161,7 +165,12 @@ func _make_net_controller(net) -> void:
 	ctrl.log_tempo = Session.test_mode
 	_apply_after_fold()
 
+## Ook als het venster dichtgaat: verrekenen met wat er nu staat.
+func _exit_tree() -> void:
+	Bankroll.leave_table(ctrl)
+
 func _to_menu() -> void:
+	Bankroll.leave_table(ctrl)
 	if NetSession.current != null:
 		NetSession.current.shutdown()
 	var tree := get_tree()
