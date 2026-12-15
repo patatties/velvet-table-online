@@ -2,7 +2,7 @@ extends SceneTree
 ## Driver (gestart door test_never_block, headless): de mens wordt nooit geblokkeerd.
 ## De presentatie is hier altijd "bezig" (alsof er een stem blijft praten): tussen bots wacht het spel daarop (tot de
 ## bovengrens), maar is de mens aan de beurt, dan komt zijn beurt meteen. Daarna: na een fold versneld afspelen
-## (fast-forward), "Skip to next hand" via de HUD-knop, en in de volgende hand weer het gewone tempo.
+## (fast-forward, ook de uitbetaling), "Skip to next hand" via de HUD-knop, en in de volgende hand weer het gewone tempo.
 ## Exitcode 0 = goed, 2 = fout, 3 = time-out.
 
 const Session = preload("res://game/session.gd")
@@ -46,6 +46,7 @@ func _initialize() -> void:
 	_ctrl.turn_started.connect(_on_turn)
 	_ctrl.fast_forward_changed.connect(_on_ff)
 	_ctrl.hand_finished.connect(_on_hand_finished)
+	_ctrl.hand_started.connect(_on_hand_started)
 	_ctrl.session_finished.connect(_on_finished)
 	create_timer(150.0).timeout.connect(func():
 		print("NOBLOCK TIMEOUT ", _errors)
@@ -108,6 +109,7 @@ func _on_ff(mult: float) -> void:
 			_errors.append("skip: x%.1f in plaats van x%.1f" % [_ctrl.ff_mult, Pacing.SKIP_SPEED])
 
 func _on_hand_finished(_r: Dictionary) -> void:
+	var folded_mode := _fold_mode
 	if _fold_at > 0:
 		var ms := Time.get_ticks_msec() - _fold_at
 		if _fold_mode == "ff":
@@ -116,8 +118,16 @@ func _on_hand_finished(_r: Dictionary) -> void:
 			_skip_hand_ms = ms
 		_fold_at = 0
 	_fold_mode = ""
-	if _ctrl.ff_mult != 1.0:
+	# na een eigen fold loopt ook de uitbetaling (WinChips) nog versneld; anders de uitslag in het gewone tempo
+	if folded_mode != "" and _ctrl.ff_mult <= 1.0:
+		_errors.append("uitbetaling na een fold niet versneld")
+	elif folded_mode == "" and _ctrl.ff_mult != 1.0:
 		_errors.append("uitslag niet in het gewone tempo")
+
+## De volgende hand begint altijd weer in het gewone tempo (ook na een versnelde uitbetaling).
+func _on_hand_started(_h) -> void:
+	if _ctrl.ff_mult != 1.0:
+		_errors.append("nieuwe hand niet in het gewone tempo (x%.1f)" % _ctrl.ff_mult)
 
 func _on_finished(summary: Dictionary) -> void:
 	var max_h := 0.0
