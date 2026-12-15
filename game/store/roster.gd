@@ -24,17 +24,25 @@ const MAX_CHIPS := 1_000_000_000
 const STALE_SEC := 12 * 3600          # tafelregel zonder nieuwe hand: ook terug als het procesnummer weer in gebruik is
 const LOCK_MS := 400
 
-static var _shared = null
+const META := &"vt_roster"
 
+## Hangt aan de wortel van de boom en niet in een static var: die zou zijn eigen script vasthouden en bij het afsluiten een
+## foutmelding geven ("resources still in use at exit").
 static func current() -> RefCounted:
-	if _shared == null:
-		_shared = load("res://game/store/roster.gd").new()
-		_shared.recover()
-	return _shared
+	var root: Window = Engine.get_main_loop().root
+	if not root.has_meta(META):
+		var r = load("res://game/store/roster.gd").new()
+		root.set_meta(META, r)
+		r.recover()
+	return root.get_meta(META)
 
 ## Gedeelde verzameling vervangen (tests); null = bij de volgende current() opnieuw uit het bestand.
 static func use(r) -> void:
-	_shared = r
+	var root: Window = Engine.get_main_loop().root
+	if r != null:
+		root.set_meta(META, r)
+	elif root.has_meta(META):
+		root.remove_meta(META)
 
 ## Mag deze sessie balansen veranderen? Testruns, autoplay en losse scripts niet, tenzij er een eigen bestand is.
 static func counts() -> bool:

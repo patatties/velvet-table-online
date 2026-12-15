@@ -80,8 +80,9 @@ static func offer() -> int:
 	return Roster.current().chips() if Roster.counts() else 0
 
 static func watch(client) -> void:
-	client.game_message.connect(_on_net.bind(client))
-	client.closed.connect(func(_reason): _leave_net(client, false))
+	var w: WeakRef = weakref(client)              # een client die zichzelf vasthoudt komt nooit meer vrij
+	client.game_message.connect(func(msg): _on_net(msg, w.get_ref()))
+	client.closed.connect(func(_reason): _leave_net(w.get_ref(), false))
 
 ## own_choice: zelf weg, dus de inzet van een lopende hand blijft achter. Gaat de host weg, dan telt die hand niet.
 static func _leave_net(client, own_choice: bool) -> void:
