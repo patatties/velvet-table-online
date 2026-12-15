@@ -274,12 +274,13 @@ func test_proces_afgebroken_midden_in_een_sessie() -> void:
 		out += _drain(p)
 		hands += out.count("HAND ")
 		assert_true(not out.contains("FOUT") and not out.contains("SCRIPT ERROR"), out.right(500))
-		# wat er op schijf staat is precies de laatst gemelde stand, of die van net daarna (melding niet meer aangekomen)
+		# op schijf staat precies de laatst bevestigde stand, of een daarna aangekondigde die niet meer bevestigd werd
 		var seen := _last(out, ["START", "HAND", "EINDE"])
+		var plan := _last(out.substr(maxi(out.rfind("START "), maxi(out.rfind("HAND "), out.rfind("EINDE ")))), ["PLAN"])
 		var raw = Roster.new(_file)
-		assert_true(not seen.is_empty() and raw.chips() + raw.at_table() == seen[1] + seen[2],
-			"ronde %d: gemeld %s, op schijf %d + %d" % [k, str(seen), raw.chips(), raw.at_table()])
 		var total: int = raw.chips() + raw.at_table()
+		assert_true(not seen.is_empty() and (total == seen[1] + seen[2] or (not plan.is_empty() and total == plan[1] + plan[2])),
+			"ronde %d: gemeld %s, aangekondigd %s, op schijf %d + %d" % [k, str(seen), str(plan), raw.chips(), raw.at_table()])
 		r = _restart()
 		assert_eq([r.chips(), r.at_table()], [total, 0], "alles van tafel terug op de balans (begon met %d)" % start)
 		if r.broke():

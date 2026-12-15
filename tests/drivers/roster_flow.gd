@@ -1,6 +1,7 @@
 extends SceneTree
 ## Driver voor test_roster (headless, VT_ROSTER_FILE gezet): de echte tafel, sessie na sessie, met een speler die
 ## willekeurig callt, all-in gaat of foldt. Meldt elke vastgelegde stand, zodat de test het proces op elk moment mag afbreken:
+##   PLAN <balans> <aan tafel>    komt er nu aan: het proces kan weg zijn voor of nadat dit op schijf staat
 ##   START <balans> <aan tafel>   na het aanschuiven      HAND <balans> <aan tafel>   na een hand
 ##   QUIT <balans> <stack>        midden in een hand; daarna sluit het spel gewoon af (-- --quit-after-turns N)
 ## Met --scene de hele tafelscene (zwaar om te laden), anders alleen de TableController, aangesloten zoals game.gd het doet.
@@ -34,6 +35,7 @@ func _session() -> void:
 	await process_frame
 	var r = Roster.current()
 	if r.broke():
+		print("PLAN %d 0" % Roster.START_CHIPS)
 		r.refill()
 	if _scn != null:
 		_scn.queue_free()
@@ -51,6 +53,7 @@ func _session() -> void:
 		_c.start_stack = Session.start_stack
 		_c.human_stack = Bankroll.sit(Session.start_stack)
 		_c.setup()
+		_c.hand_finished.connect(func(_x): print("PLAN %d %d" % [r.chips(), _c.table.seats[0].stack]))   # voor follow: nog niet vastgelegd
 		Bankroll.follow(_c)
 		root.add_child(_c)
 		_c.start()
