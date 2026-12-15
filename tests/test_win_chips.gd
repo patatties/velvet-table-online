@@ -230,3 +230,17 @@ func test_grow_to_vanaf_lege_stack_en_zonder_bron() -> void:
 	assert_true(_all_in_place(st), "ook zonder pot-fiches komt alles op zijn plek")
 	assert_eq(_instances(st), ChipStack.chip_count(250))
 	st.free()
+
+# ---------------------------------------------------------------- tempo2: uitbetaling strak
+
+func test_uitbetaling_getal_begint_snel() -> void:
+	# van de uitslag tot het stackgetal begint te tellen: <= 1,2 s, ook bij een showdown, een lange schuif en harken
+	for showdown in [true, false]:
+		for dist in [0.3, 0.6, 0.9]:
+			for raked in [true, false]:
+				var t: float = WinChips.first_count_delay(showdown, dist, raked)
+				assert_true(t <= 1.2, "showdown=%s dist=%.1f geharkt=%s: %.2f s <= 1,2 s" % [showdown, dist, raked, t])
+	# volgorde blijft: eerst de winnende kaarten laten zien, dan de pot, dan de fiches
+	assert_true(WinChips.SHOW_WAIT > WinChips.FOLD_WAIT, "na een showdown eerst even de winnende kaarten laten zien")
+	assert_true(WinChips.slide_duration(0.6) > WinChips.slide_duration(0.3), "verder schuiven duurt langer")
+	assert_true(WinChips.RAKE_RELEASE < 0.4, "de fiches vertrekken tijdens het harken, niet erna")

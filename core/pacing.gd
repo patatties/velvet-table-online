@@ -4,8 +4,8 @@ extends RefCounted
 ## tempo van een LAN-tafel, de clients spelen de berichten in dat tempo af (en wachten zelf nog op hun stemmen).
 ##
 ## Denktijd van een bot (seconden, vóór de factor van "Game speed"):
-##   - makkelijk (check, fold zonder inzet, kleine call)      ~0,8 - 2 s
-##   - inzetten, opzetten, een flinke call                     ~1,5 - 3,2 s
+##   - makkelijk (check, preflop-fold, kleine call)            ~0,6 - 1,2 s   (tempo2: was 0,8 - 2 s)
+##   - inzetten, opzetten, een flinke call                     ~1,3 - 2,8 s
 ##   - grote beslissing (veel van de stack of meer dan de pot) ~2,2 - 5 s
 ##   - af en toe "tanken": een paar seconden extra, vaker bij een grote beslissing
 ##   - een check nadat een ander al checkte gaat vlotter (CHECK_STREAK)
@@ -61,23 +61,24 @@ static func think_time(choice: Dictionary, lg: Dictionary, pot: int, stack: int,
 	var w := weight(choice, lg, pot, stack, big_blind)
 	var t: float
 	match w:
-		0: t = rng.randf_range(0.8, 2.0)
-		1: t = rng.randf_range(1.5, 3.2)
-		_: t = rng.randf_range(2.2, 5.0)
+		0: t = rng.randf_range(0.6, 1.1)
+		1: t = rng.randf_range(1.2, 2.4)
+		_: t = rng.randf_range(2.2, 4.5)
 	if style >= 0 and style < STYLE_FACTOR.size():
 		t *= STYLE_FACTOR[style]
 		if style == 2:
 			t *= rng.randf_range(0.7, 1.35)
 	# af en toe tanken (iemand twijfelt lang), vaker bij een grote beslissing
-	var tank_p := 0.12 if w == 2 else (0.05 if w == 1 else 0.02)
+	var tank_p := 0.12 if w == 2 else (0.04 if w == 1 else 0.0)     # een simpele beslissing wordt nooit lang
 	if rng.randf() < tank_p:
 		t += rng.randf_range(2.0, 4.0)
 	if choice.get("action", "") == "check" and checks_before > 0:
 		t *= CHECK_STREAK
-	t = clampf(t, 0.6, TANK_MAX)
+	t = clampf(t, MIN_THINK, TANK_MAX)
 	return t * think_factor(speed)
 
-const CHECK_STREAK := 0.65     # check nadat een ander deze ronde al checkte
+const MIN_THINK := 0.5         # nooit korter nadenken (ook niet bij een check na een check)
+const CHECK_STREAK := 0.7    # check nadat een ander deze ronde al checkte
 
 ## Aantal checks in de huidige inzetronde (sinds de laatste bordkaarten), uit PokerHand.action_log.
 static func checks_this_street(action_log: Array) -> int:
@@ -95,10 +96,10 @@ static func action_pause(kind: String, speed := Speed.NORMAL) -> float:
 	var t := 0.8
 	match kind:
 		"post_sb", "post_bb": t = 0.35
-		"fold", "check": t = 0.8
-		"call": t = 0.95
-		"bet", "raise": t = 1.15
-		"allin": t = 1.4
+		"fold", "check": t = 0.65
+		"call": t = 0.8
+		"bet", "raise": t = 1.0
+		"allin": t = 1.25
 	return t * pause_factor(speed)
 
 ## Geschatte duur van wat er hoorbaar/zichtbaar gebeurt na een handeling (stem + gebaar), voor de LAN-host: die ziet
@@ -115,7 +116,7 @@ static func action_settle_estimate(kind: String, speed := Speed.NORMAL) -> float
 
 ## Pauze na het leggen van bordkaarten (dealergebaar + "Flop. Ace of hearts. ..." uitspreken).
 static func board_pause(n_cards: int, speed := Speed.NORMAL) -> float:
-	return (1.3 if n_cards >= 3 else 1.0) * pause_factor(speed)
+	return (0.9 if n_cards >= 3 else 0.65) * pause_factor(speed)
 
 ## Geschatte duur van de bordmelding voor de LAN-host (kop + ~1,2 s per kaart).
 static func board_settle_estimate(n_cards: int, speed := Speed.NORMAL) -> float:
@@ -123,7 +124,7 @@ static func board_settle_estimate(n_cards: int, speed := Speed.NORMAL) -> float:
 
 ## Hoe lang het spel hooguit op stem en gebaar wacht (daarna gaat het toch verder, zodat niets kan vastlopen).
 static func settle_cap(after_board: bool, speed := Speed.NORMAL) -> float:
-	return (4.5 if after_board else 3.5) * pause_factor(speed)
+	return (1.5 if after_board else 1.8) * pause_factor(speed)
 
 # ------------------------------------------------------------------ nooit de mens blokkeren
 

@@ -10,15 +10,22 @@ extends Node
 ## Alles loopt op TableView.spd() (Game speed / Fast animations). finish_now() rondt alles meteen af (nieuwe hand).
 
 signal stack_counted(seat: int, value: int)    # tussenstand van de optellende teller
+signal first_payout(seat: int)             # de eerste fiches van deze stoel springen op zijn stack (het getal gaat tellen)
 signal stack_bloom(seat: int, strength: float) # opbloei van het stack-getal (1 = gewoon, ~1,7 = grote pot)
 
 const ChipStack = preload("chip_stack.gd")
 const Audio = preload("audio.gd")
 
-const WAVE_GAP := 0.8          # tussen het uitbetalen van twee potten (s)
+const WAVE_GAP := 0.55         # tussen het uitbetalen van twee potten (s)
 const SPLIT_GAP := 0.14        # tussen de stromen van een gedeelde pot
 const POT_SPREAD := 0.085      # zijpotten liggen zoveel naast elkaar (m)
 const CLICK_GAP_MS := 38       # hoogstens zo vaak een tikje per stack
+const SHOW_WAIT := 0.3         # na een showdown: zo lang eerst de winnende kaarten laten zien, dan beweegt de pot (s)
+const FOLD_WAIT := 0.1         # iedereen paste: de pot gaat bijna meteen
+const PUSH_LEAD := 0.18        # de dealer reikt achter de pot voor hij schuift (zie DealerActor.gesture_push)
+const RAKE_REACH := 0.42       # harken: reiken en handen om de pot (AvatarActor.gesture_collect) tot "rake_grab"
+const RAKE_RELEASE := 0.12     # na het grijpen laat de winnaar de fiches al los richting zijn stack (s)
+const LAND_DELAY := 0.08       # een pot die niet geharkt wordt springt kort na aankomst op de stack
 
 var view                       # TableView
 var _gen := 0                  # telt op bij finish_now: oude callbacks doen dan niets meer
@@ -30,6 +37,10 @@ var _lights: Array = []
 func setup(p_view) -> void:
 	view = p_view
 	name = "WinChips"
+
+## Staat er voor deze stoel nog een uitbetaling klaar (dan komt "wins X" via first_payout)?
+func has_work_for(i: int) -> bool:
+	return _seat.has(i)
 
 ## Is er nog iets van de uitbetaling te zien (fiches onderweg, een stack die groeit)?
 func busy() -> bool:
@@ -124,6 +135,19 @@ func start(result: Dictionary, wait: float) -> void:
 			_piles.append(pile)
 		_after(wait + wv * WAVE_GAP, func(): _push_wave(items, gen))
 
+## Hoe lang een stapeltje over het vilt schuift (s op spelsnelheid 1) bij deze afstand (m).
+static func slide_duration(dist: float) -> float:
+	return 0.34 + dist * 0.25
+
+## Schatting: seconden (spelsnelheid 1) van de uitslag tot het stackgetal begint te tellen. Doel: <= 1,2 s.
+## dist: afstand die de pot schuift (m, typisch 0,3-0,8), raked: wordt hij door de winnaar geharkt, gestures: dealer-gebaar.
+static func first_count_delay(showdown: bool, dist: float, raked: bool, gestures := true) -> float:
+	var t := SHOW_WAIT if showdown else FOLD_WAIT
+	if gestures:
+		t += PUSH_LEAD
+	t += slide_duration(dist)
+	return t + (maxf(RAKE_RELEASE, 0.0) if raked else LAND_DELAY)
+
 func _after(sec: float, fn: Callable) -> void:
 	view.get_tree().create_timer(sec / maxf(view.spd(), 0.1)).timeout.connect(fn)
 
@@ -161,8 +185,17 @@ func _slide(s: Dictionary, gen: int) -> void:
 	var d: Dictionary = view.seats[i]
 	var to: Vector3 = d["bet_pos"]
 	var dist: float = pile.position.distance_to(to)
-	var dur := 0.42 + dist * 0.3
+	var dur := slide_duration(dist)
 	Audio.event_at(view.ship, pile.position, "chip_sweep", -1.0)
+	# de winnaar harkt de eerste grote pot soms zelf binnen: het reiken begint al tijdens het schuiven, zodat de handen
+	# er zijn als de pot aankomt (en de fiches al weggaan terwijl er nog geharkt wordt)
+	var st0: Dictionary = _seat.get(i, {})
+	if not st0.is_empty() and not st0["raked"] and _ff() <= 1.0 and view.director != null and view.director.wants_rake(i, s["amount"]):
+		st0["raked"] = true
+		s["raking"] = true
+		_after(maxf(0.0, dur - RAKE_REACH), func():
+			if gen == _gen and is_instance_valid(pile):
+				view._rake(i, pile, func(): _enqueue(i, pile, s["amount"], gen), to, RAKE_RELEASE))
 	var t: Tween = view._tween_on(pile)
 	t.tween_property(pile, "position", to, dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	t.parallel().tween_property(pile, "rotation:y", pile.rotation.y + randf_range(-0.35, 0.35), dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
@@ -176,14 +209,11 @@ func _arrived(s: Dictionary, gen: int) -> void:
 	if not is_instance_valid(pile):
 		_enqueue(i, null, s["amount"], gen)
 		return
-	var st: Dictionary = _seat[i]
-	# de eerste pot die bij een bot aankomt harkt hij soms zelf binnen; daarna springen de fiches op de stack
+	# geharkt (zie _slide): de fiches gaan al weg tijdens het harken. Anders springen ze kort na aankomst op de stack.
 	# (niet bij fast-forward na een eigen fold: het harkgebaar loopt in het gewone tempo en zou de uitbetaling ophouden)
-	if not st["raked"] and _ff() <= 1.0 and view.director != null and view.director.wants_rake(i, s["amount"]):
-		st["raked"] = true
-		view._rake(i, pile, func(): _enqueue(i, pile, s["amount"], gen))
-	else:
-		_after(0.08, func(): _enqueue(i, pile, s["amount"], gen))
+	if s.get("raking", false):
+		return
+	_after(LAND_DELAY, func(): _enqueue(i, pile, s["amount"], gen))
 
 func _enqueue(i: int, pile, amount: int, gen: int) -> void:
 	if gen != _gen or not _seat.has(i):
@@ -218,6 +248,9 @@ func _pump(i: int, gen: int) -> void:
 		_piles.erase(pile)
 		pile.queue_free()
 	var big: bool = st["big"]
+	if not st.get("labelled", false):
+		st["labelled"] = true
+		first_payout.emit(i)             # nu pas "wins X" op het naamplaatje: het getal begint zo te tellen
 	stack.anim_speed = view.spd()
 	var on_land := func(local_pos: Vector3, n: int): _click(i, stack, local_pos, n, big)
 	stack.chip_landed.connect(on_land)
