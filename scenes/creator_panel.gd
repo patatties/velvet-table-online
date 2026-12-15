@@ -151,7 +151,7 @@ func _build_face(v: VBoxContainer) -> void:
 			b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 			b.add_theme_font_size_override("font_size", 12)
 			for st in ["normal", "hover", "pressed"]:
-				var sb := UiTheme.box(Color(0.1, 0.07, 0.075), UiTheme.GOLD if st == "pressed" else UiTheme.GOLD_DIM, 2 if st == "pressed" else 1, 6, 3)
+				var sb := UiTheme.box(UiTheme.BUTTON, UiTheme.GOLD if st == "pressed" else UiTheme.GOLD_DIM, 2 if st == "pressed" else 1, 6, 3)
 				b.add_theme_stylebox_override(st, sb)
 			var k: String = side[0]
 			b.pressed.connect(func(): _pick_face(k, i))

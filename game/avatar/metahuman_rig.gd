@@ -35,6 +35,35 @@ static func create_mh(p_root: Node3D, p_skel: Skeleton3D, p_face: MeshInstance3D
 	r._setup_twist()
 	return r
 
+## De rusthand van een MetaHuman is krommer dan die van Rocketbox, waarvoor de handhoudingen (POSES) gemaakt zijn. Meet per
+## vingerkootje hoeveel; sync() haalt dat van de houding af. Alleen voor gemaakte personages (CreatorAvatarBuilder).
+func measure_curl_rest() -> void:
+	for s in ["L", "R"]:
+		var hb: int = _bi("Bip01 %s Hand" % s)
+		var sg := -1.0 if s == "R" else 1.0         # handpalmkant langs X
+		var out := []
+		for f in range(1, 5):
+			var xf := Transform3D(_map[hb]["g0"], Vector3.ZERO)
+			var org := []
+			var stop := hb
+			for k in 3:
+				var b: int = _bi("Bip01 %s Finger%d%s" % [s, f, "" if k == 0 else str(k)])
+				var path := []
+				var c := b
+				while c != stop:
+					path.push_front(c)            # tussenbotten (middenhand) tellen mee
+					c = skel.get_bone_parent(c)
+				for q in path:
+					xf = xf * skel.get_bone_rest(q)
+				org.append(xf.origin)
+				stop = b
+			var d1: Vector3 = org[1] - org[0]
+			var d2: Vector3 = org[2] - org[1]
+			var a2 := atan2(sg * d2.x, -d2.y)
+			var a1 := atan2(sg * d1.x, -d1.y)
+			out.append([maxf(a1 - 0.24, 0.0), maxf(a2 - 0.43, 0.0), maxf(a2 + 0.1 - 0.45, 0.0), a1, a2, a2 + 0.1])
+		curl_rest[s] = out
+
 ## "Bip01 L Hand" -> "hand_l", "Bip01 R Finger12" -> "index_03_r", "Bip01 L Toe0" -> "ball_l".
 func _bn(n: String) -> String:
 	if _name_cache.has(n):

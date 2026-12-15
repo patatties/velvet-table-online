@@ -107,7 +107,8 @@ var floor_y := 0.0                # hoogte van de vloer t.o.v. de wortel
 var _shrug_mouth := 0.0
 var _shrug_lip := 0.0
 var _foot_lock := {}              # "Left"/"Right" -> vergrendelde enkelpositie (wortel-ruimte)
-var guard = null                  # HandGuard (zelfgemaakte personages): houdt de vingers uit tafel en fiches
+var curl_open := {"L": 0.0, "R": 0.0}      # 0..1: vingers zoveel rechter dan de houding (HandGuard, rustende hand op het blad)
+var curl_rest := {}               # zijde -> per vinger (wijsvinger..pink) 3 hoeken: zoveel krommer is de rusthand al dan die van Rocketbox, en 3: de kromming zelf
 var _finger_lift := {"L": [0.0, 0.0, 0.0, 0.0], "R": [0.0, 0.0, 0.0, 0.0]}   # wijsvinger..pink optillen (0..1)
 
 ## Bouwt de rig voor een skelet dat ergens onder `p_root` hangt. `p_face` = mesh met de gezichtsblendshapes (mag null).
@@ -576,9 +577,6 @@ func sync(dt := 1.0 / 60.0) -> void:
 	for p in _proxy_order:
 		var par = _proxy_parent[p]
 		pg[p] = (pg[par] if par != null else Transform3D.IDENTITY) * p.transform
-	if guard != null:
-		guard.fingers("L", pg[bones["LeftHand"]], _curl_now["L"])
-		guard.fingers("R", pg[bones["RightHand"]], _curl_now["R"])
 	var n := skel.get_bone_count()
 	for i in n:
 		var par := _bone_parent[i]
@@ -595,14 +593,14 @@ func sync(dt := 1.0 / 60.0) -> void:
 			var sg := -1.0 if side == "R" else 1.0
 			var f: int = m["finger"]
 			if f == 0:
-				var away: float = guard.thumb(side) if guard != null else 0.0
-				basis = basis * Basis(Vector3.UP, sg * (away - cur[13] * (m["seg"] + 1) * 0.5))
+				basis = basis * Basis(Vector3.UP, sg * -cur[13] * (m["seg"] + 1) * 0.5)
 			else:
 				var ang := 0.0
 				for j in int(m["seg"]) + 1:
 					ang += cur[(f - 1) * 3 + j]
-				if guard != null:
-					ang = guard.angle(side, f, m["seg"], ang)
+				if not curl_rest.is_empty():
+					var cr: Array = curl_rest[side][f - 1]
+					ang = lerpf(ang - float(cr[m["seg"]]), -float(cr[3 + m["seg"]]), curl_open[side])
 				ang -= float(_finger_lift[side][f - 1]) * 0.6
 				basis = basis * Basis(Vector3.RIGHT, cur[12] * SPREAD_DIR[f - 1]) * Basis(Vector3.BACK, sg * ang)
 		elif m.has("shrug"):

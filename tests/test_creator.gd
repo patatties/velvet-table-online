@@ -10,8 +10,6 @@ const App = preload("res://game/avatar/avatar_appearance.gd")
 const Store = preload("res://game/avatar/avatar_store.gd")
 const Protocol = preload("res://net/protocol.gd")
 const Actor = preload("res://game/avatar/avatar_actor.gd")
-const Dims = preload("res://game/table_dims.gd")
-const Lab = preload("hands_lab.gd")
 
 const CFG := "user://test_creator_avatar.cfg"
 
@@ -367,22 +365,32 @@ func test_handen_blijven_uit_de_tafel() -> void:
 	for i in [0, 3]:
 		var a = Actor.new()
 		a.setup(Builder.new().build(_look(Cat.default_face(i))), true, 7)
+		assert_true(a.guard.fine, "handen rondom gemeten")
 		var rim := PackedFloat32Array()
-		for k in 13:
-			rim.append(Dims.SEAT_RIM)
+		rim.resize(13)
+		rim.fill(preload("res://game/table_dims.gd").SEAT_RIM)
 		a.set_rim(rim)
 		a.set_cards(Vector3(0.0, 0.76, -0.43))
-		var lab := Lab.new()
+		var lab = preload("hands_lab.gd").new()
 		lab.setup(a)
-		for kind in ["rail", "fold", "cards"]:
+		var deep := 0.0
+		var high := 0.0
+		var who := ""
+		for kind in ["rail", "fold", "cards", "mocap"]:
 			a._switch_rest(kind)
 			a._rest_next = 1e9
-			for s in 180:
-				a._update(1.0 / 60.0)
-				a.rig.sync(1.0 / 60.0)
-				if s > 120 and s % 10 == 0:
-					lab.contacts()
-		var mean: float = lab.res["diep_som"] / maxf(lab.res["n"], 1.0) * 1000.0
-		assert_true(mean < 10.0, "gezicht %d: handen gemiddeld %.1f mm in het blad (diepst %.1f)" % [i, mean, lab.res["diep_max"] * 1000.0])
+			for s in 150:
+				a._update(1.0 / 30.0)
+				a.rig.sync(1.0 / 30.0)
+				if s < 90 or s % 5 != 0:
+					continue
+				var d: Dictionary = lab.contacts()
+				for sd in d:
+					if d[sd] > deep:
+						deep = d[sd]
+						who = "%s %s" % [kind, sd]
+		high = lab.res["hoog_som"] / maxf(lab.res["hoog_n"], 1.0)
+		assert_true(deep < 0.010, "gezicht %d: hand %.1f mm in de tafel (%s)" % [i, deep * 1000.0, who])
+		assert_true(high < 0.016, "gezicht %d: rustende hand zweeft %.1f mm" % [i, high * 1000.0])
 		a.mocap._exit_tree()          # niet in de boom geweest: clips zelf teruggeven, anders houden andere tests ze bezet
 		a.free()

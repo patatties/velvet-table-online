@@ -182,11 +182,14 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 	p["name"].text = name
 	p["stack_val"] = stack_val
 	var sitting := state == "out"
+	# een uitgeschakelde speler: klein en stil plaatje (leesbaar, maar het neemt geen ruimte in)
+	p["name"].add_theme_font_size_override("font_size", 13 if sitting else 17)
+	(p["panel"] as Control).custom_minimum_size.x = 0 if sitting else 104
 	var sl: Label = p["stack"]
 	if sitting:
 		# geen fiches meer: geen "0" maar een rustig, gedimd "Sitting out"
 		sl.text = tr("Sitting out")
-		sl.add_theme_font_size_override("font_size", 15)
+		sl.add_theme_font_size_override("font_size", 12)
 		sl.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.92))
 		sl.add_theme_constant_override("outline_size", 0)
 	else:
@@ -387,7 +390,7 @@ func _process(delta: float) -> void:
 			if (v[4] as Vector2) != Vector2.INF:
 				heads.append(v[4])
 		avoid(vis, obstacles, vp_size, polys, heads)
-		hold_targets(vis, obstacles, polys, delta)
+		hold_targets(vis, obstacles, polys, delta, vp_size)
 		_avoid_cache.clear()
 		for k in vis.size():
 			var hc: Control = vis[k][0]
@@ -428,7 +431,7 @@ const HOLD_JUMP := 40.0
 ## volgorde van voorrang of een gezicht een paar pixels verschuift), dan blijft een plaatje na een grote verplaatsing
 ## HOLD_MIN seconden op zijn plek, tenzij die plek niet meer vrij is. Kleine verplaatsingen (meebewegen met het hoofd)
 ## volgen meteen. Houden twee vastgehouden plaatjes elkaar toch aan, dan krijgt de tweede zijn nieuwe plek.
-func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float) -> void:
+func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float, vp_size := Vector2(1.0e6, 1.0e6)) -> void:
 	for v in vis:
 		var hd: Control = v[0]
 		var pd: Dictionary = v[3]
@@ -441,6 +444,7 @@ func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float) -> v
 		pd["hold_t"] = float(pd.get("hold_t", HOLD_MIN)) + delta
 		var held = pd.get("hold_pos")
 		if held != null:
+			held = _in_view(held, v[1], vp_size)
 			var d: float = (held as Vector2).distance_to(t)
 			if d > HOLD_JUMP:
 				if float(pd["hold_t"]) < HOLD_MIN and _free(Rect2(held, v[1]), obstacles, [], polys):
@@ -620,10 +624,14 @@ func _beside_head(p: Dictionary, cam: Camera3D, pos: Vector2, sz: Vector2, vp_si
 ## Gezichten in beeld (schermrechthoeken van haar tot kin), van alle zichtbare personages.
 func _face_rects(cam: Camera3D) -> Array:
 	var out: Array = []
+	var actors: Array = []
 	for j in view.seats.size():
-		var root: Node3D = view.seats[j]["root"]
-		var actor = view.seats[j].get("actor")
-		if not root.visible or actor == null or not is_instance_valid(actor) or not actor.visible or actor.rig == null:
+		if (view.seats[j]["root"] as Node3D).visible:
+			actors.append(view.seats[j].get("actor"))
+	if view.dealer != null:
+		actors.append(view.dealer.actor)      # ook het gezicht van de dealer blijft vrij
+	for actor in actors:
+		if actor == null or not is_instance_valid(actor) or not actor.visible or actor.rig == null:
 			continue
 		var hh: Node3D = actor.rig.head_holder
 		if hh == null or not hh.is_inside_tree():
@@ -647,10 +655,16 @@ static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := [], h
 		var sz: Vector2 = v[1]
 		# vasthouden (hysterese): staat het plaatje al op een uitgeweken plek (>30 px van zijn natuurlijke plek), dan gaat
 		# het pas terug als de natuurlijke plek ruim vrij is, en blijft het zo lang op de vorige plek als die vrij is.
-		# Zo hopt een plaatje niet heen en weer als een gezicht of inzetgetal een paar pixels schuift.
+		# Zo hopt een plaatje niet heen en weer als een gezicht of inzetgetal een paar pixels schuift. Een plek ver weg
+		# (KEEP_NEAR) wordt alleen vastgehouden als er niets duidelijk dichterbij is: draait de camera of schakelt hij naar
+		# het bovenaanzicht, dan blijft het plaatje niet achter op een plek uit het vorige beeld.
 		var prev: Vector2 = v[5] if v.size() > 5 else Vector2.INF
-		if prev != Vector2.INF and not v[2] and prev.distance_to(c.position) > 30.0:
-			if not _free(Rect2(c.position, sz).grow(14.0), obstacles, placed, polys) and _free(Rect2(prev, sz), obstacles, placed, polys):
+		var keep := false
+		if prev != Vector2.INF and not v[2]:
+			prev = _in_view(prev, sz, vp_size)
+			keep = prev.distance_to(c.position) > 30.0 and not _free(Rect2(c.position, sz).grow(14.0), obstacles, placed, polys) \
+				and _free(Rect2(prev, sz), obstacles, placed, polys)
+			if keep and prev.distance_to(c.position) < KEEP_NEAR:
 				c.position = prev
 				placed.append(Rect2(prev, sz))
 				continue
@@ -691,11 +705,22 @@ static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := [], h
 					rd += 1.0e9
 				if best == Vector2.INF or rd < best_d:
 					best = rb
+		if keep and (best == Vector2.INF or prev.distance_to(c.position) < best.distance_to(c.position) + KEEP_GAIN):
+			best = prev
 		if best == Vector2.INF:
 			c.visible = false
 		else:
 			c.position = best.round()
 			placed.append(Rect2(c.position, sz))
+
+const KEEP_NEAR := 220.0     # zo dicht bij zijn eigen plek blijft een uitgeweken plaatje gewoon staan
+const KEEP_GAIN := 120.0     # verder weg: alleen verhuizen als het zoveel px dichterbij kan
+
+## Plek binnen het beeld voor deze maat (een plaatje kan breder zijn geworden, bv. door een handnaam eronder).
+static func _in_view(p: Vector2, sz: Vector2, vp_size: Vector2) -> Vector2:
+	p.x = clampf(p.x, EDGE, maxf(EDGE, vp_size.x - sz.x - EDGE))
+	p.y = clampf(p.y, _top_for(p.x, sz.x, vp_size), maxf(EDGE, vp_size.y - sz.y - EDGE))
+	return p
 
 ## Eigen speler-zone: het midden van het plaatje ligt dichter bij het eigen hoofd dan bij het hoofd van een buurman.
 static func _zone_ok(center: Vector2, own: Vector2, heads: Array) -> bool:

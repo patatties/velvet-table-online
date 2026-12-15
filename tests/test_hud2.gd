@@ -249,6 +249,21 @@ func test_vasthouden_op_uitgeweken_plek_tot_natuurlijke_plek_ruim_vrij_is() -> v
 	assert_eq(c.position, Vector2(300, 200), "niet uitgeweken: geen vasthouden")
 	c.free()
 
+## Na een camerawissel bleef een plaatje achter op een plek uit het vorige beeld, soms half buiten het scherm.
+func test_plaatje_blijft_niet_achter_op_verre_plek() -> void:
+	var vp := Vector2(1920, 1080)
+	var c := Control.new()
+	var sz := Vector2(150, 60)
+	c.position = Vector2(1500, 400)
+	NamePlates.avoid([[c, sz, false, {}, Vector2.INF, Vector2(1750, 1000)]], [Rect2(1480, 380, 200, 100)], vp)
+	assert_true(c.position.distance_to(Vector2(1500, 400)) < 200.0, "dichterbij is plek: %s" % str(c.position))
+	# plaatje werd breder (handnaam eronder) terwijl het rechts tegen de rand stond
+	var wide := Vector2(300, 60)
+	c.position = Vector2(1590, 400)
+	NamePlates.avoid([[c, wide, false, {}, Vector2.INF, Vector2(1640, 490)]], [Rect2(1580, 380, 200, 100)], vp)
+	assert_true(Rect2(Vector2.ZERO, vp).encloses(Rect2(c.position, wide)), "helemaal in beeld: %s" % str(c.position))
+	c.free()
+
 func test_vasthoudtijd_tegen_heen_en_weer_springen() -> void:
 	var np = NamePlates.new()
 	var c := Control.new()

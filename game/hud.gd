@@ -487,6 +487,7 @@ func _build_pre_actions() -> void:
 	pre_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	pre_panel.position = Vector2(-12, -12)
 	pre_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA))
+	pre_panel.add_to_group("plate_avoid")
 	safe.add_child(pre_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 5)
@@ -521,7 +522,8 @@ func _display_to_call() -> int:
 	return maxi(0, hi - mine)
 
 func _refresh_pre() -> void:
-	var show_it: bool = _hand_on and _me_in and not _human_turn and ctrl.human_controlled
+	# bij een showdown valt er niets meer te kiezen
+	var show_it: bool = _hand_on and _me_in and not _human_turn and ctrl.human_controlled and _shown.is_empty()
 	pre_panel.visible = show_it
 	if not show_it:
 		return
@@ -545,6 +547,7 @@ func _build_ff_panel() -> void:
 	ff_panel.position = Vector2(-12, -12)
 	ff_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA))
 	ff_panel.visible = false
+	ff_panel.add_to_group("plate_avoid")
 	safe.add_child(ff_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 5)
@@ -1007,6 +1010,7 @@ func _on_board(phase: int, cards: Array) -> void:
 
 func _on_showdown(hands: Dictionary) -> void:
 	_shown = hands
+	_refresh_pre()
 	turn_cap.clear()
 	turn_label.text = ""
 	_gates = []
@@ -1227,7 +1231,7 @@ func _my_stack() -> int:
 		return view.shown_stack(ctrl.human_seat)
 	return ctrl.disp_stack[ctrl.human_seat]
 
-## Eigen inzet die op het vilt ligt: stack en inzet wisselen samen met de fiches, net als op het naamplaatje.
+## Eigen inzet die op het vilt ligt. STACK daalt als de hand de fiches pakt, BET stijgt als ze liggen; net als het naamplaatje.
 func _my_bet() -> int:
 	if view != null and view.has_method("shown_bet"):
 		return view.shown_bet(ctrl.human_seat)

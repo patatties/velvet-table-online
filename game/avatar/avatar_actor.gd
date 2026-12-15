@@ -220,6 +220,9 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 		else:
 			mocap.free()
 			mocap = null
+	if avatar.get_meta("creator_body", false):
+		rig.measure_curl_rest()
+		guard.fine = true
 	_apply_rest()
 	if seated:
 		rig.set_hips(rig.dims["hips_seated"], SEAT_HIPS_Z)
@@ -617,23 +620,23 @@ func _finish_to_rest(tw: Tween, dur := 0.4) -> void:
 ## Kaarten bekijken: rechterhand tilt de hoeken op, linkerhand schermt ze af. card_local = kaarten in avatar-ruimte.
 func gesture_peek(card_local: Vector3) -> void:
 	var c := Vector3(card_local.x, felt_y, card_local.z)
-	var hw := _hand_gap() * 0.7
+	var hw := _hand_gap() * 1.4
 	var tw := _new_gesture("RL")
 	_glance_local(c, 2.2)
-	tw.tween_property(self, "hand_r", c + Vector3(0.05, 0.02, 0.07), 0.45)
+	tw.tween_property(self, "hand_r", c + Vector3(0.05 + hw * 0.5, 0.02, 0.07), 0.45)
 	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.08 - hw, 0.05, 0.05), 0.5)
 	tw.parallel().tween_property(self, "pron_l", 0.15, 0.5)
 	tw.parallel().tween_property(self, "flex_l", -0.25, 0.5)
 	tw.parallel().tween_property(self, "lean_add", 0.12, 0.5)
 	tw.parallel().tween_property(self, "pron_r", 0.55, 0.45)
 	tw.tween_callback(func(): rig.set_hand_pose("L", "open"); _must = ["peek_drop"]; _ev("peek_lift"))
-	tw.tween_property(self, "hand_r", c + Vector3(0.06, 0.085, 0.1), 0.35)
+	tw.tween_property(self, "hand_r", c + Vector3(0.06 + hw * 0.5, 0.085, 0.1), 0.35)
 	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.07 - hw, 0.075, 0.035), 0.35)
 	tw.parallel().tween_property(self, "pron_r", 0.2, 0.35)
 	tw.parallel().tween_property(self, "head_nod", 0.12, 0.35)
 	tw.tween_interval(0.9)
 	tw.tween_callback(func(): _ev("peek_drop"))
-	tw.tween_property(self, "hand_r", c + Vector3(0.05, 0.02, 0.07), 0.3)
+	tw.tween_property(self, "hand_r", c + Vector3(0.05 + hw * 0.5, 0.02, 0.07), 0.3)
 	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.09 - hw, 0.03, 0.06), 0.3)
 	_finish_to_rest(tw, 0.45)
 
@@ -685,13 +688,13 @@ func gesture_bet(stack_local: Vector3, bet_local: Vector3) -> void:
 
 ## De vingers van een MetaHuman zijn langer en waaieren verder uit: twee handen naast elkaar staan iets verder uiteen.
 func _hand_gap() -> float:
-	return 0.035 if avatar != null and avatar.get_meta("creator_body", false) else 0.0
+	return 0.035 if avatar.get_meta("creator_body", false) else 0.0
 
 ## All-in: de hele stapel met twee handen naar voren duwen en dan achterover leunen.
 func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.08)
 	var b := Vector3(bet_local.x, felt_y, bet_local.z + 0.05)
-	var hw := 0.085 + _hand_gap() * 0.6
+	var hw := 0.07 + _hand_gap()
 	var tw := _new_gesture("RL")
 	guard.chips_ok = true
 	_must = ["chips_grab", "chips_release"]
@@ -1381,9 +1384,14 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 	var hm: Quaternion = (bl.inverse() * hand_w).orthonormalized().get_rotation_quaternion()
 	var hg: Quaternion = (Basis(Vector3.UP, sg * pron * PI * 0.5) * Basis(Vector3.RIGHT, flex)).get_rotation_quaternion()
 	var out: Array = guard.settle(side, tgt, bl * Basis(guard.mix(side + "gest", hm, hg, ws)), ws, dt)
-	if out[0] != tgt:
+	var el: float = guard.raise[side]
+	if el > 0.0:            # elleboog over de rand heen
+		pole = pole.normalized().lerp(Vector3(sg * 0.9, 0.35, 0.25).normalized(), el)
+	if out[0] != tgt or el > 0.0:
 		bl = rig.solve_chain(up, low, hand, out[0], pole, ux.basis, lx.basis)
 	hand.basis = (bl.inverse() * out[1]).orthonormalized()
+	if guard.fine:
+		guard.elbow(side, local_xf(low).origin, out[0], dt)
 	_eff[side] = out[0]
 
 func _update(dt: float) -> void:
