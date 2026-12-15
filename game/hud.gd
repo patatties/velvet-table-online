@@ -677,6 +677,27 @@ func show_banner(title: String, sub: String, secs := 3.0) -> void:
 		_banner_tw.parallel().tween_property(pot_panel, "modulate:a", 1.0, 0.6 / speed)
 	_banner_tw.tween_callback(func(): banner.visible = false)
 
+## De winst-banner blijft staan zolang de pot nog naar de winnaar(s) gaat (WinChips): eerst de uitslag, dan de fiches
+## en de optellende stack, en pas daarna verdwijnt de banner. Zonder dit was hij bij een grote pot (dealer schuift,
+## winnaar harkt) al weg voordat het getal begon op te tellen. Hoogstens 8 s extra.
+func _hold_banner_for_payout(secs: float) -> void:
+	var tw := _banner_tw
+	if tw == null or view == null or view.get("win_chips") == null:
+		return
+	var speed := 1.0 / Settings.anim_factor()
+	var fade_at := (0.45 + secs) / speed - 0.05     # net voor het uitfaden
+	var t0 := Time.get_ticks_msec()
+	while is_inside_tree() and tw == _banner_tw and tw.is_valid():
+		var busy: bool = view.win_chips.busy() and Time.get_ticks_msec() - t0 < int((secs + 8.0) * 1000.0)
+		if busy and tw.get_total_elapsed_time() >= fade_at:
+			tw.pause()
+		elif not tw.is_running():
+			tw.play()
+			return
+		elif not busy and tw.get_total_elapsed_time() >= fade_at:
+			return
+		await get_tree().process_frame
+
 ## Eigen kaarten in de HUD (instelling "Own cards in the HUD", standaard aan).
 func _set_preview(cards: Array) -> void:
 	var atlas = CardArt.material().get_shader_parameter("atlas")
@@ -956,6 +977,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 		var sub := hand_name if showdown and hand_name != "" else (tr("Everyone folded") if not showdown else "")
 		if showdown or w == ctrl.human_seat or payouts[w] >= ctrl.big_blind * 10:
 			show_banner("%s %s" % [who, ChipStack.format_amount(payouts[w])], sub)
+			_hold_banner_for_payout(3.0)
 	else:
 		var names: Array = []
 		var amounts: Array = []
@@ -981,6 +1003,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 			if not parts.is_empty():
 				sub2 = "  ·  ".join(parts)
 		show_banner(tr("Split pot"), sub2[0].to_upper() + sub2.substr(1), 4.2)
+		_hold_banner_for_payout(4.2)
 
 func _on_log(text: String) -> void:
 	log_box.append_text(HudText.log_bbcode(text) + "\n")
