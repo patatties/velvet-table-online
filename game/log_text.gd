@@ -49,6 +49,10 @@ static func wins(who: String, you: bool, amount: int, hand_name: String) -> Stri
 	var how := (_t(" with %s") % hand_name) if hand_name != "" else ""
 	return (_t("You win %d%s") % [amount, how]) if you else (_t("%s wins %d%s") % [who, amount, how])
 
+## Een niet-gecallde inzet komt terug: geen winst, dus ook geen "wins".
+static func returned(who: String, you: bool, amount: int) -> String:
+	return (_t("Your uncalled bet of %d is returned") % amount) if you else (_t("%s's uncalled bet of %d is returned") % [who, amount])
+
 ## Alle sjablonen met hun soort (voor het kleuren van het actielog, zie hud_text.gd). Zelfde teksten als hierboven.
 static func templates() -> Array:
 	return [

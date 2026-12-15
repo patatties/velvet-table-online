@@ -4,6 +4,7 @@ extends RefCounted
 
 const ChipStack = preload("chip_stack.gd")
 const LogText = preload("log_text.gd")
+const Winnings = preload("res://core/winnings.gd")
 
 const SUIT_SYMBOLS := {"c": "♣", "d": "♦", "h": "♥", "s": "♠"}
 const RED_SUIT := "e8656b"
@@ -137,7 +138,7 @@ static func _hands_of(group: Array, names: Array, texts: Dictionary) -> String:
 ## seat_names: naam per stoel; texts: handnaam per stoel (alleen bij showdown gevuld).
 static func win_banner(result: Dictionary, seat_names: Array, human_seat: int, big_blind: int, texts: Dictionary) -> Dictionary:
 	var out := {"show": false, "title": "", "sub": "", "extra": "", "secs": 3.0}
-	var payouts: Array = result.get("payouts", [])
+	var payouts: Array = Winnings.won(result)      # alleen echte winst: een teruggegeven inzet is geen "side pot"
 	var showdown: bool = result.get("showdown", false)
 	var winners: Array = []
 	for i in payouts.size():
@@ -159,6 +160,8 @@ static func win_banner(result: Dictionary, seat_names: Array, human_seat: int, b
 	var groups: Array = []      # [{"seats": [...], "amount": int, "main": bool}]
 	var pots: Array = result.get("pots", [])
 	for pi in pots.size():
+		if pots[pi].get("refund", false):
+			continue
 		var ws: Array = (pots[pi].get("winners", []) as Array).duplicate()
 		ws.sort()
 		if ws.is_empty():

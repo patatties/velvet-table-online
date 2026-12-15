@@ -16,6 +16,7 @@ const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
+const Winnings = preload("res://core/winnings.gd")
 
 static var BOT_NAMES: Array = AvatarAppearance.preset_names()   # = namen van de personage-presets
 
@@ -383,12 +384,16 @@ func _finish_hand() -> void:
 			log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(hands[i]), res["descriptions"].get(i, "")))
 		await _delay(Showdown.duration(hands.size()) + 0.3)
 	var payouts: Array = res["payouts"]
+	var won := Winnings.won(res)
+	var refunds := Winnings.refunds(res)
 	for i in payouts.size():
-		if payouts[i] > 0:
+		if won[i] > 0:
 			var how := ""
 			if res.get("showdown", false):
 				how = res["descriptions"].get(i, "")
-			log_line.emit(LogText.wins(seat_name(i), i == human_seat, payouts[i], how))
+			log_line.emit(LogText.wins(seat_name(i), i == human_seat, won[i], how))
+		if refunds[i] > 0:
+			log_line.emit(LogText.returned(seat_name(i), i == human_seat, refunds[i]))
 	for i in payouts.size():
 		disp_stack[i] += payouts[i]
 	disp_pot = 0

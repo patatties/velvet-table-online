@@ -606,7 +606,7 @@ func _finish_hand() -> void:
 	for i in table.seats.size():
 		desc.append(str(res["descriptions"].get(i, "")).left(40))
 	_to_all({"t": "result", "payouts": res["payouts"].duplicate(), "stacks": _stacks(), "board": hand.board.duplicate(),
-		"showdown": res.get("showdown", false), "desc": desc})
+		"showdown": res.get("showdown", false), "desc": desc, "refund": res.get("refunds", [])})
 	if table.total_chips() != expected_total:
 		chip_violations += 1
 		push_error("NetHost: fiches kloppen niet: %d, verwacht %d" % [table.total_chips(), expected_total])
