@@ -29,6 +29,7 @@ const RocketboxCatalog = preload("res://game/avatar/rocketbox_catalog.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const YachtDressing = preload("res://game/env/yacht_dressing.gd")
 const DealerScript = preload("dealer.gd")
+const WinChips = preload("win_chips.gd")
 var A := Dims.A               # halve lengte van de tafel (x), tot de middellijn van de leren rand (per aantal spelers, zie Dims.table_size)
 var B := Dims.B               # halve diepte (z)
 const TOP_Y := Dims.TOP_Y     # bovenkant van het vilt
@@ -95,6 +96,7 @@ var ambience
 var _clock_token := 0           # verhoogt bij elke beurt/handeling: oude tijdwaarschuwingen vervallen
 const CLOCK_WARN_LEAD := 5.0    # seconden voor het einde van jouw beurttijd: zachte waarschuwing
 var plates
+var win_chips                  # WinChips: de pot naar de winnaar(s), stacks groeien zichtbaar
 var _shake := 0.0
 var _shake_t := 0.0
 var _win_cards: Array = []
@@ -153,6 +155,9 @@ func setup(controller) -> void:
 	plates.name = "NamePlates"
 	add_child(plates)
 	plates.setup(self)
+	win_chips = WinChips.new()
+	add_child(win_chips)
+	win_chips.setup(self)
 	ctrl.hand_started.connect(_on_hand_started)
 	ctrl.action_taken.connect(_on_action)
 	voices = TableVoices.new()
@@ -792,7 +797,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _refresh_seat(i: int) -> void:
 	var d: Dictionary = seats[i]
 	var stack: int = ctrl.disp_stack[i]
-	d["stack"].set_amount(stack)
+	# tijdens de uitbetaling (WinChips) groeit de stack zelf en telt het getal op: dan de tussenstand tonen
+	if not d.get("stack_lock", false):
+		d["stack"].set_amount(stack)
+	var shown: int = d.get("plate_stack", stack)
 	var out_of_game: bool = stack == 0 and d["cards"].is_empty()
 	var state := "normal"
 	if d.get("won", false):
@@ -803,7 +811,7 @@ func _refresh_seat(i: int) -> void:
 		state = "folded"
 	elif i == _turn_seat:
 		state = "turn"
-	var stack_txt := ChipStack.format_amount(stack) if not (out_of_game and ctrl.hand != null) else tr("out")
+	var stack_txt := ChipStack.format_amount(shown) if not (out_of_game and ctrl.hand != null) else tr("out")
 	if plates != null:
 		var badge := ""
 		var status := ""
@@ -831,6 +839,8 @@ const HUMAN_TILT := 1.05
 const HUMAN_SCALE := 0.88
 
 func _clear_hand() -> void:
+	if win_chips != null:
+		win_chips.finish_now()
 	_muck_n = 0
 	for d in seats:
 		for c in d["cards"]:
@@ -888,6 +898,8 @@ func _on_hand_started(hand) -> void:
 	end_auto_overview()
 	_hand_allin = false
 	_clear_hand()
+	if ctrl.get("big_blind") != null and int(ctrl.big_blind) > 0:
+		ChipStack.unit = int(ctrl.big_blind)     # stapelgrootte in verhouding tot de blinds
 	_turn_seat = -1
 	_focus_seat = -1
 	_last_actor = -1
@@ -1039,12 +1051,13 @@ func _update_holds() -> void:
 		if not d.has("hold"):
 			continue
 		var h: Dictionary = d["hold"]
-		var node: Node3D = h["node"]
 		var a = d["actor"]
-		if not is_instance_valid(node) or not is_instance_valid(a):
+		# eerst controleren: een vrijgegeven knooppunt (bv. een uitbetaalde pot bij een nieuwe hand) mag niet in een getypeerde variabele
+		if not is_instance_valid(h["node"]) or not is_instance_valid(a):
 			d.erase("hold")
 			continue
 		var root: Node3D = d["root"]
+		var node: Node3D = h["node"]
 		var fwd: Vector3 = root.transform.basis * Vector3(0, 0, -1)
 		var p: Vector3
 		match h["mode"]:
@@ -1219,12 +1232,20 @@ func _on_turn_started(seat: int, is_human: bool, secs: float) -> void:
 				if _turn_seat == seat and is_instance_valid(d["actor"]):
 					d["actor"].gesture_fiddle(d["root"].to_local(ship.to_global(d["stack_pos"]))))
 
+## Stack zoals hij nu getoond wordt: tijdens de uitbetaling de optellende tussenstand, anders de echte stack.
+func shown_stack(i: int) -> int:
+	if i < 0 or i >= seats.size():
+		return 0
+	return int(seats[i].get("plate_stack", ctrl.disp_stack[i]))
+
 ## Is er nog iets te zien of te horen van de vorige handeling of van de dealer: een stem, het gebaar van wie net iets
 ## deed, de dealer die deelt/veegt/bordkaarten legt, of fiches die nog in de hand zitten? Het spel wacht hierop
 ## (TableController._settle), zodat handelingen niet door elkaar lopen.
 func presentation_busy() -> bool:
 	if voices != null and voices.busy():
 		return true
+	if win_chips != null and win_chips.busy():
+		return true      # de pot gaat nog naar de winnaar(s)
 	if dealer != null and dealer.actor != null and is_instance_valid(dealer.actor) and dealer.actor.busy():
 		return true
 	if _last_actor >= 0 and _last_actor < seats.size():
@@ -1358,54 +1379,23 @@ func _on_hand_finished(result: Dictionary) -> void:
 	if showdown:
 		_highlight_winners(winners)
 	pot_stack.set_amount(0)
-	# pot naar de winnaar(s): even wachten zodat de winnende kaarten gezien worden, dan in een boog
+	# pot naar de winnaar(s): even wachten zodat de winnende kaarten gezien worden; dan schuift de dealer elke pot naar
+	# zijn winnaar(s) en springen de fiches op de stack (WinChips: zijpotten en gedeelde potten als eigen stromen)
 	var wait := 0.55 if showdown else 0.1
-	# de dealer legt zijn handen achter de pot en schuift hem naar de (grootste) winnaar; de fiches gaan dan mee
-	var push_lag := 0.0
-	if dealer != null and dealer.gestures_on() and not winners.is_empty():
-		push_lag = 0.28
-		var top: int = winners[0]
-		for i in winners:
-			if payouts[i] > payouts[top]:
-				top = i
-		var to_w: Vector3 = seats[top]["bet_pos"]
-		get_tree().create_timer(wait / maxf(spd(), 0.1)).timeout.connect(func():
-			if is_instance_valid(dealer):
-				dealer.push(to_w))
-	wait += push_lag
+	var waves := 1
+	for s in WinChips.streams(result):
+		waves = maxi(waves, int(s["wave"]) + 1)
+	win_chips.start(result, wait)
 	for i in winners:
-		var share := ChipStack.new(false)
-		share.pile = true
-		share.set_amount(payouts[i])
-		share.position = POT_POS
-		ship.add_child(share)
-		var from := POT_POS
-		var rake: bool = director != null and director.wants_rake(i, payouts[i])
-		var to: Vector3 = seats[i]["bet_pos"] if rake else seats[i]["stack_pos"]
-		var t := _tween_on(share)
-		t.tween_interval(wait)
-		t.tween_callback(func(): Audio.play_at(ship, POT_POS, "chip_collect", -5.0))
-		t.tween_method(func(w: float):
-			var e := w * w * (3.0 - 2.0 * w)
-			var p := from.lerp(to, e)
-			p.y += sin(w * PI) * 0.06
-			share.position = p, 0.0, 1.0, 0.95 if not rake else 0.6)
-		if rake:
-			# de dealer schuift de pot naar de winnaar, die hem met beide handen binnenharkt
-			var si: int = i
-			t.tween_callback(func(): _rake(si, share))
-		else:
-			t.tween_callback(func(): Audio.play_at(ship, to, "chip_stack", -6.0))
-			t.tween_callback(share.queue_free)
 		seats[i]["won"] = true
 		seats[i]["action"] = tr("wins %s") % ChipStack.format_amount(payouts[i])
 		seats[i]["act_kind"] = "win"
 	for i in seats.size():
 		_refresh_seat(i)
 	if ctrl.human_controlled and payouts.size() > ctrl.human_seat and payouts[ctrl.human_seat] > 0:
-		get_tree().create_timer(wait / maxf(spd(), 0.1)).timeout.connect(func(): Audio.play("ui_win", -11.0, 0.0))
-	# dealer schudt alvast voor de volgende hand
-	get_tree().create_timer((wait + 1.6) / maxf(spd(), 0.1)).timeout.connect(func():
+		get_tree().create_timer((wait + 0.3) / maxf(spd(), 0.1)).timeout.connect(func(): Audio.event("win"))
+	# dealer schudt alvast voor de volgende hand (na het laatste schuifgebaar)
+	get_tree().create_timer((wait + 1.6 + (waves - 1) * WinChips.WAVE_GAP) / maxf(spd(), 0.1)).timeout.connect(func():
 		if is_inside_tree():
 			Audio.event_at(ship, DECK_POS, "shuffle")
 			if dealer != null:
@@ -1414,26 +1404,32 @@ func _on_hand_finished(result: Dictionary) -> void:
 	for i in payouts.size():
 		if payouts[i] > payouts[best]:
 			best = i
-	if payouts[best] > 0 and not showdown:
+	if payouts[best] > 0 and not showdown and float(ctrl.get("ff_mult") if ctrl.get("ff_mult") != null else 1.0) <= 1.0:
 		cinema.request_win(best, payouts[best])
 
 
-## Winnaar harkt de pot (`share`, ligt voor hem) met beide handen naar zijn stapel.
-func _rake(seat: int, share: Node3D) -> void:
+## Winnaar harkt de pot (`share`, ligt voor hem) met beide handen naar zijn stapel. `on_done(share)`: wat er daarna met
+## de fiches gebeurt (WinChips: ze springen op de stack); zonder: de stapel zakt weg (testgebaar --gesture rake).
+func _rake(seat: int, share: Node3D, on_done := Callable()) -> void:
 	var d: Dictionary = seats[seat]
 	var a = d["actor"]
+	var done := func():
+		if on_done.is_valid():
+			on_done.call()
+			return
+		if not is_instance_valid(share):
+			return
+		Audio.play_at(ship, d["stack_pos"], "chip_stack", -6.0)
+		var t := _tween_on(share)
+		t.tween_property(share, "scale", Vector3(1, 0.2, 1), 0.15)
+		t.tween_callback(share.queue_free)
 	if not is_instance_valid(a) or not is_instance_valid(share):
-		if is_instance_valid(share):
-			share.queue_free()
+		done.call()
 		return
 	var root: Node3D = d["root"]
 	a.gesture_collect(root.to_local(ship.to_global(share.position)), root.to_local(ship.to_global(d["stack_pos"])))
 	_defer(seat, "rake_grab", func():
-		_hold(seat, share, "rake", "rake_end", func():
-			Audio.play_at(ship, d["stack_pos"], "chip_stack", -6.0)
-			var t := _tween_on(share)
-			t.tween_property(share, "scale", Vector3(1, 0.2, 1), 0.15)
-			t.tween_callback(share.queue_free)), true)
+		_hold(seat, share, "rake", "rake_end", done), true)
 func _cam_flags(is_overview: bool) -> void:
 	seats[0]["root"].visible = is_overview
 	seats[0]["avatar"].visible = is_overview
@@ -1703,3 +1699,46 @@ func _board_pose() -> void:
 		t.parallel().tween_property(c, "position:y", d.y, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		t.parallel().tween_property(c, "rotation:x", BOARD_OV_TILT if overview else 0.0, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		idx += 1
+
+## Testmodus (--win-demo small|big|split|side): de pot meteen uitbetalen, voor screenshots van de winst-animatie.
+## small: een kleine pot naar stoel 2; big: een grote pot naar stoel 3; split: een gedeelde pot (stoel 1 en 4);
+## side: hoofdpot naar stoel 2 en een zijpot naar stoel 4.
+func demo_win(kind: String) -> void:
+	var n := seats.size()
+	var bb: int = maxi(int(ctrl.big_blind), 1)
+	var payouts: Array = []
+	payouts.resize(n)
+	payouts.fill(0)
+	var pots: Array = []
+	match kind:
+		"big":
+			pots = [{"amount": bb * 160, "winners": [3 % n]}]
+		"split":
+			pots = [{"amount": bb * 60 + 1, "winners": [1 % n, 4 % n]}]
+		"side":
+			pots = [{"amount": bb * 70, "winners": [2 % n]}, {"amount": bb * 35, "winners": [4 % n]}]
+		_:
+			pots = [{"amount": bb * 9, "winners": [2 % n]}]
+	var total := 0
+	for p in pots:
+		var w: Array = p["winners"]
+		for k in w.size():
+			payouts[w[k]] += p["amount"] / w.size() + (1 if k < p["amount"] % w.size() else 0)
+		total += p["amount"]
+	for i in n:
+		ctrl.disp_stack[i] += payouts[i]
+		seats[i]["bet"].set_amount(0)
+	if Session.view_mode == "win":
+		# camera boven het vilt, gericht op de stack(s) van de winnaar(s)
+		var tgt := Vector3.ZERO
+		var nw := 0
+		for i in n:
+			if payouts[i] > 0:
+				tgt += seats[i]["stack_pos"].lerp(seats[i]["bet_pos"], 0.35)
+				nw += 1
+		tgt /= maxf(nw, 1)
+		var from := tgt.lerp(POT_POS, 0.75 if nw == 1 else 1.0) + Vector3(0, 0.42 if nw == 1 else 0.75, 0)
+		debug_pose = _cam_transform(from, tgt)
+		rig.transform = debug_pose
+	pot_stack.set_amount(total)
+	_on_hand_finished({"payouts": payouts, "pots": pots, "showdown": false})

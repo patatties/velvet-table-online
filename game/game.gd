@@ -232,6 +232,9 @@ func _maybe_screenshot(_seat: int, _is_human: bool, _secs: float) -> void:
 	if Session.gesture_demo != "":
 		view.demo_gesture(Session.gesture_demo)
 		wait = 0.25
+	if Session.win_demo != "":
+		view.demo_win(Session.win_demo)
+		wait = 0.05
 	if Session.view_mode == "cine":
 		view.cinema.play_demo()
 		wait = 3.6
@@ -272,11 +275,16 @@ var _fps_t := 0.0
 var _fps_frames := 0
 var _fps_max_dt := 0.0
 var _fps_min_fps := 9999.0
+var _fps_demo_next := 4.0
 
 func _process(dt: float) -> void:
 	if not Session.fps_report:
 		return
 	_fps_t += dt
+	# --fps-report met --win-demo: steeds opnieuw een uitbetaling, zodat er tijdens de hele meting fiches bewegen
+	if Session.win_demo != "" and _fps_t >= _fps_demo_next:
+		_fps_demo_next += 4.0
+		view.demo_win(Session.win_demo)
 	if _fps_t < 6.0:
 		return          # opwarmen (shaders, kaartatlas, wolken)
 	_fps_frames += 1

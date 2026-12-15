@@ -381,7 +381,10 @@ func _finish_hand() -> void:
 		disp_stack[i] += payouts[i]
 	disp_pot = 0
 	_hand_live = false
-	_set_ff(1.0)        # de uitslag en de pauze tot de volgende hand weer in het gewone tempo
+	# na een eigen fold (fast-forward/skip) gaat ook de uitbetaling versneld; daarna weer het gewone tempo
+	var ff_payout := ff_mult > 1.0
+	if not ff_payout:
+		_set_ff(1.0)
 	hand_finished.emit(res)
 	if table.total_chips() != expected_total:
 		chip_violations += 1
@@ -389,7 +392,14 @@ func _finish_hand() -> void:
 	GameLog.info("hand %d klaar: payouts=%s stacks=%s" % [hands_played, str(payouts), str(_stacks())])
 	if log_tempo:
 		GameLog.info("HANDDUUR hand %d: %.1f s (tot de uitslag)" % [hands_played, (Time.get_ticks_msec() - _hand_t0) / 1000.0])
+	if ff_payout:
+		var t0 := Time.get_ticks_msec()
+		while presentation_busy.is_valid() and presentation_busy.call() and Time.get_ticks_msec() - t0 < 1500:
+			await get_tree().process_frame
+		_set_ff(1.0)        # de pauze tot de volgende hand weer in het gewone tempo
 	await _delay(hand_pause)
+	# de pot gaat nog naar de winnaar(s) (TableView.presentation_busy): de volgende hand wacht daarop, met een bovengrens
+	await _settle(0.0, 3.0)
 	while hold:
 		await get_tree().process_frame
 

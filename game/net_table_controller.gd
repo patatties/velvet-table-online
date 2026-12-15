@@ -362,7 +362,6 @@ func _on_result(msg: Dictionary) -> void:
 		desc_r[i] = _shown_desc[i]
 	_shown_desc.clear()
 	_hand_live = false
-	_set_ff(1.0)
 	table.apply(msg)
 	for i in payouts.size():
 		if payouts[i] > 0:
@@ -379,6 +378,8 @@ func _on_result(msg: Dictionary) -> void:
 	hand = null
 	_turn_seat = -1
 	hand_finished.emit({"payouts": payouts, "showdown": msg["showdown"], "descriptions": descr, "board": table.board.duplicate()})
+	# na een eigen fold is de uitbetaling (TableView/WinChips, net gestart) ook versneld; daarna weer het gewone tempo
+	_set_ff(1.0)
 	GameLog.info("nethand %d klaar: stacks=%s afwijkingen=%d" % [hands_played, str(msg["stacks"]), table.desyncs])
 
 func _sweep() -> void:
