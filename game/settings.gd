@@ -163,10 +163,10 @@ static func _apply_volume() -> void:
 static func dealer_mode_names() -> Array:
 	return [TranslationServer.translate("Off"), TranslationServer.translate("Cards and your turn"), TranslationServer.translate("Everything (cards, actions, winner)")]
 
-## "After I fold" in de volgorde van Pacing.AfterFold.
 static func turn_camera_names() -> Array:
 	return [TranslationServer.translate("Calm"), TranslationServer.translate("Follow"), TranslationServer.translate("Off")]
 
+## "After I fold" in de volgorde van Pacing.AfterFold.
 static func after_fold_names() -> Array:
 	return [TranslationServer.translate("Watch"), TranslationServer.translate("Fast-forward"), TranslationServer.translate("Skip to next hand")]
 

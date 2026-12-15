@@ -251,6 +251,7 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 ## om de AVOID_EVERY frames. Tussendoor krijgen de plaatjes hun vorige plek, zolang hun eigen plek nauwelijks verschoof.
 const AVOID_EVERY := 4
 var _label_rects: Array = []     # schermrechthoeken van de zwevende inzetgetallen (laatste avoid-ronde)
+var _faces: Array = []           # gezichtsrechthoeken van de laatste avoid-ronde
 var _avoid_frame := 0
 var _avoid_cache := {}          # holder -> [plek vóór het ontwijken, plek erna, zichtbaar]
 
@@ -308,7 +309,8 @@ func _process(delta: float) -> void:
 		var head_s := Vector2.INF
 		if p.has("head") and not cam.is_position_behind(p["head"]):
 			head_s = cam.unproject_position(p["head"])
-		vis.append([holder, Vector2(sz.x + 2.0 * pad, sz.y + (18.0 if p["pill"].visible else 0.0)), docked, p, head_s, p.get("tgt", Vector2.INF)])
+			p["lead_s"] = cam.unproject_position((p["head"] as Vector3) - cam.global_basis.y * 0.30)      # schouder: het lijntje eindigt niet in het gezicht
+		vis.append([holder, Vector2(sz.x + 2.0 * pad, sz.y + (18.0 if p["pill"].visible else 0.0)), docked, p, head_s, p.get("tgt", Vector2.INF), i])
 		var pill: Control = p["pill"]
 		if pill.visible:
 			var ps: Vector2 = pill.get_combined_minimum_size()
@@ -374,6 +376,8 @@ func _process(delta: float) -> void:
 		pass       # bovenaanzicht: de zoekstap (duur, polygoon) niet elk frame; tussendoor de vorige plekken
 	else:
 		var obstacles := _face_rects(cam)
+		var bodies := _body_rects(cam)
+		_faces = obstacles.duplicate()      # alleen de gezichten (zonder HUD-panelen), voor de noodsprong tijdens het schuiven
 		obstacles.append_array(_extra_obstacles(cam))
 		var polys: Array = []
 		if over:
@@ -389,8 +393,8 @@ func _process(delta: float) -> void:
 		for v in vis:
 			if (v[4] as Vector2) != Vector2.INF:
 				heads.append(v[4])
-		avoid(vis, obstacles, vp_size, polys, heads)
-		hold_targets(vis, obstacles, polys, delta, vp_size)
+		avoid(vis, obstacles, vp_size, polys, heads, bodies)
+		hold_targets(vis, obstacles, polys, delta, vp_size, bodies)
 		_avoid_cache.clear()
 		for k in vis.size():
 			var hc: Control = vis[k][0]
@@ -404,11 +408,15 @@ func _process(delta: float) -> void:
 			continue
 		pd["tgt"] = hd.position      # de plek die avoid() koos: overlapt nooit met de doelplek van een ander
 		_smooth_plate(hd, pd, delta)
-	_snap_overlaps(vis, _label_rects)
+	_snap_overlaps(vis, _label_rects, _faces)
 	# doorzichtigheid meteen bij de nieuwe plek zetten (niet pas het volgende beeld), anders is een sprong één beeld lang zichtbaar
 	for v in vis:
 		if (v[0] as Control).visible:
 			(v[0] as Control).modulate.a = float((v[3] as Dictionary)["fade"]) * float((v[3] as Dictionary).get("amul", 1.0))
+	# een plaatje blijft altijd helemaal in beeld (ook met een brede handnaam eronder)
+	for v in vis:
+		if (v[0] as Control).visible:
+			(v[0] as Control).position = _in_view((v[0] as Control).position, v[1], vp_size)
 	# plaatje ver van zijn eigen speler (uitgeweken): een dun lijntje naar het hoofd, zodat duidelijk is van wie het is
 	_leaders.clear()
 	for v in vis:
@@ -417,11 +425,12 @@ func _process(delta: float) -> void:
 		if not hd2.visible or hs == Vector2.INF:
 			continue
 		var r := Rect2(hd2.position, v[1])
-		var near := Vector2(clampf(hs.x, r.position.x, r.end.x), clampf(hs.y, r.position.y, r.end.y))
+		var le: Vector2 = (v[3] as Dictionary).get("lead_s", hs)      # eindpunt: de schouder, niet het gezicht
+		var near := Vector2(clampf(le.x, r.position.x, r.end.x), clampf(le.y, r.position.y, r.end.y))
 		# plaatje naast het hoofd (op hoofdhoogte): geen lijntje, dat zou dwars over het gezicht lopen
 		var beside := hs.y > r.position.y and hs.y < r.end.y
-		if near.distance_to(hs) > 46.0 and not beside:
-			_leaders.append([near, hs, (v[3] as Dictionary)["fade"]])
+		if near.distance_to(le) > 46.0 and not beside and _line_clear(near, le):
+			_leaders.append([near, le, (v[3] as Dictionary)["fade"]])
 	_leader_layer.queue_redraw()
 
 const HOLD_MIN := 0.6       # na een grote verplaatsing (> HOLD_JUMP) niet meteen weer van plek wisselen
@@ -431,7 +440,7 @@ const HOLD_JUMP := 40.0
 ## volgorde van voorrang of een gezicht een paar pixels verschuift), dan blijft een plaatje na een grote verplaatsing
 ## HOLD_MIN seconden op zijn plek, tenzij die plek niet meer vrij is. Kleine verplaatsingen (meebewegen met het hoofd)
 ## volgen meteen. Houden twee vastgehouden plaatjes elkaar toch aan, dan krijgt de tweede zijn nieuwe plek.
-func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float, vp_size := Vector2(1.0e6, 1.0e6)) -> void:
+func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float, vp_size := Vector2(1.0e6, 1.0e6), bodies := []) -> void:
 	for v in vis:
 		var hd: Control = v[0]
 		var pd: Dictionary = v[3]
@@ -447,7 +456,7 @@ func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float, vp_s
 			held = _in_view(held, v[1], vp_size)
 			var d: float = (held as Vector2).distance_to(t)
 			if d > HOLD_JUMP:
-				if float(pd["hold_t"]) < HOLD_MIN and _free(Rect2(held, v[1]), obstacles, [], polys):
+				if float(pd["hold_t"]) < HOLD_MIN and _free(Rect2(held, v[1]), _obstacles_for(v, obstacles, bodies), [], polys):
 					hd.position = held
 					pd["kept"] = true
 					continue
@@ -516,14 +525,14 @@ func _smooth_plate(hd: Control, pd: Dictionary, delta: float) -> void:
 ## Het zacht schuiven naar de doelplek mag plaatjes niet over elkaar laten glijden (twee plaatjes die van plek wisselen,
 ## of een pill die onder een buurman schuift): raken twee plaatjes elkaar tijdens het schuiven, dan springen die
 ## naar hun doelplek, want die zijn per definitie vrij van elkaar. vis: zie avoid().
-func _snap_overlaps(vis: Array, labels: Array = []) -> void:
+func _snap_overlaps(vis: Array, labels: Array = [], faces: Array = []) -> void:
 	for it in 3:
 		var snapped := false
 		for a in vis.size():
 			var ha: Control = vis[a][0]
 			if not ha.visible:
 				continue
-			for lr in labels:
+			for lr in labels + faces:      # zwevende inzetgetallen en gezichten: nooit schuiven over
 				if Rect2(ha.position, vis[a][1]).intersects(lr as Rect2):
 					var pa: Dictionary = vis[a][3]
 					var tga: Vector2 = pa.get("tgt", ha.position)
@@ -651,70 +660,80 @@ func _face_rects(cam: Camera3D) -> Array:
 ## plaatje. Raakt het er een, dan naar de dichtstbijzijnde vrije plek (rechts, links, boven of onder een hindernis);
 ## is er nergens plek, dan verdwijnt het plaatje zolang dat zo is. vis: [[Control, Vector2 maat, docked], ...]
 ## (volgorde = voorrang). Statisch en zonder boom, zodat het te testen is.
-static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := [], heads := []) -> void:
+static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := [], heads := [], bodies := []) -> void:
 	var placed: Array = []
 	for v in vis:
 		var c: Control = v[0]
 		var sz: Vector2 = v[1]
-		# vasthouden (hysterese): staat het plaatje al op een uitgeweken plek (>30 px van zijn natuurlijke plek), dan gaat
-		# het pas terug als de natuurlijke plek ruim vrij is, en blijft het zo lang op de vorige plek als die vrij is.
-		# Zo hopt een plaatje niet heen en weer als een gezicht of inzetgetal een paar pixels schuift. Een plek ver weg
-		# (KEEP_NEAR) wordt alleen vastgehouden als er niets duidelijk dichterbij is: draait de camera of schakelt hij naar
-		# het bovenaanzicht, dan blijft het plaatje niet achter op een plek uit het vorige beeld.
-		var prev: Vector2 = v[5] if v.size() > 5 else Vector2.INF
-		var keep := false
-		if prev != Vector2.INF and not v[2]:
-			prev = _in_view(prev, sz, vp_size)
-			keep = prev.distance_to(c.position) > 30.0 and not _free(Rect2(c.position, sz).grow(14.0), obstacles, placed, polys) \
-				and _free(Rect2(prev, sz), obstacles, placed, polys)
-			if keep and prev.distance_to(c.position) < KEEP_NEAR:
-				c.position = prev
-				placed.append(Rect2(prev, sz))
-				continue
-		if _free(Rect2(c.position, sz), obstacles, placed, polys):
-			placed.append(Rect2(c.position, sz))
-			continue
-		var cands: Array = []
-		for o in obstacles:
-			var fr: Rect2 = o
-			cands.append_array([
-				Vector2(fr.end.x + 8.0, c.position.y), Vector2(fr.position.x - sz.x - 8.0, c.position.y),
-				Vector2(c.position.x, fr.position.y - sz.y - 8.0), Vector2(c.position.x, fr.end.y + 8.0),
-				Vector2(fr.end.x + 8.0, fr.end.y - sz.y), Vector2(fr.position.x - sz.x - 8.0, fr.end.y - sz.y),
-				Vector2(fr.end.x + 8.0, fr.position.y), Vector2(fr.position.x - sz.x - 8.0, fr.position.y)])
-		for q in placed:
-			var pr: Rect2 = q
-			cands.append_array([
-				Vector2(pr.end.x + 6.0, c.position.y), Vector2(pr.position.x - sz.x - 6.0, c.position.y),
-				Vector2(c.position.x, pr.position.y - sz.y - 6.0), Vector2(c.position.x, pr.end.y + 6.0)])
-		var own: Vector2 = v[4] if v.size() > 4 else Vector2.INF
-		var best := Vector2.INF
-		var best_d := INF
-		for cp in cands:
-			var p: Vector2 = cp
-			p.x = clampf(p.x, EDGE, vp_size.x - sz.x - EDGE)
-			p.y = clampf(p.y, _top_for(p.x, sz.x, vp_size), vp_size.y - sz.y - EDGE)
-			var d := p.distance_squared_to(c.position)
-			if not _zone_ok(p + sz * 0.5, own, heads):
-				d += 1.0e9      # liever een plek in de eigen zone (dichter bij het eigen hoofd dan bij een buurman)
-			if d < best_d and _free(Rect2(p, sz), obstacles, placed, polys):
-				best_d = d
-				best = p
-		if best == Vector2.INF or not polys.is_empty() or best_d >= 1.0e9:
-			var rb := _ring_search(c.position, sz, obstacles, placed, polys, vp_size, own, heads)
-			if rb != Vector2.INF:
-				var rd := rb.distance_squared_to(c.position)
-				if not _zone_ok(rb + sz * 0.5, own, heads):
-					rd += 1.0e9
-				if best == Vector2.INF or rd < best_d:
-					best = rb
-		if keep and (best == Vector2.INF or prev.distance_to(c.position) < best.distance_to(c.position) + KEEP_GAIN):
-			best = prev
-		if best == Vector2.INF:
+		# de lijven van de andere personages (en van de dealer) zijn ook hindernis: een plaatje staat nooit op of over een
+		# ander personage. Alleen het eigen lijf (v[6] = eigen stoel) mag eronder liggen. Is er daardoor nergens plek,
+		# dan toch alleen de gezichten ontwijken, zodat een plaatje nooit verdwijnt.
+		var obs: Array = _obstacles_for(v, obstacles, bodies)
+		var pos := _place_one(v, obs, placed, polys, vp_size, heads)
+		if pos == Vector2.INF and obs.size() != obstacles.size():
+			pos = _place_one(v, obstacles, placed, polys, vp_size, heads)
+		if pos == Vector2.INF:
 			c.visible = false
 		else:
-			c.position = best.round()
+			c.position = pos.round()
 			placed.append(Rect2(c.position, sz))
+
+## Beste plek voor één plaatje (Vector2.INF = nergens). Zie avoid().
+static func _place_one(v: Array, obstacles: Array, placed: Array, polys: Array, vp_size: Vector2, heads: Array) -> Vector2:
+	var c: Control = v[0]
+	var sz: Vector2 = v[1]
+	# vasthouden (hysterese): staat het plaatje al op een uitgeweken plek (>30 px van zijn natuurlijke plek), dan gaat
+	# het pas terug als de natuurlijke plek ruim vrij is, en blijft het zo lang op de vorige plek als die vrij is.
+	# Zo hopt een plaatje niet heen en weer als een gezicht of inzetgetal een paar pixels schuift. Een plek ver weg
+	# (KEEP_NEAR) wordt alleen vastgehouden als er niets duidelijk dichterbij is: draait de camera of schakelt hij naar
+	# het bovenaanzicht, dan blijft het plaatje niet achter op een plek uit het vorige beeld.
+	var prev: Vector2 = v[5] if v.size() > 5 else Vector2.INF
+	var keep := false
+	if prev != Vector2.INF and not v[2]:
+		prev = _in_view(prev, sz, vp_size)
+		keep = prev.distance_to(c.position) > 30.0 and not _free(Rect2(c.position, sz).grow(14.0), obstacles, placed, polys) \
+			and _free(Rect2(prev, sz), obstacles, placed, polys)
+		if keep and prev.distance_to(c.position) < KEEP_NEAR:
+			return prev
+	if _free(Rect2(c.position, sz), obstacles, placed, polys):
+		return c.position
+	var cands: Array = []
+	for o in obstacles:
+		var fr: Rect2 = o
+		cands.append_array([
+			Vector2(fr.end.x + 8.0, c.position.y), Vector2(fr.position.x - sz.x - 8.0, c.position.y),
+			Vector2(c.position.x, fr.position.y - sz.y - 8.0), Vector2(c.position.x, fr.end.y + 8.0),
+			Vector2(fr.end.x + 8.0, fr.end.y - sz.y), Vector2(fr.position.x - sz.x - 8.0, fr.end.y - sz.y),
+			Vector2(fr.end.x + 8.0, fr.position.y), Vector2(fr.position.x - sz.x - 8.0, fr.position.y)])
+	for q in placed:
+		var pr: Rect2 = q
+		cands.append_array([
+			Vector2(pr.end.x + 6.0, c.position.y), Vector2(pr.position.x - sz.x - 6.0, c.position.y),
+			Vector2(c.position.x, pr.position.y - sz.y - 6.0), Vector2(c.position.x, pr.end.y + 6.0)])
+	var own: Vector2 = v[4] if v.size() > 4 else Vector2.INF
+	var best := Vector2.INF
+	var best_d := INF
+	for cp in cands:
+		var p: Vector2 = cp
+		p.x = clampf(p.x, EDGE, vp_size.x - sz.x - EDGE)
+		p.y = clampf(p.y, _top_for(p.x, sz.x, vp_size), vp_size.y - sz.y - EDGE)
+		var d := p.distance_squared_to(c.position)
+		if not _zone_ok(p + sz * 0.5, own, heads):
+			d += 1.0e9      # liever een plek in de eigen zone (dichter bij het eigen hoofd dan bij een buurman)
+		if d < best_d and _free(Rect2(p, sz), obstacles, placed, polys):
+			best_d = d
+			best = p
+	if best == Vector2.INF or not polys.is_empty() or best_d >= 1.0e9:
+		var rb := _ring_search(c.position, sz, obstacles, placed, polys, vp_size, own, heads)
+		if rb != Vector2.INF:
+			var rd := rb.distance_squared_to(c.position)
+			if not _zone_ok(rb + sz * 0.5, own, heads):
+				rd += 1.0e9
+			if best == Vector2.INF or rd < best_d:
+				best = rb
+	if keep and (best == Vector2.INF or prev.distance_to(c.position) < best.distance_to(c.position) + KEEP_GAIN):
+		best = prev
+	return best
 
 const KEEP_NEAR := 220.0     # zo dicht bij zijn eigen plek blijft een uitgeweken plaatje gewoon staan
 const KEEP_GAIN := 120.0     # verder weg: alleen verhuizen als het zoveel px dichterbij kan
@@ -871,3 +890,49 @@ static func _top_for(x: float, w: float, vp_size: Vector2) -> float:
 	if x + w > safe.end.x - 150.0:
 		return EDGE + 50.0
 	return EDGE + 6.0
+
+## Hindernissen voor één plaatje: de gezichten en HUD-panelen, plus de lijven van de andere personages (en de dealer).
+## Het eigen lijf (v[6] = eigen stoel) telt niet mee.
+static func _obstacles_for(v: Array, obstacles: Array, bodies: Array) -> Array:
+	if bodies.is_empty() or v.size() <= 6:
+		return obstacles
+	var obs: Array = obstacles.duplicate()
+	for b in bodies:
+		if b[1] != v[6]:
+			obs.append(b[0])
+	return obs
+
+## Lijven van alle zichtbare personages (en de dealer) als schermrechthoeken, van de kruin tot de tafelrand: [[Rect2, stoel (-1 = dealer)], ...].
+func _body_rects(cam: Camera3D) -> Array:
+	var out: Array = []
+	var list: Array = []
+	for j in view.seats.size():
+		if (view.seats[j]["root"] as Node3D).visible:
+			list.append([j, view.seats[j].get("actor")])
+	if view.dealer != null:
+		list.append([-1, view.dealer.actor])
+	for it in list:
+		var actor = it[1]
+		if actor == null or not is_instance_valid(actor) or not actor.visible or actor.rig == null:
+			continue
+		var hh: Node3D = actor.rig.head_holder
+		if hh == null or not hh.is_inside_tree():
+			continue
+		var head: Vector3 = hh.global_position
+		if cam.is_position_behind(head):
+			continue
+		var hs := cam.unproject_position(head)
+		var r := hs.distance_to(cam.unproject_position(head + cam.global_basis.y * 0.12))
+		out.append([Rect2(hs - Vector2(2.4 * r, 1.7 * r), Vector2(4.8 * r, 7.5 * r)), it[0]])
+	return out
+
+## Het lijntje van een plaatje naar zijn speler loopt nooit over een gezicht (ook niet dat van de speler zelf: staat het
+## plaatje boven zijn hoofd, dan is het lijntje overbodig); kan dat niet, dan
+## geen lijntje (het plaatje staat dan bij de rand of dicht bij zijn speler).
+func _line_clear(a: Vector2, b: Vector2) -> bool:
+	for f in _faces:
+		var fr: Rect2 = f
+		for k in range(1, 16):
+			if fr.has_point(a.lerp(b, float(k) / 16.0)):
+				return false
+	return true
