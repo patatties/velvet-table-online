@@ -6,7 +6,7 @@ render_mode diffuse_burley;
 // kaarten en fiches schuiven (ruwer, iets lichter, platgedrukte nap) en een zachte anisotrope glans langs de nap.
 // De lichtpoel zelf komt van de echte hanglamp boven de tafel (yacht.gd).
 
-uniform vec3 felt_color : source_color = vec3(0.030, 0.118, 0.082);
+uniform vec3 felt_color : source_color = vec3(0.024, 0.126, 0.085);
 uniform sampler2D fiber_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D fiber_nrm : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool has_fiber = false;
@@ -18,6 +18,8 @@ uniform float cloud_scale = 5.0;
 uniform float vignette = 0.42;          // donkerder naar de rand
 uniform float wear = 0.55;
 uniform float sheen = 0.32;
+uniform float nap = 0.42;               // geborstelde nap: banen die je ook vanuit de stoel ziet
+uniform float pool = 0.55;              // zachte lichtvlek in het midden, bovenop de lamp
 // Goudopdruk van het logo, "ingeweven": de vezels van het vilt lopen door de opdruk heen.
 uniform sampler2D print_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform bool has_print = false;
@@ -59,6 +61,12 @@ void fragment() {
 		float hz = vnoise((p + vec2(0.0, e)) * fiber_scale) - vnoise((p - vec2(0.0, e)) * fiber_scale);
 		nm = normalize(vec3(-hx * 0.35, -hz * 0.35, 1.0));
 	}
+	// nap: het vilt is in lange, licht golvende banen geborsteld; plus vlokjes van enkele mm die op afstand wegvallen
+	vec2 np = p + 0.05 * vec2(fbm(p * 3.0), fbm(p * 3.0 + 9.0));
+	float band = fbm(np * vec2(3.5, 16.0) + 2.0) - 0.5;
+	float px = max(fwidth(p.x), fwidth(p.y));
+	float fleck = (vnoise(p * vec2(190.0, 420.0)) - 0.5) * clamp(1.0 - px * 260.0, 0.0, 1.0);
+	fine *= 1.0 + nap * (band * 1.5 + fleck * 0.8);
 	// slijtage: een brede ring waar handen, kaarten en fiches schuiven, plus het bord in het midden
 	float ring = smoothstep(0.48, 0.66, r) * smoothstep(0.93, 0.74, r);
 	float board = smoothstep(0.42, 0.12, length(p * vec2(0.8, 1.6)));
@@ -69,6 +77,8 @@ void fragment() {
 	// vignet: de rand ligt dieper in de schaduw van de leren rail
 	float vig = smoothstep(0.55, 1.0, r);
 	col *= 1.0 - vignette * vig * vig;
+	float glow = 1.0 - smoothstep(0.0, 0.85, r);
+	col *= 1.0 + pool * glow * glow * (3.0 - 2.0 * glow);
 	float pr = 0.0;
 	if (has_print) {
 		vec2 puv = (p - (print_rect.xy - print_rect.zw)) / (2.0 * print_rect.zw);

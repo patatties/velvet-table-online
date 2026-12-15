@@ -150,7 +150,7 @@ func _layout_safe() -> void:
 	safe.offset_right = r.size.x * 0.5
 
 func _panel_style(alpha := 0.84) -> StyleBoxFlat:
-	return UiTheme.glow_box(Color(0.05, 0.038, 0.042, alpha), Color(UiTheme.GOLD_DIM, 0.8), Color(0, 0, 0, 0.4), 10, 1, 9, 12)
+	return UiTheme.glow_box(Color(UiTheme.PANEL, alpha), Color(UiTheme.GOLD_DIM, 0.8), Color(0, 0, 0, 0.4), 10, 1, 9, 12)
 
 func _caption(text: String, col := UiTheme.GOLD_DIM) -> Label:
 	var l := UiTheme.label(text, MIN_LABEL, col)
@@ -238,7 +238,7 @@ func _build_log() -> void:
 	safe.add_child(col)
 	log_panel = PanelContainer.new()
 	log_panel.add_to_group("plate_avoid")
-	var sb := UiTheme.glow_box(Color(0.05, 0.038, 0.042, 0.7), Color(UiTheme.GOLD_DIM, 0.45), Color(0, 0, 0, 0.3), 8, 1, 9, 10)
+	var sb := UiTheme.glow_box(Color(UiTheme.PANEL, 0.7), Color(UiTheme.GOLD_DIM, 0.45), Color(0, 0, 0, 0.3), 8, 1, 9, 10)
 	sb.content_margin_top = 4
 	log_panel.add_theme_stylebox_override("panel", sb)
 	col.add_child(log_panel)
@@ -410,8 +410,10 @@ func _build_actions() -> void:
 	btn_call = _money_button(tr("Check"), tr("Check, or call the current bet (K)"), row, _on_call)
 	btn_raise = _money_button(tr("Raise to"), tr("Bet or raise to the amount shown (R)"), row, _on_raise)
 	btn_allin = _money_button(tr("All-in"), tr("Put all your chips in (A)"), row, _on_allin)
-	var gold := UiTheme.glow_box(Color(0.28, 0.07, 0.10, 0.96), UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.18), 6, 1, 7, 12)
-	btn_raise.add_theme_stylebox_override("normal", gold)
+	# fold grijs, call in de gewone knopkleur, raise smaragd met goud, all-in rood: elk in een oogopslag te onderscheiden
+	UiTheme.tint_button(btn_fold, UiTheme.NEUTRAL, UiTheme.NEUTRAL_HOVER, Color(0.46, 0.48, 0.46))
+	UiTheme.tint_button(btn_raise, UiTheme.EMERALD, UiTheme.EMERALD_HOVER, UiTheme.GOLD)
+	UiTheme.tint_button(btn_allin, UiTheme.DANGER, UiTheme.DANGER_HOVER, Color(0.86, 0.45, 0.30))
 
 ## Knop met een bijschrift en (optioneel) een groot bedrag eronder, bv. "Raise to" / "1,234".
 func _money_button(caption: String, tip: String, parent: Control, cb: Callable) -> Button:
@@ -473,7 +475,7 @@ func _build_pre_actions() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	v.add_child(row)
-	var sel := UiTheme.glow_box(Color(0.30, 0.07, 0.11, 0.97), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.25), 6, 2, 7, 12)
+	var sel := UiTheme.glow_box(Color(UiTheme.EMERALD, 0.97), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.25), 6, 2, 7, 12)
 	for m in [PreAction.CHECK_FOLD, PreAction.CHECK, PreAction.CALL_ANY, PreAction.FOLD_ANY]:
 		var b := Button.new()
 		b.toggle_mode = true
@@ -631,7 +633,7 @@ func _build_banner() -> void:
 	banner = PanelContainer.new()
 	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	banner.theme = root.theme
-	var sb := UiTheme.glow_box(Color(0.045, 0.032, 0.036, 0.92), UiTheme.GOLD, Color(1.0, 0.78, 0.35, 0.18), 16, 1, 10, 22)
+	var sb := UiTheme.glow_box(Color(UiTheme.PANEL, 0.93), UiTheme.GOLD, Color(1.0, 0.78, 0.35, 0.18), 16, 1, 10, 22)
 	sb.content_margin_top = 1
 	sb.content_margin_bottom = 3
 	sb.content_margin_left = 22

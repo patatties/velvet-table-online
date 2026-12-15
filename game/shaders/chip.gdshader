@@ -38,7 +38,9 @@ void fragment() {
 			// embleem klein in de middenschijf, in de kleur van de fiche gedrukt (onderkant gespiegeld)
 			vec2 euv = vec2(lp.x, lp.z * sign(ln.y)) / (chip_radius * 1.02) + 0.5;
 			float e = texture(emblem_tex, euv).a * disc;
-			col = mix(col, base_color * 0.8, e * 0.9);
+			// op lichte fiches (1, 100000) donkerder, anders valt het embleem weg
+			float lum = dot(base_color, vec3(0.3, 0.59, 0.11));
+			col = mix(col, base_color * mix(0.8, 0.3, smoothstep(0.35, 0.6, lum)), e * 0.9);
 		}
 	} else {
 		// zijkant en afschuining: strepen in de lengte

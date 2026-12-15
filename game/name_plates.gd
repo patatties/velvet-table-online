@@ -59,7 +59,7 @@ func _make_plate(parent: Control) -> Dictionary:
 	parent.add_child(holder)
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := UiTheme.glow_box(Color(0.035, 0.027, 0.032, 0.80), Color(UiTheme.GOLD_DIM, 0.9), Color(0, 0, 0, 0.45), 6, 1, 7, 9)
+	var sb := UiTheme.glow_box(Color(0.016, 0.037, 0.030, 0.82), Color(UiTheme.GOLD_DIM, 0.9), Color(0, 0, 0, 0.45), 6, 1, 7, 9)
 	sb.content_margin_top = 3
 	sb.content_margin_bottom = 4
 	panel.add_theme_stylebox_override("panel", sb)
@@ -108,7 +108,7 @@ func _make_plate(parent: Control) -> Dictionary:
 	# actie-label: klein pilletje onder het plaatje
 	var pill := PanelContainer.new()
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var psb := UiTheme.box(Color(0.30, 0.07, 0.11, 0.92), Color(UiTheme.GOLD_DIM, 0.8), 1, 9, 8)
+	var psb := UiTheme.box(Color(UiTheme.PANEL, 0.92), Color(UiTheme.GOLD_DIM, 0.8), 1, 9, 8)
 	psb.content_margin_top = 0
 	psb.content_margin_bottom = 1
 	pill.add_theme_stylebox_override("panel", psb)
@@ -221,7 +221,7 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		psb.border_color = UiTheme.GOLD_BRIGHT
 		p["act"].add_theme_color_override("font_color", UiTheme.INK)
 	elif kind == "allin" or act.to_lower().begins_with("all-in"):
-		psb.bg_color = Color(0.45, 0.06, 0.10, 0.95)
+		psb.bg_color = Color(UiTheme.DANGER, 0.95)
 		psb.border_color = UiTheme.GOLD
 		p["act"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 	elif kind == "bet" or kind == "raise":
@@ -230,11 +230,11 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		psb.border_color = UiTheme.GOLD
 		p["act"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 	elif kind == "fold":
-		psb.bg_color = Color(0.07, 0.06, 0.06, 0.85)
+		psb.bg_color = Color(UiTheme.NEUTRAL, 0.85)
 		psb.border_color = Color(UiTheme.GOLD_DIM, 0.4)
 		p["act"].add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.7))
 	else:
-		psb.bg_color = Color(0.09, 0.07, 0.07, 0.9)
+		psb.bg_color = Color(UiTheme.BUTTON, 0.92)
 		psb.border_color = Color(UiTheme.GOLD_DIM, 0.7)
 		p["act"].add_theme_color_override("font_color", UiTheme.CREAM)
 	p["name"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if state == "win" else UiTheme.CREAM)
@@ -353,7 +353,7 @@ func _process(delta: float) -> void:
 			sb.shadow_color = Color(0, 0, 0, 0.45)
 			sb.shadow_size = 6
 		if not p["turn"]:
-			sb.bg_color = Color(0.035, 0.027, 0.032, 0.80).lerp(Color(0.18, 0.12, 0.05, 0.92), p["flash"])
+			sb.bg_color = Color(0.016, 0.037, 0.030, 0.82).lerp(Color(0.18, 0.12, 0.05, 0.92), p["flash"])
 			ring.visible = false
 
 	_separate(vis, vp_size)

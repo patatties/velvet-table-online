@@ -1,11 +1,11 @@
 shader_type canvas_item;
 // Logo in het hoofdmenu: een zachte lichtglans die langzaam schuin over het goud trekt, daarna een rustpauze.
-// Alleen het goud glanst (lichte, warme pixels); het fluwelen vlak in de ruit blijft rustig.
+// Alleen het goud glanst (lichte, warme pixels); het groene email in het medaillon blijft rustig.
 
 uniform float period = 9.0;        // seconden per ronde (glans + pauze)
 uniform float sweep = 0.38;        // deel van de periode waarin de glans beweegt
 uniform float width = 0.09;        // breedte van de glansband (in UV)
-uniform float strength = 0.55;
+uniform float strength = 0.32;
 uniform vec3 glint : source_color = vec3(1.0, 0.95, 0.82);
 
 void fragment() {

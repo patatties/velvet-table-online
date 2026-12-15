@@ -11,8 +11,8 @@ func _init(kind: String = "", tip: String = "") -> void:
 	tooltip_text = tip
 	focus_mode = Control.FOCUS_NONE
 	custom_minimum_size = Vector2(38, 38)
-	var n := UiTheme.box(Color(0.05, 0.038, 0.042, 0.55), Color(UiTheme.GOLD_DIM, 0.55), 1, 19, 0)
-	var h := UiTheme.glow_box(Color(0.12, 0.08, 0.08, 0.85), UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.2), 6, 1, 19, 0)
+	var n := UiTheme.box(Color(UiTheme.PANEL, 0.6), Color(UiTheme.GOLD_DIM, 0.55), 1, 19, 0)
+	var h := UiTheme.glow_box(Color(UiTheme.BUTTON_HOVER, 0.88), UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.2), 6, 1, 19, 0)
 	add_theme_stylebox_override("normal", n)
 	add_theme_stylebox_override("hover", h)
 	add_theme_stylebox_override("pressed", h)

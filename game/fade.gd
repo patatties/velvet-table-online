@@ -12,7 +12,7 @@ static func _ensure(tree: SceneTree) -> void:
 	_layer.name = "Fade"
 	_layer.layer = 100
 	_rect = ColorRect.new()
-	_rect.color = Color(0.012, 0.008, 0.01, 1.0)
+	_rect.color = Color(0.006, 0.013, 0.010, 1.0)
 	_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_rect.modulate.a = 0.0

@@ -395,13 +395,15 @@ func _build_table() -> void:
 	var line := _mat(Color(0.8, 0.62, 0.25), 0.4, 0.8)
 	line.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_add_mesh(MeshUtil.oval_tube(A - 0.27, B - 0.25, 0.002, TOP_Y + 0.001, 160, 5), line)
-	# logo als ingeweven goudopdruk in het vilt (huisstijl: embleem + woordmerk, zie tools/brand), tussen bord en speler
+	# logo als ingeweven goudopdruk in het vilt (huisstijl, zie tools/brand), net onder het bord
 	if ResourceLoader.exists(FELT_PRINT):
 		var print_tex: Texture2D = load(FELT_PRINT)
-		var half_w := 0.2
-		var half_d := half_w * float(print_tex.get_height()) / float(print_tex.get_width())
+		# past altijd tussen de bordkaarten en de wedlijn, ook op de kleine tafel
+		var aspect := float(print_tex.get_height()) / float(print_tex.get_width())
+		var half_d := minf(0.106 * aspect, (B - 0.25 - 0.006 - 0.121) * 0.5)
+		var half_w := half_d / aspect
 		felt.set_shader_parameter("print_tex", print_tex)
-		felt.set_shader_parameter("print_rect", Vector4(0.0, 0.15, half_w, half_d))
+		felt.set_shader_parameter("print_rect", Vector4(0.0, 0.121 + half_d, half_w, half_d))
 		felt.set_shader_parameter("has_print", true)
 	# dealerstapel (52 kaarten van 63 x 88 mm), links voor de dealer
 	var deck := _add_mesh(MeshUtil.rounded_box(Vector3(Dims.CARD_SIZE.x - 0.001, 0.016, Dims.CARD_SIZE.y - 0.001), 0.003, 2), _mat(Color(0.86, 0.83, 0.76), 0.7), Vector3(DECK_POS.x, TOP_Y + 0.008, DECK_POS.z))

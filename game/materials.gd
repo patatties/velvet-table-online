@@ -111,7 +111,7 @@ static func teak() -> ShaderMaterial:
 const FELT_TEX := "res://assets/environment/textures/caban/caban_"
 
 ## Pokervilt: diep, licht gedempt casinogroen met de gefotografeerde wolvezel (Poly Haven "Caban", CC0) als structuur.
-static func felt(col := Color(0.030, 0.118, 0.082)) -> ShaderMaterial:
+static func felt(col := Color(0.024, 0.126, 0.085)) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _shader("felt")
 	m.set_shader_parameter("felt_color", col)
