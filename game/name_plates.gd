@@ -207,6 +207,8 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		p["pill"].visible = act != ""
 		if act != "":
 			p["act"].text = act
+			# een lange handnaam met kickers ("Two Pair, Jacks and Threes, Queen kicker") iets kleiner, zodat het plaatje niet te breed wordt
+			p["act"].add_theme_font_size_override("font_size", 14 if act.length() <= 32 else 12)
 			var pill: Control = p["pill"]
 			pill.modulate.a = 0.0
 			var tw := pill.create_tween()
@@ -266,12 +268,14 @@ func _process(delta: float) -> void:
 	var cam: Camera3D = view.camera
 	var vp_size: Vector2 = cam.get_viewport().get_visible_rect().size
 	var cine: bool = view.cinema != null and view.cinema.active
+	# in het win-shot blijft het plaatje van de winnaar staan: je ziet zijn stack oplopen ("wins X") terwijl de fiches landen
+	var cine_seat: int = view.cinema.shot_seat if (cine and view.cinema._kind == "win") else -1
 	var vis: Array = []
 	for i in plates.size():
 		var p: Dictionary = plates[i]
 		var holder: Control = p["holder"]
 		var root: Node3D = view.seats[i]["root"]
-		var want: bool = p["shown"] and root.visible and not cine
+		var want: bool = p["shown"] and root.visible and (not cine or i == cine_seat)
 		var world: Vector3 = _anchor(i, root, delta)
 		if not want or cam.is_position_behind(world):
 			holder.visible = false

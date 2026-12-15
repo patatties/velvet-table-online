@@ -175,6 +175,17 @@ func test_lan_host_twee_clients_spelen_handen_met_reconnect() -> void:
 		if msg["t"] == "show":
 			shows += 1
 	assert_gt(shows, 0, "er was minstens één showdown om te controleren")
+	# een teruggegeven inzet komt bij alle clients gelijk binnen (veld "refund" in "result", nooit meer dan de uitbetaling)
+	var results := 0
+	for c in [a, b]:
+		for msg in c.received:
+			if msg["t"] != "result":
+				continue
+			results += 1
+			assert_true(msg.has("refund"), "result bevat refund")
+			for i in msg.get("refund", []).size():
+				assert_true(msg["refund"][i] >= 0 and msg["refund"][i] <= msg["payouts"][i], "refund hoogstens de uitbetaling")
+	assert_gt(results, 0, "result-berichten gezien")
 	print("    lan: %d handen, %d showdowns gezien door Anna, reconnects B=%d, stacks=%s" % [host.hands_played, shows, b.reconnects, str(host._stacks())])
 	host.close()
 	for c in clients:

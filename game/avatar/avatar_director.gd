@@ -17,6 +17,7 @@ const Tells = preload("avatar_tells.gd")
 const Idle = preload("avatar_idle.gd")
 const Bot = preload("res://core/bot.gd")
 const GameLog = preload("res://game/game_log.gd")
+const Winnings = preload("res://core/winnings.gd")
 
 var view                      # TableView
 var rng := RandomNumberGenerator.new()
@@ -401,7 +402,7 @@ func on_showdown(hands: Dictionary) -> void:
 
 func on_hand_finished(result: Dictionary) -> void:
 	idle.hush(_t, 3.0)
-	var payouts: Array = result["payouts"]
+	var payouts: Array = Winnings.won(result)      # een teruggegeven inzet is geen winst
 	var big: int = view.ctrl.big_blind
 	var showdown: bool = result.get("showdown", false)
 	var best := 0

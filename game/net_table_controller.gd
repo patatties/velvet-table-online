@@ -13,6 +13,7 @@ const GameLog = preload("game_log.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
+const Winnings = preload("res://core/winnings.gd")
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)
@@ -341,10 +342,13 @@ func _on_show(msg: Dictionary) -> void:
 	table.apply(msg)
 	var hands := {}
 	for h in msg["hands"]:
+		hands[table.d(h["s"])] = h["c"].duplicate()
+	# De handnamen worden hier in de eigen taal opgebouwd (met kickers als twee handen dezelfde naam hebben);
+	# "d" van de host is alleen een terugval.
+	var names: Dictionary = HandNames.describe_group(hands, table.board) if table.board.size() >= 3 else {}
+	for h in msg["hands"]:
 		var i: int = table.d(h["s"])
-		hands[i] = h["c"].duplicate()
-		# De handnaam wordt hier in de eigen taal opgebouwd; "d" van de host is alleen een terugval.
-		var dtxt: String = HandNames.describe(h["c"] + table.board) if table.board.size() >= 3 else str(h["d"])
+		var dtxt: String = str(names.get(i, h["d"]))
 		_shown_desc[i] = dtxt
 		log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(h["c"]), dtxt))
 	showdown.emit(hands)
@@ -363,10 +367,17 @@ func _on_result(msg: Dictionary) -> void:
 	_shown_desc.clear()
 	_hand_live = false
 	table.apply(msg)
+	# een niet-gecallde inzet die terugkomt (host >= deze versie meldt hem in "refund"; een oude host niet: dan telt alles als winst)
+	var refunds: Array = table._rotate_from(msg["refund"]) if msg.has("refund") else []
+	var res := {"payouts": payouts, "refunds": refunds}
+	var won := Winnings.won(res)
+	refunds = Winnings.refunds(res)
 	for i in payouts.size():
-		if payouts[i] > 0:
+		if won[i] > 0:
 			var how: String = desc_r[i] if msg["showdown"] else ""
-			log_line.emit(LogText.wins(seat_name(i), i == human_seat, payouts[i], how))
+			log_line.emit(LogText.wins(seat_name(i), i == human_seat, won[i], how))
+		if refunds[i] > 0:
+			log_line.emit(LogText.returned(seat_name(i), i == human_seat, refunds[i]))
 	for i in table.seats.size():
 		disp_stack[i] = table.seats[i].stack
 		disp_bet[i] = 0
@@ -377,7 +388,7 @@ func _on_result(msg: Dictionary) -> void:
 			descr[i] = desc_r[i]
 	hand = null
 	_turn_seat = -1
-	hand_finished.emit({"payouts": payouts, "showdown": msg["showdown"], "descriptions": descr, "board": table.board.duplicate()})
+	hand_finished.emit({"payouts": payouts, "refunds": refunds, "won": won, "showdown": msg["showdown"], "descriptions": descr, "board": table.board.duplicate()})
 	# na een eigen fold is de uitbetaling (TableView/WinChips, net gestart) ook versneld; daarna weer het gewone tempo
 	_set_ff(1.0)
 	GameLog.info("nethand %d klaar: stacks=%s afwijkingen=%d" % [hands_played, str(msg["stacks"]), table.desyncs])

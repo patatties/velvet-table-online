@@ -19,6 +19,10 @@ var _attr: CameraAttributesPractical
 var _focus := Vector3.ZERO
 var _last_end_ms := -100000
 var _kind := ""
+var shot_seat := -1               # stoel waar het huidige shot over gaat (het win-shot houdt zijn naamplaatje in beeld)
+var _await_human := false        # het eigen personage verschijnt zodra de camera ver genoeg uit zijn hoofd is
+const HUMAN_SHOW_DIST := 0.65    # zo ver (m) van het hoofd, anders vult het haar het beeld
+const HUMAN_HIDE_DIST := 0.8     # op de terugweg: binnen deze afstand weer verbergen
 var _human_shot := false        # het shot gaat over de speler zelf (camera begint en eindigt in zijn hoofd)
 var _low: Array = []            # actors die tijdens het shot hun handen laag houden
 
@@ -103,6 +107,7 @@ func _play(kind: String, pose: Callable, focus: Callable, dur: float, seat: int)
 	if _tween != null:
 		_tween.kill()
 	_kind = kind
+	shot_seat = seat
 	GameLog.info("cinematic shot: %s (stoel %d)" % [kind, seat])
 	var rig: Node3D = view.rig
 	_human_shot = seat == view.ctrl.human_seat and view.ctrl.human_controlled
@@ -111,10 +116,7 @@ func _play(kind: String, pose: Callable, focus: Callable, dur: float, seat: int)
 	elif _human_shot:
 		# de camera begint in het hoofd van de speler zelf: het personage pas tonen als de camera eruit is (anders een beeld vol haar)
 		view.show_human_avatar(false)
-		var token := kind
-		get_tree().create_timer(0.3).timeout.connect(func():
-			if active and _kind == token and _human_shot:
-				view.show_human_avatar(true))
+		_await_human = true      # _process toont het personage zodra de camera ver genoeg van zijn hoofd is
 	var first: Transform3D = pose.call(0.0)
 	var cur: Transform3D = rig.transform
 	_set_active(true)
@@ -146,12 +148,13 @@ func _return_to_base(secs: float) -> void:
 	_tween = create_tween()
 	_tween.tween_method(func(b: float):
 		rig.transform = cur.interpolate_with(view.base_transform(), b)
-		if _human_shot and b > 0.55:
+		if _human_shot and rig.transform.origin.distance_to(view.SEAT_CAM_POS) < HUMAN_HIDE_DIST:
 			_human_shot = false      # de camera zit bijna weer in het hoofd: personage verbergen (in het overzicht blijft het)
 			view.show_human_avatar(view.overview), 0.0, 1.0, secs).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_tween.tween_callback(_finish)
 
 func _finish() -> void:
+	_await_human = false
 	view.rig.transform = view.base_transform()
 	view.show_human_avatar(view.overview)
 	view.camera.attributes = null
@@ -188,6 +191,9 @@ func warm_up(on: bool) -> void:
 		view.camera.attributes = null
 
 func _process(_dt: float) -> void:
+	if _await_human and active and _human_shot and view.rig.transform.origin.distance_to(view.SEAT_CAM_POS) > HUMAN_SHOW_DIST:
+		_await_human = false
+		view.show_human_avatar(true)
 	if not active or view.camera.attributes == null:
 		return
 	var dist: float = view.camera.global_position.distance_to(view.ship.to_global(_focus))

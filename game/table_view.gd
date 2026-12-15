@@ -31,6 +31,7 @@ const YachtDressing = preload("res://game/env/yacht_dressing.gd")
 const DealerScript = preload("dealer.gd")
 const GameLog = preload("game_log.gd")
 const WinChips = preload("win_chips.gd")
+const Winnings = preload("res://core/winnings.gd")
 var A := Dims.A               # halve lengte van de tafel (x), tot de middellijn van de leren rand (per aantal spelers, zie Dims.table_size)
 var B := Dims.B               # halve diepte (z)
 const TOP_Y := Dims.TOP_Y     # bovenkant van het vilt
@@ -742,9 +743,14 @@ func toggle_camera(auto := false) -> void:
 	_board_pose()
 
 ## Showdown en all-in-runout: de camera schuift naar het bovenaanzicht, zodat alle handen, het bord en de pot
-## (ook als die naar de winnaar gaat) in beeld zijn. Geen draaiende camera. Volgt de instelling "Cinematic camera shots".
+## (ook als die naar de winnaar gaat) in beeld zijn. Geen draaiende camera. Het showdown-bovenaanzicht staat altijd aan;
+## alleen de runout volgt de instelling "Cinematic camera shots".
 func auto_overview(reason: String) -> void:
-	if overview or debug_pose != null or cinema == null or not cinema.enabled():
+	# het bovenaanzicht bij een showdown hoort er altijd bij (ook met "Cinematic camera shots" uit); alleen de
+	# all-in-runout volgt die instelling
+	if overview or debug_pose != null or cinema == null:
+		return
+	if reason != "showdown" and not cinema.enabled():
 		return
 	toggle_camera(true)
 	auto_overview_started.emit(reason)
@@ -764,7 +770,11 @@ func set_camera(is_overview: bool, instant := false) -> void:
 	else:
 		toggle_camera()
 
+## Eigen personage tonen of verbergen (filmische shots in de stoelcamera). `_refresh_seat` laat het zo staan: zonder
+## deze vlag zette het personage van stoel 0 buiten het bovenaanzicht meteen weer uit en bleef de stoel in het shot leeg.
+var human_avatar_forced := false
 func show_human_avatar(on: bool) -> void:
+	human_avatar_forced = on and not overview
 	_cam_flags(on)
 
 func _process(delta: float) -> void:
@@ -852,9 +862,9 @@ func _refresh_seat(i: int) -> void:
 				status = tr("All-in")
 		elif out_of_game:
 			status = tr("Sitting out")
-		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or overview) and ctrl.seat_name(i) != "", d.get("act_kind", ""), badge, status, stack)
-	d["avatar"].visible = (i != 0 or overview) and not out_of_game
-	d["root"].visible = i != 0 or overview
+		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or overview or human_avatar_forced) and ctrl.seat_name(i) != "", d.get("act_kind", ""), badge, status, stack)
+	d["avatar"].visible = (i != 0 or overview or human_avatar_forced) and not out_of_game
+	d["root"].visible = i != 0 or overview or human_avatar_forced
 
 # ------------------------------------------------------------------ signalen
 
@@ -1300,6 +1310,8 @@ func _on_showdown(hands: Dictionary) -> void:
 	auto_overview("showdown")
 	var board := _board_ints()
 	var k := 0
+	# handnamen van alle handen samen: met kicker als twee handen anders dezelfde naam hebben
+	var hand_names: Dictionary = HandNames.describe_group(hands, board) if board.size() >= 3 else {}
 	# De handen staan in showvolgorde (laatste agressor eerst, met de klok mee): één voor één omdraaien, met de handnaam
 	# op het moment dat de hand open gaat. Hand voor hand een vaste tik (Showdown.STEP), zodat je elke hand kunt lezen.
 	for i in hands:
@@ -1321,7 +1333,7 @@ func _on_showdown(hands: Dictionary) -> void:
 			if overview:
 				_present_step(t, c, i, j)
 		if board.size() >= 3:
-			hand_texts[i] = HandNames.describe(hands[i] + board)
+			hand_texts[i] = hand_names.get(i, "")
 			var seat: int = i
 			var tt := _tween_on(self)
 			tt.tween_interval(at + 0.35)
@@ -1399,7 +1411,7 @@ func _show_win_text(i: int) -> void:
 		GameLog.info("PAYOUT stoel %d: getal begint %.2f s na de uitslag" % [i, (Time.get_ticks_msec() - _result_ms) / 1000.0])
 	if _win_text.has(i) and i < seats.size():
 		seats[i]["action"] = _win_text[i]
-		seats[i]["act_kind"] = "win"
+		seats[i]["act_kind"] = "win" if seats[i].get("won", false) else "refund"
 		_win_text.erase(i)
 		_refresh_seat(i)
 
@@ -1408,10 +1420,13 @@ func _on_hand_finished(result: Dictionary) -> void:
 	if director != null:
 		director.on_hand_finished(result)
 	var payouts: Array = result["payouts"]
+	# winst is wat je echt wint; een niet-gecallde inzet die terugkomt (refunds) telt voor de stack, niet als winst
+	var won := Winnings.won(result)
+	var refunds := Winnings.refunds(result)
 	var showdown: bool = result.get("showdown", false)
 	var winners: Array = []
 	for i in payouts.size():
-		if payouts[i] > 0:
+		if won[i] > 0:
 			winners.append(i)
 	if showdown:
 		_highlight_winners(winners)
@@ -1428,13 +1443,18 @@ func _on_hand_finished(result: Dictionary) -> void:
 		seats[i]["won"] = true
 		# "wins X" verschijnt pas als de eerste fiches op de stack springen (WinChips.first_payout): tot dan staat er nog
 		# de oude stack, en "wins 2.185" naast "0" lijkt een fout
-		_win_text[i] = tr("wins %s") % ChipStack.format_amount(payouts[i])
+		_win_text[i] = tr("wins %s") % ChipStack.format_amount(won[i])
 		seats[i]["act_kind"] = "win"
 		if not win_chips.has_work_for(i):
 			_show_win_text(i)
+	for i in refunds.size():
+		if refunds[i] > 0 and not winners.has(i):
+			_win_text[i] = tr("returned %s") % ChipStack.format_amount(refunds[i])
+			if not win_chips.has_work_for(i):
+				_show_win_text(i)
 	for i in seats.size():
 		_refresh_seat(i)
-	if ctrl.human_controlled and payouts.size() > ctrl.human_seat and payouts[ctrl.human_seat] > 0:
+	if ctrl.human_controlled and won.size() > ctrl.human_seat and won[ctrl.human_seat] > 0:
 		get_tree().create_timer((wait + 0.3) / maxf(spd(), 0.1)).timeout.connect(func(): Audio.event("win"))
 	# dealer schudt alvast voor de volgende hand (na het laatste schuifgebaar)
 	get_tree().create_timer((wait + 1.6 + (waves - 1) * WinChips.WAVE_GAP) / maxf(spd(), 0.1)).timeout.connect(func():
@@ -1443,11 +1463,11 @@ func _on_hand_finished(result: Dictionary) -> void:
 			if dealer != null:
 				dealer.shuffle())
 	var best := 0
-	for i in payouts.size():
-		if payouts[i] > payouts[best]:
+	for i in won.size():
+		if won[i] > won[best]:
 			best = i
-	if payouts[best] > 0 and not showdown and float(ctrl.get("ff_mult") if ctrl.get("ff_mult") != null else 1.0) <= 1.0:
-		cinema.request_win(best, payouts[best])
+	if won[best] > 0 and not showdown and float(ctrl.get("ff_mult") if ctrl.get("ff_mult") != null else 1.0) <= 1.0:
+		cinema.request_win(best, won[best])
 
 
 ## Winnaar harkt de pot (`share`, ligt voor hem) met beide handen naar zijn stapel. `on_done(share)`: wat er daarna met
@@ -1480,9 +1500,20 @@ func _rake(seat: int, share: Node3D, on_done := Callable(), at := Vector3.INF, r
 		# de fiches vertrekken al tijdens het harken (release_after >= 0), niet pas als de handen klaar zijn
 		if release_after >= 0.0:
 			get_tree().create_timer(release_after / maxf(spd(), 0.1)).timeout.connect(done), true)
+const HUMAN_GHOST := 0.72      # in het bovenaanzicht is je eigen personage doorzichtig, zodat je stack en kaarten erachter zichtbaar blijven
+
+## Eigen personage doorzichtig (bovenaanzicht) of weer gewoon.
+func _ghost_human(on: bool) -> void:
+	var root: Node3D = seats[0]["root"]
+	if not is_instance_valid(root):
+		return
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		(n as GeometryInstance3D).transparency = HUMAN_GHOST if on else 0.0
+
 func _cam_flags(is_overview: bool) -> void:
 	seats[0]["root"].visible = is_overview
 	seats[0]["avatar"].visible = is_overview
+	_ghost_human(is_overview and overview)
 	_refresh_seat(0)
 
 func yacht_quality() -> int:
@@ -1752,7 +1783,7 @@ func _board_pose() -> void:
 
 ## Testmodus (--win-demo small|big|split|side): de pot meteen uitbetalen, voor screenshots van de winst-animatie.
 ## small: een kleine pot naar stoel 2; big: een grote pot naar stoel 3; split: een gedeelde pot (stoel 1 en 4);
-## side: hoofdpot naar stoel 2 en een zijpot naar stoel 4.
+## side: hoofdpot naar stoel 2 en een zijpot naar stoel 4; refund: hoofdpot naar stoel 2, stoel 4 krijgt zijn niet-gecallde inzet terug.
 func demo_win(kind: String) -> void:
 	var n := seats.size()
 	var bb: int = maxi(int(ctrl.big_blind), 1)
@@ -1767,6 +1798,8 @@ func demo_win(kind: String) -> void:
 			pots = [{"amount": bb * 60 + 1, "winners": [1 % n, 4 % n]}]
 		"side":
 			pots = [{"amount": bb * 70, "winners": [2 % n]}, {"amount": bb * 35, "winners": [4 % n]}]
+		"refund":
+			pots = [{"amount": bb * 60, "winners": [2 % n]}, {"amount": bb * 25, "winners": [4 % n], "refund": true}]
 		_:
 			pots = [{"amount": bb * 9, "winners": [2 % n]}]
 	var total := 0
@@ -1792,7 +1825,11 @@ func demo_win(kind: String) -> void:
 		rig.transform = debug_pose
 	pot_stack.set_amount(total)
 	# split/side: met handnamen in de banner (testtekst), zodat de uitslag-banner te beoordelen is
-	var sd := kind in ["split", "side"] and Session.view_mode != "win"
+	var sd := kind in ["split", "side", "refund"] and Session.view_mode != "win"
 	if sd:
 		hand_texts = {1 % n: "Pair of Jacks", 2 % n: "Flush", 4 % n: "Pair of Jacks"}
-	ctrl.hand_finished.emit({"payouts": payouts, "pots": pots, "showdown": sd})
+	var refunds := Winnings.refunds_from_pots(pots, n)
+	var won: Array = []
+	for i in n:
+		won.append(payouts[i] - refunds[i])
+	ctrl.hand_finished.emit({"payouts": payouts, "refunds": refunds, "won": won, "pots": pots, "showdown": sd})

@@ -51,6 +51,12 @@ func test_maxtime_stopt_ook_buiten_autoplay() -> void:
 	assert_true(r["text"].contains("maximale testtijd"), "melding in het log")
 	assert_true(Time.get_ticks_msec() - t0 < 30000, "binnen redelijke tijd gestopt")
 
+func test_showdown_bovenaanzicht_ook_met_cinematic_uit() -> void:
+	var r := _run(["--script", "res://tests/drivers/showdown_overview.gd"])
+	assert_eq(r["code"], 0, "exitcode van showdown_overview: " + r["text"].right(600))
+	assert_true(r["text"].contains("SHOWDOWNOVERVIEW OK"), "bovenaanzicht bij elke showdown, ook met cinematic uit: " + r["text"].right(600))
+	assert_true(_no_errors(r["text"]), "geen fouten in de uitvoer: " + r["text"].right(600))
+
 ## Showdown en all-in-runout schakelen het bovenaanzicht in (TableView.auto_overview); met korte stacks komen beide vaak voor.
 func test_autoplay_korte_stacks_showdown_en_runout_zonder_fouten() -> void:
 	var r := _run(["--", "--test", "--windowed", "--mute", "--no-input-capture", "--autoplay", "10",

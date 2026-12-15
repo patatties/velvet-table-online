@@ -10,6 +10,7 @@ const Audio = preload("audio.gd")
 const Settings = preload("settings.gd")
 const Session = preload("session.gd")
 const GameLog = preload("game_log.gd")
+const Winnings = preload("res://core/winnings.gd")
 
 const HEAD := Vector3(0.0, 1.22, 0.05)   # ongeveer de mond van een zittend personage, in de stoel-ruimte
 const GAP := 0.035                        # tussen woordgroepen van één zin (s)
@@ -290,7 +291,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 	_dealer_winner(result)
 	if not enabled() or not chatter():
 		return
-	var payouts: Array = result.get("payouts", [])
+	var payouts: Array = Winnings.won(result)
 	var showdown: bool = result.get("showdown", false)
 	var winners: Array = []
 	var total := 0
@@ -322,7 +323,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 func _dealer_winner(result: Dictionary) -> void:
 	if dealer_mode() < 2:
 		return
-	var payouts: Array = result.get("payouts", [])
+	var payouts: Array = Winnings.won(result)
 	var winners: Array = []
 	for i in payouts.size():
 		if payouts[i] > 0:
