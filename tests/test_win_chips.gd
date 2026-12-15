@@ -244,3 +244,87 @@ func test_uitbetaling_getal_begint_snel() -> void:
 	assert_true(WinChips.SHOW_WAIT > WinChips.FOLD_WAIT, "na een showdown eerst even de winnende kaarten laten zien")
 	assert_true(WinChips.slide_duration(0.6) > WinChips.slide_duration(0.3), "verder schuiven duurt langer")
 	assert_true(WinChips.RAKE_RELEASE < 0.4, "de fiches vertrekken tijdens het harken, niet erna")
+
+# ---------------------------------------------------------------- rijke stapels: hogere waarden (f20-art, punt 15)
+
+func test_rijker_geeft_hogere_kleuren() -> void:
+	var old := ChipStack.unit
+	ChipStack.unit = 10
+	# start-stack: een paar zwarte; vanaf ~400 bb paars; daarna goud en blauw
+	assert_eq(_top_denom(500), 25)
+	assert_eq(_top_denom(1000), 100)
+	assert_eq(_top_denom(1860), 100)
+	assert_eq(_top_denom(6000), 500)
+	assert_true(_top_denom(20000) >= 1000)
+	assert_true(_top_denom(50000) >= 5000)
+	# in een volle stapel is dat geen enkel fiche, maar een flink stuk van het bedrag, en geen muur van een kleur
+	for v in [3000, 5000, 10000, 20000]:
+		var hi := 0
+		var pairs := ChipStack.display_breakdown(v)
+		for p in pairs:
+			if p[0] > pairs[pairs.size() - 1][0] * 4:
+				hi += p[0] * p[1]
+		assert_true(hi >= v * 0.35, "%d: een flink deel in hoge waarden (%d)" % [v, hi])
+		assert_true(pairs.filter(func(p): return p[1] >= 5).size() >= 3, "%d: minstens drie kleuren (%s)" % [v, pairs])
+	# meer zwart tussen de start-stack en het dubbele
+	assert_gt(ChipStack.counts(1860)[100], ChipStack.counts(1000)[100])
+	ChipStack.unit = old
+
+func test_elke_stapel_klopt_en_past() -> void:
+	var old := ChipStack.unit
+	for u in [10, 20, 40, 100]:
+		ChipStack.unit = u
+		for v in range(u / 2, u * 1200, maxi(u * 7 / 2, 5)):
+			var pairs := ChipStack.display_breakdown(v)
+			assert_eq(_value(pairs), v, "waarde bij %d (bb %d)" % [v, u])
+			assert_true(ChipStack.column_list(pairs).size() <= ChipStack.MAX_COLUMNS, "past in de kolommen bij %d (bb %d)" % [v, u])
+			if v >= u * 20:
+				assert_true(ChipStack.chip_count(v) >= ChipStack.target_chips(v) * 0.8, "genoeg fiches bij %d (bb %d): %d" % [v, u, ChipStack.chip_count(v)])
+	ChipStack.unit = old
+
+func test_inwisselen_als_laatste_en_niet_langer() -> void:
+	var old := ChipStack.unit
+	ChipStack.unit = 10
+	var pot := ChipStack.new(false)
+	pot.pile = true
+	pot.position = Vector3(0.0, 0.0, -0.3)
+	pot.set_amount(1200)
+	var src := pot.chip_transforms_global()
+	var a := ChipStack.new(false)
+	a.set_amount(1900)
+	var plain := a.grow_to(4100, src)
+	a.finish_now()
+	var st := ChipStack.new(false)
+	st.set_amount(1900)
+	var dur := st.grow_to(4100, src, {"tray": Vector3(0.0, 0.0, -0.45)})
+	assert_true(dur <= plain + 0.35, "nauwelijks langer (%.2f tegen %.2f)" % [dur, plain])
+	var late: Array = st._anim["flyers"].filter(func(f): return f.has("late"))
+	assert_true(late.size() >= 1 and late.size() <= ChipStack.FINALE_MAX, "een paar hoge fiches uit de bak (%d)" % late.size())
+	for f in late:
+		assert_eq(f["d"], 500, "de nieuwe hoogste waarde")
+		for g in st._anim["flyers"]:
+			if not g.has("late"):
+				assert_true(f["t0"] >= g["t0"] - 0.1, "pas na de pot")
+	for k in 600:
+		st._process(1.0 / 60.0)
+	assert_true(not st.animating() and _all_in_place(st))
+	assert_eq(_instances(st), ChipStack.chip_count(4100))
+	for n in [pot, a, st]:
+		n.free()
+	ChipStack.unit = old
+
+func test_hoge_fiches_vooraan_bij_de_anderen() -> void:
+	var old := ChipStack.unit
+	ChipStack.unit = 10
+	for flip in [false, true]:
+		var z := {}
+		for e in ChipStack.layout(5000, false, flip):
+			if not z.has(e[0]):
+				z[e[0]] = []
+			z[e[0]].append(e[1].origin.z)
+		var top: int = z.keys().max()
+		var low: int = z.keys().min()
+		var mean := func(a: Array) -> float: return a.reduce(func(x, y): return x + y, 0.0) / a.size()
+		# -z is de kant van de pot
+		assert_eq(mean.call(z[top]) < mean.call(z[low]), flip, "hoge waarden aan de %s kant" % ("pot" if flip else "eigen"))
+	ChipStack.unit = old

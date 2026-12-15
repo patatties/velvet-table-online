@@ -401,7 +401,6 @@ func _process(delta: float) -> void:
 		var pd: Dictionary = v[3]
 		if not hd.visible:
 			pd.erase("sm")
-			pd.erase("xf")      # anders zoekt _smooth_plate een oude plek die er niet meer is
 			continue
 		pd["tgt"] = hd.position      # de plek die avoid() koos: overlapt nooit met de doelplek van een ander
 		_smooth_plate(hd, pd, delta)
@@ -481,6 +480,9 @@ const HOP_IN := 0.14        # ... en dan zo lang infaden op de nieuwe plek
 ## harde sprong maar een korte overgang: uitfaden op de oude plek, infaden op de nieuwe (pd["amul"] = extra doorzichtigheid).
 func _smooth_plate(hd: Control, pd: Dictionary, delta: float) -> void:
 	var tg: Vector2 = hd.position
+	if pd.has("xf") and not pd.has("sm"):      # verborgen tijdens een sprong: er is geen oude plek meer
+		pd.erase("xf")
+		pd["amul"] = 1.0
 	var xf: float = pd.get("xf", -1.0)
 	if xf >= 0.0:
 		xf += delta

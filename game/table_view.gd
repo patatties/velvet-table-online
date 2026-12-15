@@ -548,6 +548,7 @@ func _build_seats() -> void:
 		st.position = d["stack_pos"]
 		st.rotation.y = yaw
 		ship.add_child(st)
+		st.flip = i != 0          # hoge fiches vooraan, zichtbaar voor de andere spelers
 		d["stack"] = st
 		var bt := ChipStack.new(true)
 		bt.position = d["bet_pos"]

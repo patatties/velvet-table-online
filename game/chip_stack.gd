@@ -22,17 +22,24 @@ const MAX_COLUMNS := 8
 const PER_ROW := 4
 const CHIPS_EXP := 0.75         # aantal fiches ~ CHIPS_K x (bedrag in tienden van de grote blind)^0,75: 100 bb ~ 82 fiches
 const CHIPS_K := 0.4611         # (82 / 1000^0,75); bijna lineair: een pot van 10% van je stack maakt de stapel zo'n 7% hoger
+const RICH_MIN_CHIPS := 24      # stapels vanaf zoveel fiches krijgen hogere waarden (zie display_breakdown)
+const FULL_FROM := 150          # vanaf zoveel fiches: volle stapel (zie _full_breakdown)
+const LOOSE := 8                # zoveel losse fiches van een waarde mogen bovenop een andere kolom
+const FINALE_GAP := 0.06        # inwisselen: de nieuwe hoogste fiches komen als laatste, een voor een (s) ...
+const FINALE_MAX := 6           # ... hooguit zoveel, uit de bak van de dealer (grow_to, opts.tray)
 const WOBBLE := 0.45            # zo lang wiebelt een gelande fiche na (s)
 const EMBLEM := "res://assets/brand/chip_emblem.png"   # wit masker van het embleem (tools/brand/make_brand.gd)
 
 static var _mesh: ArrayMesh = null
 static var _mats := {}
+static var _split_cache := {}
 static var unit := 10           # grote blind van de tafel (TableView zet hem per hand): stapelgrootte t.o.v. het spel
 
 var amount := 0
 var show_label := true
 var label_muted := false        # tijdelijk geen label (inzet onderweg naar de pot); weer aan bij de volgende set_amount
 var pile := false               # pot: stapels los door elkaar in plaats van in een nette rij
+var flip := false               # hoge waarden aan de kant van de pot (zo ziet de speler ze bij de anderen liggen)
 var anim_speed := 1.0           # tempo van grow_to (TableView.spd())
 var _height := 0.0
 var _label: Label3D
@@ -118,7 +125,7 @@ func set_amount(value: int) -> void:
 	if value <= 0:
 		_update_label()
 		return
-	for e in layout(value, pile):
+	for e in layout(value, pile, flip):
 		var denom: int = e[0]
 		var xf: Transform3D = e[1]
 		_height = maxf(_height, xf.origin.y + CHIP_H * 0.5)
@@ -149,35 +156,33 @@ static func _make_mmi(denom: int, count: int) -> MultiMeshInstance3D:
 ## Waar elke fiche van een stapel met waarde `value` ligt (lokale ruimte van de stapel): [[denominatie, Transform3D], ...],
 ## kolom na kolom, in elke kolom van onder naar boven. Kolommen in rijen van PER_ROW naast elkaar, volgende rij ervoor
 ## (-z = naar het midden van de tafel). `p_pile`: pot (net niet in het gelid, zoals de dealer ze bij elkaar schuift).
-static func layout(value: int, p_pile := false) -> Array:
+static func layout(value: int, p_pile := false, p_flip := false) -> Array:
 	var out: Array = []
 	if value <= 0:
 		return out
-	var cols: Array = []   # [denom, hoogte]
-	for pair in display_breakdown(value):
-		var left: int = pair[1]
-		while left > 0:
-			var h := mini(left, MAX_COLUMN)
-			cols.append([pair[0], h])
-			left -= h
-	cols = cols.slice(0, MAX_COLUMNS)
+	var cols: Array = column_list(display_breakdown(value)).slice(0, MAX_COLUMNS)
 	var n := cols.size()
 	var per_row := mini(n, PER_ROW)
 	for k in n:
 		var row := k / per_row
+		var rows := (n + per_row - 1) / per_row
 		var col_in_row := k % per_row
 		var in_this_row := mini(per_row, n - row * per_row)
 		var x := (col_in_row - (in_this_row - 1) / 2.0) * (CHIP_R * 2.08)
 		var z := -row * (CHIP_R * 2.06)
+		if p_flip:
+			x = -x
+			z = -(rows - 1 - row) * (CHIP_R * 2.06)
 		if p_pile:
 			x += _jit(k, 31) * CHIP_R * 0.25
 			z += _jit(k, 47) * CHIP_R * 0.25 + (n / per_row) * CHIP_R
-		var denom: int = cols[k][0]
-		var height: int = cols[k][1]
-		for j in height:
-			var lean := 0.0007 if p_pile else 0.0004
-			var p := Vector3(x + _jit(k, j) * lean * 2.0, CHIP_H * (j + 0.5), z + _jit(k, j + 7) * lean * 2.0)
-			out.append([denom, Transform3D(Basis(Vector3.UP, _jit(k + 3, j + 11) * TAU), p)])
+		var j := -1
+		for part in cols[k]:
+			for _q in part[1]:
+				j += 1
+				var lean := 0.0007 if p_pile else 0.0004
+				var p := Vector3(x + _jit(k, j) * lean * 2.0, CHIP_H * (j + 0.5), z + _jit(k, j + 7) * lean * 2.0)
+				out.append([part[0], Transform3D(Basis(Vector3.UP, _jit(k + 3, j + 11) * TAU), p)])
 	return out
 
 ## Hoeveel fiches een stapel met deze waarde laat zien: groeit met het bedrag^0,75 (in verhouding tot de grote blind,
@@ -189,12 +194,168 @@ static func target_chips(value: int) -> int:
 	var vn := float(value) * 10.0 / float(maxi(unit, 1))
 	return clampi(int(round(CHIPS_K * pow(vn, CHIPS_EXP))), 1, MAX_COLUMN * MAX_COLUMNS)
 
-## Aantallen per denominatie zoals een echte stapel eruitziet. Begint bij zo weinig mogelijk fiches (breakdown()) en wisselt
+## Aantallen per denominatie zoals een echte stapel eruitziet: [[waarde, aantal], ...], de hoogste eerst. Het aantal fiches
+## volgt target_chips (groeigevoel bij winst), de kleur vertelt hoe rijk iemand is: een flink deel van het bedrag zit in
+## hogere waarden (bij blinds 5/10: zwart vanaf ~50 bb, paars vanaf ~200 bb, daarna goud), de rest is kleingeld.
+static func display_breakdown(value: int) -> Array:
+	if value <= 0:
+		return []
+	var key := Vector2i(value, unit) if value < 0x7fffffff else Vector2i.ZERO
+	if key != Vector2i.ZERO and _split_cache.has(key):
+		return _split_cache[key]
+	var out := _rich_breakdown(value)
+	if out.is_empty():
+		out = _plain_breakdown(value)
+	if key != Vector2i.ZERO:
+		if _split_cache.size() > 400:
+			_split_cache.clear()
+		_split_cache[key] = out
+	return out
+
+## Verdeling met hoge fiches, of [] als het bedrag daar te klein (of te groot) voor is. Uitgangspunt: alle fiches zijn de
+## kleinste waarde `lo`; wat er dan nog over is van het bedrag gaat in het vervangen van fiches door hogere waarden.
+static func _rich_breakdown(value: int) -> Array:
+	var target := target_chips(value)
+	if target < RICH_MIN_CHIPS:
+		return []
+	var bb := float(value) / maxi(unit, 1)
+	if target >= FULL_FROM:
+		return _full_breakdown(value, bb)
+	var lo_i := -1
+	for k in DENOMS.size():
+		if float(DENOMS[k]) * target * 1.15 <= value:
+			lo_i = k
+			break
+	if lo_i < 2:
+		return []
+	var lo: int = DENOMS[lo_i]
+	var small := breakdown(value % lo)          # wat niet in `lo` past
+	var small_n := _total(small)
+	var share := clampf(remap(bb, 50.0, 190.0, 0.35, 0.6), 0.35, 0.6)      # hoe rijker, hoe meer in de hogere waarde
+	for n in range(target - small_n, target / 2, -1):
+		var split := _split(value - value % lo, n, lo_i, share)
+		split.append_array(small)
+		if column_list(split).size() <= MAX_COLUMNS:
+			return split
+	return []
+
+## Volle stapel (vanaf ~225 bb): zes kolommen kleingeld, ongeveer half om half in twee kleuren, en
+## twee kolommen met hoge waarden ervoor; een restje ligt erbovenop. De stapel blijft groot, de kleuren verschuiven met
+## het bedrag: rood, groen en zwart, dan steeds meer paars, daarna goud en blauw.
+static func _full_breakdown(value: int, bb: float) -> Array:
+	var aim := 137.0 + clampf((bb - 220.0) / 20.0, 0.0, 12.0)
+	var bulk := MAX_COLUMNS - 2
+	var best: Array = []
+	var best_score := -1e9
+	for c_i in range(3, DENOMS.size()):
+		var cheap: int = DENOMS[c_i]
+		var lo: int = DENOMS[c_i - 1]
+		var full_lo := lo * MAX_COLUMN * bulk
+		if cheap * 4 < unit or cheap * MAX_COLUMN * bulk > value * 0.45 or full_lo < value * 0.2:
+			continue
+		for k in bulk + 1:
+			var n_lo := k * MAX_COLUMN
+			var n_cheap := (bulk - k) * MAX_COLUMN
+			# zo veel van de kleinste dat de rest rond uitkomt op de waarde erboven
+			var even := value - value % cheap
+			for q in (lo / cheap if n_cheap > 0 else 0):
+				if (even - n_cheap * cheap) % lo == 0:
+					break
+				n_cheap -= 1
+			var rest := value - n_lo * lo - n_cheap * cheap
+			if rest < 0:
+				break
+			for m_i in range(maxi(0, c_i - 4), c_i - 1):
+				var mid: int = DENOMS[m_i]
+				for h_i in range(maxi(0, m_i - 2), m_i + 1):
+					var hi: int = DENOMS[h_i]
+					for a in range(0 if h_i == m_i else 1, 1 if h_i == m_i else mini(MAX_COLUMN, rest / hi) + 1):
+						var b := mini(MAX_COLUMN, (rest - a * hi) / mid)
+						var left := rest - a * hi - b * mid
+						if left >= mid * LOOSE:
+							continue
+						var score := -absf(n_lo + n_cheap + a + b - aim) - absf(k - 3.0) * 1.5 + minf(a, 6.0) * 0.9 - c_i * 0.5
+						if score <= best_score:
+							continue
+						var small := breakdown(left)
+						if _total(small) > LOOSE:
+							continue
+						var split := _merge([[hi, a], [mid, b], [lo, n_lo], [cheap, n_cheap]], small)
+						if column_list(split).size() <= MAX_COLUMNS:
+							best_score = score
+							best = split
+	return best
+
+## Twee verdelingen samen, de hoogste waarde eerst.
+static func _merge(a: Array, b: Array) -> Array:
+	var got := {}
+	for pair in a + b:
+		got[pair[0]] = got.get(pair[0], 0) + pair[1]
+	var out: Array = []
+	for d in DENOMS:
+		if got.get(d, 0) > 0:
+			out.append([d, got[d]])
+	return out
+
+static func _total(pairs: Array) -> int:
+	var n := 0
+	for pair in pairs:
+		n += pair[1]
+	return n
+
+## De kolommen van een verdeling: [[[waarde, aantal], ...van onder naar boven], ...]. Een handvol kleingeld (hooguit
+## LOOSE fiches van een waarde) krijgt geen eigen kolom, maar ligt bovenop de laagste kolom met ruimte.
+static func column_list(pairs: Array) -> Array:
+	var cols: Array = []
+	for k in pairs.size():
+		var left: int = pairs[k][1]
+		if k > 0 and left <= LOOSE and cols.size() >= 2:
+			var low := -1
+			var low_n := MAX_COLUMN
+			for c in cols.size():
+				var n := _total(cols[c])
+				if n + left <= MAX_COLUMN and n < low_n:
+					low = c
+					low_n = n
+			if low >= 0:
+				cols[low].append([pairs[k][0], left])
+				continue
+		while left > 0:
+			var h := mini(left, MAX_COLUMN)
+			cols.append([[pairs[k][0], h]])
+			left -= h
+	return cols
+
+## `n` fiches van DENOMS[lo_i], waarvan er zoveel door hogere vervangen zijn dat de waarde klopt (hooguit een paar extra).
+static func _split(value: int, n: int, lo_i: int, share: float) -> Array:
+	var lo: int = DENOMS[lo_i]
+	var extra := value - n * lo
+	var got := {}
+	for step in [[2, share], [1, 1.0]]:
+		var d_i: int = lo_i - step[0]
+		if d_i < 0:
+			continue
+		var gain: int = DENOMS[d_i] - lo
+		var c: int = mini(int(extra * float(step[1])) / gain, n)
+		if c > 0:
+			got[DENOMS[d_i]] = c
+			extra -= c * gain
+			n -= c
+	n += extra / lo
+	var out: Array = []
+	for d in DENOMS:
+		if got.has(d):
+			out.append([d, got[d]])
+	if n > 0:
+		out.append([lo, n])
+	return out
+
+## Gewone verdeling, voor inzetten en kleine stapels. Begint bij zo weinig mogelijk fiches (breakdown()) en wisselt
 ## dan steeds een fiche van de grootste waarde om in kleinere (zoals een speler kleingeld heeft), tot het aantal fiches
 ## bij het bedrag past (target_chips: 100 bb ~ 82 fiches, 200 bb ~ 138, ~250 bb en meer = het plafond van 160). Boven het plafond
 ## stoppen het wisselen eerder: de stapel krijgt dan steeds hogere waarden (andere kleuren) in plaats van meer fiches.
 ## Hoogstens MAX_COLUMNS kolommen van MAX_COLUMN.
-static func display_breakdown(value: int) -> Array:
+static func _plain_breakdown(value: int) -> Array:
 	if value <= 0:
 		return []
 	var counts_d := {}
@@ -349,6 +510,15 @@ func grow_to(value: int, sources: Array, opts := {}) -> float:
 		for k in need:
 			arrivals.append([d, order[k]])
 			taken["%d:%d" % [d, order[k]]] = true
+	# inwisselen: de nieuwe fiches van de hoogste waarde komen straks als laatste, uit de bak van de dealer
+	var finale: Array = []
+	if opts.has("tray"):
+		var top: int = counts(value).keys().max()
+		for a in arrivals:
+			if a[0] == top and finale.size() < FINALE_MAX:
+				finale.append(a)
+		arrivals = arrivals.filter(func(a): return not finale.has(a))
+		finale.reverse()             # van onder naar boven
 	# altijd een paar fiches die zichtbaar binnenkomen, ook als de stapel alleen van kleur wisselt
 	var min_arrive := mini(chip_count(value), clampi(sources.size(), 6, 24))
 	if arrivals.size() < min_arrive:
@@ -413,8 +583,14 @@ func grow_to(value: int, sources: Array, opts := {}) -> float:
 		if absf(ya - yb) > 0.0001:
 			return ya > yb
 		return a["src"].origin.x < b["src"].origin.x)
+	var n_pot := flyers.size()
+	var spread: float = clampf(0.03 * n_pot, 0.25, 0.8) * float(opts.get("spread", 1.0))
+	if not finale.is_empty():
+		spread = maxf(spread * 0.8, 0.2)        # het inwisselen past in dezelfde tijd
+		var from_tray := Transform3D(Basis(), inv * (opts["tray"] as Vector3))
+		for a in finale:
+			flyers.append({"rd": a[0], "src": from_tray, "d": a[0], "q": a[1], "late": true})
 	var n := flyers.size()
-	var spread: float = clampf(0.03 * n, 0.25, 0.8) * float(opts.get("spread", 1.0))
 	_fly_root = Node3D.new()
 	_fly_root.name = "Flying"
 	add_child(_fly_root)
@@ -443,7 +619,9 @@ func grow_to(value: int, sources: Array, opts := {}) -> float:
 		f["fq"] = fill[f["rd"]]
 		fill[f["rd"]] += 1
 		f["mmi"] = fly_mmis[f["rd"]]
-		f["t0"] = spread * (float(k) / maxf(n - 1, 1)) * (0.85 + 0.3 * rng.randf())
+		f["t0"] = spread * (float(k) / maxf(n_pot - 1, 1)) * (0.85 + 0.3 * rng.randf())
+		if f.has("late"):
+			f["t0"] = spread + (k - n_pot) * FINALE_GAP
 		f["dur"] = 0.2 + dist * 0.6 + rng.randf() * 0.04
 		f["h"] = 0.018 + dist * 0.16 + maxf(0.0, dst.origin.y - src.origin.y) * 0.5
 		var side := Vector3(-flat.z, 0.0, flat.x).normalized() if dist > 0.001 else Vector3.RIGHT
@@ -452,7 +630,7 @@ func grow_to(value: int, sources: Array, opts := {}) -> float:
 		var wob_a := rng.randf() * TAU
 		f["wob_axis"] = Vector3(cos(wob_a), 0.0, sin(wob_a))
 		f["landed"] = false
-		f["mmi"].multimesh.set_instance_transform(f["fq"], src)
+		f["mmi"].multimesh.set_instance_transform(f["fq"], _hidden(src.origin) if f.has("late") else src)
 		end = maxf(end, f["t0"] + f["dur"])
 	_anim = {"t": 0.0, "flyers": flyers, "end": end + WOBBLE, "landed": 0}
 	set_process(true)

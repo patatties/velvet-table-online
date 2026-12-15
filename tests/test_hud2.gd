@@ -221,6 +221,17 @@ func test_grote_verplaatsing_faadt_uit_en_in_zonder_zichtbare_sprong() -> void:
 	c.free()
 	np.free()
 
+func test_verborgen_tijdens_een_sprong_geeft_geen_fout() -> void:
+	var np = NamePlates.new()
+	var c := Control.new()
+	var pd := {"xf": 0.02, "amul": 0.5}       # _process wiste "sm" toen het plaatje midden in de sprong verdween
+	c.position = Vector2(700, 300)
+	np._smooth_plate(c, pd, 0.016)
+	assert_eq(c.position, Vector2(700, 300), "meteen op de nieuwe plek")
+	assert_true(not pd.has("xf") and pd.has("sm") and is_equal_approx(pd["amul"], 1.0), "sprong afgerond, volledig zichtbaar")
+	c.free()
+	np.free()
+
 func test_kleine_verplaatsing_blijft_zacht_schuiven() -> void:
 	var np = NamePlates.new()
 	var c := Control.new()
