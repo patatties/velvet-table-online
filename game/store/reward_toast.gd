@@ -1,5 +1,5 @@
 extends CanvasLayer
-## Kleine melding na een hand: "+14 Laurels" met de regels eronder, rechtsboven onder de iconknoppen, in de groene huisstijl.
+## Kleine melding na een hand: "+14 Laurels" met de regels eronder, rechtsonder, in de groene huisstijl.
 ## Staat nooit in de weg: zichtbaar alleen tussen twee handen. Zodra de volgende hand wordt gedeeld of de speler aan de beurt is,
 ## verdwijnt hij meteen (en komt hij niet meer terug). Het paneel staat in de groep "plate_avoid", dus naamplaatjes wijken ervoor.
 ## Reageert op `awarded` van hand_awards.gd; verder niets, geen invoer (muis gaat erdoorheen).
@@ -11,7 +11,7 @@ const Mats = preload("res://game/materials.gd")
 const SHOW_AFTER := 0.9        # s na de uitslag: eerst de banner en de pot
 const SHOW_FOR := 4.0
 const MAX_LINES := 5
-const TOP := 62.0              # onder de iconknoppen (die staan op y 12, 40 hoog)
+const BOTTOM := 12.0           # onderrand: rechtsonder, boven niets: tussen twee handen is daar niemand (voor-actie en actieknoppen zijn weg)
 const MARGIN := 12.0
 
 var root: Control
@@ -140,19 +140,24 @@ func _place() -> void:
 		return
 	panel.reset_size()
 	var r := UiTheme.safe_rect(root.size)
-	panel.position = Vector2(r.position.x + r.size.x - panel.size.x - MARGIN, TOP)
+	panel.position = Vector2(r.position.x + r.size.x - panel.size.x - MARGIN, root.size.y - panel.size.y - BOTTOM)
 
 func _present(gen: int) -> void:
+	panel.modulate.a = 0.0
 	panel.visible = true
 	panel.reset_size()
+	if is_inside_tree():
+		await get_tree().process_frame      # de containers rekenen hun maat pas in het volgende beeld uit
+		if gen != _gen:
+			return
+	panel.reset_size()
 	_place()
-	panel.modulate.a = 0.0
 	if _tw != null:
 		_tw.kill()
 	var spd := 1.0 / Settings.anim_factor()
 	_tw = create_tween()
 	_tw.tween_property(panel, "modulate:a", 1.0, 0.3 / spd).set_trans(Tween.TRANS_SINE)
-	_tw.parallel().tween_property(panel, "position:y", TOP, 0.35 / spd).from(TOP - 8.0).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_tw.parallel().tween_property(panel, "position:y", panel.position.y, 0.35 / spd).from(panel.position.y + 8.0).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_tw.tween_interval(SHOW_FOR / spd)
 	_tw.tween_property(panel, "modulate:a", 0.0, 0.6 / spd)
 	_tw.tween_callback(func():
