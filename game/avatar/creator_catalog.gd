@@ -91,12 +91,24 @@ const OUTFITS := {
 			"shirt": ["cotton", Color(0.9, 0.89, 0.86)], "button": ["pearl", Color(0.05, 0.05, 0.05)], "trousers": ["wool", Color(0.075, 0.075, 0.085)], "shoes": ["leather", Color(0.04, 0.035, 0.035)]}},
 		{"id": "m_blazer", "desc": "Velvet blazer", "main": ["cloth"], "mats": {"cloth": ["velvet", Color(0.12, 0.15, 0.27)], "trim": ["satin", Color(0.05, 0.05, 0.055)],
 			"knit": ["knit", Color(0.16, 0.16, 0.168)], "button": ["pearl", Color(0.08, 0.07, 0.06)], "trousers": ["wool", Color(0.09, 0.09, 0.095)], "shoes": ["leather", Color(0.05, 0.035, 0.03)]}},
+		{"id": "m_three", "desc": "Three-piece suit", "main": ["cloth"], "mats": {"cloth": ["wool", Color(0.17, 0.18, 0.2)], "silk": ["silk", Color(0.36, 0.05, 0.09)], "shirt": ["cotton", Color(0.88, 0.88, 0.88)],
+			"button": ["pearl", Color(0.07, 0.06, 0.055)], "shoes": ["leather", Color(0.09, 0.045, 0.028)], "sole": ["leather", Color(0.05, 0.035, 0.025)]}},
+		{"id": "m_rolled", "desc": "Rolled sleeves", "main": ["cloth"], "mats": {"cloth": ["wool", Color(0.08, 0.08, 0.092)], "trim": ["satin", Color(0.05, 0.05, 0.055)], "shirt": ["cotton", Color(0.9, 0.89, 0.86)],
+			"button": ["pearl", Color(0.05, 0.05, 0.05)], "metal": ["metal", Color(0.75, 0.6, 0.35)], "shoes": ["leather", Color(0.04, 0.035, 0.035)], "sole": ["leather", Color(0.03, 0.025, 0.02)]}},
+		{"id": "m_linen", "desc": "Linen suit", "main": ["cloth"], "mats": {"cloth": ["linen", Color(0.7, 0.62, 0.5)], "shirt": ["cotton", Color(0.82, 0.86, 0.9)],
+			"button": ["pearl", Color(0.3, 0.2, 0.13)], "shoes": ["leather", Color(0.3, 0.17, 0.09)], "sole": ["leather", Color(0.16, 0.1, 0.06)]}},
 	],
 	"f": [
 		{"id": "f_gown", "desc": "Evening gown", "main": ["gown"], "mats": {"gown": ["crepe", Color(0.4, 0.04, 0.075)], "trim": ["satin", Color(0.3, 0.03, 0.06)],
 			"shoes": ["leather", Color(0.06, 0.05, 0.05)]}},
 		{"id": "f_blazer", "desc": "Dinner blazer", "main": ["cloth", "trousers"], "mats": {"cloth": ["wool", Color(0.085, 0.085, 0.095)], "trim": ["satin", Color(0.05, 0.05, 0.055)],
 			"silk": ["silk", Color(0.78, 0.72, 0.62)], "button": ["pearl", Color(0.05, 0.05, 0.05)], "trousers": ["wool", Color(0.085, 0.085, 0.095)], "shoes": ["leather", Color(0.04, 0.035, 0.035)]}},
+		{"id": "f_cocktail", "desc": "Cocktail dress", "main": ["gown"], "mats": {"gown": ["crepe", Color(0.03, 0.2, 0.16)], "trim": ["satin", Color(0.05, 0.05, 0.055)],
+			"shoes": ["leather", Color(0.04, 0.035, 0.035)], "sole": ["leather", Color(0.03, 0.025, 0.02)]}},
+		{"id": "f_jumpsuit", "desc": "Halter jumpsuit", "main": ["gown"], "mats": {"gown": ["crepe", Color(0.07, 0.07, 0.085)], "belt": ["leather", Color(0.05, 0.04, 0.035)], "metal": ["metal", Color(0.78, 0.62, 0.36)],
+			"shoes": ["leather", Color(0.04, 0.035, 0.035)], "sole": ["leather", Color(0.03, 0.025, 0.02)]}},
+		{"id": "f_blouse", "desc": "Bow blouse", "main": ["blouse"], "mats": {"blouse": ["silk", Color(0.8, 0.74, 0.65)], "trousers": ["wool", Color(0.09, 0.09, 0.1)], "button": ["pearl", Color(0.05, 0.05, 0.05)],
+			"shoes": ["leather", Color(0.04, 0.035, 0.035)], "sole": ["leather", Color(0.03, 0.025, 0.02)]}},
 	],
 }
 ## Kleuren voor de hoofdstof (sRGB). 0 = de eigen kleur van het kledingstuk.
@@ -121,7 +133,7 @@ const DEFAULT_BUILD := {"m": 45, "f": 28}
 ## Velden na het versienummer: [naam, hoogste waarde]. Laagste waarde is altijd 0.
 const PARAMS := [["a", 5], ["b", 5], ["eyes", 100], ["nose", 100], ["mouth", 100], ["jaw", 100], ["head", 100], ["skin", 100],
 	["tone", 9], ["eye_color", 8], ["brows", 4], ["hair", 14], ["hair_color", 10], ["beard", 2], ["moustache", 1], ["stubble", 100],
-	["outfit", 2], ["build", 100], ["outfit_color", 9],
+	["outfit", 5], ["build", 100], ["outfit_color", 9],
 	# versie 3. Vorm (50 = neutraal)
 	["eye_size", 100], ["eye_space", 100], ["eye_tilt", 100], ["brow_height", 100], ["nose_width", 100], ["nose_length", 100], ["nose_bridge", 100],
 	["mouth_width", 100], ["lip_full", 100], ["jaw_width", 100], ["chin_length", 100], ["cheek", 100], ["face_width", 100], ["ear_size", 100],

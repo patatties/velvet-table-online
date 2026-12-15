@@ -137,7 +137,7 @@ func _body(pack: String, sx: String, steps: Array) -> void:
 			for b in BUILDS:
 				u["pos"].append(_v3(e[m + "/pos_" + b]))
 				u["nrm"].append(_v3(e[m + "/nrm_" + b]))
-			if f.contains("gown") and m != "shoes":
+			if (f.contains("gown") or e["_h"].get("bare", false)) and not m in ["shoes", "sole"]:
 				_follow_head(u, d, t, hmap)
 			var col := PackedColorArray()
 			for x in e[m + "/ao"]:
