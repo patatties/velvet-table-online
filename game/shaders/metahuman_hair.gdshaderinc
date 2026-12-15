@@ -2,6 +2,8 @@
 // Gedeeld door de kern (metahuman_hair, alpha-scissor) en de zachte randen (metahuman_hair_fringe).
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform vec3 dye : source_color = vec3(1.0);   // haarkleur voor grijze haartexturen (character creator)
+uniform vec3 streak_dye : source_color = vec3(1.0);      // highlights: tweede kleur voor een deel van de lokken
+uniform float streak = 0.0;           // 0 = geen, 1 = bijna de helft
 uniform float alpha_cut = 0.42;
 uniform float lock_var = 0.3;        // helderheidsverschil tussen lokken
 uniform float lock_size = 26.0;       // lokken over de hoofdhuid (UV2 = wortelplaats)
@@ -10,6 +12,7 @@ uniform float shine_tint = 0.4;      // gekleurde glans, iets verschoven
 
 varying vec3 strand;                  // richting wortel -> punt (view-ruimte)
 varying float lock_id;
+varying float streak_id;
 
 float hash21(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -20,6 +23,7 @@ void vertex() {
 	vec2 q = UV2 * lock_size;
 	vec2 i = floor(q);
 	vec2 f = smoothstep(0.0, 1.0, fract(q));
+	streak_id = hash21(floor(UV2 * 95.0) + 0.5) * 0.6 + hash21(floor(UV2 * 34.0) + 7.5) * 0.4;      // smalle plukken, in groepjes
 	lock_id = mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
 			mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
@@ -27,7 +31,8 @@ void vertex() {
 vec3 hair_albedo(vec3 c, vec3 n, vec3 v) {
 	// kaarten die we bijna van opzij zien iets donkerder: verbergt de platte "plank" van een haarkaart
 	float facing = abs(dot(normalize(n), v));
-	return c * dye * mix(1.0 - lock_var, 1.0 + lock_var, lock_id) * mix(0.7, 1.0, smoothstep(0.05, 0.55, facing));
+	vec3 d = mix(dye, streak_dye, streak > 0.0 ? 0.72 * (1.0 - smoothstep(0.42 * streak + 0.02, 0.42 * streak + 0.16, streak_id)) : 0.0);
+	return c * d * mix(1.0 - lock_var, 1.0 + lock_var, lock_id) * mix(0.7, 1.0, smoothstep(0.05, 0.55, facing));
 }
 
 float strand_spec(vec3 t, vec3 h, float power) {

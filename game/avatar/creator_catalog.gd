@@ -235,29 +235,6 @@ static func default_face(i: int) -> Array:
 	f["build"] = DEFAULT_BUILD[FACES[i]["frame"]]
 	return pack(f)
 
-const FEM_HAIR := [4, 5, 6, 8, 9, 10, 11, 12, 13, 14]
-const MASC_HAIR := [0, 1, 2, 3, 4, 5, 6, 7]
-
-## Willekeurig gezicht: twee gezichten, per gebied gemengd, met haar dat erbij past.
+## Willekeurig, geloofwaardig gezicht met lichaam en kleding (creator_random.gd; pas hier laden, anders een kring).
 static func random_face(rng: RandomNumberGenerator) -> Array:
-	var f := {"a": rng.randi() % FACES.size(), "b": rng.randi() % FACES.size()}
-	var fem: bool = FACES[f["a"]]["frame"] == "f"
-	# een heel ander gezicht van het andere geslacht mengt, maar niet verder dan de helft
-	var top := 100 if FACES[f["a"]]["frame"] == FACES[f["b"]]["frame"] else 45
-	var mid := rng.randf_range(0.2, 0.8) * top
-	for k in BLEND_KEYS:
-		f[k] = clampi(int(mid + rng.randf_range(-35, 35)), 0, top)
-	f["tone"] = 0 if rng.randf() < 0.5 else 1 + rng.randi() % (SKIN_TONES.size() - 1)
-	f["eye_color"] = 0 if rng.randf() < 0.3 else 1 + rng.randi() % (EYE_COLORS.size() - 1)
-	f["brows"] = 1 + rng.randi() % (BROWS.size() - 1)
-	var hs: Array = FEM_HAIR if fem else MASC_HAIR
-	f["hair"] = hs[rng.randi() % hs.size()]
-	f["hair_color"] = rng.randi() % (HAIR_COLORS.size() if rng.randf() < 0.3 else 7)      # meestal een gewone kleur
-	if not fem:
-		f["beard"] = rng.randi() % BEARDS.size() if rng.randf() < 0.4 else 0
-		f["moustache"] = 1 if f["beard"] == 1 or rng.randf() < 0.15 else 0
-		f["stubble"] = rng.randi() % 70
-	f["outfit"] = 1 + rng.randi() % OUTFITS[FACES[f["a"]]["frame"]].size()
-	f["build"] = clampi(int(rng.randfn(DEFAULT_BUILD[FACES[f["a"]]["frame"]], 22.0)), 0, 100)
-	f["outfit_color"] = rng.randi() % OUTFIT_COLORS.size() if rng.randf() < 0.6 else 0
-	return pack(f)
+	return load("res://game/avatar/creator_random.gd").face(rng)

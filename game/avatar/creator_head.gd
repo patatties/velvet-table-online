@@ -10,6 +10,7 @@ extends RefCounted
 ## gemaakt op het archetype-hoofd; elke kaartvertex volgt de dichtstbijzijnde hoofdpunten naar het nieuwe hoofd.
 
 const Cat = preload("creator_catalog.gd")
+const Shape = preload("creator_shape.gd")
 
 static var _res := {}
 
@@ -75,6 +76,7 @@ static func blend(f: Dictionary, with_shapes := true):
 	o["ao"] = a["ao"]
 	var ew := clampf(float(f["eyes"]) / 100.0, 0.0, 1.0)
 	o["eyes"] = [a["eyes"][0].lerp(b["eyes"][0], ew), a["eyes"][1].lerp(b["eyes"][1], ew)]
+	var lin := Shape.apply(o, f) if Shape.active(f) else []      # vormschuiven; neutraal = precies het gemengde hoofd
 	var sh := {}
 	if with_shapes:
 		for nm in Cat.SHAPES:
@@ -103,6 +105,8 @@ static func blend(f: Dictionary, with_shapes := true):
 					var k := ix[i]
 					dv[k] += p[i] * w[k]
 					dn[k] += n[i] * w[k]
+			if not lin.is_empty():
+				Shape.deltas(nm, dv, lin)
 			sh[nm] = [dv, dn]
 	o["shapes"] = sh
 	return o
@@ -203,11 +207,12 @@ static func build_scene(f: Dictionary, with_shapes := true, closed := false, on 
 		a.resize(Mesh.ARRAY_MAX)
 		var sp := (m["pos"] as PackedVector3Array).slice(b, e)
 		if s["name"] == "head" and on.is_empty():     # de borst wijkt naar binnen: kleding en eigen huid van het lichaam liggen ervoor
+			var p0: PackedVector3Array = m.get("pos0", m["pos"])
 			var ey: float = (m["eyes"][0] as Vector3).y
 			var ez: float = (m["eyes"][0] as Vector3).z
 			for i in sp.size():
-				if sp[i].y < ey - 0.13:
-					sp[i].z -= (0.032 if closed else 0.006) * smoothstep(0.13, 0.18, ey - sp[i].y) * smoothstep(-0.09, -0.05, sp[i].z - ez)
+				if p0[i].y < ey - 0.13:
+					sp[i].z -= (0.032 if closed else 0.006) * smoothstep(0.13, 0.18, ey - p0[i].y) * smoothstep(-0.09, -0.05, p0[i].z - ez)
 		a[Mesh.ARRAY_VERTEX] = off * sp
 		a[Mesh.ARRAY_NORMAL] = (m["nrm"] as PackedVector3Array).slice(b, e)
 		a[Mesh.ARRAY_TANGENT] = (m["tan"] as PackedFloat32Array).slice(b * 4, e * 4)
@@ -324,7 +329,7 @@ const BUST_CLOSED := 0.215        # bij een coltrui of gekleurde kraag loopt de 
 static var _bust := {}          # dichte halslijn (bool) -> [index, lods]
 
 static func _trim_bust(s: Dictionary, m: Dictionary, closed: bool) -> Array:
-	var pos: PackedVector3Array = m["pos"]
+	var pos: PackedVector3Array = m.get("pos0", m["pos"])
 	var eye: Vector3 = (m["eyes"][0] + m["eyes"][1]) * 0.5
 	var cut := func(ix: PackedInt32Array) -> PackedInt32Array:
 		var o := PackedInt32Array()
