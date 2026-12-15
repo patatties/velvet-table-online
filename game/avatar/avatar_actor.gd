@@ -536,6 +536,8 @@ func set_active(on: bool) -> void:
 # ------------------------------------------------------------------ gebaren (tweens op de handdoelen)
 
 var _w_tween: Tween
+var elbow_pole := Vector3(0.6, -0.8, 0.4)     # richting van de ellebogen tijdens een gebaar (x = naar buiten)
+var elbow_hold := 1.0                          # > 1: die richting al (en nog) bij een klein gebaargewicht
 
 ## Nieuw gebaar. `arms`: welke armen het gebaar overneemt van de mocap ("R", "L" of "RL").
 func _new_gesture(arms := "R") -> Tween:
@@ -1362,15 +1364,15 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 		tgt = table_safe(tgt) if tgt.y < gesture_target.y else tgt
 	elif rb > 0.0:
 		tgt = table_safe(tgt)    # overgang mocap <-> rust: nooit door de rand heen
-	tgt = guard.route(side, guard.aside(side, tgt, ws), ws, dt)
+	tgt = guard.wrist(side, tgt, ws, dt)
 	var pole_m: Vector3 = (lx.origin + off * 0.9) - (ux.origin + hx.origin + off) * 0.5
 	var pole_r := Vector3(sg * 0.75, -0.55, 0.35)      # rust: ellebogen iets naar buiten en omlaag
-	var pole_g := Vector3(sg * 0.6, -0.8, 0.4)
-	var pole := pole_m.normalized().lerp(pole_r.normalized(), rb).lerp(pole_g.normalized(), ws)
+	var pole_g := Vector3(sg * elbow_pole.x, elbow_pole.y, elbow_pole.z)
+	var pole := pole_m.normalized().lerp(pole_r.normalized(), rb).lerp(pole_g.normalized(), minf(ws * elbow_hold, 1.0))
 	var bl: Basis = rig.solve_chain(up, low, hand, tgt, pole, ux.basis, lx.basis)
 	var hm: Quaternion = (bl.inverse() * hand_w).orthonormalized().get_rotation_quaternion()
 	var hg: Quaternion = (Basis(Vector3.UP, sg * pron * PI * 0.5) * Basis(Vector3.RIGHT, flex)).get_rotation_quaternion()
-	var out: Array = guard.clear(side, tgt, guard.turn(side, bl * Basis(guard.mix(side + "gest", hm, hg, ws)), ws, dt), dt)
+	var out: Array = guard.settle(side, tgt, bl * Basis(guard.mix(side + "gest", hm, hg, ws)), ws, dt)
 	if out[0] != tgt:
 		bl = rig.solve_chain(up, low, hand, out[0], pole, ux.basis, lx.basis)
 	hand.basis = (bl.inverse() * out[1]).orthonormalized()

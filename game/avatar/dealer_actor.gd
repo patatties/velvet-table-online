@@ -9,7 +9,11 @@ extends "avatar_actor.gd"
 const CALM_BASES := ["breathe", "neutral1", "neutral2"]
 const CALM_FIDGETS := ["look"]
 
+const THROW := 1.15          # m armbeweging per seconde worp bij het delen
+const SWEEP_REACH := 0.2     # zo ver (m) van de pot gaan de handen de inzetten tegemoet
+
 var speed := 1.0
+var _free_at := 0                   # vanaf dan (ms) telt de terugweg van de handen niet meer als bezig
 var deck_l := Vector3.ZERO          # waar de linkerhand het pak vasthoudt (avatar-ruimte), zie deck_point()
 
 func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
@@ -19,6 +23,8 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	_rest_next = 1.0e9                # geen wissel van rusthouding: handen gevouwen voor de fichebak
 	set_temperament(Temperament.CONFIDENT)
 	set_base_mood(Social.FOCUSED)
+	elbow_pole = Vector3(0.95, -0.15, 0.3)     # ellebogen naar buiten en hoog: over de fichebak heen
+	elbow_hold = 3.0                          # en dat blijven ze op de terugweg tot de hand bijna ligt
 	_back_bias = -0.1                 # rechtop, iets naar voren
 	if mocap != null:
 		mocap.restrict(CALM_BASES, CALM_FIDGETS)
@@ -28,10 +34,17 @@ func _new_gesture(arms := "R") -> Tween:
 	var tw := super(arms)
 	tw.set_speed_scale(speed)
 	guard.tempo = maxf(speed, 1.0)
+	_free_at = 0
 	return tw
 
+## Bezig met een gebaar? Het spel wacht hierop (TableView.presentation_busy). De handen gaan rustig terug, maar na de
+## tijd uit _ease_to_rest() hoeft het spel daar niet meer op te wachten.
 func busy() -> bool:
-	return _g_tween != null and _g_tween.is_valid() and _g_tween.is_running()
+	return _g_tween != null and _g_tween.is_valid() and _g_tween.is_running() and (_free_at == 0 or Time.get_ticks_msec() < _free_at)
+
+func _ease_to_rest(tw: Tween, dur: float, wait: float) -> void:
+	tw.tween_callback(func(): _free_at = Time.get_ticks_msec() + int(wait * 1000.0 / maxf(speed, 0.1)))
+	_finish_to_rest(tw, dur)
 
 ## Waar de linkerhand het pak vasthoudt tijdens het delen: boven het vilt, net voorbij de fichebak.
 func deck_point() -> Vector3:
@@ -52,28 +65,34 @@ func gesture_deal(aims: Array) -> void:
 	tw.parallel().tween_property(self, "pron_r", 0.85, 0.24)
 	tw.parallel().tween_property(self, "lean_add", 0.06, 0.24)
 	var t := 0.24
-	for a in aims:
+	for n in aims.size():
+		var a: Array = aims[n]
 		var tgt: Vector3 = a[0]
 		var when: float = a[1]
 		var dir := Vector3(tgt.x - home.x, 0.0, tgt.z - home.z)
 		dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
-		var flick := home + dir * 0.24 + Vector3(0.0, -0.02, 0.0)
+		# kleine, vloeiende worp: hoe sneller er gedeeld wordt, hoe meer uit de pols en hoe minder uit de arm
+		var gap: float = (aims[n + 1][1] - when) if n + 1 < aims.size() else 0.4
+		var out := clampf(gap * 0.5, 0.05, 0.17)
+		var flick := home + dir * (out * THROW) + Vector3(0.0, -0.01, 0.0)
 		var yaw := clampf(atan2(-dir.x, -dir.z) * 0.22, -0.3, 0.3)
-		var back := maxf(when - 0.07 - t, 0.0)
+		var back := maxf(when - 0.17 - t, 0.0)
 		if back > 0.0:
 			tw.tween_interval(back)
 			t += back
 		var d1 := maxf(when - t, 0.04)
-		tw.tween_property(self, "hand_r", home, d1).set_ease(Tween.EASE_OUT)
+		tw.tween_property(self, "hand_r", home, d1)
 		tw.parallel().tween_property(self, "spine_yaw_add", yaw, d1)
+		tw.parallel().tween_property(self, "flex_r", 0.0, d1)
 		t += d1
 		var look := tgt + Vector3(0.0, 0.35, 0.0)
 		tw.tween_callback(func(): _ev("pitch"); _glance_local(look, 0.5))
-		tw.tween_property(self, "hand_r", flick, 0.09).set_ease(Tween.EASE_OUT)
-		t += 0.09
-	tw.tween_interval(0.12)
+		tw.tween_property(self, "hand_r", flick, out)
+		tw.parallel().tween_property(self, "flex_r", -0.22, out * 0.6)
+		t += out
+	tw.tween_interval(0.05)
 	tw.tween_callback(func(): _ev("deck_down"))
-	_finish_to_rest(tw, 0.35)
+	_ease_to_rest(tw, 0.55, 0.52)
 
 ## Bordkaarten: eerst een kaart "branden" (dicht naar de muck), dan de kaarten één voor één op het bord leggen.
 ## `dests`: [[doel in avatar-ruimte, tijdstip], ...]; `muck`: plek van de muck (avatar-ruimte).
@@ -90,10 +109,11 @@ func gesture_board(dests: Array, muck: Vector3) -> void:
 	tw.parallel().tween_property(self, "lean_add", 0.07, 0.2)
 	# branden: bovenste kaart dicht naar de muck
 	tw.tween_callback(func(): _ev("burn"))
-	tw.tween_property(self, "hand_r", m, 0.16).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "hand_r", home.lerp(m, 0.6), 0.16)     # de kaart glijdt het laatste stuk zelf
 	tw.tween_property(self, "hand_r", home, 0.14)
 	var t := 0.5
-	for a in dests:
+	for n in dests.size():
+		var a: Array = dests[n]
 		var tgt: Vector3 = a[0]
 		var when: float = a[1]
 		var wait := maxf(when - t, 0.0)
@@ -102,14 +122,17 @@ func gesture_board(dests: Array, muck: Vector3) -> void:
 			t += wait
 		tw.tween_callback(func(): _ev("pitch"))
 		# hand gaat mee tot halverwege het bord (de kaart glijdt verder), en terug naar het pak
-		var mid := home.lerp(Vector3(tgt.x, home.y, tgt.z + 0.06), 0.55)      # op hoogte: over de pot heen
-		tw.tween_property(self, "hand_r", mid, 0.16).set_ease(Tween.EASE_OUT)
+		var mid := home.lerp(Vector3(tgt.x, home.y, tgt.z + 0.06), 0.45)      # op hoogte: over de pot heen
+		tw.tween_property(self, "hand_r", mid, 0.16)
 		tw.parallel().tween_property(self, "lean_add", 0.12, 0.16)
-		tw.tween_property(self, "hand_r", home, 0.14)
+		if n + 1 < dests.size():
+			tw.tween_property(self, "hand_r", home, 0.14)
+		else:
+			tw.tween_interval(0.14)              # laatste kaart: vanaf hier rustig terug, niet eerst langs het pak
 		t += 0.3
 	tw.tween_interval(0.1)
 	tw.tween_callback(func(): _ev("deck_down"))
-	_finish_to_rest(tw, 0.4)
+	_ease_to_rest(tw, 0.55, 0.6)
 
 ## Inzetten bijeenvegen: beide handen naar de inzetten (rechts wat rechts ligt, links wat links ligt), dan met
 ## gebogen handen naar de pot halen ("sweep_pull" als de fiches gaan schuiven).
@@ -128,9 +151,14 @@ func gesture_sweep(points: Array, pot: Vector3) -> void:
 	var p0 := Vector3(pot.x, felt_y, pot.z)
 	r = (r / nr) if nr > 0 else p0 + Vector3(0.14, 0, -0.08)
 	l = (l / nl) if nl > 0 else p0 + Vector3(-0.14, 0, -0.08)
+	# niet verder dan nodig: de fiches komen de handen tegemoet
+	r = p0 + (r - p0).limit_length(SWEEP_REACH)
+	l = p0 + (l - p0).limit_length(SWEEP_REACH)
 	r.y = felt_y
 	l.y = felt_y
 	var tw := _new_gesture("RL")
+	if _w_tween != null:
+		_w_tween.set_speed_scale(2.4 * speed)     # arm snel overnemen: anders haalt de hand aan het eind in met een ruk
 	_glance_local((r + l) * 0.5, 1.0)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "rake"); rig.set_hand_pose("L", "rake"))
 	tw.tween_property(self, "hand_r", r + Vector3(0.02, 0.035, -0.04), 0.3)
@@ -187,12 +215,12 @@ func gesture_muck(muck: Vector3) -> void:
 	var m := Vector3(muck.x, felt_y, muck.z + 0.05)
 	var tw := _new_gesture("R")
 	tw.tween_callback(func(): rig.set_hand_pose("R", "flat"))
-	tw.tween_property(self, "hand_r", m + Vector3(0.0, 0.03, 0.0), 0.25)
-	tw.parallel().tween_property(self, "pron_r", 0.95, 0.25)
-	tw.tween_property(self, "hand_r", m + Vector3(0.0, 0.004, -0.01), 0.12).set_ease(Tween.EASE_IN)
+	tw.tween_property(self, "hand_r", m + Vector3(0.0, 0.03, 0.0), 0.45)
+	tw.parallel().tween_property(self, "pron_r", 0.95, 0.45)
+	tw.tween_property(self, "hand_r", m + Vector3(0.0, 0.004, -0.01), 0.16)
 	tw.tween_property(self, "hand_r", m + Vector3(0.0, 0.004, 0.01), 0.12)
 	tw.tween_interval(0.1)
-	_finish_to_rest(tw, 0.35)
+	_ease_to_rest(tw, 0.5, 0.28)
 
 ## Schudden: beide handen bij elkaar voor het lichaam, een paar keer de helften in elkaar laten ritselen.
 func gesture_shuffle() -> void:

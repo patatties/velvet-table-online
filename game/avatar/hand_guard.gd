@@ -7,6 +7,8 @@ extends RefCounted
 ##   turn()     idem voor de draaiing: nooit in een beeld omklappen.
 ##   clear()    vingers uit het vilt en de rand: de hand kantelt iets op, en komt zo nodig omhoog.
 ##   aside()    een hand die niets met de fiches doet ligt ernaast, niet erin; rustende handen niet door elkaar.
+## Zuinig (zie tests/drivers/hands_cost.gd): wat niet beweegt wordt hergebruikt (STILL_*), een hand die nergens bij in de
+## buurt is slaat de punten over, en buiten beeld wordt nog maar een op de OFF_EVERY beelden gerekend.
 ##   park       gewicht per kant: de vrije hand ligt opzij zolang de andere hand een gebaar maakt.
 
 const Dims = preload("res://game/table_dims.gd")
@@ -20,17 +22,36 @@ const FRONT := 0.04            # zo ver voor de rand gaat een hand omhoog of oml
 const RAIL_HI := Dims.RAIL_Y + Dims.RAIL_R + SKIN      # hoger dan dit raakt niets de tafel
 const TILT_MAX := 0.5
 const LIFT_MAX := 0.08
+const STILL_P := 0.001         # minder bewogen dan dit (m, rad): vorige uitkomst geldt nog
+const STILL_DOT := 0.999998    # idem als inproduct van de draaiingen (~0,004 rad)
+const SLOW_P := 0.003          # langzame beweging: een op de zes beelden rekenen is genoeg
+const SLOW_DOT := 0.99997
+const OFF_EVERY := 8
+const OFF_R := 1.1             # straal rond een personage die buiten beeld moet vallen (m)
 const PALM_REACH := 0.1        # tot hier (m van de pols) is het de hand, verder zijn het de vingers
 
 var a                          # AvatarActor
 var chips_ok := false          # dit gebaar pakt fiches: de hand mag bij de stapel
 var tempo := 1.0               # speltempo (dealer): grens voor de handsnelheid loopt mee
 var park := {"R": 0.0, "L": 0.0}
-var _idx := {}                 # kant -> botindexen van duim en vingers, 3 per vinger
-var _pts := {"R": [], "L": []} # kant -> punten van de hand in handruimte (vorig beeld): vingers, dan handpalm
+var _idx := {}                 # kant -> botindexen van duim en vingers (3 per vinger), dan de hand
+var _pts := {"R": PackedVector3Array(), "L": PackedVector3Array()} # kant -> punten van de hand in handruimte (vorig beeld): vingers, dan handpalm
 var _palm := {}                # kant -> huidpunten van de handpalm in handruimte (vast)
 var _fin := {}                 # kant -> handstand na clear(), vorig beeld
 var _fin_n := 0
+var _rad := {"R": 0.25, "L": 0.25}    # grootste afstand van een punt tot de pols
+var _rev := {"R": 0, "L": 0}          # telt op als de vingers echt anders staan
+var _n := 0                           # beeldteller
+static var _made := 0
+var _off := false                     # buiten beeld
+var force_off := -1                   # voor tests: 0 = in beeld, 1 = buiten beeld
+var _near := 9.0
+var _sep_memo: Array = []             # [pols R, pols L, stand R, stand L, beeld]
+var _box := PackedFloat32Array()      # vak om alle fichekolommen (x0, x1, z0, z1)
+var _box_of: Array = []
+var _cols := PackedVector3Array()     # dezelfde kolommen: x, hoogte + SKIN, z
+var _aside_memo := {}
+var _clear_memo := {}
 var _pos := {}
 var _goal := {}
 var _rot := {}
@@ -42,41 +63,126 @@ var _fix := {"R": [0.0, 0.0, 0.0], "L": [0.0, 0.0, 0.0]}     # clear(): terugtre
 
 func _init(actor) -> void:
 	a = actor
+	_made += 1
+	_n = _made * 3             # niet alle personages in hetzelfde beeld laten rekenen
 
-## Begin van een beeld: vingerpunten van het vorige beeld lezen, parkeren en uit elkaar houden bijwerken.
+# ------------------------------------------------------------------ aanroepen vanuit AvatarActor (met tijdmeting)
+
+## Rekentijd meten (tests/drivers/hands_cost.gd): `cost` telt de microseconden van alle personages op.
+static var timed := false
+static var cost := 0
+
+## Begin van een beeld.
 func begin(dt: float) -> void:
-	var rig = a.rig
+	var t0 := Time.get_ticks_usec() if timed else 0
+	_begin(dt)
+	if timed:
+		cost += Time.get_ticks_usec() - t0
+
+## Polsdoel: naast de fiches, zonder sprong en om de rand heen.
+func wrist(side: String, goal: Vector3, ws: float, dt: float) -> Vector3:
+	var t0 := Time.get_ticks_usec() if timed else 0
+	var p := route(side, aside(side, goal, ws), ws, dt)
+	if timed:
+		cost += Time.get_ticks_usec() - t0
+	return p
+
+## Pols en handstand: niet omklappen, vingers uit het tafelblad. Geeft [pols, handstand].
+func settle(side: String, p: Vector3, goal: Basis, ws: float, dt: float) -> Array:
+	var t0 := Time.get_ticks_usec() if timed else 0
+	var r := clear(side, p, turn(side, goal, ws, dt), dt)
+	if timed:
+		cost += Time.get_ticks_usec() - t0
+	return r
+
+# ------------------------------------------------------------------
+
+## Vingerpunten van het vorige beeld lezen, parkeren en uit elkaar houden bijwerken.
+func _begin(dt: float) -> void:
+	_n += 1
+	_off = _out_of_view() if force_off < 0 else force_off == 1
 	for s in ["R", "L"]:
 		var other: float = a.gw_l if s == "R" else a.gw_r
 		var own: float = a.gw_r if s == "R" else a.gw_l
-		var want := 1.0 if a.seated and other > 0.02 and own < 0.02 and a.rest_kind != "lap" else 0.0
-		park[s] = move_toward(park[s], want, dt * (5.0 if want > 0.5 else 1.4))
-		if not _idx.has(s):
-			_idx[s] = PackedInt32Array()
-			if rig.has_method("bone_root_pos"):
-				for f in 5:
-					for k in ["", "1", "2"]:
-						_idx[s].append(rig._bi("Bip01 %s Finger%d%s" % [s, f, k]))
-		if _idx[s].is_empty() or _idx[s].has(-1) or rig._sg[_idx[s][0]] == null or not _fin.has(s):
-			_pts[s] = [Vector3(0, -a.HAND_LEN * 0.55, 0), Vector3(0, -a.HAND_LEN, 0)]
-			continue
-		var back: Transform3D = rig._root_to_sk.affine_inverse()
-		# handruimte van het vorige beeld: de stand die clear() gaf, op de plek waar het skelet de hand echt heeft
-		var inv: Transform3D = Transform3D(_fin[s], rig.bone_root_pos("Bip01 %s Hand" % s)).affine_inverse() * back
-		var l: Array = []
-		for f in 5:
-			var p0: Vector3 = inv * rig._sg[_idx[s][f * 3]].origin
-			var p1: Vector3 = inv * rig._sg[_idx[s][f * 3 + 1]].origin
-			var p2: Vector3 = inv * rig._sg[_idx[s][f * 3 + 2]].origin
-			if f > 0:
-				l.append(p0)
-			l.append_array([p1, p2, p2 + (p2 - p1) * TIP])
-		_fin_n += 1
-		if not _palm.has(s) and _fin_n > 6:
-			_palm[s] = _palm_points(s, inv)
-		l.append_array(_palm.get(s, []))
-		_pts[s] = l
+		var want := 1.0 if other > 0.02 and own < 0.02 and a.seated and a.rest_kind != "lap" else 0.0
+		if park[s] != want:
+			park[s] = move_toward(park[s], want, dt * (5.0 if want > 0.5 else 1.4))
+	# vingers bewegen traag: om de beurt, in rust elke hand een op de acht beelden (de eerste beelden steeds)
+	if _fin_n < 16:
+		_read_fingers("R")
+		_read_fingers("L")
+	else:
+		var every := 16 if _off else (4 if maxf(a.gw_r, a.gw_l) > 0.02 else 8)
+		var m := _n % every
+		if m == 0:
+			_read_fingers("R")
+		elif m == every / 2:
+			_read_fingers("L")
 	_update_sep(dt)
+
+func _read_fingers(s: String) -> void:
+	var rig = a.rig
+	if not _idx.has(s):
+		_idx[s] = PackedInt32Array()
+		if rig.has_method("bone_root_pos"):
+			for f in 5:
+				for k in ["", "1", "2"]:
+					_idx[s].append(rig._bi("Bip01 %s Finger%d%s" % [s, f, k]))
+			_idx[s].append(rig._bi("Bip01 %s Hand" % s))
+	var ix: PackedInt32Array = _idx[s]
+	if ix.is_empty() or ix.has(-1) or rig._sg[ix[0]] == null or not _fin.has(s):
+		_pts[s] = PackedVector3Array([Vector3(0, -a.HAND_LEN * 0.55, 0), Vector3(0, -a.HAND_LEN, 0)])
+		return
+	var back: Transform3D = rig._root_to_sk.affine_inverse()
+	# handruimte van het vorige beeld: de stand die clear() gaf, op de plek waar het skelet de hand echt heeft
+	var inv: Transform3D = Transform3D(_fin[s], back * (rig._sg[ix[15]] as Transform3D).origin).affine_inverse() * back
+	var old: PackedVector3Array = _pts[s]
+	var l := PackedVector3Array()
+	var changed := old.size() < 19
+	for f in 5:
+		var p0: Vector3 = inv * rig._sg[ix[f * 3]].origin
+		var p1: Vector3 = inv * rig._sg[ix[f * 3 + 1]].origin
+		var p2: Vector3 = inv * rig._sg[ix[f * 3 + 2]].origin
+		if f > 0:
+			l.append(p0)
+		l.append(p1)
+		l.append(p2)
+		l.append(p2 + (p2 - p1) * TIP)
+		if not changed and old[l.size() - 1].distance_squared_to(l[l.size() - 1]) > STILL_P * STILL_P:
+			changed = true
+	_fin_n += 1
+	if not _palm.has(s) and _fin_n > 6:
+		_palm[s] = PackedVector3Array(_palm_points(s, inv))
+		changed = true
+	if not changed:
+		return
+	l.append_array(_palm.get(s, PackedVector3Array()))
+	var far := 0.0
+	for p in l:
+		far = maxf(far, p.length_squared())
+	_rad[s] = sqrt(far)
+	_rev[s] += 1
+	_pts[s] = l
+
+static var _planes: Array = []
+static var _planes_at := -1
+
+## Valt dit personage ruim buiten het beeld van de actieve camera?
+func _out_of_view() -> bool:
+	if not a.is_inside_tree():
+		return false
+	var fr := Engine.get_process_frames()
+	if fr != _planes_at:
+		_planes_at = fr
+		var cam: Camera3D = a.get_viewport().get_camera_3d()
+		_planes = cam.get_frustum() if cam != null else []
+	if _planes.is_empty():
+		return false
+	var c: Vector3 = a.global_position + Vector3(0, 0.9, 0)
+	for pl in _planes:
+		if (pl as Plane).distance_to(c) > OFF_R:
+			return true
+	return false
 
 ## Handpalm en zijkanten van de hand uit het huidnet (elk lichaam is anders), in handruimte, SKIN naar binnen zodat ze net als
 ## de vingerbotten tellen. Alles wat aan de hand hangt en geen vinger is telt mee (bij MetaHuman de middenhand).
@@ -101,7 +207,7 @@ func _palm_points(s: String, inv: Transform3D) -> Array:
 			var up := bi
 			while up >= 0 and up != hb:
 				up = skel.get_bone_parent(up)
-			if up == hb and not _idx[s].has(bi):
+			if up == hb and (bi == hb or not _idx[s].has(bi)):
 				bind[b] = inv * a.rig._sg[bi] * mi.skin.get_bind_pose(b)
 		if bind.is_empty():
 			continue
@@ -127,21 +233,55 @@ func _palm_points(s: String, inv: Transform3D) -> Array:
 
 ## Rustende handen die door elkaar steken rustig uit elkaar laten schuiven (en weer naar elkaar toe als het kan).
 func _update_sep(dt: float) -> void:
-	var near := 9.0
 	var two := minf(a.gw_r, a.gw_l) > 0.3       # gebaar met beide handen (kaarten kijken, all-in, harken)
-	if (two or maxf(a.gw_r, a.gw_l) < 0.02) and _pos.has("R") and _pos.has("L") and (_pos["R"] as Vector3).distance_to(_pos["L"]) < 0.3:
-		var l: Array = []
-		for p in _pts["L"]:
-			l.append(_pos["L"] + (_rot["L"] as Quaternion) * p)
-		for p in _pts["R"]:
-			var w: Vector3 = _pos["R"] + (_rot["R"] as Quaternion) * p
-			for q in l:
-				near = minf(near, w.distance_squared_to(q))
-		near = sqrt(near)
-	if near < 0.032:
+	if not (two or maxf(a.gw_r, a.gw_l) < 0.02) or not _pos.has("R") or not _pos.has("L"):
+		_near = 9.0
+	else:
+		_near = _hand_gap()
+	if _near < 0.032:
 		_sep = minf(_sep + dt * (0.4 if two else 0.2), maxf(_sep, 0.07) if two else 0.16)
-	elif near > 0.042:
+	elif _near > 0.042:
 		_sep = maxf(_sep - dt * 0.03, 0.0)
+
+## Kleinste afstand tussen de punten van beide handen (boven 0,042 m niet precies: 9).
+func _hand_gap() -> float:
+	var pr: Vector3 = _pos["R"]
+	var pl: Vector3 = _pos["L"]
+	if pr.distance_to(pl) >= 0.3:
+		return 9.0
+	var qr: Quaternion = _rot["R"]
+	var ql: Quaternion = _rot["L"]
+	if not _sep_memo.is_empty():
+		var age: int = _n - _sep_memo[4]
+		if age < (OFF_EVERY if _off else 6):
+			return _near
+		if age < 30 and (pr - pl).distance_squared_to(_sep_memo[0]) < 1.0e-6 and absf(qr.dot(_sep_memo[1])) > STILL_DOT \
+				and absf(ql.dot(_sep_memo[2])) > STILL_DOT and _sep_memo[3] == _rev["R"] + _rev["L"]:
+			return _near
+	_sep_memo = [pr - pl, qr, ql, _rev["R"] + _rev["L"], _n]
+	var wl: PackedVector3Array = Transform3D(Basis(ql), pl) * (_pts["L"] as PackedVector3Array)
+	var wr: PackedVector3Array = Transform3D(Basis(qr), pr) * (_pts["R"] as PackedVector3Array)
+	# alleen wat in elkaars vak (plus marge) ligt
+	var bl := AABB(wl[0], Vector3.ZERO)
+	for p in wl:
+		bl = bl.expand(p)
+	bl = bl.grow(0.042)
+	var cr := PackedVector3Array()
+	for p in wr:
+		if bl.has_point(p):
+			cr.append(p)
+	if cr.is_empty():
+		return 9.0
+	var br := AABB(cr[0], Vector3.ZERO)
+	for p in cr:
+		br = br.expand(p)
+	br = br.grow(0.042)
+	var near := 81.0
+	for p in wl:
+		if br.has_point(p):
+			for q in cr:
+				near = minf(near, p.distance_squared_to(q))
+	return sqrt(near)
 
 ## Twee draaiingen mengen zonder halverwege van draairichting te wisselen (de kortste weg klapt om bij ~180 graden).
 func mix(key: String, qa: Quaternion, qb: Quaternion, w: float) -> Quaternion:
@@ -159,44 +299,78 @@ func mix(key: String, qa: Quaternion, qb: Quaternion, w: float) -> Quaternion:
 
 ## Uitwijken (voor route()): naast de eigen fiches, en rustende handen naast elkaar. `ws`: gewicht van het gebaar.
 func aside(side: String, p: Vector3, ws: float) -> Vector3:
-	var sg := -1.0 if side == "L" else 1.0
-	p.x += sg * _sep * 0.5 * (1.0 - ws * (1.0 - smoothstep(0.0, 0.3, minf(a.gw_r, a.gw_l))))
+	if _sep > 0.0:
+		p.x += (-0.5 if side == "L" else 0.5) * _sep * (1.0 - ws * (1.0 - smoothstep(0.0, 0.3, minf(a.gw_r, a.gw_l))))
 	var k := 1.0 - ws if chips_ok else 1.0
 	if k <= 0.0 or a.stack_cols.is_empty() or not _rot.has(side):
 		return p
+	# eerst grof: alleen een hand die bij het vak komt waar de kolommen staan
+	if not is_same(_box_of, a.stack_cols):
+		_set_box()
+	var rad: float = _rad[side]
+	if p.x + rad < _box[0] or p.x - rad > _box[1] or p.z + rad < _box[2] or p.z - rad > _box[3] or p.y - rad > _box[4]:
+		return p
 	var q: Quaternion = _rot[side]
+	var me: Array = _aside_memo.get(side, [])
+	if not me.is_empty() and is_same(me[4], a.stack_cols) and _fresh(me, side, p, q):
+		p.x += me[3] * k
+		return p
+	var dx := _aside_x(side, p, q)
+	_aside_memo[side] = [p, q, _rev[side], dx, a.stack_cols, _n]
+	p.x += dx * k
+	return p
+
+## Geldt een bewaarde uitkomst [pols, stand, vingerversie, .., .., beeld] nog?
+func _fresh(me: Array, side: String, p: Vector3, q: Quaternion) -> bool:
+	var age: int = _n - me[5]
+	if _off:
+		return age < OFF_EVERY
+	var d := p.distance_squared_to(me[0])
+	var t := absf(q.dot(me[1]))
+	if age < 6:
+		return d < SLOW_P * SLOW_P and t > SLOW_DOT
+	return d < STILL_P * STILL_P and t > STILL_DOT and me[2] == _rev[side]
+
+func _set_box() -> void:
+	_box_of = a.stack_cols
+	var m := Dims.CHIP_R + SKIN
+	_box = PackedFloat32Array([9.0, -9.0, 9.0, -9.0, 0.0])
+	_cols.clear()
+	for c in _box_of:
+		_cols.append(Vector3(c[0], c[2] + SKIN, c[1]))
+		_box[0] = minf(_box[0], c[0] - 0.09)
+		_box[1] = maxf(_box[1], c[0] + 0.09)
+		_box[2] = minf(_box[2], c[1] - m)
+		_box[3] = maxf(_box[3], c[1] + m)
+		_box[4] = maxf(_box[4], c[2] + SKIN)
+
+func _aside_x(side: String, p: Vector3, q: Quaternion) -> float:
+	var m := Dims.CHIP_R + SKIN
 	var left := 0.0
 	var right := 0.0
-	var m := Dims.CHIP_R + SKIN
-	# eerst grof: alleen punten boven het vak waar de kolommen staan
-	var x0 := 9.0
-	var x1 := -9.0
-	var z0 := 9.0
-	var z1 := -9.0
-	for c in a.stack_cols:
-		x0 = minf(x0, c[0] - 0.09)
-		x1 = maxf(x1, c[0] + 0.09)
-		z0 = minf(z0, c[1] - m)
-		z1 = maxf(z1, c[1] + m)
-	var cand: Array = []
-	for lp in _pts[side]:
-		var w0: Vector3 = p + q * lp
-		if w0.x > x0 and w0.x < x1 and w0.z > z0 and w0.z < z1:
-			cand.append(w0)
-	if cand.is_empty():
-		return p
-	for c in a.stack_cols:
-		for w in cand:
-			if w.y > c[2] + SKIN or w.y < Dims.TOP_Y - 0.03 or absf(w.z - c[1]) > m or absf(w.x - c[0]) > 0.09:
+	var wp: PackedVector3Array = Transform3D(Basis(q), p) * (_pts[side] as PackedVector3Array)
+	var hb := AABB(wp[0], Vector3.ZERO)
+	for w in wp:
+		hb = hb.expand(w)
+	var x0 := hb.position.x - 0.09
+	var x1 := hb.end.x + 0.09
+	var z0 := hb.position.z - m
+	var z1 := hb.end.z + m
+	for c in _cols:
+		if c.x < x0 or c.x > x1 or c.z < z0 or c.z > z1 or c.y < hb.position.y:
+			continue
+		var cx := c.x
+		var cz := c.z
+		for w in wp:
+			if absf(w.z - cz) > m or w.y > c.y or absf(w.x - cx) > 0.09 or w.y < Dims.TOP_Y - 0.03:
 				continue
-			left = maxf(left, w.x - c[0] + m)
-			right = maxf(right, c[0] - w.x + m)
+			left = maxf(left, w.x - cx + m)
+			right = maxf(right, cx - w.x + m)
 	if left <= 0.0 or right <= 0.0:
-		return p
+		return 0.0
 	if minf(left, right) < (left if _side[side] < 0.0 else right) - 0.03:
 		_side[side] = -1.0 if left < right else 1.0
-	p.x += _side[side] * minf(left if _side[side] < 0.0 else right, 0.14) * k
-	return p
+	return _side[side] * minf(left if _side[side] < 0.0 else right, 0.14)
 
 ## Polsdoel volgen zonder sprong en om de tafelrand heen.
 func route(side: String, goal: Vector3, ws: float, dt: float) -> Vector3:
@@ -208,6 +382,10 @@ func route(side: String, goal: Vector3, ws: float, dt: float) -> Vector3:
 	var tv: float = goal.distance_to(_goal[side]) / dt
 	_goal[side] = goal
 	var top: float = Dims.rail_top() + a.WRIST_CLEAR
+	if p.y >= top and goal.y >= top:         # boven de rand: niets in de weg
+		p = p.move_toward(goal, minf(tv + 0.25 + p.distance_to(goal) * 10.0, lerpf(V_REST, V_GESTURE, ws) * tempo) * dt)
+		_pos[side] = p
+		return p
 	var front: float = a.rim_at(p.x) - Dims.RAIL_R - FRONT
 	var aim := goal
 	var rest := 0.0
@@ -245,37 +423,58 @@ func turn(side: String, goal: Basis, ws: float, dt: float) -> Basis:
 	_rot[side] = q
 	return Basis(q)
 
-## Hoe diep punt `w` in de tafel zit (m, omhoog te verhelpen). Loopt vanaf de voorkant van de rand geleidelijk op.
-func _depth(w: Vector3) -> float:
-	var d := -w.z
-	var surf: float = a.table_surface(w.x, d)
-	if surf < 0.0:
-		return 0.0
-	return minf(surf + SKIN - w.y, (d - a.rim_at(w.x) + Dims.RAIL_R) * 4.0)
-
 ## Correctie `i` van clear() rustig laten meelopen: een vinger die net het blad raakt geeft anders zelf een sprong.
 func _ease(side: String, i: int, want: float, up: float, down: float, dt: float) -> float:
-	var v: float = _fix[side][i]
-	_fix[side][i] = move_toward(v, want, (up if want > v else down) * dt)
-	return _fix[side][i]
+	var l: Array = _fix[side]
+	var v: float = l[i]
+	if v != want:
+		l[i] = want if _off else move_toward(v, want, (up if want > v else down) * dt)
+		if l[i] != want:
+			_busy = true
+	return l[i]
+
+var _busy := false             # een correctie loopt nog: niet hergebruiken
 
 ## Vingers uit het tafelblad: [nieuwe pols, nieuwe handstand].
 func clear(side: String, p: Vector3, b: Basis, dt: float) -> Array:
+	if not a.seated:
+		_fin[side] = b
+		return [p, b]
+	var q: Quaternion = _rot[side]
+	var me: Array = _clear_memo.get(side, [])
+	if not me.is_empty() and _fresh(me, side, p, q):
+		if me[4] != null:
+			b = me[4] * b
+		_fin[side] = b
+		return [p + me[3], b]
+	_busy = false
+	_tilt = null
 	var r := _clear(side, p, b, dt)
-	_fin[side] = (r[1] as Basis).orthonormalized()
+	_fin[side] = r[1]
+	_clear_memo[side] = [] if _busy else [p, q, _rev[side], r[0] - p, _tilt, _n]
 	return r
 
+var _tilt = null               # draaiing die _clear() toevoegde (Basis) of null
+
 func _clear(side: String, p: Vector3, b: Basis, dt: float) -> Array:
-	if not a.seated:
+	var fix: Array = _fix[side]
+	var rad: float = _rad[side]
+	var rim: float = a.rim_at(p.x)
+	var front := rim - Dims.RAIL_R
+	var at_table := -p.z + rad > front - 0.05        # kan een vinger bij de tafel? (marge: de rand loopt rond)
+	if (not at_table or p.y - rad > RAIL_HI) and fix[0] == 0.0 and fix[1] == 0.0 and fix[2] == 0.0:
 		return [p, b]
-	var front: float = a.rim_at(p.x) - Dims.RAIL_R
+	# de rand bij deze hand als rechte lijn: scheelt een opzoeking per punt
+	var slope: float = (a.rim_at(p.x + 0.1) - a.rim_at(p.x - 0.1)) * 5.0
+	var rel: PackedVector3Array = Transform3D(b, Vector3.ZERO) * (_pts[side] as PackedVector3Array)
 	# hand lager dan het blad: vingers niet van onderen in de rand steken, dan ligt de hand iets dichter bij het lichaam
 	var low := 1.0 - smoothstep(0.72, 0.80, p.y)
 	var back := 0.0
-	if low > 0.0:
-		for lp in _pts[side]:
-			var w: Vector3 = p + b * lp
-			back = maxf(back, (-w.z + SKIN - (a.rim_at(w.x) - Dims.RAIL_R)) * smoothstep(Dims.TABLE_UNDER - 0.03, Dims.TABLE_UNDER, w.y))
+	if low > 0.0 and at_table:
+		for r in rel:
+			var over := -p.z - r.z + SKIN - front - slope * r.x
+			if over > back and p.y + r.y > Dims.TABLE_UNDER - 0.03:
+				back = maxf(back, over * smoothstep(Dims.TABLE_UNDER - 0.03, Dims.TABLE_UNDER, p.y + r.y))
 	p.z += _ease(side, 0, minf(back, 0.11) * low, 1.2, 0.6, dt)
 	# een hand op schoot hangt onder de tafel: pas meedoen als hij naar boven komt
 	var k := maxf(smoothstep(0.70, 0.79, p.y), smoothstep(front - 0.02, front + 0.02, -p.z))
@@ -288,26 +487,41 @@ func _clear(side: String, p: Vector3, b: Basis, dt: float) -> Array:
 	var tilt := 0.0
 	# eerst de hand zelf (palm, knokkels) omhoog, dan pas de vingers optillen: anders wijzen die van de tafel weg
 	var lift := 0.0
+	var u0 := -p.z - rim                               # afstand voorbij de middellijn van de rand, bij de pols
 	if f.length() > 0.2:
 		f = f.normalized()
-		for lp in _pts[side]:
-			var r0: Vector3 = b * lp
-			if r0.dot(f) <= PALM_REACH and p.y + r0.y < RAIL_HI:
-				lift = maxf(lift, _depth(p + r0))
+		var fingers := PackedVector3Array()
+		for r in rel:
+			var u := u0 - r.z - slope * r.x
+			if u < -Dims.RAIL_R or p.y + r.y >= RAIL_HI:
+				continue
+			if r.dot(f) <= PALM_REACH:
+				lift = maxf(lift, _depth(u, p.y + r.y))
+			else:
+				fingers.append(r)
 		lift = minf(lift, LIFT_MAX)
 		p.y += lift * k
-		for lp in _pts[side]:
-			var r: Vector3 = b * lp
-			var reach := r.dot(f)
-			if reach > PALM_REACH and p.y + r.y < RAIL_HI:
-				tilt = maxf(tilt, _depth(p + r) / reach)
+		for r in fingers:
+			if p.y + r.y < RAIL_HI:
+				tilt = maxf(tilt, _depth(u0 - r.z - slope * r.x, p.y + r.y) / r.dot(f))
 		tilt = _ease(side, 1, minf(tilt, TILT_MAX) * k, 6.0, 2.0, dt)
 		if tilt > 0.0:
-			b = Basis(f.cross(Vector3.UP).normalized(), tilt) * b
+			_tilt = Basis(f.cross(Vector3.UP).normalized(), tilt)
+			b = _tilt * b
+			rel = Transform3D(b, Vector3.ZERO) * (_pts[side] as PackedVector3Array)
 	var more := 0.0
-	for lp in _pts[side]:
-		var r2: Vector3 = b * lp
-		if p.y + r2.y < RAIL_HI:
-			more = maxf(more, _depth(p + r2))
+	for r in (rel if lift > 0.0 or tilt > 0.0 else PackedVector3Array()):        # anders raakt er niets
+		if p.y + r.y < RAIL_HI:
+			var u := u0 - r.z - slope * r.x
+			if u > -Dims.RAIL_R:
+				more = maxf(more, _depth(u, p.y + r.y))
 	p.y += _ease(side, 2, minf(lift + more, LIFT_MAX) * k, 1.0, 0.4, dt) - lift * k
 	return [p, b]
+
+## Hoe diep een punt op hoogte `y` in de tafel zit (m, omhoog te verhelpen), `u` m voorbij de middellijn van de rand.
+## Loopt vanaf de voorkant van de rand geleidelijk op.
+static func _depth(u: float, y: float) -> float:
+	var surf := Dims.TOP_Y
+	if u <= Dims.RAIL_R:
+		surf = Dims.RAIL_Y + Dims.RAIL_FLAT * sqrt(maxf(Dims.RAIL_R * Dims.RAIL_R - u * u, 0.0))
+	return minf(surf + SKIN - y, (u + Dims.RAIL_R) * 4.0)

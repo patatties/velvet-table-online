@@ -169,3 +169,29 @@ func test_fichekolommen_van_een_stapel() -> void:
 	s.set_amount(0)
 	assert_eq(s.columns().size(), 0)
 	s.free()
+
+## Buiten beeld wordt er nauwelijks gerekend: de hand mag daar en bij de terugkeer niet springen, en ligt meteen goed.
+func test_terug_in_beeld_geeft_geen_sprong() -> void:
+	for model in [2, 5]:
+		var a = _actor(model)
+		var g = a.guard
+		var last := {}
+		var worst := 0.0
+		for i in 900:
+			if i == 300:
+				start(a, "bet")
+			if i == 420:
+				start(a, "allin")
+			for tw in [a._w_tween, a._g_tween]:
+				if tw != null and tw.is_valid():
+					tw.custom_step(DT)
+			# om de 37 beelden in en uit beeld
+			g.force_off = 1 if (i / 37) % 2 == 1 else 0
+			a._update(DT)
+			a.rig.sync(DT)
+			for s in ["R", "L"]:
+				if i > 60:
+					worst = maxf(worst, (a._eff[s] as Vector3).distance_to(last[s]))
+				last[s] = a._eff[s]
+		assert_true(worst < 0.08, "model %d: hand springt %.0f mm rond in en uit beeld" % [model, worst * 1000.0])
+		_free(a)
