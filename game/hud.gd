@@ -17,6 +17,7 @@ const Mats = preload("materials.gd")
 const HudText = preload("hud_text.gd")
 const HandHint = preload("hand_hint.gd")
 const PreAction = preload("pre_action.gd")
+const PacingRef = preload("res://core/pacing.gd")
 const TurnRing = preload("turn_ring.gd")
 const IconButton = preload("icon_button.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
@@ -54,6 +55,9 @@ var presets: Array = []
 var action_panel: Control
 var pre_panel: Control
 var pre_buttons: Dictionary = {}   # PreAction-modus -> Button
+var ff_panel: PanelContainer       # na een eigen fold: "Fast-forward" en "Skip to next hand"
+var ff_label: Label
+var btn_skip: Button
 var me_panel: PanelContainer
 var me_ring: Control
 var hint_label: Label
@@ -100,6 +104,7 @@ func setup(controller) -> void:
 	_build_me()
 	_build_actions()
 	_build_pre_actions()
+	_build_ff_panel()
 	_build_end_panel()
 	_build_emote_menu()
 	_build_banner()
@@ -123,8 +128,11 @@ func setup(controller) -> void:
 	ctrl.log_line.connect(_on_log)
 	ctrl.invalid_action.connect(func(m): _on_log("! " + m))
 	ctrl.session_finished.connect(_on_session_finished)
+	if ctrl.has_signal("fast_forward_changed"):
+		ctrl.fast_forward_changed.connect(func(_m): _refresh_ff())
 	_set_buttons_enabled(false)
 	_refresh_pre()
+	_refresh_ff()
 
 ## Breedte van het veilige vlak: 16:9 (standaard), 21:9 of het hele scherm (instelling).
 func _layout_safe() -> void:
@@ -494,6 +502,56 @@ func _refresh_pre() -> void:
 	for m in pre_buttons:
 		pre_buttons[m].set_pressed_no_signal(pre.mode == m)
 
+## Na een eigen fold, op de plek van de voor-acties: "Fast-forward ▸▸" als de hand versneld uitspeelt, en de knop
+## "Skip to next hand" (N). In LAN bepaalt de host het tempo: daar alleen de versnelde weergave, geen doorspoelknop.
+func _build_ff_panel() -> void:
+	ff_panel = PanelContainer.new()
+	ff_panel.name = "FoldedPanel"
+	ff_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	ff_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ff_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	ff_panel.position = Vector2(-12, -12)
+	ff_panel.add_theme_stylebox_override("panel", _panel_style(0.7))
+	ff_panel.visible = false
+	safe.add_child(ff_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 5)
+	ff_panel.add_child(v)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	v.add_child(top)
+	top.add_child(_caption(tr("YOU FOLDED")))
+	ff_label = _caption("", UiTheme.GOLD)
+	ff_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ff_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	top.add_child(ff_label)
+	btn_skip = Button.new()
+	btn_skip.text = tr("Skip to next hand")
+	btn_skip.tooltip_text = tr("Play out the rest of this hand at once (N)")
+	btn_skip.focus_mode = Control.FOCUS_NONE
+	btn_skip.custom_minimum_size = Vector2(212, 40)
+	btn_skip.add_theme_font_size_override("font_size", 15)
+	btn_skip.pressed.connect(_on_skip)
+	v.add_child(btn_skip)
+
+func _refresh_ff() -> void:
+	if ff_panel == null:
+		return
+	var mult: float = ctrl.get("ff_mult") if ctrl.get("ff_mult") != null else 1.0
+	ff_panel.visible = _hand_on and _folded and ctrl.human_controlled
+	btn_skip.visible = ctrl.has_method("can_skip") and ctrl.can_skip()
+	if mult >= PacingRef.SKIP_SPEED:
+		ff_label.text = tr("Skipping") + "  ▸▸▸"
+	elif mult > 1.0:
+		ff_label.text = tr("Fast-forward") + "  ▸▸"
+	else:
+		ff_label.text = ""
+
+func _on_skip() -> void:
+	if ctrl.has_method("skip_hand"):
+		ctrl.skip_hand()
+	_refresh_ff()
+
 func _build_end_panel() -> void:
 	end_panel = PanelContainer.new()
 	end_panel.set_anchors_preset(Control.PRESET_CENTER)
@@ -662,6 +720,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				menu_requested.emit()
 		KEY_F: if _human_turn and not btn_fold.disabled: _press(btn_fold, _on_fold)
 		KEY_K: if _human_turn and not btn_call.disabled: _press(btn_call, _on_call)
+		KEY_N: if ff_panel.visible and btn_skip.visible: _press(btn_skip, _on_skip)
 		KEY_R: if _human_turn and not btn_raise.disabled: _press(btn_raise, _on_raise)
 		KEY_A: if _human_turn and not btn_allin.disabled: _press(btn_allin, _on_allin)
 		KEY_G, KEY_E: _toggle_emotes()
@@ -729,6 +788,7 @@ func _on_hand_started(hand) -> void:
 		c.modulate = Color.WHITE
 	_update_hint()
 	_refresh_pre()
+	_refresh_ff()
 
 ## Testmodus (--hud-demo): preflop vanzelf "Call any", zodat screenshots een hand met eigen kaarten op de flop tonen.
 func _demo_pre() -> void:
@@ -746,6 +806,7 @@ func mark_folded() -> void:
 		c.modulate = FOLD_DIM
 	_update_hint()
 	_refresh_pre()
+	_refresh_ff()
 
 func is_folded() -> bool:
 	return _folded
@@ -870,6 +931,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 	_hand_on = false
 	_me_in = false
 	_refresh_pre()
+	_refresh_ff()
 	var payouts: Array = result.get("payouts", [])
 	var winners: Array = []
 	for i in payouts.size():

@@ -323,6 +323,7 @@ func _build_settings() -> void:
 	_check(v2, tr("Camera breathing (subtle)"), Settings.breathing, func(on): Settings.breathing = on)
 	v2.add_child(UiTheme.label(tr("Game"), 18, UiTheme.GOLD_DIM))
 	_option(v2, tr("Game speed"), tempo_names(), 2 - Settings.tempo_index, func(i): Settings.tempo_index = 2 - i)
+	_option(v2, tr("After I fold"), Settings.after_fold_names(), Settings.after_fold, func(i): Settings.after_fold = i)
 	_check(v2, tr("Fast animations"), Settings.fast_anim, func(on): Settings.fast_anim = on)
 	_check(v2, tr("Camera reacts to all-in"), Settings.camera_shake, func(on): Settings.camera_shake = on)
 	_check(v2, tr("Own cards in the HUD"), Settings.card_preview, func(on): Settings.card_preview = on)

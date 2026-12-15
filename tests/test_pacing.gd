@@ -94,3 +94,46 @@ func test_actielabels() -> void:
 	assert_eq(LogText.label("raise", 1000, 12500), "Raise to 12,500", "duizendtallen")
 	assert_eq(LogText.label("post_bb", 10, 0), "Big blind 10", "big blind")
 	assert_eq(LogText.label("onbekend", 0, 0), "", "onbekend: geen label")
+
+func test_mens_nooit_blokkeren() -> void:
+	for k in ["fold", "check", "call", "bet", "raise", "allin"]:
+		assert_true(Pacing.human_next_pause(k) < 0.5, "%s, daarna de mens: hooguit een flits (%.2f s)" % [k, Pacing.human_next_pause(k)])
+		assert_true(Pacing.human_next_pause(k) < Pacing.action_pause(k, Pacing.Speed.FAST), "%s: sneller dan tussen bots, ook op Fast" % k)
+	for n in [3, 1]:
+		assert_true(Pacing.human_board_pause(n) < Pacing.board_pause(n, Pacing.Speed.FAST), "bord (%d), daarna de mens: niet wachten op de dealer" % n)
+		assert_true(Pacing.human_board_pause(n) > 0.0, "de kaarten zie je wel even landen")
+
+func test_na_eigen_fold() -> void:
+	assert_eq(Pacing.view_mult(Pacing.AfterFold.WATCH, false), 1.0, "niet gefold: gewoon tempo")
+	assert_eq(Pacing.view_mult(Pacing.AfterFold.FAST_FORWARD, false), 1.0, "niet gefold: ook met fast-forward gewoon tempo")
+	assert_eq(Pacing.view_mult(Pacing.AfterFold.WATCH, true), 1.0, "Watch: rest van de hand gewoon kijken")
+	assert_eq(Pacing.view_mult(Pacing.AfterFold.FAST_FORWARD, true), Pacing.FF_SPEED, "Fast-forward")
+	assert_eq(Pacing.view_mult(Pacing.AfterFold.SKIP, true), Pacing.SKIP_SPEED, "Skip")
+	assert_eq(Pacing.view_mult(Pacing.AfterFold.WATCH, true, true), Pacing.SKIP_SPEED, "knop 'Skip to next hand' werkt in elke stand")
+	assert_eq(Pacing.view_mult(Pacing.AfterFold.SKIP, false, true), 1.0, "skip zonder fold doet niets")
+	assert_true(Pacing.FF_SPEED >= 2.0 and Pacing.FF_SPEED <= 3.0, "fast-forward 2-3x")
+	assert_eq(Settings.after_fold_names().size(), 3, "drie standen in Settings")
+	assert_eq(Settings.after_fold_names()[0], "Watch", "Watch / Fast-forward / Skip to next hand")
+	assert_eq(Pacing.AfterFold.FAST_FORWARD, 1, "volgorde = Settings.after_fold")
+
+func test_check_na_check_vlotter() -> void:
+	var log_a := [{"t": "post_sb"}, {"t": "post_bb"}, {"t": "call"}, {"t": "check"}, {"t": "street"}, {"t": "check"}, {"t": "check"}]
+	assert_eq(Pacing.checks_this_street(log_a), 2, "alleen checks sinds de laatste bordkaarten")
+	assert_eq(Pacing.checks_this_street([{"t": "street"}]), 0, "nieuwe ronde: nog geen checks")
+	var rng := RandomNumberGenerator.new()
+	var c := {"action": "check"}
+	var lg := _lg(0, true)
+	var first := 0.0
+	var later := 0.0
+	rng.seed = 3
+	for k in 300:
+		first += Pacing.think_time(c, lg, 30, 1000, 10, -1, rng, Pacing.Speed.NORMAL, 0)
+	rng.seed = 3
+	for k in 300:
+		later += Pacing.think_time(c, lg, 30, 1000, 10, -1, rng, Pacing.Speed.NORMAL, 2)
+	assert_true(later < first * 0.8, "check na check sneller (%.2f vs %.2f gem.)" % [later / 300.0, first / 300.0])
+	rng.seed = 3
+	var r1 := Pacing.think_time({"action": "raise", "amount": 60}, _lg(20, false), 100, 1000, 10, -1, rng, Pacing.Speed.NORMAL, 0)
+	rng.seed = 3
+	var r2 := Pacing.think_time({"action": "raise", "amount": 60}, _lg(20, false), 100, 1000, 10, -1, rng, Pacing.Speed.NORMAL, 3)
+	assert_eq(r1, r2, "een raise na checks blijft even lang nadenken")

@@ -5,9 +5,12 @@ extends RefCounted
 ##
 ## Denktijd van een bot (seconden, vóór de factor van "Game speed"):
 ##   - makkelijk (check, fold zonder inzet, kleine call)      ~0,8 - 2 s
-##   - inzetten, opzetten, een flinke call                     ~1,8 - 4 s
-##   - grote beslissing (veel van de stack of meer dan de pot) ~2,5 - 6 s
+##   - inzetten, opzetten, een flinke call                     ~1,5 - 3,2 s
+##   - grote beslissing (veel van de stack of meer dan de pot) ~2,2 - 5 s
 ##   - af en toe "tanken": een paar seconden extra, vaker bij een grote beslissing
+##   - een check nadat een ander al checkte gaat vlotter (CHECK_STREAK)
+## (v0.3.3, "nooit de mens blokkeren": iets korter dan in v0.3.2, en de denktijd loopt nu gelijk op met het uitpraten
+## van de vorige handeling; zie TableController._await_presentation. Gemeten op Normal: zie work/notes/tools.md.)
 ## Het temperament van de bot (Bot.Style) kleurt dat: voorzichtig = iets trager, agressief = sneller, onvoorspelbaar =
 ## wisselend. Na een handeling wacht het spel minstens `action_pause` (het label is te lezen, het gebaar is bezig) en
 ## daarna tot stem en gebaar klaar zijn (TableView.presentation_busy), met een bovengrens.
@@ -52,24 +55,40 @@ static func weight(choice: Dictionary, lg: Dictionary, pot: int, stack: int, big
 	return 0
 
 ## Denktijd in seconden. style = Bot.Style (-1 = onbekend), rng = RandomNumberGenerator (eigen rng voor het tempo, niet
-## die van de bot, zodat de beslissingen met een vaste seed gelijk blijven).
-static func think_time(choice: Dictionary, lg: Dictionary, pot: int, stack: int, big_blind: int, style: int, rng, speed := Speed.NORMAL) -> float:
+## die van de bot, zodat de beslissingen met een vaste seed gelijk blijven). checks_before = hoeveel spelers in deze
+## ronde al checkten: een check na een check gaat vlotter (CHECK_STREAK), een rondje checks zeurt dan niet.
+static func think_time(choice: Dictionary, lg: Dictionary, pot: int, stack: int, big_blind: int, style: int, rng, speed := Speed.NORMAL, checks_before := 0) -> float:
 	var w := weight(choice, lg, pot, stack, big_blind)
 	var t: float
 	match w:
 		0: t = rng.randf_range(0.8, 2.0)
-		1: t = rng.randf_range(1.8, 4.0)
-		_: t = rng.randf_range(2.5, 6.0)
+		1: t = rng.randf_range(1.5, 3.2)
+		_: t = rng.randf_range(2.2, 5.0)
 	if style >= 0 and style < STYLE_FACTOR.size():
 		t *= STYLE_FACTOR[style]
 		if style == 2:
 			t *= rng.randf_range(0.7, 1.35)
 	# af en toe tanken (iemand twijfelt lang), vaker bij een grote beslissing
-	var tank_p := 0.18 if w == 2 else (0.06 if w == 1 else 0.025)
+	var tank_p := 0.12 if w == 2 else (0.05 if w == 1 else 0.02)
 	if rng.randf() < tank_p:
-		t += rng.randf_range(2.5, 5.0)
+		t += rng.randf_range(2.0, 4.0)
+	if choice.get("action", "") == "check" and checks_before > 0:
+		t *= CHECK_STREAK
 	t = clampf(t, 0.6, TANK_MAX)
 	return t * think_factor(speed)
+
+const CHECK_STREAK := 0.65     # check nadat een ander deze ronde al checkte
+
+## Aantal checks in de huidige inzetronde (sinds de laatste bordkaarten), uit PokerHand.action_log.
+static func checks_this_street(action_log: Array) -> int:
+	var n := 0
+	for k in range(action_log.size() - 1, -1, -1):
+		var t: String = action_log[k].get("t", "")
+		if t == "street":
+			break
+		if t == "check":
+			n += 1
+	return n
 
 ## Minimale pauze na een handeling (label lezen, gebaar begint), vóór het wachten op stem en gebaar.
 static func action_pause(kind: String, speed := Speed.NORMAL) -> float:
@@ -104,4 +123,35 @@ static func board_settle_estimate(n_cards: int, speed := Speed.NORMAL) -> float:
 
 ## Hoe lang het spel hooguit op stem en gebaar wacht (daarna gaat het toch verder, zodat niets kan vastlopen).
 static func settle_cap(after_board: bool, speed := Speed.NORMAL) -> float:
-	return (6.0 if after_board else 4.0) * pause_factor(speed)
+	return (4.5 if after_board else 3.5) * pause_factor(speed)
+
+# ------------------------------------------------------------------ nooit de mens blokkeren
+
+## Is de mens aan de beurt, dan verschijnt het actiepaneel meteen: het spel wacht dan niet op stemmen, gebaren of de
+## dealer van de vorige handeling (die lopen gewoon door). Alleen een heel korte pauze, zodat het label van de vorige
+## handeling nog even oplicht vóór het paneel verschijnt.
+const HUMAN_NEXT_PAUSE := 0.2
+
+static func human_next_pause(kind: String) -> float:
+	return 0.3 if kind.begins_with("post_") else HUMAN_NEXT_PAUSE
+
+## Bordkaarten en daarna meteen de mens: even de kaarten zien landen, niet wachten tot de dealer ze heeft uitgesproken.
+static func human_board_pause(n_cards: int) -> float:
+	return 0.6 if n_cards >= 3 else 0.4
+
+## Na een eigen fold ("After I fold", Settings.after_fold): de rest van de hand gewoon kijken, versneld afspelen of
+## meteen doorspoelen naar de volgende hand. Alleen weergave: het model/de host bepaalt wat er gebeurt.
+enum AfterFold { WATCH, FAST_FORWARD, SKIP }
+const FF_SPEED := 2.5          # fast-forward: alles 2,5x zo snel (denktijd, pauzes, animaties), niet wachten op stemmen
+const SKIP_SPEED := 14.0       # doorspoelen: de hand speelt in een flits uit, de uitslag blijft te zien
+
+## Tempofactor voor de weergave. folded = de eigen stoel heeft deze hand gefold; skip = "Skip to next hand" gedrukt.
+static func view_mult(after_fold: int, folded: bool, skip := false) -> float:
+	if not folded:
+		return 1.0
+	if skip:
+		return SKIP_SPEED
+	match after_fold:
+		AfterFold.FAST_FORWARD: return FF_SPEED
+		AfterFold.SKIP: return SKIP_SPEED
+	return 1.0

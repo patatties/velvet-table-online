@@ -138,6 +138,7 @@ func _make_local_controller() -> void:
 		ctrl.speed = Session.speed_override
 	ctrl.wait_for_presentation = (Session.autoplay == 0 or Session.paced) and ctrl.speed < 4.0
 	ctrl.log_tempo = Session.test_mode
+	_apply_after_fold()
 
 ## LAN-tafel: dezelfde HUD en TableView, maar de host bepaalt wat er gebeurt (zie net/).
 func _make_net_controller(net) -> void:
@@ -153,6 +154,8 @@ func _make_net_controller(net) -> void:
 	if Session.speed_override > 0.0:
 		ctrl.speed = Session.speed_override
 	ctrl.wait_for_presentation = Session.autoplay == 0 and ctrl.speed < 4.0
+	ctrl.log_tempo = Session.test_mode
+	_apply_after_fold()
 
 func _to_menu() -> void:
 	if NetSession.current != null:
@@ -344,3 +347,8 @@ func _on_overview_shot(reason: String) -> void:
 	img.save_png(Session.screenshot_path)
 	GameLog.info("screenshot (overzicht %s) %s %dx%d" % [reason, Session.screenshot_path, img.get_width(), img.get_height()])
 	get_tree().quit(0)
+
+## "After I fold" (Settings.after_fold, of --after-fold voor een testrun; dan ook bij autoplay).
+func _apply_after_fold() -> void:
+	ctrl.after_fold = Session.after_fold if Session.after_fold >= 0 else Settings.after_fold
+	ctrl.ff_in_autoplay = Session.after_fold >= 0 and Session.autoplay > 0

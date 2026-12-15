@@ -30,6 +30,7 @@ static var card_preview := true       # eigen kaarten ook groot in de HUD
 static var hud_width := 0              # HUD-vlak: 0 = 16:9 rond het midden, 1 = 21:9, 2 = hele scherm
 static var log_collapsed := false      # actielog ingeklapt
 static var tempo_index := 1   # "Game speed": 0 snel, 1 normaal, 2 rustig (= Pacing.Speed; denktijd van bots en pauzes)
+static var after_fold := 1    # "After I fold": 0 kijken, 1 versneld afspelen, 2 door naar de volgende hand (= Pacing.AfterFold)
 static var quality_index := 2          # 0 Laag, 1 Middel, 2 Hoog, 3 Ultra
 static var ship_sway := true           # schommelen van het schip (uit tegen bewegingsziekte)
 static var cinematic := true           # automatische filmische shots
@@ -62,6 +63,7 @@ static func load_settings() -> void:
 	hud_width = clampi(int(cfg.get_value("game", "hud_width", hud_width)), 0, 2)
 	log_collapsed = bool(cfg.get_value("game", "log_collapsed", log_collapsed))
 	tempo_index = clampi(int(cfg.get_value("game", "tempo", tempo_index)), 0, 2)
+	after_fold = clampi(int(cfg.get_value("game", "after_fold", after_fold)), 0, 2)
 	quality_index = clampi(int(cfg.get_value("graphics", "quality", quality_index)), 0, 3)
 	ship_sway = bool(cfg.get_value("graphics", "ship_sway", ship_sway))
 	cinematic = bool(cfg.get_value("graphics", "cinematic", cinematic))
@@ -95,6 +97,7 @@ static func save_settings() -> void:
 	cfg.set_value("game", "hud_width", hud_width)
 	cfg.set_value("game", "log_collapsed", log_collapsed)
 	cfg.set_value("game", "tempo", tempo_index)
+	cfg.set_value("game", "after_fold", after_fold)
 	cfg.set_value("graphics", "quality", quality_index)
 	cfg.set_value("graphics", "ship_sway", ship_sway)
 	cfg.set_value("graphics", "cinematic", cinematic)
@@ -146,6 +149,10 @@ static func _apply_volume() -> void:
 
 static func dealer_mode_names() -> Array:
 	return [TranslationServer.translate("Off"), TranslationServer.translate("Cards and your turn"), TranslationServer.translate("Everything (cards, actions, winner)")]
+
+## "After I fold" in de volgorde van Pacing.AfterFold.
+static func after_fold_names() -> Array:
+	return [TranslationServer.translate("Watch"), TranslationServer.translate("Fast-forward"), TranslationServer.translate("Skip to next hand")]
 
 static func voice_mode_names() -> Array:
 	return [TranslationServer.translate("Actions and table talk"), TranslationServer.translate("Actions only"), TranslationServer.translate("Off")]

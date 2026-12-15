@@ -62,6 +62,7 @@ var lobby_id := ""
 var _wait := 0.0
 var _log_idx := 0
 var _turn_key := ""
+var _settle_left := 0.0      # wat de clients nog aan stem/gebaar van de vorige handeling afspelen (overlapt met denktijd)
 var _bot_choice := {}          # beslissing van de bot die nu "nadenkt" (Pacing.think_time), voor beurt _bot_key
 var _bot_key := ""
 var _turn_deadline := 0.0
@@ -459,7 +460,10 @@ func _step() -> void:
 			# eerst beslissen, dan zo lang nadenken als bij die beslissing past (alleen hier, op de host)
 			_bot_choice = bots[i].decide(hand, i)
 			_bot_key = key
-			_wait = Pacing.think_time(_bot_choice, hand.legal_actions(i), hand.pot_total(), hand.seats[i].stack, big_blind, bots[i].style, _ui_rng, tempo)
+			# nadenken terwijl de clients de vorige handeling nog uitspreken (zoals lokaal in TableController)
+			_wait = maxf(Pacing.think_time(_bot_choice, hand.legal_actions(i), hand.pot_total(), hand.seats[i].stack, big_blind,
+				bots[i].style, _ui_rng, tempo, Pacing.checks_this_street(hand.action_log)), _settle_left)
+			_settle_left = 0.0
 		return
 	if m["kind"] == "bot":
 		var choice: Dictionary = _bot_choice if _bot_key == key and not _bot_choice.is_empty() else bots[i].decide(hand, i)
@@ -524,6 +528,7 @@ func _start_hand() -> void:
 	hands_played += 1
 	_log_idx = 0
 	_turn_key = ""
+	_settle_left = 0.0
 	var in_hand: Array = []
 	var names: Array = []
 	for s in table.seats:
@@ -549,6 +554,8 @@ func _hand_msg(seat: int, in_hand: Array, names: Array) -> Dictionary:
 		"in_hand": in_hand, "names": names, "hole": hole}
 
 func _flush_events() -> void:
+	var w0 := _wait
+	var lead := 0.0       # als daarna een mens aan de beurt is: alleen deze korte pauzes (zie Pacing.human_next_pause)
 	while _log_idx < hand.action_log.size():
 		var e: Dictionary = hand.action_log[_log_idx]
 		_log_idx += 1
@@ -559,16 +566,32 @@ func _flush_events() -> void:
 				msg["to"] = e["to"]
 			_to_all(msg)
 			# de clients tonen het label, het gebaar en de stem: zoveel tijd krijgen ze voordat de volgende aan de beurt is
-			_wait += maxf(Protocol.PACE_ACTION, Pacing.action_pause(t, tempo) + Pacing.action_settle_estimate(t, tempo) * 0.6)
+			_wait += maxf(Protocol.PACE_ACTION, Pacing.action_pause(t, tempo))
+			_settle_left = Pacing.action_settle_estimate(t, tempo) * 0.6
+			lead += Pacing.human_next_pause(t)
 		elif t == "street":
 			_to_all({"t": "board", "ph": e["phase"], "c": e["cards"].duplicate()})
-			_wait += Protocol.PACE_SWEEP + maxf(Protocol.PACE_FLOP if e["cards"].size() == 3 else Protocol.PACE_STREET, Pacing.board_settle_estimate(e["cards"].size(), tempo))
+			_wait += Protocol.PACE_SWEEP + _settle_left + maxf(Protocol.PACE_FLOP if e["cards"].size() == 3 else Protocol.PACE_STREET, Pacing.board_pause(e["cards"].size(), tempo))
+			_settle_left = maxf(0.0, Pacing.board_settle_estimate(e["cards"].size(), tempo) - Pacing.board_pause(e["cards"].size(), tempo))
+			lead += Protocol.PACE_SWEEP + Pacing.human_board_pause(e["cards"].size())
 	if hand.is_over():
 		_finish_hand()
+	elif _human_next():
+		# nooit de mens blokkeren: zijn beurt gaat meteen uit, de clients spelen stem en gebaar gewoon verder af
+		_wait = minf(_wait, w0 + lead)
+		_settle_left = 0.0
+
+## Is een verbonden mens als volgende aan de beurt (dan wacht de host niet op stemmen en gebaren bij de clients)?
+func _human_next() -> bool:
+	if hand == null or hand.is_over():
+		return false
+	var m: Dictionary = meta[hand.current]
+	return m["kind"] == "human" and m["conn"] and not m.get("leaving", false)
 
 func _finish_hand() -> void:
 	var res: Dictionary = hand.result
-	_wait += Protocol.PACE_SWEEP
+	_wait += Protocol.PACE_SWEEP + _settle_left
+	_settle_left = 0.0
 	if res.get("showdown", false):
 		var shown: Array = []      # in showvolgorde (laatste agressor eerst, met de klok mee)
 		var active: Array = []
