@@ -80,7 +80,7 @@ func test_catalogus_is_geldig() -> void:
 	assert_eq(Items.by_n(100)["id"], "glasses_reading")
 	assert_eq(Items.by_id("bestaat_niet"), {})
 	assert_eq(Items.by_n(0), {})
-	assert_eq(Items.slot_items("outfit", "m").size(), 2)
+	assert_eq(Items.slot_items("outfit", "m").size(), Cat.OUTFITS["m"].size())
 	# wat er al in het spel zat is van iedereen
 	for fr in Cat.OUTFITS:
 		for o in Cat.OUTFITS[fr]:
