@@ -811,7 +811,8 @@ func _refresh_seat(i: int) -> void:
 		state = "folded"
 	elif i == _turn_seat:
 		state = "turn"
-	var stack_txt := ChipStack.format_amount(shown) if not (out_of_game and ctrl.hand != null) else tr("out")
+	# wie geen fiches meer heeft: stack 0 en daaronder "Sitting out" (niet meer dubbel "out" + "Sitting out")
+	var stack_txt := ChipStack.format_amount(shown)
 	if plates != null:
 		var badge := ""
 		var status := ""
