@@ -411,7 +411,8 @@ func random_section() -> void:
 	elif screen.current.has_face():
 		edit_begin.emit()
 		screen.current.face = CreatorRandom.section(rng, section, screen.current.face)
-		screen.keep_owned(screen.current)
+		if section == "outfit":
+			screen.random_outfit(screen.current, rng)
 	sync()
 	edited.emit(false)
 

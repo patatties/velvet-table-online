@@ -14,6 +14,9 @@ const KIND_NAMES := {"glasses": {"desc": "Glasses"}, "hat": {"desc": "Hat"}, "ea
 	"watch": {"desc": "Watch"}, "ring": {"desc": "Ring"}, "bracelet": {"desc": "Bracelet"}, "brooch": {"desc": "Brooch"}, "gloves": {"desc": "Gloves"},
 	"card_guard": {"desc": "Card guard"}, "outfit": {"desc": "Clothing"}, "pattern": {"desc": "Pattern"}}
 
+## Namen tot deze lengte passen op een regel; langere krijgen een hogere knop.
+const SHORT := 14
+
 var kinds: Array = []
 var none_text := ""                  # knop voor "niets"
 var accept := Callable()             # (item) -> bool: mag dit item erbij staan
@@ -75,7 +78,7 @@ func _button(it: Dictionary) -> Button:
 	var b := Button.new()
 	b.toggle_mode = true
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(0, 46)
+	b.custom_minimum_size = Vector2(0, 46 if it.is_empty() or (tr(it["name"]) as String).length() <= SHORT else 62)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.set_meta("item", it)
 	for st in [["normal", UiTheme.GOLD_DIM, 1, UiTheme.INK], ["hover", UiTheme.GOLD, 1, UiTheme.BUTTON_HOVER], ["pressed", UiTheme.GOLD, 2, UiTheme.EMERALD],
@@ -90,8 +93,8 @@ func _button(it: Dictionary) -> Button:
 	v.offset_right = -7
 	b.add_child(v)
 	var n := UiTheme.label(none_text if it.is_empty() else tr(it["name"]), 14)
-	n.clip_text = true
-	n.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART      # lange namen over twee regels, nooit afgekapt
+	n.add_theme_constant_override("line_spacing", -4)
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(n)
 	if it.is_empty():

@@ -111,7 +111,9 @@ func test_herstellen_en_willekeurig_per_sectie() -> void:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
-	_begin(Cat.random_face(rng))
+	var first := Cat.unpack(Cat.random_face(rng))
+	first["outfit"] = 1                  # van het huis: die heeft iedereen
+	_begin(Cat.pack(first))
 	var p = s._panel
 	var saved: Array = s.current.face.duplicate()
 	for sec in ["face", "skin", "makeup", "hair", "body", "outfit"]:
@@ -131,3 +133,40 @@ func test_herstellen_en_willekeurig_per_sectie() -> void:
 		s._randomize()
 		assert_eq(s._missing(), [], "Random draagt alleen eigen spullen")
 	_end()
+
+## Random en "Randomize this section" kiezen uit alles wat van de speler is, en uit niets anders.
+func test_random_kiest_uit_eigen_kleding() -> void:
+	if not Builder.creator_available():
+		assert_true(true, "geen MetaHuman-bestanden: overgeslagen")
+		return
+	for own in [[], ["outfit_f_cocktail", "outfit_m_linen", "pattern_check"]]:
+		_begin(Cat.default_face(0))
+		var p = Profile.current()
+		p.earn(99999, "test")
+		for id in own:
+			assert_eq(p.buy(id), OK, id)
+		var seen := {}
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 4
+		for k in 160:
+			var look = s.current.duplicate_app()
+			look.face = Cat.random_face(rng)
+			s.random_outfit(look, rng)
+			for id in Items.worn(look):
+				if Items.by_id(id)["kind"] in ["outfit", "pattern"]:
+					seen[id] = true
+					assert_true(p.owns(id), id + " is van de speler")
+			assert_true(Cat.unpack(look.face)["outfit"] > 0, "altijd aangekleed")
+		var want: Array = ["outfit_m_tux", "outfit_m_blazer", "outfit_f_gown", "outfit_f_blazer"] + own
+		want.sort()
+		var got: Array = seen.keys()
+		got.sort()
+		assert_eq(got, want, "alles wat van de speler is komt langs")
+		s._panel.show_section("outfit")
+		for k in 20:
+			s._panel.random_section()
+			assert_eq(s._missing(), [], "sectie: alleen eigen kleding")
+		for k in 8:
+			s._randomize()
+			assert_eq(s._missing(), [], "Random: alleen eigen kleding")
+		_end()

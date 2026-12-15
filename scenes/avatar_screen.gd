@@ -499,6 +499,22 @@ func keep_owned(look) -> void:
 			f["pattern"] = 0
 	look.face = CreatorCatalog.pack(f)
 
+## Kleding en stof op de gok uit alles wat van de speler is (Random). De kleur blijft zoals hij was.
+func random_outfit(look, rng: RandomNumberGenerator) -> void:
+	if not look.has_face():
+		return
+	var p = Profile.current()
+	var fr: String = CreatorCatalog.frame_of(look.face)
+	var f: Dictionary = CreatorCatalog.unpack(look.face)
+	var own: Array = range(CreatorCatalog.OUTFITS[fr].size()).filter(func(i):
+		return p.owns(ItemCatalog.find_data("outfit", "outfit", CreatorCatalog.OUTFITS[fr][i]["id"]).get("id", "")))
+	f["outfit"] = own[rng.randi() % own.size()] + 1 if not own.is_empty() else 0
+	var pats: Array = range(1, CreatorCatalog.PATTERNS.size()).filter(func(i):
+		return p.owns(ItemCatalog.find_data("pattern", "pattern", i).get("id", "")))
+	f["pattern"] = pats[rng.randi() % pats.size()] if not pats.is_empty() and rng.randf() < 0.5 else 0
+	f["accent_color"] = 0
+	look.face = CreatorCatalog.pack(f)
+
 ## Hooguit een paar accessoires, en alleen wat van de speler is.
 func random_extras(look, rng: RandomNumberGenerator) -> void:
 	var p = Profile.current()
@@ -730,7 +746,7 @@ func _randomize() -> void:
 	if _panel != null and (current.has_face() or not current.is_realistic()):
 		look.face = CreatorCatalog.random_face(rng)
 		_dress(look, CreatorCatalog.frame_of(look.face))
-		keep_owned(look)
+		random_outfit(look, rng)
 	random_extras(look, rng)
 	look.voice = current.voice if look.frame == current.frame else ""
 	_show(look)
