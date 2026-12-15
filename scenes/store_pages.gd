@@ -27,7 +27,10 @@ static func attach(store) -> void:
 	var ed := EmoteWheelEditor.new(170.0)
 	ed.previewed.connect(store.preview_move)
 	var box := PanelContainer.new()
-	box.add_theme_stylebox_override("panel", store.panel_box())
+	var sb: StyleBoxFlat = store.panel_box()
+	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		sb.set_content_margin(side, 16)
+	box.add_theme_stylebox_override("panel", sb)
 	box.add_child(ed)
 	wheel._place(box, ed.refresh)         # na een aankoop of een wissel via het schap
 	store.wheel_slot().add_child(wheel)

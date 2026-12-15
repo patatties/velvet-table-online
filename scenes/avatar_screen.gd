@@ -335,7 +335,7 @@ func _build_left() -> void:
 		var mb := Button.new()
 		mb.text = Social.mood_names()[m]
 		mb.focus_mode = Control.FOCUS_NONE
-		mb.add_theme_font_size_override("font_size", 15)
+		CreatorPanel.slim(mb, 15, 12)
 		var mi: int = m
 		mb.pressed.connect(func():
 			_mood_idx = mi
@@ -364,7 +364,7 @@ func _fill_moves() -> void:
 		var b := Button.new()
 		b.text = tr(ItemCatalog.by_id(id)["name"])
 		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_font_size_override("font_size", 15)
+		CreatorPanel.slim(b, 15, 12)
 		b.pressed.connect(func():
 			if _actor != null:
 				_actor.set_meta(SocialEmotes.AT, _studio.camera.global_position)      # wijzen en proosten naar de kijker

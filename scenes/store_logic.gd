@@ -7,6 +7,8 @@ const CreatorCatalog = preload("res://game/avatar/creator_catalog.gd")
 const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
 const Social = preload("res://game/avatar/avatar_social.gd")
 
+const Tricks = preload("res://game/avatar/emotes/tricks.gd")
+
 const PRACTICE := "practice"
 ## Afdelingen in volgorde; `desc` is de naam op het scherm. Een afdeling zonder items blijft weg. Soorten die hier niet
 ## staan komen vanzelf in "More".
@@ -78,6 +80,8 @@ static func emote_of(it: Dictionary) -> int:
 	return Social.emote_index(k) if is_move(it) and typeof(k) == TYPE_STRING and k != "" else -1
 
 static func view_of(it: Dictionary) -> String:
+	if Tricks.ON_FELT.has(data(it).get("emote", "")):      # op het vilt, met de linkerhand
+		return "felt"
 	return VIEW_OF.get(it.get("kind", ""), "figure")
 
 ## 12450 -> "12,450"

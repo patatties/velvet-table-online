@@ -34,6 +34,7 @@ const VIEWS := {
 	"hands": {"seat": true, "calm": true, "at": "hands", "off": Vector3(0, 0.0, -0.02), "dist": 1.5, "yaw": 0.0, "pitch": 0.6},
 	"guard": {"seat": true, "calm": true, "at": Vector3(0, 0.77, -0.4), "dist": 1.3, "yaw": 0.15, "pitch": 0.62},
 	"trick": {"seat": true, "at": Vector3(0.05, 1.0, -0.28), "dist": 1.95, "yaw": 0.2, "pitch": 0.16},
+	"felt": {"seat": true, "at": Vector3(-0.12, 0.93, -0.34), "dist": 1.6, "yaw": -0.1, "pitch": 0.34},
 	"emote": {"seat": true, "at": Vector3(0, 1.04, -0.2), "dist": 2.35, "yaw": 0.12, "pitch": 0.1},
 	"win": {"seat": true, "at": Vector3(0, 1.1, -0.2), "dist": 2.8, "yaw": 0.2, "pitch": 0.1},
 }
@@ -322,7 +323,7 @@ func _process(dt: float) -> void:
 	cam.h_offset = -(area.get_center().x - size.x * 0.5) * per_px
 	cam.v_offset = (area.get_center().y - size.y * 0.5) * per_px
 	var gaze := pos + Vector3(sin(Time.get_ticks_msec() * 0.0007) * 0.2, 0.05, 0)
-	if view in ["trick", "guard", "hands", "wrist_l", "wrist_r"]:
+	if view in ["trick", "felt", "guard", "hands", "wrist_l", "wrist_r"]:
 		gaze = _studio.turntable.to_global(Vector3(0.05, Dims.TOP_Y, -0.75))
 	actor.set_rest_gaze(gaze)
 
