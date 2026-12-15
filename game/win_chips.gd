@@ -129,6 +129,7 @@ func start(result: Dictionary, wait: float) -> void:
 			stack_counted.emit(i, shown)
 		_seat[i]["pending"] += 1
 	var nw := waves.size()
+	var gap_waves := 0          # alleen echte potten lopen om en om (WAVE_GAP); een teruggave start gelijk
 	for wv in nw:
 		var items: Array = waves[wv]
 		var base: Vector3 = view.POT_POS + Vector3((wv - (nw - 1) / 2.0) * POT_SPREAD, 0.0, 0.0)
@@ -144,7 +145,14 @@ func start(result: Dictionary, wait: float) -> void:
 			pile.set_amount(s["amount"])
 			s["pile"] = pile
 			_piles.append(pile)
-		_after(wait + wv * WAVE_GAP, func(): _push_wave(items, gen))
+		# een teruggegeven inzet schuift meteen en rustig terug (zonder dealergebaar, zonder de echte pot op te houden)
+		var only_refund := true
+		for it in items:
+			if not it.get("refund", false):
+				only_refund = false
+		_after(wait + gap_waves * WAVE_GAP, func(): _push_wave(items, gen))
+		if not only_refund:
+			gap_waves += 1
 
 ## Hoe lang een stapeltje over het vilt schuift (s op spelsnelheid 1) bij deze afstand (m).
 static func slide_duration(dist: float) -> float:
@@ -177,8 +185,14 @@ func _push_wave(items: Array, gen: int) -> void:
 				_slide(s, gen)
 			else:
 				_after(k * SPLIT_GAP, func(): _slide(s, gen))
+	var only_refund := true
+	for s in items:
+		if not s.get("refund", false):
+			only_refund = false
 	var dealer = view.dealer
-	if dealer != null and dealer.gestures_on():
+	if only_refund:
+		go.call()
+	elif dealer != null and dealer.gestures_on():
 		dealer.push(view.seats[top["seat"]]["bet_pos"])
 		dealer.when("push", go, 0.6)
 	else:
