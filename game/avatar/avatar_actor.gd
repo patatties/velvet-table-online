@@ -982,6 +982,8 @@ func _update_glass() -> void:
 func play_emote(e: int) -> void:
 	if not Social.emote_ok(e):
 		return
+	if _rest_saved != "" and e != Social.NOD and e != Social.SHAKE:
+		return       # handen laag vastgezet (win-shot): geen armgebaren (duim, applaus, ...)
 	var tw := _new_gesture("RL" if e == Social.APPLAUD else ("" if e == Social.NOD or e == Social.SHAKE else "R"))
 	match e:
 		Social.NOD:
@@ -1095,9 +1097,14 @@ func hands_low(on: bool) -> void:
 		_rest_saved = rest_kind
 		_switch_rest("lap")
 		_rest_next = 1.0e9
+		if mocap != null:
+			mocap.suspended = true      # geen friemel-clips (schouderophalen, aan het gezicht) in beeld
+			mocap.stop_fidget()
 	elif not on and _rest_saved != "":
 		var back := _rest_saved
 		_rest_saved = ""
+		if mocap != null and (_g_tween == null or not _g_tween.is_valid()):
+			mocap.suspended = false
 		if back == "cards" and cards_local == null:
 			back = "rail"
 		_switch_rest(back)

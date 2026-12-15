@@ -19,6 +19,7 @@ var _attr: CameraAttributesPractical
 var _focus := Vector3.ZERO
 var _last_end_ms := -100000
 var _kind := ""
+var _human_shot := false        # het shot gaat over de speler zelf (camera begint en eindigt in zijn hoofd)
 var _low: Array = []            # actors die tijdens het shot hun handen laag houden
 
 func setup(v) -> void:
@@ -104,8 +105,16 @@ func _play(kind: String, pose: Callable, focus: Callable, dur: float, seat: int)
 	_kind = kind
 	GameLog.info("cinematic shot: %s (stoel %d)" % [kind, seat])
 	var rig: Node3D = view.rig
-	if seat == view.ctrl.human_seat and view.ctrl.human_controlled:
+	_human_shot = seat == view.ctrl.human_seat and view.ctrl.human_controlled
+	if _human_shot and view.overview:
 		view.show_human_avatar(true)
+	elif _human_shot:
+		# de camera begint in het hoofd van de speler zelf: het personage pas tonen als de camera eruit is (anders een beeld vol haar)
+		view.show_human_avatar(false)
+		var token := kind
+		get_tree().create_timer(0.3).timeout.connect(func():
+			if active and _kind == token and _human_shot:
+				view.show_human_avatar(true))
 	var first: Transform3D = pose.call(0.0)
 	var cur: Transform3D = rig.transform
 	_set_active(true)
@@ -135,7 +144,11 @@ func _return_to_base(secs: float) -> void:
 	if _tween != null:
 		_tween.kill()
 	_tween = create_tween()
-	_tween.tween_method(func(b: float): rig.transform = cur.interpolate_with(view.base_transform(), b), 0.0, 1.0, secs).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween.tween_method(func(b: float):
+		rig.transform = cur.interpolate_with(view.base_transform(), b)
+		if _human_shot and b > 0.55:
+			_human_shot = false      # de camera zit bijna weer in het hoofd: personage verbergen (in het overzicht blijft het)
+			view.show_human_avatar(view.overview), 0.0, 1.0, secs).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_tween.tween_callback(_finish)
 
 func _finish() -> void:
