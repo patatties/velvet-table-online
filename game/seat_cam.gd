@@ -50,6 +50,35 @@ static func board_scale(players: int) -> float:
 static func reach_max(players: int, seat: int) -> float:
 	return 0.22 if players >= 5 and (seat == 1 or seat == players - 1) else 0.6
 
+## All-in-runout: dichtste camerastand (kijkrichting `dir` vast) waarbij alle `points` (de hoeken van het bord en de open
+## handen) binnen `safe` vallen: het stuk beeld (-1..1, y omhoog) dat vrij is van de potbalk en het eigen kaartpaneel.
+## `tan_v`: tangens van de halve verticale beeldhoek. -> plek van de camera
+static func fit_points(points: Array, dir: Vector3, tan_v: float, aspect: float, safe: Rect2, near: float) -> Vector3:
+	var b := Basis.looking_at(dir, Vector3.UP)
+	var tan_h := tan_v * aspect
+	# per beeldrand: de camera moet aan de goede kant van het vlak door elk punt blijven; x en y delen de diepte
+	var d := near
+	var at := Vector3.ZERO
+	var mid := Vector3.ZERO
+	for p: Vector3 in points:
+		mid += p / points.size()
+	at = mid - dir.normalized() * 3.0
+	for k in 24:
+		var lo := Vector2(INF, INF)
+		var hi := Vector2(-INF, -INF)
+		for p: Vector3 in points:
+			var q := b.inverse() * (p - at)
+			var z := maxf(-q.z, 0.05)
+			var n := Vector2(q.x / (z * tan_h), q.y / (z * tan_v))
+			lo = lo.min(n)
+			hi = hi.max(n)
+		d = maxf(0.05, (mid - at).dot(dir.normalized()))
+		var off := (lo + hi) * 0.5 - safe.get_center()
+		var big := maxf((hi.x - lo.x) / safe.size.x, (hi.y - lo.y) / safe.size.y)
+		at += b.x * off.x * tan_h * d + b.y * off.y * tan_v * d
+		at -= dir.normalized() * (maxf(d * big, near) - d)
+	return at
+
 const NUDGE := 0.06              # Calm: een duwtje van dit deel van de hoek naar de speler ...
 const NUDGE_MAX := 0.026         # ... tot hooguit 1,5 graad
 const NUDGE_SPEED := 0.05        # en nooit sneller dan 3 graden per seconde

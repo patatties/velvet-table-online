@@ -389,7 +389,7 @@ func _conclude(payouts: Array, pots: Array, showdown: bool, scores: Dictionary =
 	var holes := {}
 	for i in scores:
 		holes[i] = seats[i].hole
-	var descr := HandNames.describe_group(holes, board)
+	var descr := HandNames.describe_group(holes, board, pots.filter(func(p): return p["eligible"].size() > 1).size() > 1)
 	result = {"payouts": payouts, "refunds": refunds, "won": won, "net": net, "pots": pots, "showdown": showdown,
 		"winners": winners, "scores": scores, "descriptions": descr, "board": board.duplicate()}
 	action_log.append({"t": "result", "payouts": payouts, "showdown": showdown})

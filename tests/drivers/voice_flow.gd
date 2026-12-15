@@ -111,8 +111,12 @@ func _log(d: Dictionary) -> void:
 				_open.erase(d["who"])
 		"board":
 			_boards.append(d.duplicate())
+		"showdown":
+			_shows.append(d.duplicate())
 		"result":
 			_results.append(d.duplicate())
+
+var _shows: Array = []
 
 func _summary() -> void:
 	var hands := {}
@@ -137,7 +141,8 @@ func _summary() -> void:
 				wrong += 1
 			else:
 				pos = i
-		if bs.size() >= 3 and bs[1]["t"] - bs[0]["t"] < 6000.0:
+		# runout: de handen liggen al open terwijl het bord nog komt (core/runout.gd)
+		if _shows.any(func(s): return s["h"] == h and s["t"] < bs[bs.size() - 1]["t"]):
 			runouts += 1
 		# elke straat: de dealer is klaar (kop + alle kaarten) voordat de volgende komt
 		for k in bs.size():

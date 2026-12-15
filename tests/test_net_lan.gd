@@ -67,6 +67,19 @@ func _client(name: String):
 	c.reconnect_window = 8.0
 	return c
 
+## Kan er echt niemand meer inzetten? Hooguit een speler met fiches over, en die heeft de hoogste inzet gecalld.
+func _betting_closed(chips: Dictionary, bets: Dictionary, folded: Dictionary) -> bool:
+	var top := 0
+	for i in bets:
+		top = maxi(top, bets[i])
+	var able := 0
+	for i in chips:
+		if not folded.has(i) and chips[i] > 0:
+			able += 1
+			if bets[i] < top:
+				return false
+	return able <= 1
+
 ## Controleert dat een client nooit gatkaarten van anderen kreeg behalve in "show", en dat "show" alleen
 ## spelers bevat die niet gepast hebben en pas komt als het bord compleet is.
 func _check_no_leaks(c, host) -> int:
@@ -75,6 +88,8 @@ func _check_no_leaks(c, host) -> int:
 	var folded := {}
 	var board_n := 0
 	var my_hole: Array = []
+	var chips := {}
+	var bets := {}
 	for msg in c.received:
 		match msg["t"]:
 			"hand":
@@ -82,6 +97,12 @@ func _check_no_leaks(c, host) -> int:
 				folded = {}
 				board_n = 0
 				my_hole = host.history[hand_no][c.seat] if host.history.has(hand_no) else []
+				chips = {}
+				bets = {}
+				for i in msg["stacks"].size():
+					if msg["in_hand"][i] == 1:
+						chips[i] = int(msg["stacks"][i])
+						bets[i] = 0
 				if msg["in_hand"][c.seat] == 1:
 					if msg["hole"] != my_hole:
 						leaks += 1
@@ -92,7 +113,12 @@ func _check_no_leaks(c, host) -> int:
 				hand_no = msg["hand_no"]
 				board_n = msg["board"].size()
 				folded = {}
+				chips = {}
+				bets = {}
 				for i in msg["seats"].size():
+					if msg["seats"][i]["in_hand"]:
+						chips[i] = int(msg["seats"][i]["stack"])
+						bets[i] = int(msg["seats"][i]["bet"])
 					if msg["seats"][i]["folded"]:
 						folded[i] = true
 				if msg["active"] and msg["hole"].size() > 0:
@@ -101,10 +127,15 @@ func _check_no_leaks(c, host) -> int:
 			"act":
 				if msg["a"] == "fold":
 					folded[msg["s"]] = true
+				chips[msg["s"]] = chips.get(msg["s"], 0) - int(msg["n"])
+				bets[msg["s"]] = bets.get(msg["s"], 0) + int(msg["n"])
 			"board":
+				for i in bets:
+					bets[i] = 0
 				board_n += msg["c"].size()
 			"show":
-				if board_n != 5:
+				# voor het bord compleet is alleen als niemand meer kan inzetten (all-in-runout, core/runout.gd)
+				if board_n != 5 and not _betting_closed(chips, bets, folded):
 					leaks += 1
 				for h in msg["hands"]:
 					if folded.has(h["s"]):

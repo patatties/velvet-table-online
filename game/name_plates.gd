@@ -278,6 +278,7 @@ func _process(delta: float) -> void:
 	var cine: bool = view.cinema != null and view.cinema.active
 	# in het win-shot blijft het plaatje van de winnaar staan: je ziet zijn stack oplopen ("wins X") terwijl de fiches landen
 	var cine_seat: int = view.cinema.shot_seat if (cine and view.cinema._kind == "win") else -1
+	var close: bool = view.close_up()
 	var vis: Array = []
 	for i in plates.size():
 		var p: Dictionary = plates[i]
@@ -285,6 +286,8 @@ func _process(delta: float) -> void:
 		var root: Node3D = view.seats[i]["root"]
 		var want: bool = p["shown"] and root.visible and (not cine or i == cine_seat)
 		var world: Vector3 = _anchor(i, root, delta)
+		if close and not view.close_hands.has(i):
+			want = false      # runout dichtbij: alleen wie nog meedoet
 		if not want or cam.is_position_behind(world):
 			holder.visible = false
 			continue
@@ -369,10 +372,16 @@ func _process(delta: float) -> void:
 			sb.bg_color = Color(0.016, 0.037, 0.030, 0.82).lerp(Color(0.18, 0.12, 0.05, 0.92), p["flash"])
 			ring.visible = false
 
-	_separate(vis, vp_size)
+	if close:
+		_by_hands(vis, cam, vp_size)
+	else:
+		_separate(vis, vp_size)
 	var over: bool = view.overview and not cine
 	_avoid_frame += 1
-	if over and _avoid_frame % AVOID_EVERY != 0 and _reuse_avoid(vis):
+	if close:
+		_avoid_cache.clear()
+		_faces = _face_rects(cam, true)
+	elif over and _avoid_frame % AVOID_EVERY != 0 and _reuse_avoid(vis):
 		pass       # bovenaanzicht: de zoekstap (duur, polygoon) niet elk frame; tussendoor de vorige plekken
 	else:
 		var obstacles := _face_rects(cam)
@@ -422,7 +431,7 @@ func _process(delta: float) -> void:
 	for v in vis:
 		var hd2: Control = v[0]
 		var hs: Vector2 = v[4]
-		if not hd2.visible or hs == Vector2.INF:
+		if not hd2.visible or hs == Vector2.INF or close:
 			continue
 		var r := Rect2(hd2.position, v[1])
 		var le: Vector2 = (v[3] as Dictionary).get("lead_s", hs)      # eindpunt: de schouder, niet het gezicht
@@ -432,6 +441,50 @@ func _process(delta: float) -> void:
 		if near.distance_to(le) > 46.0 and not beside and _line_clear(near, le):
 			_leaders.append([near, le, (v[3] as Dictionary)["fade"]])
 	_leader_layer.queue_redraw()
+
+const HAND_GAP := 10.0
+
+## All-in-runout van dichtbij: hoofden vallen deels buiten beeld, dus elk plaatje ligt tegen de open hand van zijn speler:
+## zijwaarts aan de buitenkant, bij wie boven zit erboven, het eigen plaatje rechts van de eigen kaarten. Ligt daar een
+## gezicht, dan aan de andere kant van de hand.
+func _by_hands(vis: Array, cam: Camera3D, vp_size: Vector2) -> void:
+	var taken: Array = []
+	for j in view.close_hands:
+		taken.append(view.close_hand_rect(j, cam))
+	taken.append(view.close_board_rect(cam))
+	var hands := taken.size()
+	var faces := _face_rects(cam, true)      # het eigen hoofd zit hier doorschijnend onder de camera: dat telt niet
+	var mid: Vector2 = (taken[hands - 1] as Rect2).get_center()
+	for v in vis:
+		var hd: Control = v[0]
+		var sz: Vector2 = v[1]
+		var h: Rect2 = view.close_hand_rect(v[6], cam)
+		var c := h.get_center()
+		var left := Vector2(h.position.x - HAND_GAP - sz.x, c.y - sz.y * 0.5)
+		var right := Vector2(h.end.x + HAND_GAP, c.y - sz.y * 0.5)
+		var above := Vector2(c.x - sz.x * 0.5, h.position.y - HAND_GAP - sz.y)
+		var below := Vector2(c.x - sz.x * 0.5, h.end.y + HAND_GAP)
+		var order: Array = [left, right, above, below] if c.x < mid.x else [right, left, above, below]
+		if v[6] == 0:
+			order = [right, left, above]
+		elif absf(c.x - mid.x) < (mid.y - c.y) * 1.6:
+			order = [above, below, left if c.x < mid.x else right]
+		var best: Vector2 = order[0]
+		var least := INF
+		for k in order.size():
+			var at := _in_view(order[k], sz, vp_size)
+			at.y = maxf(at.y, _top_for(at.x, sz.x, vp_size))
+			var r := Rect2(at, sz).grow(3.0)
+			var cost := k * 40.0
+			for t in taken:
+				cost += r.intersection(t).get_area()
+			for f in faces:
+				cost += r.intersection(f).get_area() * 2.0
+			if cost < least - 1.0:
+				least = cost
+				best = at
+		hd.position = best.round()
+		taken.append(Rect2(hd.position, sz))
 
 const HOLD_MIN := 0.6       # na een grote verplaatsing (> HOLD_JUMP) niet meteen weer van plek wisselen
 const HOLD_JUMP := 40.0
@@ -634,11 +687,11 @@ func _beside_head(p: Dictionary, cam: Camera3D, pos: Vector2, sz: Vector2, vp_si
 	return pos
 
 ## Gezichten in beeld (schermrechthoeken van haar tot kin), van alle zichtbare personages.
-func _face_rects(cam: Camera3D) -> Array:
+func _face_rects(cam: Camera3D, others := false) -> Array:
 	var out: Array = []
 	var actors: Array = []
 	for j in view.seats.size():
-		if (view.seats[j]["root"] as Node3D).visible:
+		if not (others and j == 0) and (view.seats[j]["root"] as Node3D).visible:
 			actors.append(view.seats[j].get("actor"))
 	if view.dealer != null:
 		actors.append(view.dealer.actor)      # ook het gezicht van de dealer blijft vrij

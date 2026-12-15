@@ -91,6 +91,10 @@ func _caption(seat: int) -> void:
 func holding() -> bool:
 	return active and not returning and _kind == "allin" and _shot_t < ALLIN_MIN / maxf(view.spd(), 0.1)
 
+## Loopt het all-in-shot nog, ook op de terugweg?
+func allin_shot() -> bool:
+	return active and _kind == "allin"
+
 func request_win(seat: int, amount: int) -> void:
 	if not enabled():
 		return
