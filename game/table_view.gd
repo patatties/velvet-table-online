@@ -1500,15 +1500,28 @@ func _rake(seat: int, share: Node3D, on_done := Callable(), at := Vector3.INF, r
 		# de fiches vertrekken al tijdens het harken (release_after >= 0), niet pas als de handen klaar zijn
 		if release_after >= 0.0:
 			get_tree().create_timer(release_after / maxf(spd(), 0.1)).timeout.connect(done), true)
-const HUMAN_GHOST := 0.72      # in het bovenaanzicht is je eigen personage doorzichtig, zodat je stack en kaarten erachter zichtbaar blijven
+const HUMAN_GHOST := 0.88      # bovenaanzicht: romp en armen van je eigen personage nog net zichtbaar; hoofd, haar en bril weg
 
-## Eigen personage doorzichtig (bovenaanzicht) of weer gewoon.
+## Eigen personage in het bovenaanzicht: hoofd, haar en bril onzichtbaar (die liepen dwars over je kaarten en stack),
+## romp en armen (mesh "Body") bijna doorzichtig. Uit: alles weer zoals het was.
 func _ghost_human(on: bool) -> void:
 	var root: Node3D = seats[0]["root"]
 	if not is_instance_valid(root):
 		return
 	for n in root.find_children("*", "MeshInstance3D", true, false):
-		(n as GeometryInstance3D).transparency = HUMAN_GHOST if on else 0.0
+		var mi := n as MeshInstance3D
+		if on:
+			if not mi.has_meta("ghost_vis"):
+				mi.set_meta("ghost_vis", mi.visible)
+			if mi.name == "Body":
+				mi.transparency = HUMAN_GHOST
+			else:
+				mi.visible = false
+		else:
+			mi.transparency = 0.0
+			if mi.has_meta("ghost_vis"):
+				mi.visible = bool(mi.get_meta("ghost_vis"))
+				mi.remove_meta("ghost_vis")
 
 func _cam_flags(is_overview: bool) -> void:
 	seats[0]["root"].visible = is_overview

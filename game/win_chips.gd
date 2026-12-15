@@ -288,7 +288,7 @@ func _pump(i: int, gen: int) -> void:
 	tw.tween_method(func(v: float):
 		if gen == _gen and _seat.has(i):
 			d["plate_stack"] = int(round(v))
-			_count(i, int(round(v))), float(from), float(to), count_t).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			_count(i, int(round(v))), float(from), float(to), count_t).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)      # zelfde curve als NamePlates.count_stack: plaatje en HUD tonen hetzelfde getal
 	_tweens.append(tw)
 	_bloom(i, 0.5 if quiet else (1.0 if not big else 1.7))
 	if big:
