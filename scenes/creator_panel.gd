@@ -521,7 +521,7 @@ func sync() -> void:
 			face_buttons[side][i].set_pressed_no_signal(i == f[side])
 	for k in _groups:
 		for i in _groups[k].size():
-			_groups[k][i].set_pressed_no_signal(i == f[k])
+			_groups[k][i].set_pressed_no_signal(i == f[k] and (k != "highlight_color" or int(f["highlight"]) > 0))
 	var same: bool = f["a"] == f["b"]
 	for k in Cat.BLEND_KEYS:
 		_sliders[k].editable = not same

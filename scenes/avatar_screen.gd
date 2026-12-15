@@ -136,7 +136,7 @@ func _on_stage_input(ev: InputEvent) -> void:
 func _apply_frame(animate := true) -> void:
 	var cam: Camera3D = _studio.camera
 	var tgt := _cam_target()
-	var pos: Vector3 = [Vector3(0, 1.1, -5.0), Vector3(0, 1.5, -2.2), tgt + Vector3(0, 0.02, -1.02), tgt + Vector3(0, 0.12, -0.95)][_frame]
+	var pos: Vector3 = [Vector3(0, 1.1, -5.0), Vector3(0, 1.5, -2.2), tgt + Vector3(0, 0.02, -1.02), tgt + Vector3(0, 0.42, -0.62)][_frame]
 	if _cam_tween != null:
 		_cam_tween.kill()
 	if not animate:
@@ -162,20 +162,30 @@ func _cam_target() -> Vector3:
 		return _hand_at()
 	return Vector3(0, 0.93, 0) if _frame == 0 else Vector3(0, 1.43, 0)
 
-## Plek van de linkerhand (horloge, ring) als het plateau op _hand_angle() staat.
+## Hand voor de borst, rug naar boven: zo zie je nagels, horloge en ring (staand hangen de armen deels in de kleding).
+const HAND_SHOW := Vector3(-0.15, 1.12, -0.36)
+const HAND_ANGLE := 0.35
+var _hand_up := false
+
 func _hand_at() -> Vector3:
-	return Basis(Vector3.UP, _hand_angle()) * _hand_spot() + Vector3(0, -0.05, 0)
+	return Basis(Vector3.UP, HAND_ANGLE) * (HAND_SHOW + Vector3(0.03, 0, -0.04))
 
-func _hand_spot() -> Vector3:
-	var rig = Builder.rig_of(_actor.avatar) if _actor != null else null
-	if rig == null:
-		return Vector3(0.25, 0.85, 0)
-	return _studio.turntable.global_transform.affine_inverse() * (rig.bone("LeftHand") as Node3D).global_position
-
-## Draai het podium zo dat de hand tussen camera en lichaam hangt, iets van opzij.
-func _hand_angle() -> float:
-	var p := _hand_spot()
-	return atan2(p.x, -p.z) * 0.85
+## Linkerhand omhoog of terug langs het lichaam.
+func _raise_hand(on: bool, time := 0.45) -> void:
+	if on == _hand_up and time > 0.0:
+		return
+	_hand_up = on
+	if _actor == null:
+		return
+	_actor.rig.set_hand_pose("L", "open" if on else "relaxed")
+	var to: Vector3 = HAND_SHOW if on else _actor.rest_target("L")
+	if time <= 0.0:
+		_actor.hand_l = to
+		_actor.pron_l = 0.95 if on else 0.1
+		return
+	var t := _actor.create_tween().set_trans(Tween.TRANS_CUBIC).set_parallel()
+	t.tween_property(_actor, "hand_l", to, time)
+	t.tween_property(_actor, "pron_l", 0.95 if on else 0.1, time)
 
 var _eye_y := 1.56
 
@@ -194,6 +204,7 @@ func _set_frame(f: int) -> void:
 		return
 	_frame = f
 	_apply_frame(true)
+	_raise_hand(f == 3)
 
 func _rebuild_actor() -> void:
 	if _studio == null:
@@ -210,6 +221,8 @@ func _rebuild_actor() -> void:
 	a.set_rest_gaze(_studio.camera.global_position + Vector3(0, 0.0, 0))
 	a.set_mood(_mood_idx)
 	_actor = a
+	if _hand_up:
+		_raise_hand(true, 0.0)
 	_studio.turntable.rotation.y = keep_angle
 	_build_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	_next_build = Time.get_ticks_msec() + int(_build_ms * 0.6) + 60
@@ -735,7 +748,7 @@ func _look_at_part(part: String) -> void:
 			_turn_to(0.25)
 		return
 	_auto_spin = false
-	_turn_to(0.3 if to == 2 else _hand_angle())
+	_turn_to(0.3 if to == 2 else HAND_ANGLE)
 	_set_frame(to)
 
 func _face_view() -> void:
