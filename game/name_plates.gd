@@ -166,6 +166,9 @@ func bloom(i: int, strength: float) -> void:
 	var p: Dictionary = plates[i]
 	p["bloom"] = maxf(float(p.get("bloom", 0.0)), strength)
 
+## Gevouwen of uitgezeten plaatjes zijn gedimd, maar de tekst ("Fold", "Sitting out") moet leesbaar blijven.
+const FADE_DIM := 0.8
+
 ## Werkt de inhoud bij. state: "normal", "turn", "folded", "out", "win". kind: soort actie (fold, call, raise, allin, ...)
 ## voor de kleur van het label.
 ## badge: "D" (dealerknop), "SB", "BB", "D/SB" (heads-up) of "". status: vaste tekst als er geen actie is (bv.
@@ -183,8 +186,8 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 	if sitting:
 		# geen fiches meer: geen "0" maar een rustig, gedimd "Sitting out"
 		sl.text = tr("Sitting out")
-		sl.add_theme_font_size_override("font_size", 13)
-		sl.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.6))
+		sl.add_theme_font_size_override("font_size", 15)
+		sl.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.92))
 		sl.add_theme_constant_override("outline_size", 0)
 	else:
 		sl.add_theme_font_size_override("font_size", 17)
@@ -200,7 +203,7 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		bsb.bg_color = Color(0.95, 0.91, 0.80) if badge.begins_with("D") else (Color(0.62, 0.74, 0.92) if badge == "SB" else Color(0.92, 0.62, 0.30))
 	p["turn"] = state == "turn"
 	p["win"] = state == "win"
-	p["fade_to"] = 0.5 if (state == "folded" or state == "out") else 1.0
+	p["fade_to"] = FADE_DIM if (state == "folded" or state == "out") else 1.0
 	var act := (action if action != "" else status) if not sitting else ""
 	if act != p["last_act"] or p.get("pop", false):
 		p["last_act"] = act
@@ -657,6 +660,19 @@ func _extra_obstacles(cam: Camera3D) -> Array:
 				var m := float(c.get_meta("plate_margin"))
 				r = r.grow_individual(m, 0.0, m, 0.0)
 			out.append(r)
+	# zwevende inzetgetallen (3D-label): een plaatje mag er niet overheen komen, ook niet bij hele grote bedragen
+	var vp_h := float(get_viewport().get_visible_rect().size.y)
+	for j in view.seats.size():
+		var bs = view.seats[j].get("bet")
+		if bs == null or not bs.has_method("label_info"):
+			continue
+		var li: Dictionary = bs.label_info()
+		if li.is_empty() or cam.is_position_behind(li["pos"]):
+			continue
+		var sp := cam.unproject_position(li["pos"])
+		var w := (14.6 * str(li["text"]).length() + 12.0) * vp_h / 1080.0
+		var h := 36.0 * vp_h / 1080.0
+		out.append(Rect2(sp - Vector2(w * 0.5, h * 0.6), Vector2(w, h)))
 	if view.seats.size() > 0 and view.seats[0]["root"].visible:
 		var rect := Rect2()
 		var first := true

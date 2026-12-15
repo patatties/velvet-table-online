@@ -1,0 +1,135 @@
+extends "case_base.gd"
+## HUD-verbeteringen v0.3.6: duizendtallen in het log, "X to act" klopt, "Leave table?", Call any met all-in en het
+## zwevende inzetgetal bij hele grote bedragen.
+
+const LogText = preload("res://game/log_text.gd")
+const HudText = preload("res://game/hud_text.gd")
+const TurnCaption = preload("res://game/turn_caption.gd")
+const LeaveGuard = preload("res://game/leave_guard.gd")
+const PreAction = preload("res://game/pre_action.gd")
+const ChipStack = preload("res://game/chip_stack.gd")
+
+# ------------------------------------------------------------------ 2. log met duizendtallen
+
+func test_log_duizendtallen() -> void:
+	assert_eq(LogText.action("call", "Yara", false, 44100, 44100), "Yara calls 44,100")
+	assert_eq(LogText.action("allin", "", true, 16300, 16300), "You are all-in (16,300)")
+	assert_eq(LogText.action("allin", "Bruno", false, 643304309, 0), "Bruno is all-in (643,304,309)")
+	assert_eq(LogText.action("post_sb", "Bruno", false, 643304309, 0), "Bruno posts the small blind (643,304,309)")
+	assert_eq(LogText.action("post_bb", "", true, 1286608618, 0), "You post the big blind (1,286,608,618)")
+	assert_eq(LogText.action("raise", "Isa", false, 0, 2990), "Isa raises to 2,990")
+	assert_eq(LogText.action("bet", "", true, 0, 150), "You bet 150", "kleine bedragen blijven zoals ze waren")
+	assert_eq(LogText.wins("Isa", false, 2990, "Two Pair, Queens and Jacks"), "Isa wins 2,990 with Two Pair, Queens and Jacks")
+	assert_eq(LogText.wins("", true, 1030, ""), "You win 1,030")
+
+func test_log_kleuren_blijven_werken_met_duizendtallen() -> void:
+	assert_eq(HudText.classify(LogText.action("call", "Yara", false, 44100, 44100)), "call")
+	assert_eq(HudText.classify(LogText.action("allin", "", true, 16300, 16300)), "allin")
+	assert_eq(HudText.classify(LogText.action("post_bb", "Ana", false, 1286608618, 0)), "blind")
+	assert_eq(HudText.classify(LogText.action("raise", "Ana", false, 0, 12500)), "raise")
+	assert_eq(HudText.classify(LogText.wins("Ana", false, 44100, "Pair of Aces")), "win")
+
+# ------------------------------------------------------------------ 5. "X to act"
+
+func _name(s: int) -> String:
+	return ["You", "Bruno", "Elena"][s]
+
+func test_beurttekst_volgt_de_speler() -> void:
+	var c := TurnCaption.new()
+	assert_eq(c.text(_name), "", "voor de eerste beurt niets")
+	c.started(1, false)
+	assert_eq(c.text(_name), "Bruno to act")
+	c.started(0, true)
+	assert_eq(c.text(_name), "Your turn")
+
+func test_beurttekst_leeg_zodra_die_speler_gehandeld_heeft() -> void:
+	var c := TurnCaption.new()
+	c.started(1, false)
+	c.ended(1)
+	assert_eq(c.text(_name), "", "Bruno heeft gehandeld: niet meer 'Bruno to act', ook als de volgende beurt nog even duurt")
+	c.started(0, true)
+	c.ended(0)
+	assert_eq(c.text(_name), "", "ook 'Your turn' verdwijnt na je actie")
+
+func test_late_melding_over_andere_speler_laat_de_beurt_staan() -> void:
+	var c := TurnCaption.new()
+	c.started(2, false)
+	c.ended(1)
+	assert_eq(c.text(_name), "Elena to act", "een beurt-einde van een eerdere speler raakt de huidige niet")
+	c.clear()
+	assert_eq(c.text(_name), "", "einde hand")
+
+# ------------------------------------------------------------------ 3. Leave table?
+
+func test_esc_vraagt_eerst_bevestiging() -> void:
+	var g := LeaveGuard.new()
+	assert_eq(g.escape(false, false), LeaveGuard.ASK, "Esc midden in de sessie: vraag tonen, niet meteen weg")
+	assert_true(g.open)
+	assert_eq(g.escape(false, false), LeaveGuard.CLOSE_ASK, "nogmaals Esc = blijven spelen")
+	assert_true(not g.open)
+
+func test_menu_icoon_en_keuzes() -> void:
+	var g := LeaveGuard.new()
+	assert_eq(g.request(false), LeaveGuard.ASK)
+	assert_eq(g.choose(false), LeaveGuard.CLOSE_ASK)
+	assert_true(not g.open)
+	g.request(false)
+	assert_eq(g.choose(true), LeaveGuard.LEAVE, "pas na 'Leave table' naar het hoofdmenu")
+	assert_true(not g.open)
+
+func test_esc_sluit_eerst_gebarenpaneel_en_na_afloop_meteen_menu() -> void:
+	var g := LeaveGuard.new()
+	assert_eq(g.escape(true, false), LeaveGuard.CLOSE_PANEL, "met open gebarenpaneel sluit Esc alleen dat paneel")
+	assert_true(not g.open)
+	assert_eq(g.escape(false, true), LeaveGuard.LEAVE, "sessie voorbij (eindscherm): geen bevestiging nodig")
+
+func test_leave_guard_pauzeert_niets() -> void:
+	# puur gedrag: geen toegang tot de scene-tree, dus het spel (en in LAN de host) loopt tijdens de vraag door
+	var g := LeaveGuard.new()
+	g.request(false)
+	assert_true(g.get_script().get_script_method_list().filter(func(m): return str(m["name"]).contains("pause")).is_empty())
+
+# ------------------------------------------------------------------ 6. Call any, all-in en het bedrag op de knop
+
+func _lg(to_call: int, stack: int) -> Dictionary:
+	return {"to_call": to_call, "call_amount": mini(to_call, stack), "can_check": to_call == 0, "can_call": to_call > 0,
+		"can_raise": stack > to_call, "kind": "raise", "min_raise_to": 20, "max_raise_to": stack}
+
+func test_call_any_calt_gewone_inzet_maar_geen_all_in() -> void:
+	var p := PreAction.new()
+	p.toggle(PreAction.CALL_ANY)
+	assert_eq(p.decide(_lg(200, 1000), 1000), {"action": "call"}, "gewone verhoging: gewoon meecallen")
+	assert_eq(p.decide(_lg(900, 1000), 1000), {"action": "call"}, "bijna alles maar niet alles: nog steeds call")
+	assert_eq(p.decide(_lg(1000, 1000), 1000), {}, "kost de call alle fiches: niet stilletjes, de speler bevestigt zelf")
+	assert_eq(p.decide(_lg(5000, 1000), 1000), {}, "grotere all-in dan mijn stack: idem")
+	assert_true(PreAction.needs_confirm(PreAction.CALL_ANY, _lg(1000, 1000), 1000))
+	assert_true(not PreAction.needs_confirm(PreAction.CALL_ANY, _lg(0, 1000), 1000), "gratis: check, geen vraag")
+	assert_true(not PreAction.needs_confirm(PreAction.FOLD_ANY, _lg(1000, 1000), 1000))
+
+func test_call_any_zonder_bekende_stack_blijft_zoals_het_was() -> void:
+	assert_eq(PreAction.resolve(PreAction.CALL_ANY, _lg(1000, 1000)), {"action": "call"})
+
+func test_call_any_label_noemt_het_werkelijke_bedrag() -> void:
+	var f := Callable(ChipStack, "format_amount")
+	assert_eq(PreAction.call_any_label(0, 20000, f), "Call any")
+	assert_eq(PreAction.call_any_label(150, 20000, f), "Call any (150)", "geen 'x+' meer maar het bedrag")
+	assert_eq(PreAction.call_any_label(1286608618, 987654321012, f), "Call any (1,286,608,618)")
+	assert_eq(PreAction.call_any_label(30000, 20000, f), "Call any (all-in 20,000)", "meer dan mijn stack: alles, en dat staat erbij")
+	assert_eq(PreAction.call_any_label(20000, 20000, f), "Call any (all-in 20,000)")
+
+func test_check_dat_vervalt_geeft_te_melden_gebeurtenis() -> void:
+	var p := PreAction.new()
+	p.toggle(PreAction.CHECK)
+	assert_true(p.on_bet_changed(50), "true = de HUD toont de melding dat Check verviel")
+	assert_true(not p.on_bet_changed(50), "tweede keer: er was niets meer te laten vervallen, dus ook geen melding")
+
+# ------------------------------------------------------------------ 7. zwevend inzetgetal
+
+func test_inzetlabel_afgekort_bij_grote_bedragen() -> void:
+	assert_eq(ChipStack.format_label(1500), "1,500")
+	assert_eq(ChipStack.format_label(9999999), "9,999,999")
+	assert_eq(ChipStack.format_label(12500000), "12.5M")
+	assert_eq(ChipStack.format_label(1286608618), "1.29B")
+	assert_eq(ChipStack.format_label(987654321012), "987.65B")
+	assert_eq(ChipStack.format_label(1500000000000), "1.5T")
+	assert_gt(str(ChipStack.format_amount(1286608618)).length(), str(ChipStack.format_label(1286608618)).length(), "label is korter dan het volle getal")
