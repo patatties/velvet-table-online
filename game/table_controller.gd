@@ -18,7 +18,6 @@ const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
 const Winnings = preload("res://core/winnings.gd")
 
-static var BOT_NAMES: Array = AvatarAppearance.preset_names()   # = namen van de personage-presets
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)     # blinds, fold/check/call/bet/raise/allin
@@ -100,9 +99,7 @@ func setup() -> void:
 	table = PokerTable.new(rng, small_blind, big_blind)
 	table.add_seat(tr("You"), start_stack)
 	var me = AvatarStore.load_current()
-	var names := BOT_NAMES.duplicate()
-	if names.has(me.name) and names.size() - 1 >= num_bots:
-		names.erase(me.name)           # kiest de mens een preset, dan krijgt geen bot dezelfde look
+	var names := AvatarAppearance.bot_names([me.model])     # niet de look van de mens en niet die van de dealer
 	names.shuffle()
 	for i in num_bots:
 		var s: int = table.add_seat(names[i], start_stack)

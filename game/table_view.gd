@@ -322,6 +322,7 @@ func _on_appearance_changed(i: int) -> void:
 	var d: Dictionary = seats[i]
 	var look = ctrl.seat_appearance(i)
 	if look.key() == d.get("look_key", ""):
+		_refresh_staff()        # zelfde look, maar de stoel kan net bezet of leeg zijn geworden
 		return
 	var old: Node3D = d["actor"]
 	var vis := old.visible
@@ -338,8 +339,12 @@ func _on_appearance_changed(i: int) -> void:
 	d["actor"] = na
 	d["look_key"] = look.key()
 	old.queue_free()
+	_refresh_staff()
+
+## Dealer en loungegasten opnieuw kiezen als een van hen nu ook aan tafel zit.
+func _refresh_staff() -> void:
 	if dealer != null:
-		dealer.rebuild(_seat_models())     # zit de dealer nu dubbel aan tafel: een ander personage als dealer
+		dealer.rebuild(_seat_models())
 	_refresh_guests()
 
 func _mat(col: Color, rough := 0.6, metal := 0.0) -> StandardMaterial3D:
@@ -599,11 +604,18 @@ func _place_side_tables() -> void:
 		mid += Vector3(mid.x, 0.0, mid.z).normalized() * 0.2
 		side.position = root.transform.affine_inverse() * Vector3(mid.x, 0.0, mid.z)
 
-## Modellen (Rocketbox-index) die nu aan tafel zitten.
+## Modellen (Rocketbox-index) die nu aan tafel zitten. Lege stoelen (LAN) tellen niet: hun invulpersonage hangt af van de
+## weergave-index en verschilt dus per speler, en de dealer moet bij iedereen dezelfde zijn.
 func _seat_models() -> Dictionary:
+	return models_at(ctrl, seats.size())
+
+static func models_at(controller, count: int) -> Dictionary:
 	var used := {}
-	for i in seats.size():
-		used[int(ctrl.seat_appearance(i).model)] = true
+	var kinds: Array = controller.table.kinds if controller.get("is_network") == true else []
+	for i in count:
+		if i < kinds.size() and kinds[i] == "empty":
+			continue
+		used[int(controller.seat_appearance(i).model)] = true
 	return used
 
 # ------------------------------------------------------------------ sfeer: gasten in de lounge
@@ -630,9 +642,7 @@ func _build_guests() -> void:
 func _refresh_guests() -> void:
 	if guests.is_empty():
 		return
-	var used := {}
-	for i in seats.size():
-		used[int(ctrl.seat_appearance(i).model)] = true
+	var used := _seat_models()
 	if dealer != null:
 		used[dealer.model] = true
 	for g in guests:
@@ -644,7 +654,7 @@ func _refresh_guests() -> void:
 			continue
 		var pick := -1
 		for m in RocketboxCatalog.count():
-			if not used.has(m) and RocketboxCatalog.entry(m)["frame"] == g["frame"] and AvatarAppearance.preset_for_model(m) != null:
+			if not used.has(m) and not RocketboxCatalog.is_dealer_only(m) and RocketboxCatalog.entry(m)["frame"] == g["frame"] and AvatarAppearance.preset_for_model(m) != null:
 				pick = m
 				break
 		if pick < 0:
@@ -666,12 +676,7 @@ func _refresh_guests() -> void:
 		g["model"] = pick
 
 func _guest_clash(k: int) -> bool:
-	if dealer != null and dealer.model == guests[k]["model"]:
-		return true
-	for i in seats.size():
-		if int(ctrl.seat_appearance(i).model) == guests[k]["model"]:
-			return true
-	return false
+	return (dealer != null and dealer.model == guests[k]["model"]) or _seat_models().has(guests[k]["model"])
 
 func _sphere(r: float, yscale: float) -> SphereMesh:
 	var s := SphereMesh.new()

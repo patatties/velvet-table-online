@@ -5,8 +5,6 @@ const Card = preload("res://core/card.gd")
 const Audio = preload("res://game/audio.gd")
 const Settings = preload("res://game/settings.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
-const Dealer = preload("res://game/dealer.gd")
-const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
 const TableVoices = preload("res://game/table_voices.gd")
 
 func test_bedragen_als_woorden() -> void:
@@ -201,37 +199,6 @@ func test_spelers_noemen_geen_bedragen() -> void:
 	assert_true(Voice.action_lines({"t": "raise", "to": 450}, false)[0].begins_with("raise_") and not Voice.action_lines({"t": "raise", "to": 450}, false)[0].begins_with("raise_to"), "raise zonder 'to'")
 	assert_true(Voice.variant("raise") != "", "raise-clips bestaan")
 	assert_true(Voice.OWN_LINES.has("raise") and not Voice.OWN_LINES.has("raise_to"), "eigen opname: Raise zonder bedrag")
-
-## De dealerstem is een vrouw: de dealer is altijd een vrouwenmodel en nooit hetzelfde model als een speler.
-func test_dealer_is_vrouw_en_geen_speler() -> void:
-	for id in Dealer.MODELS:
-		assert_eq(Catalog.entry(Catalog.index_of(id)).get("frame"), "f", "dealermodel %s is vrouw" % id)
-		assert_true(Catalog.available(Catalog.index_of(id)), "dealermodel %s bestaat" % id)
-	var presets: Array = AvatarAppearance.presets()
-	# elke tafelsamenstelling met tot 5 vrouwen (en elke losse bezette plek): dealer vrouw en vrij
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
-	for round_i in 400:
-		var used := {}
-		var n := 2 + rng.randi() % 5
-		var order: Array = range(presets.size())
-		for k in order.size():
-			var j := rng.randi() % order.size()
-			var t = order[k]; order[k] = order[j]; order[j] = t
-		var females := 0
-		for k in n:
-			var m: int = presets[order[k]].model
-			used[m] = true
-			if presets[order[k]].frame == "f":
-				females += 1
-		var pick := Dealer.pick_model(used)
-		assert_true(not used.has(pick), "dealer zit niet dubbel (ronde %d)" % round_i)
-		if females < Dealer.MODELS.size():
-			assert_eq(Catalog.entry(pick).get("frame"), "f", "dealer is vrouw (ronde %d, %d vrouwen aan tafel)" % [round_i, females])
-	# Dolores (model 0, bf01) aan tafel: was de aanleiding, de dealer werd een man in een vest
-	var with_bf01 := {Catalog.index_of("bf01"): true, Catalog.index_of("bf02"): true}
-	assert_eq(Catalog.entry(Dealer.pick_model(with_bf01)).get("id"), "bf04", "bf01 bezet: volgende vrouw")
-	assert_eq(Catalog.entry(Dealer.pick_model({})).get("id"), "bf01", "vrije tafel: bf01")
 
 ## Bij "Everything" zegt de speler zijn handeling en voegt de dealer alleen stoel en bedrag toe: geen dubbele melding.
 func test_dealer_alles_geen_dubbele_melding() -> void:

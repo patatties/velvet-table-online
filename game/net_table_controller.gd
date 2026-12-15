@@ -122,7 +122,7 @@ func seat_appearance(i: int):
 	return pr if pr != null else AvatarAppearance.presets()[i % AvatarAppearance.presets().size()]
 
 func _on_lobby(lobby: Dictionary) -> void:
-	if table.apply_lobby_apps(lobby):
+	if table.apply_lobby_apps(lobby, true):
 		for i in table.seats.size():
 			appearance_changed.emit(i)
 
@@ -222,6 +222,8 @@ func _apply_state(msg: Dictionary, emit_signals: bool) -> void:
 		expected_total += s.stack + s.total
 	hand = table if table.active else null
 	if emit_signals:
+		for i in table.seats.size():
+			appearance_changed.emit(i)      # na opnieuw verbinden kan er iemand anders zitten
 		if hand != null:
 			hand_started.emit(hand)
 			if not table.board.is_empty():

@@ -12,12 +12,6 @@ const Mats = preload("materials.gd")
 const MeshUtil = preload("mesh_util.gd")
 const Session = preload("session.gd")
 
-## Voorkeursvolgorde van personages voor de dealer (het eerste dat niet aan tafel zit). bf01 en bm04 hebben een eigen
-## dealertextuur (tools/make_dealer_texture.gd: wit overhemd, zwart vest); de andere dragen al een zwart pak.
-## Alleen vrouwen: er is maar een vrouwelijke dealerstem (assets/voices/dealer), dus een man als dealer zou haar stem krijgen.
-## Pas als alle zes vrouwenmodellen aan tafel zitten valt pick_model terug op een man die niet aan tafel zit (nooit een model
-## dat al een speler is).
-const MODELS := ["bf01", "bf04", "bf02", "fa09", "fp02", "fa05"]
 const TEX_DIR := "res://assets/avatars/dealer/"
 const HEAD := Vector3(0.0, 1.22, -0.02)       # ongeveer de mond, in de ruimte van de dealerstoel
 
@@ -60,14 +54,7 @@ static func build_chair(tv, at: Node3D) -> void:
 static func pick_model(used: Dictionary) -> int:
 	if Session.dealer_id != "" and Catalog.index_of(Session.dealer_id) >= 0:
 		return Catalog.index_of(Session.dealer_id)      # testmodus (--dealer id)
-	for id in MODELS:
-		var i := Catalog.index_of(id)
-		if i >= 0 and not used.has(i) and Catalog.available(i):
-			return i
-	for i in Catalog.count():
-		if not used.has(i) and Catalog.available(i):
-			return i
-	return Catalog.index_of(MODELS[0])
+	return Catalog.dealer_for(used)
 
 ## (Opnieuw) het personage bouwen met een model dat niet aan tafel zit.
 func rebuild(used: Dictionary) -> void:
@@ -77,6 +64,7 @@ func rebuild(used: Dictionary) -> void:
 	if actor != null:
 		actor.queue_free()
 		actor = null
+		_deck_hold = false      # het gebaar van de vorige dealer komt niet meer: pak terug op tafel
 	model = m
 	var base = AvatarAppearance.preset_for_model(model)
 	var app = base.duplicate_app() if base != null else AvatarAppearance.new()
