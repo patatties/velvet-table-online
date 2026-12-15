@@ -347,10 +347,17 @@ static func preset_for_model(m: int):
 			return p
 	return null
 
-static func preset_names() -> Array:
+## Namen voor de bots aan een tafel met deze mensen (hun modellen): geen gereserveerde dealermodellen, niet de look van een
+## mens en niet het model dat bij deze mensen de dealer is.
+static func bot_names(human_models: Array = []) -> Array:
+	var used := {}
+	for m in human_models:
+		used[int(m)] = true
+	used[Catalog.dealer_for(used)] = true
 	var out: Array = []
 	for p in presets():
-		out.append(p.name)
+		if not used.has(p.model) and not Catalog.is_dealer_only(p.model):
+			out.append(p.name)
 	return out
 
 ## Preset op naam (voor bots), of null.

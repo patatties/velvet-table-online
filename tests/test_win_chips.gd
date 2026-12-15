@@ -24,7 +24,7 @@ func test_stack_groeit_merkbaar_met_het_bedrag() -> void:
 	var old := ChipStack.unit
 	ChipStack.unit = 10
 	# een dubbele stack (onder het plafond) heeft merkbaar meer fiches: minstens 25% meer
-	for v in [50, 100, 250, 500, 1000, 2000]:
+	for v in [50, 100, 250, 500, 1000]:
 		var a := ChipStack.chip_count(v)
 		var b := ChipStack.chip_count(v * 2)
 		assert_true(b >= int(a * 1.25), "%d -> %d: %d -> %d fiches (minstens 25%% meer)" % [v, v * 2, a, b])

@@ -4,6 +4,7 @@ extends Node3D
 
 const CardNode = preload("card_node.gd")
 const Showdown = preload("res://core/showdown.gd")
+const Pacing = preload("res://core/pacing.gd")
 const CardArt = preload("card_art.gd")
 const ChipStack = preload("chip_stack.gd")
 const Yacht = preload("yacht.gd")
@@ -34,6 +35,7 @@ const YachtDressing = preload("res://game/env/yacht_dressing.gd")
 const DealerScript = preload("dealer.gd")
 const GameLog = preload("game_log.gd")
 const WinChips = preload("win_chips.gd")
+const Winnings = preload("res://core/winnings.gd")
 var A := Dims.A               # halve lengte van de tafel (x), tot de middellijn van de leren rand (per aantal spelers, zie Dims.table_size)
 var B := Dims.B               # halve diepte (z)
 const TOP_Y := Dims.TOP_Y     # bovenkant van het vilt
@@ -323,6 +325,7 @@ func _on_appearance_changed(i: int) -> void:
 	var d: Dictionary = seats[i]
 	var look = ctrl.seat_appearance(i)
 	if look.key() == d.get("look_key", ""):
+		_refresh_staff()        # zelfde look, maar de stoel kan net bezet of leeg zijn geworden
 		return
 	var old: Node3D = d["actor"]
 	var vis := old.visible
@@ -336,13 +339,17 @@ func _on_appearance_changed(i: int) -> void:
 	na.gesture_event.connect(func(kind): _on_gesture_event(i, kind))
 	na.visible = vis
 	d["avatar"] = na
-	if na.guard != null:
-		na.guard.stacks = [d["stack"]]
+	if "stack_cols" in old and "stack_cols" in na:
+		na.stack_cols = old.stack_cols
 	d["actor"] = na
 	d["look_key"] = look.key()
 	old.queue_free()
+	_refresh_staff()
+
+## Dealer en loungegasten opnieuw kiezen als een van hen nu ook aan tafel zit.
+func _refresh_staff() -> void:
 	if dealer != null:
-		dealer.rebuild(_seat_models())     # zit de dealer nu dubbel aan tafel: een ander personage als dealer
+		dealer.rebuild(_seat_models())
 	_refresh_guests()
 
 func _mat(col: Color, rough := 0.6, metal := 0.0) -> StandardMaterial3D:
@@ -400,13 +407,15 @@ func _build_table() -> void:
 	var line := _mat(Color(0.8, 0.62, 0.25), 0.4, 0.8)
 	line.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_add_mesh(MeshUtil.oval_tube(A - 0.27, B - 0.25, 0.002, TOP_Y + 0.001, 160, 5), line)
-	# logo als ingeweven goudopdruk in het vilt (huisstijl: embleem + woordmerk, zie tools/brand), tussen bord en speler
+	# logo als ingeweven goudopdruk in het vilt (huisstijl, zie tools/brand), net onder het bord
 	if ResourceLoader.exists(FELT_PRINT):
 		var print_tex: Texture2D = load(FELT_PRINT)
-		var half_w := 0.2
-		var half_d := half_w * float(print_tex.get_height()) / float(print_tex.get_width())
+		# past altijd tussen de bordkaarten en de wedlijn, ook op de kleine tafel
+		var aspect := float(print_tex.get_height()) / float(print_tex.get_width())
+		var half_d := minf(0.106 * aspect, (B - 0.25 - 0.006 - 0.121) * 0.5)
+		var half_w := half_d / aspect
 		felt.set_shader_parameter("print_tex", print_tex)
-		felt.set_shader_parameter("print_rect", Vector4(0.0, 0.15, half_w, half_d))
+		felt.set_shader_parameter("print_rect", Vector4(0.0, 0.121 + half_d, half_w, half_d))
 		felt.set_shader_parameter("has_print", true)
 	# dealerstapel (52 kaarten van 63 x 88 mm), links voor de dealer
 	var deck := _add_mesh(MeshUtil.rounded_box(Vector3(Dims.CARD_SIZE.x - 0.001, 0.016, Dims.CARD_SIZE.y - 0.001), 0.003, 2), _mat(Color(0.86, 0.83, 0.76), 0.7), Vector3(DECK_POS.x, TOP_Y + 0.008, DECK_POS.z))
@@ -562,12 +571,11 @@ func _build_seats() -> void:
 		bt.rotation.y = yaw
 		ship.add_child(bt)
 		d["bet"] = bt
-		if actor.guard != null:
-			actor.guard.stacks = [st]
 		d["cards"] = []
 		d["action"] = ""
 		d["folded"] = false
 		seats.append(d)
+	_spread_bet_spots()
 	# dealer button
 	dealer_button = Node3D.new()
 	var puck := MeshInstance3D.new()
@@ -595,6 +603,18 @@ func _build_seats() -> void:
 	_place_side_tables()
 	_build_guests()
 
+## In de smalle bocht ligt de inzet van de een bijna tegen de stapel van de buur: daar schuift de inzetplek er vandaan,
+## zodat de hand bij het inzetten niet door andermans fiches gaat.
+const BET_CLEAR := 0.27
+func _spread_bet_spots() -> void:
+	for d in seats:
+		for o in seats:
+			var away: Vector3 = d["bet_pos"] - o["stack_pos"]
+			away.y = 0.0
+			if o != d and away.length() < BET_CLEAR and away.length() > 0.01:
+				d["bet_pos"] += away.normalized() * (BET_CLEAR - away.length())
+		d["bet"].position = d["bet_pos"]
+
 ## Bijzettafeltjes (yacht_dressing.add_seat_side, rechts van elke stoel) tussen de stoelen en iets naar achteren, zodat
 ## ze ook bij dicht op elkaar zittende spelers niet tegen de buurstoel staan. Het tafeltje van de speler naast de
 ## dealer (rechts van hem ligt de dealer, stoel i-1) gaat schuin achter zijn eigen stoel: geen drankje naast de dealer.
@@ -619,11 +639,18 @@ func _place_side_tables() -> void:
 		mid += Vector3(mid.x, 0.0, mid.z).normalized() * 0.2
 		side.position = root.transform.affine_inverse() * Vector3(mid.x, 0.0, mid.z)
 
-## Modellen (Rocketbox-index) die nu aan tafel zitten.
+## Modellen (Rocketbox-index) die nu aan tafel zitten. Lege stoelen (LAN) tellen niet: hun invulpersonage hangt af van de
+## weergave-index en verschilt dus per speler, en de dealer moet bij iedereen dezelfde zijn.
 func _seat_models() -> Dictionary:
+	return models_at(ctrl, seats.size())
+
+static func models_at(controller, count: int) -> Dictionary:
 	var used := {}
-	for i in seats.size():
-		used[int(ctrl.seat_appearance(i).model)] = true
+	var kinds: Array = controller.table.kinds if controller.get("is_network") == true else []
+	for i in count:
+		if i < kinds.size() and kinds[i] == "empty":
+			continue
+		used[int(controller.seat_appearance(i).model)] = true
 	return used
 
 # ------------------------------------------------------------------ sfeer: gasten in de lounge
@@ -650,9 +677,7 @@ func _build_guests() -> void:
 func _refresh_guests() -> void:
 	if guests.is_empty():
 		return
-	var used := {}
-	for i in seats.size():
-		used[int(ctrl.seat_appearance(i).model)] = true
+	var used := _seat_models()
 	if dealer != null:
 		used[dealer.model] = true
 	for g in guests:
@@ -664,7 +689,7 @@ func _refresh_guests() -> void:
 			continue
 		var pick := -1
 		for m in RocketboxCatalog.count():
-			if not used.has(m) and RocketboxCatalog.entry(m)["frame"] == g["frame"] and AvatarAppearance.preset_for_model(m) != null:
+			if not used.has(m) and not RocketboxCatalog.is_dealer_only(m) and RocketboxCatalog.entry(m)["frame"] == g["frame"] and AvatarAppearance.preset_for_model(m) != null:
 				pick = m
 				break
 		if pick < 0:
@@ -686,12 +711,7 @@ func _refresh_guests() -> void:
 		g["model"] = pick
 
 func _guest_clash(k: int) -> bool:
-	if dealer != null and dealer.model == guests[k]["model"]:
-		return true
-	for i in seats.size():
-		if int(ctrl.seat_appearance(i).model) == guests[k]["model"]:
-			return true
-	return false
+	return (dealer != null and dealer.model == guests[k]["model"]) or _seat_models().has(guests[k]["model"])
 
 func _sphere(r: float, yscale: float) -> SphereMesh:
 	var s := SphereMesh.new()
@@ -734,7 +754,8 @@ func _cam_transform(pos: Vector3, target: Vector3) -> Transform3D:
 
 var debug_pose = null   # Transform3D voor testmodus (--view low)
 var _focus_seat := -1     # wie de camera (heel licht) aankijkt: wie aan de beurt is of net iets deed
-var _attn := 0.0          # huidige draai van de stoelcamera naar _focus_seat (radialen)
+var _attn := Vector3.ZERO   # meekijken met _focus_seat: [draai (rad, + = naar links), opzij (m), extra naar achteren (m)]
+var _attn_v := Vector3.ZERO
 var _dolly := -1.0       # huidige terugschuif van de stoelcamera (zie cam_dolly)
 
 func base_transform() -> Transform3D:
@@ -758,7 +779,7 @@ func toggle_camera(auto := false) -> void:
 		_cam_tween.kill()
 	var cur := rig.transform
 	_cam_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
-	_cam_tween.tween_method(func(w: float): rig.transform = cur.interpolate_with(target, w), 0.0, 1.0, 0.7)
+	_cam_tween.tween_method(func(w: float): rig.transform = Cinematic.blend(cur, target, w), 0.0, 1.0, 0.7)
 	if overview:
 		_cam_flags(true)
 	else:
@@ -766,9 +787,14 @@ func toggle_camera(auto := false) -> void:
 	_board_pose()
 
 ## Showdown en all-in-runout: de camera schuift naar het bovenaanzicht, zodat alle handen, het bord en de pot
-## (ook als die naar de winnaar gaat) in beeld zijn. Geen draaiende camera. Volgt de instelling "Cinematic camera shots".
+## (ook als die naar de winnaar gaat) in beeld zijn. Geen draaiende camera. Het showdown-bovenaanzicht staat altijd aan;
+## alleen de runout volgt de instelling "Cinematic camera shots".
 func auto_overview(reason: String) -> void:
-	if overview or debug_pose != null or cinema == null or not cinema.enabled():
+	# het bovenaanzicht bij een showdown hoort er altijd bij (ook met "Cinematic camera shots" uit); alleen de
+	# all-in-runout volgt die instelling
+	if overview or debug_pose != null or cinema == null:
+		return
+	if reason != "showdown" and not cinema.enabled():
 		return
 	toggle_camera(true)
 	auto_overview_started.emit(reason)
@@ -788,7 +814,11 @@ func set_camera(is_overview: bool, instant := false) -> void:
 	else:
 		toggle_camera()
 
+## Eigen personage tonen of verbergen (filmische shots in de stoelcamera). `_refresh_seat` laat het zo staan: zonder
+## deze vlag zette het personage van stoel 0 buiten het bovenaanzicht meteen weer uit en bleef de stoel in het shot leeg.
+var human_avatar_forced := false
 func show_human_avatar(on: bool) -> void:
+	human_avatar_forced = on and not overview
 	_cam_flags(on)
 
 func _process(delta: float) -> void:
@@ -802,16 +832,21 @@ func _process(delta: float) -> void:
 		_look_target = _look_target.lerp(Vector2.ZERO, 1.0 - exp(-1.3 * delta))
 	_look = _look.lerp(_look_target, 1.0 - exp(-14.0 * delta))
 	var calm := 0.0 if (cinema != null and cinema.active) else 1.0
-	# de stoelcamera draait heel licht mee naar wie aan de beurt is (of net iets deed), zodat je ziet wie er speelt
-	var want_attn := 0.0
-	if _focus_seat > 0 and _focus_seat < seats.size() and not overview and not Session.no_sway and debug_pose == null:
-		var loc: Vector3 = rig.global_transform.affine_inverse() * (seats[_focus_seat]["root"].global_position + Vector3(0, 1.1, 0))
-		want_attn = clampf(atan2(-loc.x, -loc.z) * 0.4, -0.2, 0.2)
-	_attn = lerpf(_attn, want_attn, 1.0 - exp(-1.8 * delta))
+	# de stoelcamera kijkt mee met wie aan de beurt is (of net iets deed): hoofd en handen altijd in beeld
+	var want := Vector3.ZERO
+	if not overview and not Session.no_sway and debug_pose == null and (calm > 0.0 or cinema.returning):
+		want = attn_target(_focus_seat, float(ctrl.ff_mult))
+	for k in 3:
+		var e := _ease_to(_attn[k], _attn_v[k], want[k], ATTN_SPEED, delta)
+		_attn[k] = e.x
+		_attn_v[k] = e.y
 	var breathe := 1.0 if (Settings.breathing and not Session.no_sway) else 0.0
 	var amp := calm * breathe * (0.35 if overview else 1.0)
 	var off := Vector3(sin(_t * 0.83) * 0.004, sin(_t * 1.21 + 0.8) * 0.005 + sin(_t * 0.37) * 0.003, sin(_t * 0.61 + 2.0) * 0.004) * amp
-	var rot := Vector3(sin(_t * 0.67 + 1.0) * 0.0013 * amp + _look.y * calm, sin(_t * 0.49) * 0.0017 * amp + _look.x * calm + _attn * calm, sin(_t * 0.41) * 0.0009 * amp)
+	var rot := Vector3(sin(_t * 0.67 + 1.0) * 0.0013 * amp + _look.y * calm, sin(_t * 0.49) * 0.0017 * amp + _look.x * calm, sin(_t * 0.41) * 0.0009 * amp)
+	# bovenaanzicht op brede schermen: iets naar beneden kijken, zodat bovenin geen rand van de lounge (witte balk) in beeld komt
+	if overview and debug_pose == null and not (cinema != null and cinema.active):
+		rot.x -= overview_wide_tilt()
 	# all-in: korte, zachte schok en een kleine zoom (uit te zetten in de instellingen)
 	if _shake > 0.001:
 		_shake *= exp(-2.4 * delta)
@@ -825,8 +860,145 @@ func _process(delta: float) -> void:
 		_shake_t = 0.0
 		camera.fov = cam_fov()
 	_dolly = cam_dolly() if _dolly < 0.0 else lerpf(_dolly, cam_dolly(), 1.0 - exp(-6.0 * delta))
-	off.z += _dolly
-	camera.transform = Transform3D(Basis.from_euler(rot), off)
+	off += Vector3(_attn.y, 0.0, _dolly + _attn.z)
+	# draaien om de verticale as (niet om de gekantelde as van de camera: dan zou de horizon scheef gaan)
+	var rb := rig.transform.basis
+	camera.transform = Transform3D(rb.inverse() * Basis(Vector3.UP, _attn.x) * rb * Basis.from_euler(rot), off)
+
+## Meekijken met de speler aan de beurt. Wie al ruim in beeld zit, krijgt alleen een lichte draai; wie ver opzij zit
+## (de buren) komt met hoofd en handen binnen beeld door iets meer draaien en iets naar achteren schuiven, niet meer
+## dan nodig. Het terugschuiven geldt voor de hele ronde langs de anderen (zolang een buur meespeelt), niet per beurt:
+## dat scheelt heen en weer schuiven. Bij de eigen beurt (stoel 0) of niemand: recht vooruit.
+const ATTN_LIGHT := 0.4          # lichte draai: dit deel van de hoek naar de speler ...
+const ATTN_LIGHT_MAX := 0.2      # ... tot hooguit zoveel (rad)
+const ATTN_HEAD_EDGE := 0.78     # het midden van het hoofd blijft binnen dit deel van de halve beeldbreedte
+const ATTN_HAND_EDGE := 0.94
+const ATTN_BACK := 0.40          # extra terugschuif zolang een buur nog meespeelt en een ander aan de beurt is (m)
+const ATTN_BACK_FF := 0.50       # versneld na een eigen fold: de hele rest van de hand ruimer, dan hoeft hij amper te draaien
+const ATTN_HIDE := 0.17          # zit er een ander hoofd zo dicht (rad) voor dat van de speler aan de beurt ...
+const ATTN_PEEK := Vector2(0.35, -0.10)   # ... dan kijkt de camera erlangs: opzij van de speler af, en iets naar voren (m)
+const ATTN_SPEED := 0.9          # nooit sneller draaien (rad/s) of schuiven (m/s)
+const ATTN_EASE := 6.5           # veer zonder doorschot (1/s)
+
+## -> doel voor _attn bij deze stoel.
+func attn_target(seat: int, ff := 1.0) -> Vector3:
+	var fast := ff > 1.0
+	if ff >= Pacing.SKIP_SPEED:
+		return Vector3(0.0, 0.0, ATTN_BACK_FF)      # doorspoelen: stilstaan, niet achter elke flits aan
+	if seat <= 0 or seat >= seats.size():
+		return Vector3(0.0, 0.0, ATTN_BACK_FF if fast else 0.0)
+	var sz := get_viewport().get_visible_rect().size
+	var tan_h := tan(deg_to_rad(fov_for_aspect()) * 0.5) * sz.x / maxf(sz.y, 1.0)
+	var eye := SEAT_CAM_POS + Basis.looking_at(SEAT_CAM_TARGET - SEAT_CAM_POS, Vector3.UP).z * cam_dolly()
+	var back_dir := (SEAT_CAM_POS - SEAT_CAM_TARGET).normalized()
+	var back := ATTN_BACK_FF
+	if not fast:
+		back = 0.0
+		for i in range(1, seats.size()):
+			if i == seat or not (seats[i]["folded"] or seats[i]["cards"].is_empty()):
+				var need := absf(frame_yaw(attn_points(seats[i]["root"].transform), eye, tan_h, 0.0))
+				back = maxf(back, clampf((need - 0.1) / 0.2, 0.0, 1.0) * ATTN_BACK)
+	var side := 0.0
+	var pts := attn_points(seats[seat]["root"].transform)
+	var head: Vector3 = pts[0][0]
+	if not fast and _head_hidden(seat, eye + back_dir * back):
+		side = -signf(head.x) * ATTN_PEEK.x
+		back = ATTN_PEEK.y
+	eye += back_dir * back + Vector3(side, 0.0, 0.0)
+	var light := 0.0 if fast else clampf(atan2(eye.x - head.x, eye.z - head.z) * ATTN_LIGHT, -ATTN_LIGHT_MAX, ATTN_LIGHT_MAX)
+	return Vector3(frame_yaw(pts, eye, tan_h, light), side, back)
+
+## Zit er vanaf `eye` een ander hoofd (bijna) voor dat van `seat`? Zes spelers: stoel 1 zit dan precies voor stoel 2.
+func _head_hidden(seat: int, eye: Vector3) -> bool:
+	var to: Vector3 = attn_points(seats[seat]["root"].transform)[0][0] - eye
+	for i in range(1, seats.size()):
+		var o: Vector3 = attn_points(seats[i]["root"].transform)[0][0] - eye
+		if i != seat and o.length() < to.length() and absf(Vector2(o.x, o.z).angle_to(Vector2(to.x, to.z))) < ATTN_HIDE:
+			return true
+	return false
+
+## Wat er van een speler in beeld moet (scheepsruimte): [[punt, deel van de halve beeldbreedte], ...], hoofd eerst
+## (rechtop, achterover en voorovergebogen).
+static func attn_points(seat_tf: Transform3D) -> Array:
+	return [[seat_tf * Vector3(0, 1.3, 0.03), ATTN_HEAD_EDGE], [seat_tf * Vector3(0, 1.25, 0.13), ATTN_HEAD_EDGE],
+		[seat_tf * Vector3(0, 1.25, -0.16), ATTN_HEAD_EDGE],
+		[seat_tf * Vector3(-0.2, TOP_Y + 0.03, -0.26), ATTN_HAND_EDGE], [seat_tf * Vector3(0.2, TOP_Y + 0.03, -0.26), ATTN_HAND_EDGE]]
+
+## De draai die het dichtst bij `yaw` ligt en alle punten binnen beeld houdt (camera op `eye`, SEAT_CAM_PITCH omlaag,
+## tan_h = tangens van de halve horizontale beeldhoek). Past het niet allemaal, dan wint het hoofd (eerste punt).
+static func frame_yaw(pts: Array, eye: Vector3, tan_h: float, yaw: float) -> float:
+	var cp := cos(deg_to_rad(SEAT_CAM_PITCH))
+	var sp := sin(deg_to_rad(SEAT_CAM_PITCH))
+	for k in range(pts.size() - 1, -1, -1):
+		var d: Vector3 = eye - pts[k][0]
+		var m: float = pts[k][1] * tan_h
+		# in beeld als dist * sin(a) <= m * (dist * cos(a) * cp + d.y * sp), met a = draai t.o.v. de richting van het punt
+		var r := sqrt(1.0 + m * m * cp * cp)
+		var a_max := atan(m * cp) + asin(clampf(m * d.y * sp / maxf(Vector2(d.x, d.z).length() * r, 0.01), -1.0, 1.0))
+		var az := atan2(d.x, d.z)
+		yaw = clampf(yaw, az - a_max, az + a_max)
+	return yaw
+
+## Eén stap van een kritisch gedempte veer met een maximumsnelheid -> (waarde, snelheid).
+static func _ease_to(x: float, v: float, to: float, v_max: float, delta: float) -> Vector2:
+	var left := minf(delta, 0.25)
+	while left > 0.0:
+		var h := minf(left, 0.02)
+		left -= h
+		v = clampf(v + ((to - x) * ATTN_EASE * ATTN_EASE - 2.0 * ATTN_EASE * v) * h, -v_max, v_max)
+		x += v * h
+	return Vector2(x, v)
+
+# ------------------------------------------------------------------ wat is er al te zien
+
+## Het model en de controller lopen een gebaar voor op de tafel (fiches nog in de hand, kaart nog dicht). Alles wat in
+## tekst of cijfers staat (log, handhint, pot, stacks) volgt wat hier al te zien is; `revealed` meldt dat er iets bij kwam.
+signal revealed
+var board_open := 0             # bordkaarten die open liggen
+var own_dealt := 0              # eigen kaarten die er liggen
+var _hands_open := {}           # stoel -> true: hand ligt open bij de showdown
+var _act_n := 0
+
+## Handeling van `seat` die nog niet te zien is: d["wait"] = {"id", "bet": nog niet op de inzetplek, "stack": nog op de stapel}.
+func _wait_act(seat: int, amount: int) -> int:
+	_act_n += 1
+	# zijn vorige inzet kan nog in de hand zitten (blind en meteen call, versneld): die fiches gaan nu samen mee
+	var old: Dictionary = seats[seat].get("wait", {})
+	seats[seat]["wait"] = {"id": _act_n, "bet": amount + int(old.get("bet", 0)), "stack": amount + int(old.get("stack", 0))}
+	return _act_n
+
+func _act_seen(seat: int, id: int, landed := false) -> void:
+	var d: Dictionary = seats[seat]
+	if act_seen(seat, id) and not (landed and d.has("wait") and last_act_id(seat) == -1):
+		return
+	var in_hand: bool = d.has("defer_chips_grab") or (d.has("hold") and d["hold"]["node"] == d["bet"])
+	if not landed and in_hand and int(d["wait"]["bet"]) > 0:
+		d["wait"]["id"] = -1      # gefold of gecheckt terwijl zijn blind nog in de hand zit: die telt pas mee als hij ligt
+	else:
+		d.erase("wait")
+	revealed.emit()
+
+func act_seen(seat: int, id: int) -> bool:
+	return id <= 0 or int(seats[seat].get("wait", {}).get("id", 0)) != id
+
+func last_act_id(seat: int) -> int:
+	return int(seats[seat].get("wait", {}).get("id", -1))
+
+func hand_seen(seat: int) -> bool:
+	return _hands_open.has(seat)
+
+func win_seen(seat: int) -> bool:
+	return not _win_text.has(seat)
+
+## De pot zoals hij op tafel ligt: zonder fiches die nog onderweg zijn naar de inzetplek.
+func shown_pot() -> int:
+	var t: int = ctrl.pot_display_total()
+	for d in seats:
+		t -= int(d.get("wait", {}).get("bet", 0))
+	return maxi(t, 0)
+
+func _table_stack(i: int) -> int:
+	return int(ctrl.disp_stack[i]) + int(seats[i].get("wait", {}).get("stack", 0))
 
 func _unhandled_input(event: InputEvent) -> void:
 	if overview or (cinema != null and cinema.active):
@@ -843,10 +1015,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _refresh_seat(i: int) -> void:
 	var d: Dictionary = seats[i]
-	var stack: int = ctrl.disp_stack[i]
+	var stack: int = _table_stack(i)
 	# tijdens de uitbetaling (WinChips) groeit de stack zelf en telt het getal op: dan de tussenstand tonen
 	if not d.get("stack_lock", false):
 		d["stack"].set_amount(stack)
+		if director != null:
+			director.update_stack(i)
 	var shown: int = d.get("plate_stack", stack)
 	var out_of_game: bool = stack == 0 and d["cards"].is_empty()
 	var state := "normal"
@@ -876,9 +1050,9 @@ func _refresh_seat(i: int) -> void:
 				status = tr("All-in")
 		elif out_of_game:
 			status = tr("Sitting out")
-		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or overview) and ctrl.seat_name(i) != "", d.get("act_kind", ""), badge, status, stack)
-	d["avatar"].visible = (i != 0 or overview) and not out_of_game
-	d["root"].visible = i != 0 or overview
+		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or overview or human_avatar_forced) and ctrl.seat_name(i) != "", d.get("act_kind", ""), badge, status, stack)
+	d["avatar"].visible = (i != 0 or overview or human_avatar_forced) and not out_of_game
+	d["root"].visible = i != 0 or overview or human_avatar_forced
 
 # ------------------------------------------------------------------ signalen
 
@@ -890,7 +1064,11 @@ func _clear_hand() -> void:
 	if win_chips != null:
 		win_chips.finish_now()
 	_muck_n = 0
+	board_open = 0
+	own_dealt = 0
+	_hands_open.clear()
 	for d in seats:
+		d.erase("wait")
 		for c in d["cards"]:
 			c.queue_free()
 		d["cards"] = []
@@ -985,6 +1163,10 @@ func _on_hand_started(hand) -> void:
 				t.parallel().tween_property(card, "rotation:y", -side * 0.07, 0.36)
 				t.parallel().tween_property(card, "scale", Vector3.ONE * HUMAN_SCALE, 0.36)
 				card.set_meta("lifted", true)
+			if i == 0:
+				t.tween_callback(func():
+					own_dealt += 1
+					revealed.emit())
 			aims.append([dest, delay])
 			delay += step
 	if dealer != null:
@@ -1007,6 +1189,8 @@ func _knock(seat: int) -> void:
 func _on_action(seat: int, entry: Dictionary) -> void:
 	_clock_token += 1
 	var d: Dictionary = seats[seat]
+	if is_instance_valid(d["actor"]) and d["actor"].has_method("finish_events"):
+		d["actor"].finish_events()      # een vorig gebaar eerst afmaken, voor de fiches van deze actie klaarstaan
 	# actielabel bij de speler: "Call 20", "Raise to 80", "Fold" ... (blijft staan tot de inzetten naar de pot gaan)
 	d["action"] = LogText.label(entry["t"], int(entry.get("amount", 0)), int(entry.get("to", 0)))
 	d["act_kind"] = entry["t"]
@@ -1022,6 +1206,9 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 			if Settings.camera_shake and not Session.no_sway and not cinema.active:
 				_shake = 1.0
 	var gesture: bool = director != null and director.gestures_on() and d["avatar"].visible
+	var wid := _wait_act(seat, int(entry.get("amount", 0))) if gesture else 0
+	if entry["t"] == "check":
+		_defer(seat, "knock", func(): _act_seen(seat, wid), gesture)
 	if entry["t"] == "check" and not gesture:
 		_knock(seat)
 		get_tree().create_timer(0.2 / maxf(spd(), 0.1)).timeout.connect(func(): _knock(seat))
@@ -1033,6 +1220,8 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 			if not d["cards"].is_empty():
 				Audio.event_at(ship, d["cards"][0].position, "card_muck")
 			_muck(d["cards"])
+			# de kaarten liggen plat en schuiven weg (_muck)
+			get_tree().create_timer(0.3 / maxf(spd(), 0.1)).timeout.connect(func(): _act_seen(seat, wid))
 		_defer(seat, "fold_push", cards_away, gesture)
 	var bet_ev := "chip_call" if entry["t"] == "call" else ("chip_allin" if entry["t"] == "allin" else "chip_bet")
 	var bet: int = ctrl.disp_bet[seat]
@@ -1043,16 +1232,28 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 				return      # inmiddels naar de pot geveegd (of nieuwe hand): niet alsnog een stapel met label neerzetten
 			d["bet"].set_amount(bet)
 			d["bet"].position = d["stack_pos"]
+			if not act_seen(seat, wid):
+				d["wait"]["stack"] = 0        # van de stapel, in de hand
+				_refresh_seat(seat)
+				revealed.emit()
 			if gesture and is_instance_valid(d["actor"]) and d["actor"].has_method("grip_point"):
-				# de fiches zitten in de hand (of worden met twee handen geschoven) tot het gebaar ze loslaat
+				# de fiches zitten in de hand (of worden met twee handen geschoven) tot het gebaar ze loslaat; het bedrag
+				# verschijnt pas als ze op het vilt liggen
+				d["bet"].mute_label()
 				_hold(seat, d["bet"], "RL" if entry["t"] == "allin" else "R", "chips_release", func():
 					var t3 := _tween()
 					t3.tween_property(d["bet"], "position", d["bet_pos"], 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-					t3.tween_callback(func(): Audio.event_at(ship, d["bet_pos"], bet_ev)))
+					t3.tween_callback(func():
+						Audio.event_at(ship, d["bet_pos"], bet_ev)
+						if d.get("bet_want", 0) == bet:
+							d["bet"].set_amount(bet)
+						_act_seen(seat, wid, true)))
 				return
 			var t2 := _tween()
 			t2.tween_property(d["bet"], "position", d["bet_pos"], 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			t2.tween_callback(func(): Audio.event_at(ship, d["bet_pos"], bet_ev))
+			t2.tween_callback(func():
+				Audio.event_at(ship, d["bet_pos"], bet_ev)
+				_act_seen(seat, wid, true))
 		_defer(seat, "chips_grab", chips_move, gesture)
 	_refresh_seat(seat)
 	if director != null:
@@ -1119,6 +1320,8 @@ func _update_holds() -> void:
 				p = ship.to_local((a.grip_point("R") + a.grip_point("L")) * 0.5) - fwd * 0.05
 				p.y = TOP_Y
 		node.position = p
+var _fiddle_next_ms := 0
+
 func _on_gesture_event(seat: int, kind: String) -> void:
 	var d: Dictionary = seats[seat]
 	if d.has("hold") and d["hold"]["end"] == kind:
@@ -1131,7 +1334,12 @@ func _on_gesture_event(seat: int, kind: String) -> void:
 	if kind == "knock":
 		_knock(seat)
 	elif kind == "chip_fiddle":
-		Audio.event_at(ship, d["stack_pos"], "chip_fiddle")
+		# fichetikjes zijn sfeer: niet te vaak (min. 1,6 s tussen twee) en tijdens spraak nog veel zeldzamer (4 s)
+		var now := Time.get_ticks_msec()
+		var talking: bool = voices != null and voices.busy()
+		if now >= _fiddle_next_ms:
+			_fiddle_next_ms = now + int((4000.0 if talking else 1600.0) / maxf(spd(), 0.1))
+			Audio.event_at(ship, d["stack_pos"], "chip_fiddle")
 	var own_lifted: bool = not d["cards"].is_empty() and d["cards"][0].has_meta("lifted")
 	if kind == "peek_lift" and not d["cards"].is_empty() and not d["folded"] and not own_lifted:
 		var c = d["cards"][0]
@@ -1149,6 +1357,9 @@ func _drop_bet_motion(d: Dictionary) -> void:
 	d.erase("defer_chips_grab")
 	if d.has("hold") and d["hold"]["node"] == d["bet"]:
 		d.erase("hold")
+	if int(d.get("wait", {}).get("bet", 0)) > 0:
+		d.erase("wait")       # de fiches gaan nu met het vegen mee naar de pot
+		revealed.emit()
 
 func _on_swept() -> void:
 	var any := false
@@ -1245,6 +1456,9 @@ func _on_board(_phase: int, cards: Array) -> void:
 		t.tween_callback(func(): Audio.event_at(ship, dest, "card_flip"))
 		t.tween_property(card, "rotation:z", 0.0, 0.28).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		t.parallel().tween_property(card, "position:y", TOP_Y + 0.03, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		t.tween_callback(func():
+			board_open += 1
+			revealed.emit())
 		t.tween_property(card, "position:y", dest.y, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 		if overview:
 			t.parallel().tween_property(card, "rotation:x", BOARD_OV_TILT, 0.14)
@@ -1265,6 +1479,8 @@ func _on_turn_started(seat: int, is_human: bool, secs: float) -> void:
 	_clock_token += 1   # een nieuwe beurt (of handeling) stopt de waarschuwing van de vorige
 	if is_human and cinema.active:
 		cinema.abort(true)
+	elif not is_human:
+		cinema.next_player(seat)
 	_turn_seat = seat; yacht.set_active_seat(seats[seat]["root"])   # subtiele spot op de speler aan de beurt (yacht.gd)
 	_focus_seat = seat
 	_refresh_seat(seat)
@@ -1277,18 +1493,28 @@ func _on_turn_started(seat: int, is_human: bool, secs: float) -> void:
 		var d: Dictionary = seats[seat]
 		if not is_human and is_bot_seat(seat) and director.gestures_on() and d["avatar"].visible and randf() < 0.3:
 			get_tree().create_timer(0.2 / maxf(spd(), 0.1)).timeout.connect(func():
-				if _turn_seat == seat and is_instance_valid(d["actor"]):
+				if _turn_seat == seat and is_instance_valid(d["actor"]) and not d["actor"].hands_busy():
 					d["actor"].gesture_fiddle(d["root"].to_local(ship.to_global(d["stack_pos"]))))
 
 ## Stack zoals hij nu getoond wordt: tijdens de uitbetaling de optellende tussenstand, anders de echte stack.
 func shown_stack(i: int) -> int:
 	if i < 0 or i >= seats.size():
 		return 0
-	return int(seats[i].get("plate_stack", ctrl.disp_stack[i]))
+	return int(seats[i].get("plate_stack", _table_stack(i)))
+
+## De inzet van een stoel die al op het vilt ligt.
+func shown_bet(i: int) -> int:
+	if i < 0 or i >= seats.size() or i >= ctrl.disp_bet.size():
+		return 0
+	return maxi(int(ctrl.disp_bet[i]) - int(seats[i].get("wait", {}).get("bet", 0)), 0)
 
 ## Is er nog iets te zien of te horen van de vorige handeling of van de dealer: een stem, het gebaar van wie net iets
 ## deed, de dealer die deelt/veegt/bordkaarten legt, of fiches die nog in de hand zitten? Het spel wacht hierop
 ## (TableController._settle), zodat handelingen niet door elkaar lopen.
+## Heeft de dealer nog bordkaarten of een melding te zeggen? Het bord wacht hierop (TableController).
+func dealer_voice_pending() -> bool:
+	return voices != null and voices.dealer_pending()
+
 func presentation_busy() -> bool:
 	if voices != null and voices.busy():
 		return true
@@ -1324,6 +1550,8 @@ func _on_showdown(hands: Dictionary) -> void:
 	auto_overview("showdown")
 	var board := _board_ints()
 	var k := 0
+	# handnamen van alle handen samen: met kicker als twee handen anders dezelfde naam hebben
+	var hand_names: Dictionary = HandNames.describe_group(hands, board) if board.size() >= 3 else {}
 	# De handen staan in showvolgorde (laatste agressor eerst, met de klok mee): één voor één omdraaien, met de handnaam
 	# op het moment dat de hand open gaat. Hand voor hand een vaste tik (Showdown.STEP), zodat je elke hand kunt lezen.
 	for i in hands:
@@ -1344,8 +1572,14 @@ func _on_showdown(hands: Dictionary) -> void:
 			t.tween_property(c, "position:y", TOP_Y + 0.002 + 0.002 * j, 0.2)
 			if overview:
 				_present_step(t, c, i, j)
+		var open_seat: int = i
+		var to := _tween_on(self)
+		to.tween_interval(at + 0.4)
+		to.tween_callback(func():
+			_hands_open[open_seat] = true
+			revealed.emit())
 		if board.size() >= 3:
-			hand_texts[i] = HandNames.describe(hands[i] + board)
+			hand_texts[i] = hand_names.get(i, "")
 			var seat: int = i
 			var tt := _tween_on(self)
 			tt.tween_interval(at + 0.35)
@@ -1423,19 +1657,23 @@ func _show_win_text(i: int) -> void:
 		GameLog.info("PAYOUT stoel %d: getal begint %.2f s na de uitslag" % [i, (Time.get_ticks_msec() - _result_ms) / 1000.0])
 	if _win_text.has(i) and i < seats.size():
 		seats[i]["action"] = _win_text[i]
-		seats[i]["act_kind"] = "win"
+		seats[i]["act_kind"] = "win" if seats[i].get("won", false) else "refund"
 		_win_text.erase(i)
 		_refresh_seat(i)
+		revealed.emit()
 
 func _on_hand_finished(result: Dictionary) -> void:
 	_result_ms = Time.get_ticks_msec()
 	if director != null:
 		director.on_hand_finished(result)
 	var payouts: Array = result["payouts"]
+	# winst is wat je echt wint; een niet-gecallde inzet die terugkomt (refunds) telt voor de stack, niet als winst
+	var won := Winnings.won(result)
+	var refunds := Winnings.refunds(result)
 	var showdown: bool = result.get("showdown", false)
 	var winners: Array = []
 	for i in payouts.size():
-		if payouts[i] > 0:
+		if won[i] > 0:
 			winners.append(i)
 	if showdown:
 		_highlight_winners(winners)
@@ -1452,13 +1690,18 @@ func _on_hand_finished(result: Dictionary) -> void:
 		seats[i]["won"] = true
 		# "wins X" verschijnt pas als de eerste fiches op de stack springen (WinChips.first_payout): tot dan staat er nog
 		# de oude stack, en "wins 2.185" naast "0" lijkt een fout
-		_win_text[i] = tr("wins %s") % ChipStack.format_amount(payouts[i])
+		_win_text[i] = tr("wins %s") % ChipStack.format_amount(won[i])
 		seats[i]["act_kind"] = "win"
 		if not win_chips.has_work_for(i):
 			_show_win_text(i)
+	for i in refunds.size():
+		if refunds[i] > 0 and not winners.has(i):
+			_win_text[i] = tr("returned %s") % ChipStack.format_amount(refunds[i])
+			if not win_chips.has_work_for(i):
+				_show_win_text(i)
 	for i in seats.size():
 		_refresh_seat(i)
-	if ctrl.human_controlled and payouts.size() > ctrl.human_seat and payouts[ctrl.human_seat] > 0:
+	if ctrl.human_controlled and won.size() > ctrl.human_seat and won[ctrl.human_seat] > 0:
 		get_tree().create_timer((wait + 0.3) / maxf(spd(), 0.1)).timeout.connect(func(): Audio.event("win"))
 	# dealer schudt alvast voor de volgende hand (na het laatste schuifgebaar)
 	get_tree().create_timer((wait + 1.6 + (waves - 1) * WinChips.WAVE_GAP) / maxf(spd(), 0.1)).timeout.connect(func():
@@ -1467,11 +1710,11 @@ func _on_hand_finished(result: Dictionary) -> void:
 			if dealer != null:
 				dealer.shuffle())
 	var best := 0
-	for i in payouts.size():
-		if payouts[i] > payouts[best]:
+	for i in won.size():
+		if won[i] > won[best]:
 			best = i
-	if payouts[best] > 0 and not showdown and float(ctrl.get("ff_mult") if ctrl.get("ff_mult") != null else 1.0) <= 1.0:
-		cinema.request_win(best, payouts[best])
+	if won[best] > 0 and not showdown and float(ctrl.get("ff_mult") if ctrl.get("ff_mult") != null else 1.0) <= 1.0:
+		cinema.request_win(best, won[best])
 
 
 ## Winnaar harkt de pot (`share`, ligt voor hem) met beide handen naar zijn stapel. `on_done(share)`: wat er daarna met
@@ -1504,9 +1747,33 @@ func _rake(seat: int, share: Node3D, on_done := Callable(), at := Vector3.INF, r
 		# de fiches vertrekken al tijdens het harken (release_after >= 0), niet pas als de handen klaar zijn
 		if release_after >= 0.0:
 			get_tree().create_timer(release_after / maxf(spd(), 0.1)).timeout.connect(done), true)
+const HUMAN_GHOST := 0.88      # bovenaanzicht: romp en armen van je eigen personage nog net zichtbaar; hoofd, haar en bril weg
+
+## Eigen personage in het bovenaanzicht: hoofd, haar en bril onzichtbaar (die liepen dwars over je kaarten en stack),
+## romp en armen (mesh "Body") bijna doorzichtig. Uit: alles weer zoals het was.
+func ghost_human(on: bool) -> void:
+	var root: Node3D = seats[0]["root"]
+	if not is_instance_valid(root):
+		return
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if on:
+			if not mi.has_meta("ghost_vis"):
+				mi.set_meta("ghost_vis", mi.visible)
+			if mi.name == "Body":
+				mi.transparency = HUMAN_GHOST
+			else:
+				mi.visible = false
+		else:
+			mi.transparency = 0.0
+			if mi.has_meta("ghost_vis"):
+				mi.visible = bool(mi.get_meta("ghost_vis"))
+				mi.remove_meta("ghost_vis")
+
 func _cam_flags(is_overview: bool) -> void:
 	seats[0]["root"].visible = is_overview
 	seats[0]["avatar"].visible = is_overview
+	ghost_human(is_overview and overview)
 	_refresh_seat(0)
 
 func yacht_quality() -> int:
@@ -1588,6 +1855,14 @@ func cam_fov() -> float:
 ## langs de kijkrichting tot de 16:9-hoogte weer past, maar nooit door het plafond van de hardtop. Wat dan nog
 ## ontbreekt, komt uit een iets bredere beeldhoek (horizontaal tot OVERVIEW_MAX_HFOV). -> (terugschuif m, verticale fov)
 const OVERVIEW_MAX_HFOV := 116.0
+const OVERVIEW_WIDE_TILT := 3.2         # graden extra omlaag vanaf 21:9 (zie overview_wide_tilt)
+
+## Extra kijkhoek omlaag (rad) van de overzichtscamera: 0 bij 16:9, vol vanaf ~21:9.
+func overview_wide_tilt() -> float:
+	var vp := get_viewport()
+	var sz := Vector2(1920, 1080) if vp == null else vp.get_visible_rect().size
+	var aspect := sz.x / maxf(sz.y, 1.0)
+	return deg_to_rad(OVERVIEW_WIDE_TILT) * clampf((aspect - 16.0 / 9.0) / (21.0 / 9.0 - 16.0 / 9.0), 0.0, 1.0)
 const OVERVIEW_CEIL_GAP := 0.3          # minimaal zoveel onder het plafond (Yacht.ROOF_Y) blijven
 func overview_frame() -> Vector2:
 	var base := fov_for_aspect()
@@ -1776,7 +2051,7 @@ func _board_pose() -> void:
 
 ## Testmodus (--win-demo small|big|split|side): de pot meteen uitbetalen, voor screenshots van de winst-animatie.
 ## small: een kleine pot naar stoel 2; big: een grote pot naar stoel 3; split: een gedeelde pot (stoel 1 en 4);
-## side: hoofdpot naar stoel 2 en een zijpot naar stoel 4.
+## side: hoofdpot naar stoel 2 en een zijpot naar stoel 4; refund: hoofdpot naar stoel 2, stoel 4 krijgt zijn niet-gecallde inzet terug.
 func demo_win(kind: String) -> void:
 	var n := seats.size()
 	var bb: int = maxi(int(ctrl.big_blind), 1)
@@ -1791,6 +2066,8 @@ func demo_win(kind: String) -> void:
 			pots = [{"amount": bb * 60 + 1, "winners": [1 % n, 4 % n]}]
 		"side":
 			pots = [{"amount": bb * 70, "winners": [2 % n]}, {"amount": bb * 35, "winners": [4 % n]}]
+		"refund":
+			pots = [{"amount": bb * 60, "winners": [2 % n]}, {"amount": bb * 25, "winners": [4 % n], "refund": true}]
 		_:
 			pots = [{"amount": bb * 9, "winners": [2 % n]}]
 	var total := 0
@@ -1816,7 +2093,11 @@ func demo_win(kind: String) -> void:
 		rig.transform = debug_pose
 	pot_stack.set_amount(total)
 	# split/side: met handnamen in de banner (testtekst), zodat de uitslag-banner te beoordelen is
-	var sd := kind in ["split", "side"] and Session.view_mode != "win"
+	var sd := kind in ["split", "side", "refund"] and Session.view_mode != "win"
 	if sd:
 		hand_texts = {1 % n: "Pair of Jacks", 2 % n: "Flush", 4 % n: "Pair of Jacks"}
-	ctrl.hand_finished.emit({"payouts": payouts, "pots": pots, "showdown": sd})
+	var refunds := Winnings.refunds_from_pots(pots, n)
+	var won: Array = []
+	for i in n:
+		won.append(payouts[i] - refunds[i])
+	ctrl.hand_finished.emit({"payouts": payouts, "refunds": refunds, "won": won, "pots": pots, "showdown": sd})

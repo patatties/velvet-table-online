@@ -68,3 +68,44 @@ func test_plaatje_blijft_buiten_het_tafelpolygoon() -> void:
 		var rp := PackedVector2Array([c.position, c.position + Vector2(sz.x, 0), c.position + sz, c.position + Vector2(0, sz.y)])
 		assert_true(Geometry2D.intersect_polygons(rp, poly).is_empty(), "plaatje van %s staat buiten het vilt" % str(start))
 		c.free()
+
+func test_plaatje_blijft_in_eigen_zone() -> void:
+	# drie hoofden naast elkaar; een obstakel (HUD) midden boven het middelste hoofd dwingt het plaatje weg.
+	# Het mag zijwaarts, maar nooit dichter bij het hoofd van een buurman komen dan bij het eigen hoofd.
+	var vp := Vector2(1920, 1080)
+	var heads := [Vector2(700, 500), Vector2(960, 500), Vector2(1220, 500)]
+	var sz := Vector2(124, 52)
+	var c := Control.new()
+	c.position = Vector2(960, 400) - sz * 0.5
+	var obstacles := [Rect2(860, 330, 200, 120)]
+	NamePlates.avoid([[c, sz, false, null, heads[1]]], obstacles, vp, [], heads)
+	var centre := c.position + sz * 0.5
+	assert_true(c.visible, "plaatje blijft zichtbaar")
+	assert_true(centre.distance_to(heads[1]) <= centre.distance_to(heads[0]) and centre.distance_to(heads[1]) <= centre.distance_to(heads[2]), "plaatje ligt in de eigen zone")
+	c.free()
+
+func test_zone_ok() -> void:
+	var heads := [Vector2(0, 0), Vector2(100, 0)]
+	assert_true(NamePlates._zone_ok(Vector2(30, 0), heads[0], heads), "dichter bij eigen hoofd")
+	assert_true(not NamePlates._zone_ok(Vector2(70, 0), heads[0], heads), "dichter bij de buurman")
+	assert_true(NamePlates._zone_ok(Vector2(70, 0), Vector2.INF, heads), "zonder hoofd: altijd goed")
+
+func test_sitting_out_toont_geen_nul() -> void:
+	var view := Node3D.new()
+	var plates = NamePlates.new()
+	var root := Control.new()
+	var p: Dictionary = plates._make_plate(root)
+	plates.plates.append(p)
+	plates.refresh(0, "Kenji", "0", "", "out", true, "", "", "Sitting out", 0)
+	assert_true(p["stack"].text != "0" and p["stack"].text != "", "geen 0 bij sitting out")
+	assert_true(not p["pill"].visible, "geen apart label onder het plaatje")
+	assert_eq(p["panel"].custom_minimum_size.x, 0.0, "sitting out: smal plaatje")
+	assert_true(p["name"].get_theme_font_size("font_size") <= 13, "sitting out: kleine naam")
+	assert_true(p["stack"].get_theme_font_size("font_size") <= 12, "sitting out: kleine tekst, wel leesbaar")
+	plates.refresh(0, "Kenji", "250", "", "normal", true, "", "", "", 250)
+	assert_eq(p["stack"].text, "250")
+	assert_eq(p["panel"].custom_minimum_size.x, 104.0, "weer een gewoon plaatje als hij meespeelt")
+	assert_eq(p["name"].get_theme_font_size("font_size"), 17)
+	root.free()
+	plates.free()
+	view.free()

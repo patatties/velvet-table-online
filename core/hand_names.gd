@@ -125,6 +125,64 @@ static func describe_score(score: int, five: Array = []) -> String:
 			return TranslationServer.translate("Straight Flush, %s high") % rank_one(r0)
 	return Evaluator.category_name(score)
 
+## Handnamen voor alle handen die samen de showdown halen ({stoel: holekaarten}, plus het bord). Hebben twee handen
+## dezelfde naam maar wint de ene op een kicker ("Pair of Threes" tegen "Pair of Threes"), dan krijgen die handen er de
+## beslissende kicker(s) bij: "Pair of Threes, Ace kicker". Bij een echte gelijke stand (split) blijft de naam gewoon.
+static func describe_group(holes: Dictionary, board: Array) -> Dictionary:
+	var names := {}
+	var scores := {}
+	for i in holes:
+		var cards: Array = holes[i] + board
+		names[i] = describe(cards)
+		scores[i] = Evaluator.evaluate(cards)
+	var by_name := {}
+	for i in holes:
+		if not by_name.has(names[i]):
+			by_name[names[i]] = []
+		by_name[names[i]].append(i)
+	for nm in by_name:
+		var group: Array = by_name[nm]
+		if group.size() < 2:
+			continue
+		var cat := Evaluator.category(scores[group[0]])
+		var from := _named_ranks(cat)
+		var decide := -1
+		for k in range(from, _packed_ranks(cat)):
+			var v0 := _ranks_value(scores[group[0]], k)
+			for i in group:
+				if _ranks_value(scores[i], k) != v0:
+					decide = k
+			if decide >= 0:
+				break
+		if decide < 0:
+			continue
+		for i in group:
+			names[i] = "%s, %s" % [names[i], _kicker_text(scores[i], from, decide)]
+	return names
+
+## Hoeveel rangen van de score staan al in de handnaam zelf (de rest zijn kickers).
+static func _named_ranks(cat: int) -> int:
+	return 2 if (cat == Evaluator.Category.TWO_PAIR or cat == Evaluator.Category.FULL_HOUSE) else 1
+
+## Hoeveel rangen de score bevat (zie HandEvaluator._pack).
+static func _packed_ranks(cat: int) -> int:
+	match cat:
+		Evaluator.Category.HIGH_CARD, Evaluator.Category.FLUSH: return 5
+		Evaluator.Category.PAIR: return 4
+		Evaluator.Category.TWO_PAIR, Evaluator.Category.TRIPS: return 3
+		Evaluator.Category.FULL_HOUSE, Evaluator.Category.QUADS: return 2
+	return 1
+
+## "Ace kicker" / "Ace and Nine kickers" / "King, Ten and Nine kickers": de kickers van from tot en met decide.
+static func _kicker_text(score: int, from: int, decide: int) -> String:
+	var parts: Array = []
+	for k in range(from, decide + 1):
+		parts.append(rank_one(_ranks_value(score, k)))
+	if parts.size() == 1:
+		return TranslationServer.translate("%s kicker") % parts[0]
+	var last: String = parts.pop_back()
+	return TranslationServer.translate("%s and %s kickers") % [", ".join(parts), last]
+
 static func _suit_word(five: Array) -> String:
 	if five.is_empty():
 		return ""

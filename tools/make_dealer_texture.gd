@@ -1,18 +1,29 @@
 extends SceneTree
-## Maakt de dealerkleding van twee Rocketbox-personages (wit overhemd/blouse, zwart vest, zwarte broek, zoals een
-## casinodealer). Plooien en naden blijven, alleen de kleur verandert:
+## Maakt de dealerkleding van de Rocketbox-personages die dealer kunnen zijn (Catalog.DEALERS; wit overhemd/blouse,
+## zwart vest, zwarte broek, zoals een casinodealer). Plooien en naden blijven, alleen de kleur verandert:
 ##   bf01 (zwart mantelpak, lila blouse): mouwen van het jasje worden witte blousemouwen (jasje -> vest), blouse wit.
+##   bf04, fa09, fa05, bf02 (jasje of vest met lange mouwen): mouwen wit, romp en broek zwart, blouse wit (zie _jacket).
 ##   bm04 (grijs vest over een grijs overhemd): overhemd wit, vest en broek zwart.
 ## Uitvoer: assets/avatars/dealer/<id>_body_color.webp (daarna `--import`).
-##   godot_console --headless --path . --script tools/make_dealer_texture.gd
+##   godot_console --headless --path . --script tools/make_dealer_texture.gd [-- id ...]
 ## Gebieden in UV-ruimte (0..1) komen uit de textuuratlas van elk model.
 
 const OUT_DIR := "res://assets/avatars/dealer/"
-const MODELS := ["bf01", "bm04"]
+const MODELS := ["bf01", "bf04", "fa09", "fa05", "bf02", "bm04"]
+
+## Per model met een jasje: bovenrand van de mouw (v) en de armsgatnaad als lijn van [v, u] (linkerhelft; rechts gespiegeld),
+## met daarbij de gemiddelde helderheid van mouw en romp in het origineel.
+const JACKETS := {
+	"bf04": {"top": 0.277, "seam": [[0.27, 0.30], [0.30, 0.335], [0.34, 0.385], [0.39, 0.398], [0.43, 0.385], [0.47, 0.365], [0.492, 0.345]], "mean": 0.13},
+	"fa09": {"top": 0.291, "seam": [[0.27, 0.345], [0.31, 0.39], [0.315, 0.40], [0.52, 0.385]], "mean": 0.34},
+	"fa05": {"top": 0.291, "seam": [[0.28, 0.32], [0.30, 0.35], [0.34, 0.385], [0.39, 0.39], [0.43, 0.38], [0.47, 0.35], [0.50, 0.32], [0.52, 0.285]], "mean": 0.66},
+	"bf02": {"top": 0.277, "seam": [[0.27, 0.33], [0.30, 0.35], [0.34, 0.378], [0.38, 0.384], [0.42, 0.378], [0.46, 0.355], [0.50, 0.33], [0.515, 0.305]], "mean": 0.2},
+}
 
 func _init() -> void:
 	var ok := true
-	for id in MODELS:
+	var want := OS.get_cmdline_user_args()
+	for id in (Array(want) if not want.is_empty() else MODELS):
 		ok = _make(id) and ok
 	quit(0 if ok else 1)
 
@@ -44,7 +55,11 @@ func _make(id: String) -> bool:
 			var c := im.get_pixel(x, y)
 			var l := c.r * 0.3 + c.g * 0.59 + c.b * 0.11
 			_bl = _blur[y * w + x]
-			var out = _bf01(u, v, c, l) if id == "bf01" else _bm04(u, v, c, l)
+			var out
+			match id:
+				"bf01": out = _bf01(u, v, c, l)
+				"bm04": out = _bm04(u, v, c, l)
+				_: out = _jacket(id, u, v, c, l)
 			if out == null:
 				continue
 			out.a = c.a
@@ -104,6 +119,36 @@ func _bf01(u: float, v: float, c: Color, l: float):
 	if mx > 0.45 and c.b > c.r and v > 0.49:
 		return _white(l, 0.78, 0.6)
 	return null
+
+## Jasje met lange mouwen: de mouwen worden wit, de romp en de broek zwart, de blouse wit. Het patroon (krijtstreep, ruit,
+## tweed) verdwijnt doordat de vervaagde helderheid de plooien geeft en de pixel zelf maar licht meetelt.
+func _jacket(id: String, u: float, v: float, c: Color, l: float):
+	var j: Dictionary = JACKETS[id]
+	var mean: float = j["mean"]
+	var um := minf(u, 1.0 - u)                  # beide helften van de atlas zijn gespiegeld
+	var seam: Array = j["seam"]
+	var soft := lerpf(_bl, l, 0.2)
+	if v > j["top"] and v < seam[-1][0]:
+		var edge: float = seam[0][1]
+		for k in range(1, seam.size()):
+			if v >= seam[k - 1][0] and v <= seam[k][0]:
+				edge = remap(v, seam[k - 1][0], seam[k][0], seam[k - 1][1], seam[k][1])
+		if um < edge:
+			return _white(soft, mean, 0.22 / mean)
+	if v < 0.3 and um < 0.29:
+		return null                               # handen, voeten en schoenen
+	var sat := maxf(c.r, maxf(c.g, c.b)) - minf(c.r, minf(c.g, c.b))
+	if id in ["bf04", "fa09"] and c.r > 0.45 and c.r - c.b > 0.17 and um > 0.42:
+		return null                               # huid in de halslijn
+	var shirt := false
+	match id:
+		"bf04": shirt = l > 0.3 and _bl > 0.26 and v > 0.45
+		"fa09": shirt = sat < 0.085 and l > 0.3 and ((v > 0.66 and um > lerpf(0.488, 0.453, (v - 0.66) / 0.27)) or (v > 0.92 and um > 0.36) or (v < 0.3 and um < 0.375))
+		"fa05": shirt = c.b > c.r and um > 0.28 and v > 0.4
+		"bf02": shirt = (v > 0.475 and v < 0.635 and um > 0.5 - lerpf(0.06, 0.012, (v - 0.475) / 0.16)) or (v > 0.8 and um > 0.37 and c.r - c.b < 0.1)
+	if shirt:
+		return _white(_bl if id == "bf02" else l, 0.4 if id == "bf02" else 0.58, 0.45)
+	return _black(soft, mean if um > 0.29 else (0.33 if id == "fa05" else 0.12))
 
 func _bm04(u: float, v: float, _c: Color, l: float):
 	if v < 0.43 and (u < 0.285 or u > 0.715):

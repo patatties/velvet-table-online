@@ -18,6 +18,11 @@ func _ready() -> void:
 	view.build_backdrop(Session.quality if Session.quality >= 0 else Settings.quality_index)
 	view.yacht.set_time(Session.time_override if Session.time_override >= 0.0 else 0.32)
 	view.camera.fov = 44.0
+	# de vlag zou op dit camerapad telkens half door de beeldrand steken
+	for part in ["Flag", "Flagpole"]:
+		var node: Node3D = view.find_child(part, true, false)
+		if node != null:
+			node.visible = false
 	_attr = CameraAttributesPractical.new()
 	if Graphics.dof_allowed:
 		_attr.dof_blur_far_enabled = true

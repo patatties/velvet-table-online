@@ -6,6 +6,7 @@ extends RefCounted
 const Deck = preload("deck.gd")
 const Evaluator = preload("hand_evaluator.gd")
 const HandNames = preload("hand_names.gd")
+const Winnings = preload("winnings.gd")
 
 enum Phase { NOT_STARTED, PREFLOP, FLOP, TURN, RIVER, DONE }
 
@@ -298,7 +299,15 @@ func _finish_uncontested() -> void:
 			winner = i
 	var payouts := _zeros()
 	payouts[winner] = pot_total()
-	_conclude(payouts, [], false)
+	# wat de winnaar meer inzette dan wie dan ook (ook wie al gepast had) komt ongebruikt terug: dat is geen winst
+	# ("You win 75" met 1.830 terug, niet "You win 1,905"). Totale uitbetaling en stacks blijven gelijk.
+	var most_other := 0
+	for i in seats.size():
+		if i != winner:
+			most_other = maxi(most_other, seats[i].total)
+	var extra := _zeros()
+	extra[winner] = maxi(0, seats[winner].total - most_other)
+	_conclude(payouts, [], false, {}, extra)
 
 static func build_pots(totals: Array, folded: Array) -> Array:
 	var levels: Array = []
@@ -357,21 +366,30 @@ func _showdown() -> void:
 		for k in winners.size():
 			payouts[winners[k]] += share + (1 if k < rem else 0)
 		pot["winners"] = winners
+		# een pot met maar een gerechtigde is zijn eigen niet-gecallde inzet die terugkomt, geen winst
+		if pot["eligible"].size() == 1 and pots.size() > 1:
+			pot["refund"] = true
 	_conclude(payouts, pots, true, scores)
 
-func _conclude(payouts: Array, pots: Array, showdown: bool, scores: Dictionary = {}) -> void:
+func _conclude(payouts: Array, pots: Array, showdown: bool, scores: Dictionary = {}, extra_refunds: Array = []) -> void:
 	var net: Array = []
+	var refunds := Winnings.refunds_from_pots(pots, seats.size())
+	for i in extra_refunds.size():
+		refunds[i] += extra_refunds[i]
+	var won: Array = []
 	var winners: Array = []
 	for i in seats.size():
 		seats[i].stack += payouts[i]
 		net.append(payouts[i] - seats[i].total)
-		if payouts[i] > 0:
+		won.append(payouts[i] - refunds[i])
+		if won[i] > 0:
 			winners.append(i)
 	phase = Phase.DONE
 	current = -1
-	var descr := {}
+	var holes := {}
 	for i in scores:
-		descr[i] = HandNames.describe(seats[i].hole + board)
-	result = {"payouts": payouts, "net": net, "pots": pots, "showdown": showdown,
+		holes[i] = seats[i].hole
+	var descr := HandNames.describe_group(holes, board)
+	result = {"payouts": payouts, "refunds": refunds, "won": won, "net": net, "pots": pots, "showdown": showdown,
 		"winners": winners, "scores": scores, "descriptions": descr, "board": board.duplicate()}
 	action_log.append({"t": "result", "payouts": payouts, "showdown": showdown})

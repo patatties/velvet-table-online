@@ -19,7 +19,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.03, 0.02, 0.025, 1)
+color = Color(0.010, 0.026, 0.020, 1)
 
 [node name="VersionLabel" type="Label" parent="."]
 layout_mode = 1

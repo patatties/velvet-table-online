@@ -70,8 +70,8 @@ func build(p_screen) -> void:
 ## Lage knop: het paneel moet ook op 16:9 (720 eenheden hoog) zoveel mogelijk schuiven tegelijk tonen.
 static func slim(b: Button, font := 15) -> void:
 	b.add_theme_font_size_override("font_size", font)
-	for st in [["normal", UiTheme.GOLD_DIM, 1, UiTheme.INK], ["hover", UiTheme.GOLD, 1, Color(0.14, 0.09, 0.1)], ["pressed", UiTheme.GOLD, 2, UiTheme.WINE],
-			["hover_pressed", UiTheme.GOLD_BRIGHT, 2, UiTheme.WINE], ["disabled", Color(0.25, 0.2, 0.12), 1, UiTheme.INK]]:
+	for st in [["normal", UiTheme.GOLD_DIM, 1, UiTheme.INK], ["hover", UiTheme.GOLD, 1, UiTheme.BUTTON_HOVER], ["pressed", UiTheme.GOLD, 2, UiTheme.EMERALD],
+			["hover_pressed", UiTheme.GOLD_BRIGHT, 2, UiTheme.EMERALD], ["disabled", Color(0.25, 0.2, 0.12), 1, UiTheme.INK]]:
 		var sb: StyleBoxFlat = UiTheme.box(st[3], st[1], st[2], 6, 4)
 		sb.content_margin_left = 8
 		sb.content_margin_right = 8
@@ -108,7 +108,7 @@ func _build_face(v: VBoxContainer) -> void:
 			b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 			b.add_theme_font_size_override("font_size", 12)
 			for st in ["normal", "hover", "pressed"]:
-				var sb := UiTheme.box(Color(0.1, 0.07, 0.075), UiTheme.GOLD if st == "pressed" else UiTheme.GOLD_DIM, 2 if st == "pressed" else 1, 6, 3)
+				var sb := UiTheme.box(UiTheme.BUTTON, UiTheme.GOLD if st == "pressed" else UiTheme.GOLD_DIM, 2 if st == "pressed" else 1, 6, 3)
 				b.add_theme_stylebox_override(st, sb)
 			var k: String = side[0]
 			b.pressed.connect(func(): _pick_face(k, i))
