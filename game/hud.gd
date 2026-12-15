@@ -656,6 +656,8 @@ func _build_banner() -> void:
 	banner_extra.visible = false
 	h.add_child(banner_extra)
 	banner.visible = false
+	banner.add_to_group("plate_avoid")      # naamplaatjes (en hun handnaam) niet onder de uitslag-banner
+	banner.set_meta("plate_margin", 70.0)    # de handnaam onder een plaatje is breder dan het plaatje zelf
 
 const BANNER_Y := 8.0
 

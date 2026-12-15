@@ -548,7 +548,11 @@ func _extra_obstacles(cam: Camera3D) -> Array:
 	for n in get_tree().get_nodes_in_group("plate_avoid"):
 		var c := n as Control
 		if c != null and c.is_visible_in_tree() and c.size.x > 1.0:
-			out.append(c.get_global_rect())
+			var r := c.get_global_rect()
+			if c.has_meta("plate_margin"):
+				var m := float(c.get_meta("plate_margin"))
+				r = r.grow_individual(m, 0.0, m, 0.0)
+			out.append(r)
 	if view.seats.size() > 0 and view.seats[0]["root"].visible:
 		var rect := Rect2()
 		var first := true

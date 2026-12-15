@@ -132,7 +132,7 @@ msgstr ""
 msgid "%s split"
 msgstr ""
 
-#: game/hud.gd:879
+#: game/hud.gd:881
 msgid "%s to act"
 msgstr ""
 
@@ -216,7 +216,7 @@ msgstr ""
 msgid "All your chips"
 msgstr ""
 
-#: game/hud.gd:412, game/hud.gd:914, game/hud_text.gd:23
+#: game/hud.gd:412, game/hud.gd:916, game/hud_text.gd:23
 msgid "All-in"
 msgstr ""
 
@@ -368,7 +368,7 @@ msgstr ""
 msgid "Charcoal pinstripe"
 msgstr ""
 
-#: game/hud.gd:1040
+#: game/hud.gd:1042
 msgid "Chat (press Enter to send)"
 msgstr ""
 
@@ -424,7 +424,7 @@ msgstr ""
 msgid "Cinematic camera shots"
 msgstr ""
 
-#: game/hud.gd:1020
+#: game/hud.gd:1022
 msgid "Click or press any key to skip"
 msgstr ""
 
@@ -548,7 +548,7 @@ msgstr ""
 msgid "Everything (cards, actions, winner)"
 msgstr ""
 
-#: game/hud.gd:865
+#: game/hud.gd:867
 msgid "FLOP"
 msgstr ""
 
@@ -616,7 +616,7 @@ msgstr ""
 msgid "Focused"
 msgstr ""
 
-#: game/hud.gd:409, game/hud.gd:506, game/hud.gd:907
+#: game/hud.gd:409, game/hud.gd:506, game/hud.gd:909
 msgid "Fold"
 msgstr ""
 
@@ -908,7 +908,7 @@ msgstr ""
 msgid "PRE-SELECT YOUR ACTION"
 msgstr ""
 
-#: game/hud.gd:811, game/hud.gd:865
+#: game/hud.gd:813, game/hud.gd:867
 msgid "PREFLOP"
 msgstr ""
 
@@ -968,7 +968,7 @@ msgstr ""
 msgid "Procedural character (legacy style)"
 msgstr ""
 
-#: game/hud.gd:412, game/hud.gd:915
+#: game/hud.gd:412, game/hud.gd:917
 msgid "Put all your chips in (A)"
 msgstr ""
 
@@ -984,7 +984,7 @@ msgstr ""
 msgid "Quit"
 msgstr ""
 
-#: game/hud.gd:865
+#: game/hud.gd:867
 msgid "RIVER"
 msgstr ""
 
@@ -1076,7 +1076,7 @@ msgstr ""
 msgid "Select a table first."
 msgstr ""
 
-#: game/hud.gd:1010
+#: game/hud.gd:1012
 msgid "Session over"
 msgstr ""
 
@@ -1168,7 +1168,7 @@ msgstr ""
 msgid "TABLE LOG"
 msgstr ""
 
-#: game/hud.gd:865
+#: game/hud.gd:867
 msgid "TURN"
 msgstr ""
 
@@ -1232,7 +1232,7 @@ msgstr ""
 msgid "The size of the pot"
 msgstr ""
 
-#: game/hud.gd:1009
+#: game/hud.gd:1011
 msgid "The table has stopped."
 msgstr ""
 
@@ -1436,7 +1436,7 @@ msgstr ""
 msgid "You fold"
 msgstr ""
 
-#: game/hud.gd:1008
+#: game/hud.gd:1010
 msgid "You have been eliminated"
 msgstr ""
 
@@ -1468,7 +1468,7 @@ msgstr ""
 msgid "You win %d%s"
 msgstr ""
 
-#: game/hud.gd:1007
+#: game/hud.gd:1009
 msgid "You won all the chips!"
 msgstr ""
 
@@ -1484,7 +1484,7 @@ msgstr ""
 msgid "Your name"
 msgstr ""
 
-#: game/hud.gd:879
+#: game/hud.gd:881
 msgid "Your turn"
 msgstr ""
 
