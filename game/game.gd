@@ -12,6 +12,8 @@ const NetSession = preload("res://net/net_session.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Fade = preload("res://game/fade.gd")
 const Pacing = preload("res://core/pacing.gd")
+const HandAwards = preload("res://game/store/hand_awards.gd")
+const RewardToast = preload("res://game/store/reward_toast.gd")
 
 var ctrl
 var view
@@ -43,6 +45,7 @@ func _ready() -> void:
 	add_child(hud)
 	hud.view = view
 	hud.setup(ctrl)
+	RewardToast.attach(self, ctrl, HandAwards.attach(ctrl))      # Laurels na elke hand + melding (P1)
 	Fade.fade_in(get_tree(), 1.1)
 	hud.menu_requested.connect(_to_menu)
 	hud.restart_requested.connect(func(): get_tree().reload_current_scene())
