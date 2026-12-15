@@ -95,6 +95,15 @@ func _name_hands(n: int) -> void:
 			view.seats[i]["act_kind"] = "show"
 			view._refresh_seat(i)
 
+## Klik of toets: de volgende kaart van het bord komt meteen (een shot dat nog loopt gaat voor).
+func _unhandled_input(event: InputEvent) -> void:
+	if not active or view.cinema.active or not view.ctrl.has_method("next_runout_card"):
+		return
+	if (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) \
+			or (event is InputEventKey and event.pressed and not event.echo):
+		if view.ctrl.next_runout_card():
+			get_viewport().set_input_as_handled()
+
 func _process(_dt: float) -> void:
 	_update()
 

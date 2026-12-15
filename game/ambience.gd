@@ -7,6 +7,8 @@ extends Node3D
 const Audio = preload("audio.gd")
 
 var yacht
+static var tension := 0.0         # 0..1 (Tension): zee, wind en lounge zakken weg, geen meeuwen of gekraak
+const TENSE_DB := -26.0
 ## Lagen: naam -> [volume overdag dB, volume bij nacht dB]; zie day_factor().
 const LAYERS := {
 	"amb_sea": [-7.0, -9.0],
@@ -61,7 +63,7 @@ func _process(delta: float) -> void:
 	var day := day_factor(yacht.elev_deg)
 	for n in _layers:
 		var p: AudioStreamPlayer = _layers[n]
-		p.volume_db = lerpf(-60.0, layer_db(n, day), sqrt(_fade))
+		p.volume_db = lerpf(-60.0, layer_db(n, day), sqrt(_fade)) + TENSE_DB * tension
 	# lantaarns: zacht geknisper zodra ze branden
 	var k := clampf((3.0 - yacht.elev_deg) / 10.0, 0.0, 1.0)
 	for p in _lanterns:
@@ -71,6 +73,8 @@ func _process(delta: float) -> void:
 			p.volume_db = linear_to_db(k) - 16.0
 		elif p.playing:
 			p.stop()
+	if tension > 0.2:
+		return
 	# verre meeuwen (minder als het donker wordt)
 	_gull_t -= delta
 	if _gull_t <= 0.0:

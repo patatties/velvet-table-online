@@ -15,6 +15,7 @@ const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
 const Runout = preload("res://core/runout.gd")
+const BigMoment = preload("res://core/big_moment.gd")
 
 signal log_line(text: String)
 signal lobby_changed
@@ -680,8 +681,19 @@ func _send_result() -> void:
 	if table.total_chips() != expected_total:
 		chip_violations += 1
 		push_error("NetHost: fiches kloppen niet: %d, verwacht %d" % [table.total_chips(), expected_total])
-	_wait += hand_pause
+	_wait += hand_pause + _moment_pause(res)
 	_log("hand %d klaar: payouts=%s stacks=%s" % [hands_played, str(res["payouts"]), str(_stacks())])
+
+## Extra pauze na een grote pot of een uitschakeling, zodat het moment aan de tafels van de spelers past.
+func _moment_pause(res: Dictionary) -> float:
+	if hand_pause < 2.0:
+		return 0.0              # snelle tests
+	var put: Array = []
+	for s in table.seats:
+		put.append(s.total)
+	var m := BigMoment.read(res, put, _stacks(), table.big_blind)
+	var own: bool = m["winner"] >= 0 and meta[m["winner"]]["kind"] == "human"
+	return maxf(0.0, BigMoment.estimate(m, own) - hand_pause)
 
 func _remove_leavers() -> void:
 	var changed := false

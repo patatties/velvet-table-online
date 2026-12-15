@@ -22,6 +22,8 @@ const Winnings = preload("res://core/winnings.gd")
 const Runout = preload("res://core/runout.gd")
 const BetRest = preload("bet_rest.gd")
 const AllinMoment = preload("allin_moment.gd")
+const BigMoment = preload("res://core/big_moment.gd")
+
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)     # blinds, fold/check/call/bet/raise/allin
@@ -53,11 +55,15 @@ var big_blind := 10
 var tempo: int = Pacing.Speed.NORMAL   # "Game speed" (Settings.tempo_index): denktijd van bots en pauzes
 ## Wacht na elke handeling en bordkaart tot stem en gebaar (grotendeels) klaar zijn (presentation_busy), zodat
 ## niets door elkaar loopt. Uit bij autoplay/--fast/tests: dan de oude vaste, korte pauzes.
+const REWARD_CAP := 24.0           # vangnet: nooit langer wachten op het moment na een grote pot
 var wait_for_presentation := false
 var dealer_busy := Callable()          # () -> bool: de dealer moet nog bordkaarten of een melding uitspreken
 var presentation_busy := Callable()     # () -> bool, zie TableView.presentation_busy
+var _out_seats: Array = []         # wie uitgeschakeld is maar nog aan tafel zit (zie tell_out)
+var reward_busy := Callable()      # het moment na een grote pot of uitschakeling loopt nog (RewardMoment)
 var payout_busy := Callable()            # () -> bool: gaat de pot nog naar de winnaar(s) (WinChips.busy)
 var bet_rest := Callable()               # () -> float: hoe lang de laatste inzet nog moet blijven liggen (TableView.bet_rest_left)
+var _runout_next := false                # tijdens een runout geklikt: de volgende kaart komt meteen
 var _hands_shown := false                # all-in-runout: de handen liggen al open voordat het bord compleet is
 var log_tempo := false                  # testmodus: per handeling de tijd sinds de vorige in het log ("TEMPO")
 var _last_act_ms := 0
@@ -212,6 +218,7 @@ func _play_one_hand() -> void:
 	_log_idx = 0
 	_skip_requested = false
 	_hands_shown = false
+	_runout_next = false
 	_hand_live = true
 	_set_ff(1.0)
 	_hand_t0 = Time.get_ticks_msec()
@@ -302,14 +309,19 @@ func _flush_log() -> void:
 					# niemand kan meer inzetten: eerst alle handen open, dan het bord kaart voor kaart
 					if not _hands_shown:
 						await _open_hands(_board_count(e["phase"]) - e["cards"].size())
-						await _delay(Runout.OPEN_PAUSE)
+						await _runout_wait(Runout.OPEN_PAUSE)
 					await _wait_dealer()
-					await _delay(Runout.breath(e["phase"]))
+					await _runout_wait(Runout.breath(e["phase"]))
+					_runout_next = false
 				await _wait_dealer()
 				board_dealt.emit(e["phase"], e["cards"])
 				log_line.emit("%s: %s" % [_street_name(e["phase"]), _board_text(e["phase"])])
 				if wait_for_presentation and _human_up_next():
 					await _delay(Pacing.human_board_pause(e["cards"].size()))
+				elif _hands_shown and wait_for_presentation:
+					await _runout_wait(Pacing.board_pause(e["cards"].size(), tempo))
+					if not _runout_next:
+						_busy_until = Time.get_ticks_msec() + int(Pacing.settle_cap(true, tempo) * 1000.0)
 				elif wait_for_presentation:
 					# de dealer noemt de kaarten; de volgende bot denkt intussen al na
 					await _delay(Pacing.board_pause(e["cards"].size(), tempo))
@@ -338,8 +350,23 @@ func _wait_dealer() -> void:
 	if not wait_for_presentation or not dealer_busy.is_valid():
 		return
 	var t0 := Time.get_ticks_msec()
-	while dealer_busy.call() and Time.get_ticks_msec() - t0 < 15000:
+	while dealer_busy.call() and not _runout_next and Time.get_ticks_msec() - t0 < 15000:
 		await get_tree().process_frame
+
+## Wachten tijdens een all-in-runout: staat het spelmenu open, dan staat ook het bord stil; een klik gaat meteen door.
+func _runout_wait(sec: float) -> void:
+	var left := sec
+	while (left > 0.0 and not _runout_next) or hold:
+		await get_tree().process_frame
+		if not hold:
+			left -= get_process_delta_time() * speed * ff_mult
+
+## Klik of toets tijdens een runout: niet langer op de volgende kaart wachten. false = er loopt geen runout.
+func next_runout_card() -> bool:
+	if not _hands_shown or not _hand_live or finished:
+		return false
+	_runout_next = true
+	return true
 
 ## Minstens `min_sec` wachten, en daarna (als dat aan staat) tot stem en gebaar klaar zijn, hooguit `cap` seconden.
 func _settle(min_sec: float, cap: float) -> void:
@@ -350,6 +377,13 @@ func _settle(min_sec: float, cap: float) -> void:
 	var t0 := Time.get_ticks_msec()
 	while presentation_busy.call() and (Time.get_ticks_msec() - t0) < cap * 1000.0:
 		await get_tree().process_frame
+
+## "X is out of chips and leaves the table": pas op het moment dat hij opstaat (RewardMoment). -1 = iedereen die nog open staat.
+func tell_out(seat := -1) -> void:
+	for i in _out_seats.duplicate():
+		if seat < 0 or i == seat:
+			_out_seats.erase(i)
+			log_line.emit(LogText.out(seat_name(i), i == human_seat and human_controlled))
 
 func _board_count(phase: int) -> int:
 	return 3 if phase == 2 else (4 if phase == 3 else 5)
@@ -417,7 +451,7 @@ func pot_display_total() -> int:
 func _finish_hand() -> void:
 	var res: Dictionary = hand.result
 	if _hands_shown:
-		await _delay(Runout.RIVER_HOLD)      # de handen lagen al open: de river even laten landen
+		await _runout_wait(Runout.RIVER_HOLD)      # de handen lagen al open: de river even laten landen
 	else:
 		await _rest_bets()
 		_sweep()
@@ -443,6 +477,11 @@ func _finish_hand() -> void:
 			log_line.emit(LogText.wins(seat_name(i), i == human_seat, won[i], how))
 		if refunds[i] > 0:
 			log_line.emit(LogText.returned(seat_name(i), i == human_seat, refunds[i]))
+	_out_seats = BigMoment.busts(res, table.seats)
+	if human_controlled:
+		tell_out(human_seat)
+	if not wait_for_presentation:
+		tell_out()
 	if table.total_chips() != expected_total:
 		chip_violations += 1
 		GameLog.error("fiches kloppen niet: %d, verwacht %d" % [table.total_chips(), expected_total])
@@ -460,6 +499,12 @@ func _finish_hand() -> void:
 	await _delay(hand_pause)
 	# de pot gaat nog naar de winnaar(s) (TableView.presentation_busy): de volgende hand wacht daarop, met een bovengrens
 	await _settle(0.0, 3.0)
+	# grote pot of uitschakeling: de volgende hand begint pas als het moment voorbij is en de banner weg is
+	var t_rw := 0.0
+	while wait_for_presentation and reward_busy.is_valid() and reward_busy.call() and t_rw < REWARD_CAP:
+		await get_tree().process_frame
+		t_rw += get_process_delta_time()
+	tell_out()
 	while hold:
 		await get_tree().process_frame
 

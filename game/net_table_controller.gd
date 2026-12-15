@@ -16,6 +16,7 @@ const Winnings = preload("res://core/winnings.gd")
 const Runout = preload("res://core/runout.gd")
 const BetRest = preload("bet_rest.gd")
 const AllinMoment = preload("allin_moment.gd")
+const BigMoment = preload("res://core/big_moment.gd")
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)
@@ -238,7 +239,16 @@ func _apply_state(msg: Dictionary, emit_signals: bool) -> void:
 		bets_swept.emit()
 		log_line.emit(tr("You are seated at the table (seat %d).") % (table.my_seat + 1))
 
+## "X is out of chips and leaves the table": pas op het moment dat hij opstaat (RewardMoment), zie TableController.
+var _out_seats: Array = []
+func tell_out(seat := -1) -> void:
+	for i in _out_seats.duplicate():
+		if seat < 0 or i == seat:
+			_out_seats.erase(i)
+			log_line.emit(LogText.out(seat_name(i), i == human_seat and human_controlled))
+
 func _on_hand(msg: Dictionary) -> void:
+	tell_out()
 	table.apply(msg)
 	hand = table
 	hands_played = table.hand_no
@@ -456,6 +466,11 @@ func _on_result(msg: Dictionary) -> void:
 			log_line.emit(LogText.wins(seat_name(i), i == human_seat, won[i], desc_r[i] if msg["showdown"] else ""))
 		if refunds[i] > 0:
 			log_line.emit(LogText.returned(seat_name(i), i == human_seat, refunds[i]))
+	_out_seats = BigMoment.busts(res, table.seats)
+	if human_controlled:
+		tell_out(human_seat)
+	if not wait_for_presentation:
+		tell_out()
 	# na een eigen fold is de uitbetaling (TableView/WinChips, net gestart) ook versneld; daarna weer het gewone tempo
 	_set_ff(1.0)
 	GameLog.info("nethand %d klaar: stacks=%s afwijkingen=%d" % [hands_played, str(msg["stacks"]), table.desyncs])
@@ -472,6 +487,7 @@ func _sweep() -> bool:
 	return any
 
 func _on_end(msg: Dictionary) -> void:
+	tell_out()
 	finished = true
 	var stacks: Array = []
 	for real in mini(table.n, msg["stacks"].size()):

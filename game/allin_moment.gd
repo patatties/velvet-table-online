@@ -1,5 +1,5 @@
 extends Node
-## Een all-in is een moment: het bedrag groot in beeld zodra de fiches liggen, de muziek en de zee even weg, en iedereen
+## Een all-in is een moment: het bedrag groot in beeld zodra de fiches liggen, de muziek en de zee weg (Tension), en iedereen
 ## kijkt naar wie alles inzet en reageert naar zijn aard. De eigen all-in (in de stoelcamera maakt het eigen personage
 ## geen gebaar) schuift hier zelf de hele stapel zichtbaar naar voren. Het camerashot zelf hoort bij cinematic.gd.
 
@@ -13,7 +13,6 @@ const Social = preload("res://game/avatar/avatar_social.gd")
 const PUSH_LEAD := 0.12        # de stapel komt los
 const PUSH_SECS := 0.85        # en schuift naar de inzetplek
 const BANNER_TOP := 96.0       # onder de potbalk, boven de hoofden aan de overkant
-const DUCK_DB := -16.0
 
 var view
 var layer: CanvasLayer
@@ -21,8 +20,6 @@ var box: VBoxContainer
 var title: Label
 var amount_l: Label
 var _tw: Tween
-var _duck_tw: Tween
-var _fx: Array = []
 var rng := RandomNumberGenerator.new()
 
 ## Gaat hier iemand met al zijn fiches in? Ook een call die alles kost.
@@ -60,10 +57,6 @@ func _text(font: Font, size: int, col: Color, outline: int) -> Label:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(l)
 	return l
-
-func _exit_tree() -> void:
-	for e in _fx:
-		e.volume_db = 0.0
 
 # ------------------------------------------------------------------ eigen stapel naar voren
 
@@ -155,7 +148,7 @@ func landed(seat: int, amount: int) -> void:
 	if view.spd() > 6.0:
 		return
 	if view.cinema != null and view.cinema.allin_shot() and view.cinema.shot_seat == seat:
-		_hush()
+		view.tension.hush()
 		return      # naam en bedrag staan al onder het gezicht (allin_caption.gd)
 	var mine: bool = seat == view.ctrl.human_seat
 	title.text = tr("You are all-in") if mine else tr("%s is all-in") % view.ctrl.seat_name(seat)
@@ -177,7 +170,7 @@ func landed(seat: int, amount: int) -> void:
 	_tw.tween_interval(1.7)
 	_tw.tween_property(box, "modulate:a", 0.0, 0.45)
 	_tw.tween_callback(func(): box.visible = false)
-	_hush()
+	view.tension.hush()
 
 ## Waar het bedrag niemands gezicht bedekt: midden boven de tafel als dat kan, anders er zo dicht mogelijk naast.
 func _free_x(vp: Vector2, size: Vector2) -> float:
@@ -230,33 +223,3 @@ func hide_banner() -> void:
 	if _tw != null:
 		_tw.kill()
 	box.visible = false
-
-## Muziek en omgeving zakken even weg. Een eigen versterker-effect per bus: de volumes uit de instellingen blijven af.
-func _hush() -> void:
-	if Audio.silent():
-		return
-	if _fx.is_empty():
-		for b in [Audio.BUS_MUSIC, Audio.BUS_AMB]:
-			var k := AudioServer.get_bus_index(b)
-			if k < 0:
-				continue
-			var fx: AudioEffectAmplify = null
-			for e in AudioServer.get_bus_effect_count(k):
-				if AudioServer.get_bus_effect(k, e) is AudioEffectAmplify:
-					fx = AudioServer.get_bus_effect(k, e)
-			if fx == null:
-				fx = AudioEffectAmplify.new()
-				AudioServer.add_bus_effect(k, fx)
-			_fx.append(fx)
-	if _duck_tw != null:
-		_duck_tw.kill()
-	_duck_tw = create_tween()
-	_duck_tw.set_speed_scale(view.spd())
-	var now: float = _fx[0].volume_db if not _fx.is_empty() else 0.0
-	_duck_tw.tween_method(_duck, now, DUCK_DB, 0.15)
-	_duck_tw.tween_interval(1.6)
-	_duck_tw.tween_method(_duck, DUCK_DB, 0.0, 1.4)
-
-func _duck(db: float) -> void:
-	for e in _fx:
-		e.volume_db = db

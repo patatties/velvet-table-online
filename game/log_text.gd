@@ -64,6 +64,10 @@ static func wins(who: String, you: bool, amount: int, hand_name: String) -> Stri
 static func returned(who: String, you: bool, amount: int) -> String:
 	return _f(_t("Your uncalled bet of %d is returned"), [amount]) if you else _f(_t("%s's uncalled bet of %d is returned"), [who, amount])
 
+## Laatste fiches kwijt.
+static func out(who: String, you: bool) -> String:
+	return _t("You are out of chips") if you else (_t("%s is out of chips and leaves the table") % who)
+
 ## Alle sjablonen met hun soort (voor het kleuren van het actielog, zie hud_text.gd). Zelfde teksten als hierboven.
 static func templates() -> Array:
 	return [
@@ -75,5 +79,6 @@ static func templates() -> Array:
 		["allin", "You are all-in (%d)"], ["allin", "%s is all-in (%d)"],
 		["show", "You show %s (%s)"], ["show", "%s shows %s (%s)"], ["show", "You show %s"], ["show", "%s shows %s"],
 		["win", "You win %d%s"], ["win", "%s wins %d%s"],
+		["out", "You are out of chips"], ["out", "%s is out of chips and leaves the table"],
 		["returned", "Your uncalled bet of %d is returned"], ["returned", "%s's uncalled bet of %d is returned"],
 	]

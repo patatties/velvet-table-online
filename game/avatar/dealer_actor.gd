@@ -222,6 +222,8 @@ func gesture_muck(muck: Vector3) -> void:
 	tw.tween_interval(0.1)
 	_ease_to_rest(tw, 0.5, 0.28)
 
+const SHUFFLE_SECS := 0.3 + 3 * (0.16 + 0.22) + 0.6     # duur van gesture_shuffle (s), terug naar rust inbegrepen
+
 ## Schudden: beide handen bij elkaar voor het lichaam, een paar keer de helften in elkaar laten ritselen.
 func gesture_shuffle() -> void:
 	if busy():

@@ -11,6 +11,7 @@ const AllinShot = preload("allin_shot.gd")
 const AllinCaption = preload("allin_caption.gd")
 
 signal state_changed(active: bool)
+signal skipped                      # de speler klikte het shot weg
 
 const COOLDOWN_MS := 4500
 
@@ -200,6 +201,7 @@ func lens() -> float:
 
 func skip() -> void:
 	abort(true)
+	skipped.emit()
 
 func _return_to_base(secs: float) -> void:
 	returning = true

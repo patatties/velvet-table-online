@@ -15,6 +15,8 @@ const Settings = preload("settings.gd")
 const Session = preload("session.gd")
 const Cinematic = preload("cinematic.gd")
 const SeatCam = preload("seat_cam.gd")
+const RewardMoment = preload("reward_moment.gd")
+const Tension = preload("tension.gd")
 const AvatarActor = preload("res://game/avatar/avatar_actor.gd")
 const AvatarBuilder = preload("res://game/avatar/rocketbox_avatar_builder.gd")
 const AvatarDirector = preload("res://game/avatar/avatar_director.gd")
@@ -85,6 +87,8 @@ var rig: Node3D
 var ship: Node3D
 var yacht
 var cinema
+var reward                        # RewardMoment: het moment na een grote pot of uitschakeling
+var tension                       # Tension: muziek, zee en hartslag volgen de spanning
 var overview := false
 var seats: Array = []          # per stoel: Dictionary met nodes en posities
 var board_cards: Array = []
@@ -177,6 +181,12 @@ func setup(controller) -> void:
 	moment = AllinMoment.new()
 	add_child(moment)
 	moment.setup(self)
+	reward = RewardMoment.new()
+	add_child(reward)
+	reward.setup(self)
+	tension = Tension.new()
+	add_child(tension)
+	tension.setup(self)
 	ctrl.hand_started.connect(_on_hand_started)
 	ctrl.action_taken.connect(_on_action)
 	voices = TableVoices.new()
@@ -821,6 +831,25 @@ func auto_overview(reason: String) -> void:
 	toggle_camera(true)
 	auto_overview_started.emit(reason)
 
+## Een shot neemt het over van het automatische bovenaanzicht: de camera zelf beweegt niet, maar keert straks terug naar
+## de stoel.
+func leave_auto_overview() -> void:
+	if not (_auto_overview and overview):
+		return
+	if _cam_tween:
+		_cam_tween.kill()
+	overview = false
+	_auto_overview = false
+	# de camera staat in het overzicht iets terug (cam_dolly) of dicht op het bord (runout); het shot begint op precies
+	# die plek, zonder sprong
+	rig.transform = rig.transform * camera.transform
+	camera.transform = Transform3D.IDENTITY
+	_dolly = 0.0
+	_close_to = false
+	_close = 0.0
+	_cam_flags(false)
+	_board_pose()
+
 func end_auto_overview() -> void:
 	if _auto_overview and overview:
 		toggle_camera()
@@ -1127,7 +1156,7 @@ func _refresh_seat(i: int) -> void:
 		if director != null:
 			director.update_stack(i)
 	var shown: int = d.get("plate_stack", stack)
-	var out_of_game: bool = stack == 0 and d["cards"].is_empty()
+	var out_of_game: bool = (stack == 0 and d["cards"].is_empty()) or d.get("gone", false)
 	var state := "normal"
 	if d.get("won", false):
 		state = "win"
@@ -1155,7 +1184,7 @@ func _refresh_seat(i: int) -> void:
 				status = tr("All-in")
 		elif out_of_game:
 			status = tr("Sitting out")
-		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or overview or human_avatar_forced) and ctrl.seat_name(i) != "", d.get("act_kind", ""), badge, status, stack)
+		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or overview or human_avatar_forced) and ctrl.seat_name(i) != "" and not d.get("leaving", false), d.get("act_kind", ""), badge, status, stack)
 	d["avatar"].visible = (i != 0 or overview or human_avatar_forced) and not out_of_game
 	d["root"].visible = i != 0 or overview or human_avatar_forced
 
@@ -1166,6 +1195,8 @@ const HUMAN_TILT := 1.05
 const HUMAN_SCALE := 0.88
 
 func _clear_hand() -> void:
+	if reward != null:
+		reward.finish_now()
 	if win_chips != null:
 		win_chips.finish_now()
 	_close_to = false
@@ -1185,6 +1216,8 @@ func _clear_hand() -> void:
 		d["folded"] = false
 		d["won"] = false
 		d.erase("shown")
+		d.erase("gone")
+		d.erase("leaving")
 		_drop_bet_motion(d)
 		d["bet_want"] = 0
 		d["bet"].set_amount(0)
@@ -1819,6 +1852,7 @@ func _show_win_text(i: int) -> void:
 func _on_hand_finished(result: Dictionary) -> void:
 	_result_ms = Time.get_ticks_msec()
 	runout.finish()
+	reward.prepare(result)
 	if director != null:
 		director.on_hand_finished(result)
 	var payouts: Array = result["payouts"]
@@ -1836,9 +1870,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 	# pot naar de winnaar(s): even wachten zodat de winnende kaarten gezien worden; dan schuift de dealer elke pot naar
 	# zijn winnaar(s) en springen de fiches op de stack (WinChips: zijpotten en gedeelde potten als eigen stromen)
 	var wait: float = WinChips.SHOW_WAIT if showdown else WinChips.FOLD_WAIT
-	var waves := 1
-	for s in WinChips.streams(result):
-		waves = maxi(waves, int(s["wave"]) + 1)
+	var shuffle_at := WinChips.shuffle_at(WinChips.streams(result), showdown)
 	_win_text.clear()
 	win_chips.start(result, wait)
 	for i in winners:
@@ -1859,16 +1891,20 @@ func _on_hand_finished(result: Dictionary) -> void:
 	if ctrl.human_controlled and won.size() > ctrl.human_seat and won[ctrl.human_seat] > 0:
 		get_tree().create_timer((wait + 0.3) / maxf(spd(), 0.1)).timeout.connect(func(): Audio.event("win"))
 	# dealer schudt alvast voor de volgende hand (na het laatste schuifgebaar)
-	get_tree().create_timer((wait + 1.6 + (waves - 1) * WinChips.WAVE_GAP) / maxf(spd(), 0.1)).timeout.connect(func():
+	get_tree().create_timer(shuffle_at / maxf(spd(), 0.1)).timeout.connect(func():
 		if is_inside_tree():
 			Audio.event_at(ship, DECK_POS, "shuffle")
-			if dealer != null:
+			# het schudgebaar mag de volgende hand niet ophouden: alleen als het voor die tijd klaar is
+			var pause = ctrl.get("hand_pause")
+			var moment = get("reward")      # RewardMoment (grote pot): dan is er tijd genoeg
+			if dealer != null and ((moment != null and moment.running) or DealerScript.shuffle_fits(shuffle_at, float(pause) if pause != null else 3.0)):
 				dealer.shuffle())
 	var best := 0
 	for i in won.size():
 		if won[i] > won[best]:
 			best = i
-	if won[best] > 0 and not showdown and float(ctrl.get("ff_mult") if ctrl.get("ff_mult") != null else 1.0) <= 1.0:
+	reward.start(result)
+	if not reward.running and won[best] > 0 and not showdown and float(ctrl.get("ff_mult") if ctrl.get("ff_mult") != null else 1.0) <= 1.0:
 		cinema.request_win(best, won[best])
 
 
@@ -2023,8 +2059,12 @@ func cam_fov() -> float:
 	if overview and debug_pose == null and not (cinema != null and cinema.active):
 		return overview_frame().y
 	if debug_pose != null or (cinema != null and cinema.active and not cinema.returning):
-		return fov_for_aspect(cinema.lens() if debug_pose == null else SEAT_CAM_FOV)
+		return fov_for_aspect(cinema.lens() if debug_pose == null else SEAT_CAM_FOV) * (reward.zoom if reward != null else 1.0)
 	return fov_for_aspect(SeatCam.lens(seats.size()))
+
+## Plek op de vloer van een stoel bij hoek theta.
+func seat_point(theta: float) -> Vector3:
+	return (_seat_place(theta)[0] as Vector3) * Vector3(1, 0, 1)
 
 ## Overzichtscamera op brede schermen (21:9, 32:9): de verticale beeldhoek wordt daar kleiner (CAM_MAX_HFOV), waardoor
 ## de hoofden aan de overkant en de eigen stoel buiten beeld vielen. Net als de stoelcamera schuift hij dan terug
