@@ -244,7 +244,7 @@ func do_walk() -> void:
 	await shot("menu_na_store")
 	await table(1, true)
 
-func table(hands: int, use: bool) -> void:
+func table(hands: int, use: bool, moves := [], all_in := false) -> void:
 	await click("Play vs Bots")
 	await wait(0.5)
 	if not buttons("Get 1,000 free chips").is_empty():
@@ -275,15 +275,100 @@ func table(hands: int, use: bool) -> void:
 			await wait(0.5)
 			await shot("emote_aan_tafel_%d" % k)
 		print("GEBRUIKT emote_wave: %d keer" % Profile.current().uses("emote_wave"))
+	for m in moves:
+		g.view.set_camera(true, true)
+		await press(m[0])
+		for k in 3:
+			await wait(0.6)
+			await shot("%s_aan_tafel_%d" % [m[1], k])
+		await wait(3.0)
+		print("GEBRUIKT %s: %d keer" % [m[1], Profile.current().uses(m[1])])
 	var t0 := Time.get_ticks_msec()
 	while done[0] < hands and Time.get_ticks_msec() - t0 < 200000 and is_instance_valid(g) and not g.hud.end_panel.visible:
 		if g.hud._human_turn:
 			await wait(0.3)
-			if g.hud._human_turn:
+			if g.hud._human_turn and all_in:
+				await press(KEY_A if not g.hud.btn_allin.disabled else KEY_K)
+			elif g.hud._human_turn:
 				# check of een kleine call, anders weg: zo blijven er fiches over voor meer handen
 				var lg: Dictionary = c.hand.legal_actions(c.human_seat)
 				await press(KEY_K if lg["can_check"] or int(lg.get("call_amount", 0)) <= 40 else KEY_F)
 		await wait(0.1)
 	await wait(3.0)
+	if all_in and g.hud.end_panel.visible:
+		await shot("eindscherm")
 	g._to_menu()
 	await wait(4.0)
+
+# ------------------------------------------------------------------ een hele avond, in twee keer opstarten
+
+## Eerste keer: nieuw personage aanpassen, spelen aan een volle tafel, kopen, dragen, emote en truc aan tafel.
+func do_evening() -> void:
+	main()._bots_slider.value = 5
+	await click("New Character")
+	await wait(3.0)
+	var scr = main()._avatar
+	if not scr.current.face.is_empty() or Cat.default_face(0).is_empty():
+		print("FOUT: verwachtte een nieuw personage zonder eigen gezicht")
+	await click("Character Creator")
+	await wait(1.5)
+	scr._name_edit.text = "Nora Vale"
+	scr._name_edit.text_changed.emit("Nora Vale")
+	scr.current.face = Cat.default_face(int(env("VW_FACE2", "1")))
+	scr.current.frame = Cat.frame_of(scr.current.face)
+	scr._on_face_edited(false)
+	await wait(1.5)
+	scr._panel.show_section("hair")
+	await wait(0.6)
+	scr._panel.random_section()
+	await wait(1.5)
+	await shot("nieuw_personage_aangepast")
+	await click("Save")
+	await wait(1.0)
+	if scr.is_visible_in_tree():
+		await click("Back")
+	await wait(2.0)
+	stand("nieuw personage")
+	await table(int(env("VW_HANDS", "3")), false)
+	stand("na de eerste avond")
+	await click("Store")
+	await wait(2.0)
+	for id in env("VW_BUY", "shades_classic,emote_wave,trick_toss").split(","):
+		main()._store.go_to(id)
+		await wait(1.5)
+		await click("Buy")
+		await wait(0.5)
+		await press(KEY_ENTER)
+		await wait(0.6)
+		await shot("gekocht_" + id)
+		await press(KEY_ENTER)                  # dragen, of op het wiel
+		await wait(0.6)
+		if id.begins_with("emote_"):
+			await press(KEY_7)
+		elif id.begins_with("trick_"):
+			await press(KEY_8)
+		await wait(1.0)
+	print("WIEL ", Profile.current().loadout())
+	await click("Back")
+	await wait(2.0)
+	await shot("menu_gekleed")
+	stand("gekleed")
+	print("DRAAGT ", AvatarStore.load_current().extras)
+	await table(1, false, [[KEY_EQUAL, "emote_wave"], [KEY_BACKSPACE, "trick_toss"]])
+	stand("einde eerste keer")
+
+## Tweede keer opstarten (KEEP=1): alles staat er nog; dan alles inzetten tot de chips op zijn en opnieuw beginnen.
+func do_after_restart() -> void:
+	stand("na herstart")
+	print("DRAAGT ", AvatarStore.load_current().extras, " WIEL ", Profile.current().loadout(), " BEZIT ", ["shades_classic", "emote_wave", "trick_toss"].map(func(i): return Profile.current().owns(i)))
+	await shot("menu_na_herstart")
+	for k in 6:
+		if Roster.current().chips() <= 0:
+			break
+		await table(30, false, [], true)
+		stand("na all-in ronde %d" % k)
+	await shot("menu_blut")
+	if Roster.current().chips() > 0:
+		print("FOUT: niet blut geraakt")
+	await table(1, false)
+	stand("na nieuwe chips")
