@@ -260,7 +260,7 @@ msgstr ""
 msgid "All-in"
 msgstr ""
 
-#: game/allin_caption.gd:20
+#: game/allin_caption.gd:31
 msgid "All-in %s"
 msgstr ""
 
@@ -440,7 +440,7 @@ msgstr ""
 msgid "Charcoal pinstripe"
 msgstr ""
 
-#: game/hud.gd:1537
+#: game/hud.gd:1539
 msgid "Chat (press Enter to send)"
 msgstr ""
 
