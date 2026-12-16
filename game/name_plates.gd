@@ -307,7 +307,12 @@ func _process(delta: float) -> void:
 		pos = _beside_head(p, cam, pos, sz, vp_size)
 		var dock: Rect2 = _own_dock() if i == 0 and view.overview and not cine and not close else Rect2()
 		# een brede handnaam (pill) steekt voorbij het plaatje uit: de holder is zo breed als beide, het plaatje staat erin gecentreerd
-		var pill_w: float = (p["pill"] as Control).get_combined_minimum_size().x if p["pill"].visible else 0.0
+		if p["pill"].visible:
+			var act := _pill_text(p["last_act"], view.overview and not close)
+			if p["act"].text != act:
+				p["act"].text = act
+		var pill_sz: Vector2 = (p["pill"] as Control).get_combined_minimum_size() if p["pill"].visible else Vector2.ZERO
+		var pill_w := pill_sz.x
 		var pad := maxf(0.0, (pill_w - sz.x) * 0.5)
 		(p["panel"] as Control).position = Vector2(pad, 0.0)
 		pos.x -= pad
@@ -319,7 +324,7 @@ func _process(delta: float) -> void:
 		if p.has("head") and not cam.is_position_behind(p["head"]):
 			head_s = cam.unproject_position(p["rest"])
 			p["lead_s"] = cam.unproject_position((p["head"] as Vector3) - cam.global_basis.y * 0.30)      # schouder: het lijntje eindigt niet in het gezicht
-		vis.append([holder, Vector2(sz.x + 2.0 * pad, sz.y + (18.0 if p["pill"].visible else 0.0)), docked, p, head_s, _last_spot(p, head_s if _calm > CAM_CALM else Vector2.INF), i])
+		vis.append([holder, Vector2(sz.x + 2.0 * pad, sz.y + (maxf(18.0, pill_sz.y - 3.0) if p["pill"].visible else 0.0)), docked, p, head_s, _last_spot(p, head_s if _calm > CAM_CALM else Vector2.INF), i])
 		var pill: Control = p["pill"]
 		if pill.visible:
 			var ps: Vector2 = pill.get_combined_minimum_size()
@@ -432,7 +437,7 @@ func _process(delta: float) -> void:
 				heads.append(v[4])
 		avoid(vis, obstacles, vp_size, polys, heads, bodies, felt)
 		_patience = PATIENCE_OVER if over else PATIENCE
-		hold_targets(vis, obstacles, polys, step_dt, vp_size, bodies)
+		hold_targets(vis, obstacles, polys, step_dt, vp_size, bodies, heads)
 		_avoid_cache.clear()
 		for k in vis.size():
 			var hc: Control = vis[k][0]
@@ -572,7 +577,7 @@ static func _last_spot(p: Dictionary, head: Vector2) -> Vector2:
 ## volgorde van voorrang of een gezicht een paar pixels verschuift), dan blijft een plaatje na een grote verplaatsing
 ## HOLD_MIN seconden op zijn plek, tenzij die plek niet meer vrij is. Kleine verplaatsingen (meebewegen met het hoofd)
 ## volgen meteen. Houden twee vastgehouden plaatjes elkaar toch aan, dan krijgt de tweede zijn nieuwe plek.
-func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float, vp_size := Vector2(1.0e6, 1.0e6), bodies := []) -> void:
+func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float, vp_size := Vector2(1.0e6, 1.0e6), bodies := [], heads := []) -> void:
 	for v in vis:
 		var hd: Control = v[0]
 		var pd: Dictionary = v[3]
@@ -595,6 +600,9 @@ func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float, vp_s
 			pd["want_t"] = float(pd.get("want_t", 0.0)) + delta if d > HOLD_JUMP else 0.0
 			if d > HOLD_JUMP:
 				var want_t := float(pd["want_t"])
+				if not _zone_ok((held as Vector2) + (v[1] as Vector2) * 0.5, v[4], heads) and _zone_ok(t + (v[1] as Vector2) * 0.5, v[4], heads):
+					want_t = INF      # hij staat bij een buurman en kan terug naar zijn eigen speler: niet wachten
+					pd["hold_t"] = INF
 				if pd.get("hold_calm", false) and _calm > CAM_CALM and (want_t < _patience or (want_t < PATIENCE_BODY and _free(Rect2(held, v[1]).grow(-KEEP_SLACK), obstacles, [], polys))):
 					hd.position = (held as Vector2).round()
 					pd["kept"] = true
@@ -712,6 +720,12 @@ static func _snap(hd: Control, pd: Dictionary, to: Vector2) -> void:
 	hd.position = to
 	pd["sm"] = to
 	pd.erase("xf")
+
+## Een lange handnaam ("Flush in Clubs, King high") staat in het bovenaanzicht op twee regels: daar is naast de hoofden zelden
+## 300 px vrij, en dan belandde het plaatje van de winnaar bij een buurman.
+static func _pill_text(act: String, over: bool) -> String:
+	var at := act.find(", ")
+	return act if not over or at < 0 else act.substr(0, at + 1) + "\n" + act.substr(at + 2)
 
 func _draw_leaders() -> void:
 	for l in _leaders:
@@ -852,9 +866,13 @@ static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := [], h
 				pos = near
 		if not felt.is_empty() and (pos == Vector2.INF or _is_far(pos, v, heads)):
 			# bovenaanzicht, en bij hem is het vol: dan op zijn eigen borst, desnoods over de tafelrand, maar niet bij een buurman
-			var chest := _place_one(v, obstacles, placed, felt, vp_size, heads)
-			if chest != Vector2.INF and not _is_far(chest, v, heads):
-				pos = chest
+			# en is ook daar geen plek, dan mag het de rand van het vilt of een haar raken: alles beter dan bij een ander
+			for k in 3:
+				var tight := obstacles if k < 2 else obstacles.map(func(o): return (o as Rect2).grow(-10.0))
+				var chest := _place_one(v, tight, placed, felt if k == 0 else [], vp_size, heads)
+				if chest != Vector2.INF and not _is_far(chest, v, heads):
+					pos = chest
+					break
 		if pos == Vector2.INF:
 			c.visible = false
 		else:

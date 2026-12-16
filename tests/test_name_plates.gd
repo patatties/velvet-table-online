@@ -220,3 +220,8 @@ func test_kleine_correctie_knippert_niet() -> void:
 	NamePlates._snap(hd, pd, Vector2(300, 100))
 	assert_eq(pd["amul"], 0.0, "echte verplaatsing: infaden")
 	hd.free()
+
+func test_lange_handnaam_op_twee_regels_in_het_bovenaanzicht() -> void:
+	assert_eq(NamePlates._pill_text("Flush in Clubs, King high", true), "Flush in Clubs,\nKing high")
+	assert_eq(NamePlates._pill_text("Flush in Clubs, King high", false), "Flush in Clubs, King high")
+	assert_eq(NamePlates._pill_text("Raise to 1,000", true), "Raise to 1,000")
