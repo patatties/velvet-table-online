@@ -225,3 +225,14 @@ func test_lange_handnaam_op_twee_regels_in_het_bovenaanzicht() -> void:
 	assert_eq(NamePlates._pill_text("Flush in Clubs, King high", true), "Flush in Clubs,\nKing high")
 	assert_eq(NamePlates._pill_text("Flush in Clubs, King high", false), "Flush in Clubs, King high")
 	assert_eq(NamePlates._pill_text("Raise to 1,000", true), "Raise to 1,000")
+
+## Breed beeld: wie naast de potbalk zit houdt zijn plaatje boven zijn hoofd, naast de balk.
+func test_naast_de_potbalk() -> void:
+	var sz := Vector2(104, 51)
+	var x := NamePlates._past_bar(Vector2(655, 20), sz, 1720.0)
+	assert_true(x + sz.x <= 860.0 - 121.0, "links naast de balk (%.0f)" % x)
+	assert_eq(NamePlates._top_at(x, sz.x, 1720.0, 1500.0), NamePlates.EDGE + 6.0, "en dan mag hij bovenaan")
+	x = NamePlates._past_bar(Vector2(1290, 30), sz, 1720.0, 1500.0)
+	assert_eq(NamePlates._top_at(x, sz.x, 1720.0, 1500.0), NamePlates.EDGE + 6.0, "ook links naast de iconknoppen (%.0f)" % x)
+	assert_eq(NamePlates._past_bar(Vector2(800, 20), sz, 1720.0), 800.0, "midden onder de balk: niet opzij")
+	assert_eq(NamePlates._past_bar(Vector2(655, 90), sz, 1720.0), 655.0, "past hij eronder, dan blijft hij recht boven zijn hoofd")

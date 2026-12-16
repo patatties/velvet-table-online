@@ -302,6 +302,7 @@ func _process(delta: float) -> void:
 		var pos := sp - Vector2(sz.x * 0.5, sz.y)
 		pos.x = clampf(pos.x, EDGE, vp_size.x - sz.x - EDGE)
 		# niet onder de pot-/knoppenbalk bovenin (links en rechts), elders mag het plaatje hoger
+		pos.x = _past_bar(pos, sz, vp_size.x, UiTheme.safe_rect(vp_size).end.x)
 		var top := _top_for(pos.x, sz.x, vp_size)
 		pos.y = clampf(pos.y, top, vp_size.y - sz.y - 210.0)
 		pos = _beside_head(p, cam, pos, sz, vp_size)
@@ -1187,12 +1188,29 @@ func _extra_obstacles(cam: Camera3D) -> Array:
 static func _top_for(x: float, w: float, vp_size: Vector2) -> float:
 	return _top_at(x, w, vp_size.x, UiTheme.safe_rect(vp_size).end.x)
 
+const BAR_HALF := 128.0      # de potbalk is 241 breed
+const BAR_ASIDE := 60.0
+const ICONS_W := 142.0       # de drie iconknoppen rechtsboven
+const ICONS_ASIDE := 100.0
+
+## Zit iemand net naast de potbalk en is er boven zijn hoofd alleen náást die balk plek (breed beeld), dan schuift het plaatje
+## een stukje opzij. Eronder zou het op zijn gezicht komen, en dan verhuisde het naar de tafel.
+static func _past_bar(pos: Vector2, sz: Vector2, vp_w: float, safe_x := INF) -> float:
+	var cx := vp_w * 0.5
+	var over := pos.x + sz.x - (safe_x - ICONS_W)
+	if pos.y < EDGE + 50.0 and over > 0.0 and over <= ICONS_ASIDE:
+		return pos.x - over
+	if pos.y >= EDGE + 58.0 or pos.x + sz.x <= cx - BAR_HALF or pos.x >= cx + BAR_HALF:
+		return pos.x
+	var aside := cx - BAR_HALF - sz.x if pos.x + sz.x * 0.5 < cx else cx + BAR_HALF
+	return aside if absf(aside - pos.x) <= BAR_ASIDE else pos.x
+
 static func _top_at(x: float, w: float, vp_w: float, safe_x: float) -> float:
 	# pot (boven-midden) en iconknoppen (rechtsboven in het veilige HUD-vlak)
 	var cx := vp_w * 0.5
-	if x + w > cx - 150.0 and x < cx + 150.0:
+	if x + w > cx - BAR_HALF and x < cx + BAR_HALF:
 		return EDGE + 58.0
-	if x + w > safe_x - 150.0:
+	if x + w > safe_x - ICONS_W:
 		return EDGE + 50.0
 	return EDGE + 6.0
 
