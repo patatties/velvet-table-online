@@ -14,11 +14,11 @@ static func _glasses(look: String) -> Dictionary:
 	var acetate := func(c: Color): return Geo.spec(c, 0.0, 0.16)
 	match look:
 		"round":
-			return {"shape": "round", "w": 0.0225, "h": 0.0215, "rim": 0.0015, "deep": 0.0015, "frame": Geo.metal(Geo.GOLD, 0.2), "lens": [Color(0.8, 0.85, 0.86, 0.07), Color(0.8, 0.85, 0.86, 0.07)], "arm": 0.0014, "pads": true}
+			return {"shape": "round", "w": 0.0225, "h": 0.0215, "rim": 0.0015, "deep": 0.0015, "frame": Geo.metal(Geo.GOLD, 0.2), "lens": [Color(0.1, 0.11, 0.115, 0.06), Color(0.1, 0.11, 0.115, 0.06)], "arm": 0.0014, "pads": true}
 		"browline":
-			return {"shape": "panto", "w": 0.0245, "h": 0.0185, "rim": 0.0014, "deep": 0.0016, "frame": Geo.metal(Geo.GOLD, 0.2), "brow": acetate.call(Color(0.1, 0.055, 0.04)), "lens": [Color(0.8, 0.85, 0.86, 0.07), Color(0.8, 0.85, 0.86, 0.07)], "arm": 0.005, "pads": true}
+			return {"shape": "panto", "w": 0.0245, "h": 0.0185, "rim": 0.0014, "deep": 0.0016, "frame": Geo.metal(Geo.GOLD, 0.2), "brow": acetate.call(Color(0.1, 0.055, 0.04)), "lens": [Color(0.1, 0.11, 0.115, 0.06), Color(0.1, 0.11, 0.115, 0.06)], "arm": 0.005, "pads": true}
 		"tortoise":
-			return {"shape": "panto", "w": 0.0235, "h": 0.0200, "rim": 0.0040, "deep": 0.0036, "frame": Geo.spec(Color(0.085, 0.04, 0.022), 0.0, 0.14, Geo.TORTOISE), "lens": [Color(0.8, 0.85, 0.86, 0.07), Color(0.8, 0.85, 0.86, 0.07)], "arm": 0.0055}
+			return {"shape": "panto", "w": 0.0235, "h": 0.0200, "rim": 0.0040, "deep": 0.0036, "frame": Geo.spec(Color(0.085, 0.04, 0.022), 0.0, 0.14, Geo.TORTOISE), "lens": [Color(0.1, 0.11, 0.115, 0.06), Color(0.1, 0.11, 0.115, 0.06)], "arm": 0.0055}
 		"pilot":
 			return {"shape": "pilot", "w": 0.0285, "h": 0.0225, "rim": 0.0014, "deep": 0.0015, "frame": Geo.metal(Geo.GOLD, 0.2), "lens": [Color(0.012, 0.015, 0.014, 0.985), Color(0.07, 0.05, 0.028, 0.93)], "arm": 0.0015, "bars": 2, "pads": true}
 		"classic":
