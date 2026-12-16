@@ -9,6 +9,7 @@ const NetClient = preload("net_client.gd")
 const Enet = preload("enet_transport.gd")
 const GameLog = preload("res://game/game_log.gd")
 const BuildInfo = preload("res://game/build_info.gd")
+const Paths = preload("res://game/paths.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const Settings = preload("res://game/settings.gd")
 
@@ -71,11 +72,18 @@ static func host_table(tree: SceneTree, cfg: Dictionary) -> String:
 	s.host = h
 	var c := NetClient.new()
 	c.player_name = str(cfg.get("player_name", "Host"))
-	c.appearance = cfg.get("appearance", AvatarStore.load_current().to_wire())
+	c.appearance = cfg.get("appearance", own_look())
 	c.autoplay = bool(cfg.get("autoplay", false))
 	s._wire_client(c)
 	c.connect_local(h)
 	return ""
+
+## Het gekozen personage in wire-vorm; {} als de speler er nooit een koos: dan geeft de host hem er een die nog niemand
+## heeft, in plaats van iedereen dezelfde standaard.
+static func own_look(path := "") -> Dictionary:
+	if path == "" and AvatarStore.override == null and not FileAccess.file_exists(Paths.avatar_file()):
+		return {}
+	return AvatarStore.load_current(path).to_wire()
 
 ## Verbind met een tafel ("ip:poort"). Geeft "" als het verbinden gestart is, anders een foutmelding.
 static func join_table(tree: SceneTree, address: String, player_name: String, autoplay := false, appearance := {}) -> String:
@@ -87,7 +95,7 @@ static func join_table(tree: SceneTree, address: String, player_name: String, au
 	var c := NetClient.new()
 	c.player_name = player_name
 	c.autoplay = autoplay
-	c.appearance = appearance if not appearance.is_empty() else AvatarStore.load_current().to_wire()
+	c.appearance = appearance if not appearance.is_empty() else own_look()
 	s._wire_client(c)
 	var err: Error = c.connect_remote("%s:%d" % [addr[0], addr[1]], s._transport_factory())
 	if err != OK:

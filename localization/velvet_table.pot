@@ -12,11 +12,11 @@ msgstr ""
 msgid "   -- different version (protocol %d, you %d)"
 msgstr ""
 
-#: scenes/lan_menu.gd:367
+#: scenes/lan_menu.gd:373
 msgid "  (bot)"
 msgstr ""
 
-#: scenes/lan_menu.gd:369
+#: scenes/lan_menu.gd:375
 msgid "  (disconnected)"
 msgstr ""
 
@@ -28,7 +28,7 @@ msgstr ""
 msgid "  (unsaved)"
 msgstr ""
 
-#: scenes/lan_menu.gd:371
+#: scenes/lan_menu.gd:377
 msgid "  - you"
 msgstr ""
 
@@ -84,7 +84,7 @@ msgstr ""
 msgid "%s checks"
 msgstr ""
 
-#: net/net_host.gd:262
+#: net/net_host.gd:283
 msgid "%s did not come back and leaves the table after this hand."
 msgstr ""
 
@@ -104,7 +104,7 @@ msgstr ""
 msgid "%s is all-in (%d)"
 msgstr ""
 
-#: net/net_host.gd:400
+#: net/net_host.gd:422
 msgid "%s is back at the table."
 msgstr ""
 
@@ -112,7 +112,7 @@ msgstr ""
 msgid "%s is out of chips and leaves the table"
 msgstr ""
 
-#: net/net_host.gd:400
+#: net/net_host.gd:422
 msgid "%s joins the table."
 msgstr ""
 
@@ -120,15 +120,15 @@ msgstr ""
 msgid "%s kicker"
 msgstr ""
 
-#: net/net_host.gd:410, net/net_host.gd:718
+#: net/net_host.gd:432, net/net_host.gd:740
 msgid "%s left the table."
 msgstr ""
 
-#: net/net_host.gd:288
+#: net/net_host.gd:309
 msgid "%s left the waiting room."
 msgstr ""
 
-#: net/net_host.gd:295
+#: net/net_host.gd:316
 msgid "%s lost connection (%d s to return)."
 msgstr ""
 
@@ -196,11 +196,11 @@ msgstr ""
 msgid "(side pot)"
 msgstr ""
 
-#: scenes/lan_menu.gd:374
+#: scenes/lan_menu.gd:381
 msgid "+ %d bot(s) added at the start"
 msgstr ""
 
-#: game/net_table_controller.gd:270, game/table_controller.gd:229
+#: game/net_table_controller.gd:286, game/table_controller.gd:229
 msgid "--- Hand %d, button: %s ---"
 msgstr ""
 
@@ -272,7 +272,7 @@ msgstr ""
 msgid "Applause"
 msgstr ""
 
-#: scenes/lan_menu.gd:388
+#: scenes/lan_menu.gd:395
 msgid "At least 2 players (or bots) are needed."
 msgstr ""
 
@@ -332,7 +332,7 @@ msgstr ""
 msgid "Blinds %d/%d"
 msgstr ""
 
-#: scenes/lan_menu.gd:362
+#: scenes/lan_menu.gd:368
 msgid "Blinds %d/%d, starting stack %d"
 msgstr ""
 
@@ -440,7 +440,7 @@ msgstr ""
 msgid "Charcoal pinstripe"
 msgstr ""
 
-#: game/hud.gd:1554
+#: game/hud.gd:1557
 msgid "Chat (press Enter to send)"
 msgstr ""
 
@@ -500,7 +500,7 @@ msgstr ""
 msgid "Cinematic camera shots"
 msgstr ""
 
-#: game/hud.gd:1528
+#: game/hud.gd:1531
 msgid "Click or press any key to skip"
 msgstr ""
 
@@ -520,11 +520,11 @@ msgstr ""
 msgid "Connect to IP"
 msgstr ""
 
-#: scenes/lan_menu.gd:377
+#: scenes/lan_menu.gd:384
 msgid "Connecting..."
 msgstr ""
 
-#: net/net_session.gd:96
+#: net/net_session.gd:104
 msgid "Connection failed"
 msgstr ""
 
@@ -536,7 +536,7 @@ msgstr ""
 msgid "Connection failed (error %d)."
 msgstr ""
 
-#: scenes/lan_menu.gd:379
+#: scenes/lan_menu.gd:386
 msgid "Connection lost, reconnecting..."
 msgstr ""
 
@@ -572,7 +572,7 @@ msgstr ""
 msgid "Diamonds"
 msgstr ""
 
-#: net/net_host.gd:345
+#: net/net_host.gd:366
 msgid "Different version: the host uses protocol %d, you use %d. Please update Velvet Table."
 msgstr ""
 
@@ -676,7 +676,7 @@ msgstr ""
 msgid "Fives"
 msgstr ""
 
-#: game/net_table_controller.gd:327, game/table_controller.gd:419
+#: game/net_table_controller.gd:343, game/table_controller.gd:419
 msgid "Flop"
 msgstr ""
 
@@ -824,7 +824,7 @@ msgstr ""
 msgid "How long the other players think and how long the table pauses after each action"
 msgstr ""
 
-#: net/net_session.gd:86
+#: net/net_session.gd:94
 msgid "Invalid address. Use an IP or IP:port, e.g. 192.168.1.20:%d"
 msgstr ""
 
@@ -836,7 +836,7 @@ msgstr ""
 msgid "Irritated"
 msgstr ""
 
-#: net/net_host.gd:449
+#: net/net_host.gd:471
 msgid "It is not your turn."
 msgstr ""
 
@@ -1016,7 +1016,7 @@ msgstr ""
 msgid "Other players find the table via 'Find Tables' or connect to your IP address."
 msgstr ""
 
-#: scenes/lan_menu.gd:358
+#: scenes/lan_menu.gd:364
 msgid "Others connect with: %s:%d  (or via 'Find Tables')"
 msgstr ""
 
@@ -1052,7 +1052,7 @@ msgstr ""
 msgid "Play"
 msgstr ""
 
-#: game/hud.gd:1518
+#: game/hud.gd:1521
 msgid "Play Again"
 msgstr ""
 
@@ -1128,7 +1128,7 @@ msgstr ""
 msgid "Randomize"
 msgstr ""
 
-#: scenes/lan_menu.gd:378
+#: scenes/lan_menu.gd:385
 msgid "Ready to start."
 msgstr ""
 
@@ -1168,7 +1168,7 @@ msgstr ""
 msgid "Resume"
 msgstr ""
 
-#: game/net_table_controller.gd:327, game/table_controller.gd:421
+#: game/net_table_controller.gd:343, game/table_controller.gd:421
 msgid "River"
 msgstr ""
 
@@ -1200,7 +1200,7 @@ msgstr ""
 msgid "Searching for tables on the network... (nothing found yet)"
 msgstr ""
 
-#: scenes/lan_menu.gd:372
+#: scenes/lan_menu.gd:378
 msgid "Seat %d:  %s%s"
 msgstr ""
 
@@ -1208,7 +1208,7 @@ msgstr ""
 msgid "Select a table first."
 msgstr ""
 
-#: game/hud.gd:1514
+#: game/hud.gd:1517
 msgid "Session over"
 msgstr ""
 
@@ -1320,11 +1320,11 @@ msgstr ""
 msgid "Tens"
 msgstr ""
 
-#: game/net_table_controller.gd:582, game/table_controller.gd:583
+#: game/net_table_controller.gd:598, game/table_controller.gd:583
 msgid "That action is not available right now"
 msgstr ""
 
-#: net/net_host.gd:453
+#: net/net_host.gd:475
 msgid "That action is not available right now."
 msgstr ""
 
@@ -1336,7 +1336,7 @@ msgstr ""
 msgid "The game folder isn't writable, so the update can't be installed."
 msgstr ""
 
-#: scenes/lan_menu.gd:380
+#: scenes/lan_menu.gd:387
 msgid "The game is starting."
 msgstr ""
 
@@ -1368,11 +1368,11 @@ msgstr ""
 msgid "The size of the pot"
 msgstr ""
 
-#: game/hud.gd:1513
+#: game/hud.gd:1516
 msgid "The table has stopped."
 msgstr ""
 
-#: net/net_host.gd:369
+#: net/net_host.gd:390
 msgid "The table is full."
 msgstr ""
 
@@ -1392,11 +1392,11 @@ msgstr ""
 msgid "The update's checksums are missing. Nothing was installed."
 msgstr ""
 
-#: net/net_host.gd:342
+#: net/net_host.gd:363
 msgid "This is not a Velvet Table table."
 msgstr ""
 
-#: net/net_host.gd:348
+#: net/net_host.gd:369
 msgid "This table has ended."
 msgstr ""
 
@@ -1420,11 +1420,11 @@ msgstr ""
 msgid "Thumbs up"
 msgstr ""
 
-#: net/net_host.gd:498
+#: net/net_host.gd:520
 msgid "Time is up for %s: automatic check."
 msgstr ""
 
-#: net/net_host.gd:498
+#: net/net_host.gd:520
 msgid "Time is up for %s: automatic fold."
 msgstr ""
 
@@ -1440,7 +1440,7 @@ msgstr ""
 msgid "Time of day"
 msgstr ""
 
-#: game/net_table_controller.gd:327, game/table_controller.gd:420
+#: game/net_table_controller.gd:343, game/table_controller.gd:420
 msgid "Turn"
 msgstr ""
 
@@ -1528,15 +1528,15 @@ msgstr ""
 msgid "Waistcoat over a grey shirt"
 msgstr ""
 
-#: scenes/lan_menu.gd:290, scenes/lan_menu.gd:353
+#: scenes/lan_menu.gd:290, scenes/lan_menu.gd:359
 msgid "Waiting Room"
 msgstr ""
 
-#: scenes/lan_menu.gd:382
+#: scenes/lan_menu.gd:389
 msgid "Waiting for a second player, or add a bot."
 msgstr ""
 
-#: scenes/lan_menu.gd:378
+#: scenes/lan_menu.gd:385
 msgid "Waiting for the host to start the game..."
 msgstr ""
 
@@ -1580,7 +1580,7 @@ msgstr ""
 msgid "You are out of chips. Keep watching, or leave the table from the menu."
 msgstr ""
 
-#: game/net_table_controller.gd:246
+#: game/net_table_controller.gd:245
 msgid "You are seated at the table (seat %d)."
 msgstr ""
 
@@ -1608,11 +1608,11 @@ msgstr ""
 msgid "You fold"
 msgstr ""
 
-#: game/hud.gd:1512
+#: game/hud.gd:1515
 msgid "You have been eliminated"
 msgstr ""
 
-#: net/net_client.gd:165, scenes/lan_menu.gd:393
+#: net/net_client.gd:165, scenes/lan_menu.gd:400
 msgid "You left the table."
 msgstr ""
 
@@ -1644,7 +1644,7 @@ msgstr ""
 msgid "You win %d%s"
 msgstr ""
 
-#: game/hud.gd:1511
+#: game/hud.gd:1514
 msgid "You won all the chips!"
 msgstr ""
 
@@ -1688,7 +1688,7 @@ msgstr ""
 msgid "none"
 msgstr ""
 
-#: game/table_view.gd:1900
+#: game/table_view.gd:1907
 msgid "returned %s"
 msgstr ""
 
@@ -1700,7 +1700,7 @@ msgstr ""
 msgid "v%s installed. Restart to update."
 msgstr ""
 
-#: game/table_view.gd:1894
+#: game/table_view.gd:1901
 msgid "wins %s"
 msgstr ""
 

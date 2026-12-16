@@ -1606,6 +1606,13 @@ func _on_swept() -> void:
 		slide.call()
 	if moves.is_empty() and ctrl.disp_pot > 0 and pot_stack.amount == 0:
 		pot_stack.set_amount(ctrl.disp_pot)
+	# terug midden in een straat (LAN): wat er deze straat al ingezet is, ligt nog voor de spelers
+	for i in seats.size():
+		var still: int = ctrl.disp_bet[i] if i < ctrl.disp_bet.size() else 0
+		if still > 0:
+			seats[i]["bet_want"] = still
+			seats[i]["bet"].position = seats[i]["bet_pos"]
+			seats[i]["bet"].set_amount(still)
 	for i in seats.size():
 		_refresh_seat(i)
 

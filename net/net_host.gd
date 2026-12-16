@@ -105,7 +105,7 @@ func open(p_transport) -> String:
 	return ""
 
 func _empty_meta() -> Dictionary:
-	return {"kind": "empty", "name": "", "peer": 0, "token": "", "conn": false, "dc_at": 0.0, "last_seq": 0, "leaving": false, "app": {}, "last_emote": -99.0, "last_mood": -99.0}
+	return {"kind": "empty", "name": "", "peer": 0, "token": "", "conn": false, "dc_at": 0.0, "last_seq": 0, "leaving": false, "app": {}, "given": false, "last_emote": -99.0, "last_mood": -99.0}
 
 ## Koppelt de speler op deze pc (NetClient) zonder netwerk.
 func attach_local(client) -> void:
@@ -204,6 +204,27 @@ func start_game() -> bool:
 	_broadcast_lobby()
 	_log("spel gestart: %d spelers, blinds %d/%d, stack %d" % [table.players_with_chips(), small_blind, big_blind, start_stack])
 	return true
+
+## Wie geen personage koos, krijgt er een dat nog niemand aan tafel heeft (ook geen bot of de dealer).
+func _give_look(seat: int) -> void:
+	var used: Array = []
+	for i in meta.size():
+		if i != seat and meta[i]["kind"] != "empty":
+			used.append(meta[i]["app"].get("md", -1))
+	var free := AvatarAppearance.bot_names(used)
+	if free.is_empty():
+		free = AvatarAppearance.bot_names()
+	meta[seat]["app"] = AvatarAppearance.preset_by_name(free[seat % free.size()]).to_wire()
+	meta[seat]["given"] = true
+
+## Een eigen keuze gaat voor: heeft iemand die look toevallig gekregen, dan krijgt die een andere. Alleen in de wachtkamer;
+## aan tafel verandert niemand meer van lichaam.
+func _make_room(seat: int) -> void:
+	if state != State.LOBBY:
+		return
+	for i in meta.size():
+		if i != seat and meta[i]["given"] and meta[i]["app"].get("md", -1) == meta[seat]["app"].get("md", -1):
+			_give_look(i)
 
 func _bot_look(bot_name: String) -> Dictionary:
 	var p = AvatarAppearance.preset_by_name(bot_name)
@@ -381,9 +402,10 @@ func _on_hello(p: int, msg: Dictionary) -> void:
 	var mm: Dictionary = meta[seat]
 	if msg.has("app"):
 		mm["app"] = msg["app"]
+		mm["given"] = false
+		_make_room(seat)
 	elif mm["app"].is_empty():
-		var free := AvatarAppearance.bot_names()
-		mm["app"] = AvatarAppearance.preset_by_name(free[seat % free.size()]).to_wire()
+		_give_look(seat)
 	_pending.erase(p)
 	_peer_seat[p] = seat
 	mm["peer"] = p

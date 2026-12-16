@@ -339,6 +339,12 @@ func _push_settings() -> void:
 	if net != null and net.is_host():
 		net.host.set_settings(STACKS[_lobby_stack.selected], int(_lobby_bots.value))
 
+## Hoeveel bots er bij de start bij komen, volgens het lobby-bericht: op de vrije stoelen, hooguit wat de host instelde.
+static func bots_to_come(lob: Dictionary) -> int:
+	if lob.get("started", false):
+		return 0
+	return clampi(int(lob.get("max", 0)) - lob.get("players", []).size(), 0, int(lob.get("bots", 0)))
+
 func _refresh_lobby() -> void:
 	var net = NetSession.current
 	if net == null or not _lobby_box.visible:
@@ -370,8 +376,9 @@ func _refresh_lobby() -> void:
 		if p["seat"] == c.seat:
 			tag += tr("  - you")
 		lines.append(tr("Seat %d:  %s%s") % [p["seat"] + 1, p["name"], tag])
-	if host and net.host.num_bots > 0:
-		lines.append(tr("+ %d bot(s) added at the start") % mini(net.host.num_bots, net.host.max_players - net.host.human_count()))
+	var extra := bots_to_come(lob)
+	if extra > 0:
+		lines.append(tr("+ %d bot(s) added at the start") % extra)
 	_players.text = "\n".join(lines)
 	match c.status:
 		"connecting": _lobby_status.text = tr("Connecting...")

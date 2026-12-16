@@ -1505,6 +1505,9 @@ func _on_session_finished(summary: Dictionary) -> void:
 	flow.state = MenuFlow.State.CLOSED
 	_apply_menu(MenuFlow.Out.NONE)
 	_set_buttons_enabled(false)
+	_hand_on = false               # de host kan midden in een hand sluiten: geen voor-acties of "You folded" meer
+	_refresh_pre()
+	_refresh_ff()
 	if ctrl.max_hands > 0 and not ctrl.human_controlled:
 		return
 	match summary.get("reason", ""):

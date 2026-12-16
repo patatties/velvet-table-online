@@ -169,6 +169,8 @@ func _rate() -> float:
 
 func _run() -> void:
 	await get_tree().process_frame
+	if hand != null:
+		_show_running()
 	while is_inside_tree() and not finished:
 		if client.queue.is_empty():
 			await get_tree().process_frame
@@ -235,15 +237,28 @@ func _apply_state(msg: Dictionary, emit_signals: bool) -> void:
 		disp_pot += s.total - s.bet
 		expected_total += s.stack + s.total
 	hand = table if table.active else null
+	_count_hand()
 	if emit_signals:
 		for i in table.seats.size():
 			appearance_changed.emit(i)      # na opnieuw verbinden kan er iemand anders zitten
-		if hand != null:
-			hand_started.emit(hand)
-			if not table.board.is_empty():
-				board_dealt.emit(table.phase, table.board.duplicate())
-		bets_swept.emit()
+		_show_running()
 		log_line.emit(tr("You are seated at the table (seat %d).") % (table.my_seat + 1))
+
+## Een hand die al loopt (terug na wegvallen, of net aangeschoven) op tafel zetten zoals hij er nu bij ligt.
+func _show_running() -> void:
+	if hand != null:
+		hand_started.emit(hand)
+		if not table.board.is_empty():
+			board_dealt.emit(table.phase, table.board.duplicate())
+	bets_swept.emit()          # eerdere straten in de pot; de inzetten van deze straat (disp_bet) blijven liggen
+
+## Handen waarin de eigen stoel meedeed, voor het eindscherm: niet die van voor zijn komst of na zijn uitschakeling.
+var _my_hands := 0
+var _counted := 0
+func _count_hand() -> void:
+	if table.active and table.hand_no != _counted and table.seats[0].in_hand:
+		_counted = table.hand_no
+		_my_hands += 1
 
 ## "X is out of chips and leaves the table": pas op het moment dat hij opstaat (RewardMoment), zie TableController.
 var _out_seats: Array = []
@@ -264,6 +279,7 @@ func _on_hand(msg: Dictionary) -> void:
 		disp_bet[i] = 0
 	disp_pot = 0
 	_hand_live = true
+	_count_hand()
 	_hands_shown = false
 	_shown_desc.clear()
 	_set_ff(1.0)
@@ -535,7 +551,7 @@ func _on_end(msg: Dictionary) -> void:
 	if msg["reason"] == "winnaar":
 		reason = "winnaar" if table.seats[0].stack > 0 else "uitgeschakeld"
 	summary = {"hands": msg["hands"], "reason": reason, "stacks": stacks, "desyncs": table.desyncs,
-		"place": _place, "players": _players, "invalid": client.invalid_count, "ok": table.desyncs == 0 and client.invalid_count == 0, "network": true}
+		"mine": _my_hands, "place": _place, "players": _players, "invalid": client.invalid_count, "ok": table.desyncs == 0 and client.invalid_count == 0, "network": true}
 	GameLog.info("NETSESSIE KLAAR: %s" % JSON.stringify(summary))
 	session_finished.emit(summary)
 
@@ -544,7 +560,7 @@ func _on_closed(reason: String) -> void:
 		return
 	finished = true
 	_awaiting = false
-	summary = {"hands": hands_played, "reason": "gesloten", "message": reason, "ok": false, "network": true}
+	summary = {"hands": hands_played, "mine": _my_hands, "reason": "gesloten", "message": reason, "ok": false, "network": true}
 	GameLog.warn("nettafel gestopt: " + reason)
 	log_line.emit(reason)
 	session_finished.emit(summary)
