@@ -965,12 +965,23 @@ func _banner_y() -> float:
 	return maxf(BANNER_Y, round(top - banner.size.y - 10.0))
 
 var _banner_slide := 0.0     # komt een paar px aanschuiven
+var _banner_a := 0.0         # dichtheid (de tween); tijdens een wissel van plek kort naar 0
+var _banner_hop := 1.0
+const BANNER_HOP := 0.12
 
-## Elk beeld: begint er een shot terwijl de banner laag staat, dan gaat hij met de sprong van de camera mee naar boven.
-func _place_banner() -> void:
-	if banner.visible:
-		var y := _banner_y()
+## Elk beeld: begint er een shot terwijl de banner laag staat, dan gaat hij naar boven. Niet met een sprong: even weg en terug.
+func _place_banner(dt := 0.0) -> void:
+	if not banner.visible:
+		return
+	var was := _banner_low
+	var y := _banner_y()
+	if was != _banner_low and _banner_a * _banner_hop > 0.05:
+		_banner_low = was
+		_banner_hop = maxf(0.0, _banner_hop - dt / BANNER_HOP)
+	else:
+		_banner_hop = minf(1.0, _banner_hop + dt / BANNER_HOP)
 		banner.position.y = y + _banner_slide * (1.0 if _banner_low else -1.0)
+	banner.modulate.a = _banner_a * _banner_hop
 
 func show_banner(title: String, sub: String, secs := 3.0, extra := "") -> void:
 	banner_extra.text = extra
@@ -982,6 +993,8 @@ func show_banner(title: String, sub: String, secs := 3.0, extra := "") -> void:
 	banner.reset_size()
 	banner.size = banner.get_combined_minimum_size()
 	banner.position.x = round((root.size.x - banner.size.x) * 0.5)
+	_banner_a = 0.0
+	_banner_hop = 1.0
 	banner.modulate.a = 0.0
 	_banner_slide = 8.0
 	_place_banner()
@@ -990,10 +1003,10 @@ func show_banner(title: String, sub: String, secs := 3.0, extra := "") -> void:
 	var speed := 1.0 / Settings.anim_factor()
 	_banner_tw = create_tween()
 	_banner_tw.tween_property(pot_panel, "modulate:a", 0.0, SWAP / speed)
-	_banner_tw.tween_property(banner, "modulate:a", 1.0, 0.3 / speed).set_trans(Tween.TRANS_SINE)
+	_banner_tw.tween_property(self, "_banner_a", 1.0, 0.3 / speed).set_trans(Tween.TRANS_SINE)
 	_banner_tw.parallel().tween_property(self, "_banner_slide", 0.0, 0.45 / speed).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_banner_tw.tween_interval(secs / speed)
-	_banner_tw.tween_property(banner, "modulate:a", 0.0, 0.4 / speed)
+	_banner_tw.tween_property(self, "_banner_a", 0.0, 0.4 / speed)
 	_banner_tw.tween_callback(func(): banner.visible = false)
 	_banner_tw.tween_property(pot_panel, "modulate:a", 1.0, 0.25 / speed)
 
@@ -1004,7 +1017,7 @@ func fade_banner() -> void:
 	if _banner_tw != null:
 		_banner_tw.kill()
 	_banner_tw = create_tween()
-	_banner_tw.tween_property(banner, "modulate:a", 0.0, SWAP)
+	_banner_tw.tween_property(self, "_banner_a", 0.0, SWAP)
 	_banner_tw.tween_callback(func(): banner.visible = false)
 	_banner_tw.tween_property(pot_panel, "modulate:a", 1.0, 0.25)
 
@@ -1066,7 +1079,7 @@ func _process(dt: float) -> void:
 	if not _feed.is_empty():
 		_drain()
 	_fit_me_panel(dt)
-	_place_banner()
+	_place_banner(dt)
 	if me_ring.visible:
 		var s := me_panel.scale.x
 		me_ring.position = me_panel.position + Vector2(me_panel.size.x * (1.0 - s) * 0.5, me_panel.size.y * (1.0 - s)) - Vector2(3, 3)

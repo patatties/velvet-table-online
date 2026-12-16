@@ -108,11 +108,17 @@ func _banner(scn) -> void:
 			if r.grow(10.0).has_point(h):
 				_errors.append("banner over het hoofd van stoel %d" % i)
 		view.cinema.active = true
-		hud._place_banner()
+		var y0: float = hud.banner.position.y
+		for k in 12:
+			hud._place_banner(1.0 / 60.0)
+			if hud.banner.position.y != y0 and hud.banner.modulate.a > 0.2 and y0 > 40.0:
+				_errors.append("banner springt zichtbaar (%.2f)" % hud.banner.modulate.a)
+			y0 = hud.banner.position.y
 		if hud.banner.position.y > 40.0:
 			_errors.append("banner blijft tijdens een shot onderin staan: %s" % hud.banner.position)
 		view.cinema.active = false
-		hud._place_banner()
+		for k in 18:
+			hud._place_banner(1.0 / 60.0)
 	_checks += 1
 	if not seen or hud.pot_panel.modulate.a < 0.9:
 		_errors.append("banner niet gezien of potbalk niet terug (%.2f)" % hud.pot_panel.modulate.a)

@@ -129,6 +129,22 @@ func test_plaatje_blijft_bij_zijn_speler_als_lijven_alles_dichtzetten() -> void:
 	c.free()
 
 ## De snelle toets tegen de opgeblazen polygoon (_spot) keurt dezelfde plekken goed als polygonen snijden (_open).
+## Bovenaanzicht: is er bij zijn hoofd geen plek, dan op zijn eigen borst over de tafelrand, en niet naast een buurman.
+func test_plaatje_liever_over_de_tafelrand_dan_bij_een_buurman() -> void:
+	var vp := Vector2(1720, 720)
+	var heads := [Vector2(1070, 40), Vector2(1230, 80), Vector2(650, 40)]
+	var faces := [Rect2(840, 0, 110, 150), Rect2(1025, 0, 90, 95), Rect2(1185, 20, 90, 110)]
+	var rim := PackedVector2Array([Vector2(600, 160), Vector2(1200, 160), Vector2(1200, 600), Vector2(600, 600)])
+	var felt := PackedVector2Array([Vector2(640, 190), Vector2(1160, 190), Vector2(1160, 560), Vector2(640, 560)])
+	var sz := Vector2(104, 69)
+	var c := Control.new()
+	for f in [[], [felt]]:
+		c.position = Vector2(1018, 16)
+		NamePlates.avoid([[c, sz, false, {}, heads[0], Vector2.INF, 4]], faces, vp, [rim], heads, [], f)
+		assert_eq(NamePlates._zone_ok(c.position + sz * 0.5, heads[0], heads), not f.is_empty(), "plek %s" % c.position)
+	assert_true(not Rect2(c.position, sz).intersects(faces[1]), "niet over zijn gezicht")
+	c.free()
+
 func test_snelle_plektoets_is_gelijk_aan_polygonen_snijden() -> void:
 	var poly := PackedVector2Array()
 	for k in 32:

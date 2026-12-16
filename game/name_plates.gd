@@ -399,11 +399,13 @@ func _process(delta: float) -> void:
 		_faces = obstacles.duplicate()      # alleen de gezichten (zonder HUD-panelen), voor de noodsprong tijdens het schuiven
 		obstacles.append_array(_extra_obstacles(cam))
 		var polys: Array = []
+		var felt: Array = []
 		if over:
 			# bovenaanzicht: plaatjes buiten het vilt en de tafelrand, en niet over kaarten of fiches van iemand
 			var tp := _table_poly(cam)
 			if tp.size() > 2:
 				polys.append(tp)
+				felt.append(_table_poly(cam, 0.0))
 			obstacles.append_array(_table_stuff_rects(cam))
 		var natural: Array = []
 		for v in vis:
@@ -412,7 +414,7 @@ func _process(delta: float) -> void:
 		for v in vis:
 			if (v[4] as Vector2) != Vector2.INF:
 				heads.append(v[4])
-		avoid(vis, obstacles, vp_size, polys, heads, bodies)
+		avoid(vis, obstacles, vp_size, polys, heads, bodies, felt)
 		hold_targets(vis, obstacles, polys, step_dt, vp_size, bodies)
 		_avoid_cache.clear()
 		for k in vis.size():
@@ -550,7 +552,7 @@ func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float, vp_s
 					hd.position = (held as Vector2).round()
 					pd["kept"] = true
 					continue
-				if float(pd["hold_t"]) < HOLD_MIN and _free(Rect2(held, v[1]).grow(-KEEP_SLACK), _obstacles_for(v, obstacles, bodies), [], polys):
+				if float(pd["hold_t"]) < HOLD_MIN and (pd.get("hold_calm", false) or _calm <= CAM_CALM) and _free(Rect2(held, v[1]).grow(-KEEP_SLACK), _obstacles_for(v, obstacles, bodies), [], polys):
 					hd.position = (held as Vector2).round()
 					pd["kept"] = true
 					continue
@@ -762,7 +764,7 @@ func _face_rects(cam: Camera3D, others := false) -> Array:
 ## plaatje. Raakt het er een, dan naar de dichtstbijzijnde vrije plek (rechts, links, boven of onder een hindernis);
 ## is er nergens plek, dan verdwijnt het plaatje zolang dat zo is. vis: [[Control, Vector2 maat, docked], ...]
 ## (volgorde = voorrang). Statisch en zonder boom, zodat het te testen is.
-static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := [], heads := [], bodies := []) -> void:
+static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := [], heads := [], bodies := [], felt := []) -> void:
 	var placed: Array = []
 	for v in vis:
 		var c: Control = v[0]
@@ -779,6 +781,11 @@ static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := [], h
 			var near := _place_one(v, obstacles, placed, polys, vp_size, heads)
 			if near != Vector2.INF and not _is_far(near, v, heads):
 				pos = near
+		if not felt.is_empty() and (pos == Vector2.INF or _is_far(pos, v, heads)):
+			# bovenaanzicht, en bij hem is het vol: dan op zijn eigen borst, desnoods over de tafelrand, maar niet bij een buurman
+			var chest := _place_one(v, obstacles, placed, felt, vp_size, heads)
+			if chest != Vector2.INF and not _is_far(chest, v, heads):
+				pos = chest
 		if pos == Vector2.INF:
 			c.visible = false
 		else:
@@ -1011,10 +1018,10 @@ static func _ring_search(pos: Vector2, sz: Vector2, walls: Array[Rect2], polys: 
 	return fallback
 
 ## Het tafelblad (rand inbegrepen) als polygoon in schermcoördinaten, met een ruime marge. Leeg als iets achter de camera ligt.
-func _table_poly(cam: Camera3D) -> PackedVector2Array:
+func _table_poly(cam: Camera3D, rim := Dims.RAIL_R + 0.07) -> PackedVector2Array:
 	var out := PackedVector2Array()
-	var ax: float = view.A + Dims.RAIL_R + 0.07
-	var bz: float = view.B + Dims.RAIL_R + 0.07
+	var ax: float = view.A + rim
+	var bz: float = view.B + rim
 	for k in 32:
 		var t := TAU * k / 32.0
 		var w: Vector3 = view.ship.to_global(Vector3(cos(t) * ax, Dims.RAIL_Y + 0.03, sin(t) * bz))
