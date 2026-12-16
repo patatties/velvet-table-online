@@ -20,6 +20,7 @@ const FAR := 0.40            # staat de stoelcamera verder (m) achter de ogen da
                              # het beeld uit te lopen: dan geen arm, kaarten en fiches bewegen zelf
 
 const CUT_META := "own_arms"
+const CUSTOM_FORMAT := 0xFFF << Mesh.ARRAY_FORMAT_CUSTOM_BASE      # vier kanalen van drie bits
 const CUT := 0.12            # de armen beginnen net onder de schouder (0 = schouder, 1 = elleboog)
 
 const TAIL := 0.45           # zo ver (m) loopt de snijrand door langs de romp: geen open mouw in beeld
@@ -249,7 +250,9 @@ static func _cut_arm(mesh: ArrayMesh, skin: Skin, sk: Skeleton3D, up: int, acros
 		arr[Mesh.ARRAY_BONES] = bones
 		arr[Mesh.ARRAY_WEIGHTS] = w
 		arr[Mesh.ARRAY_INDEX] = keep
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0)
+		# ook de vorm van de vrije kanalen (CUSTOM0-3) meegeven: sieraden gebruiken die, en zonder weigert Godot het oppervlak
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {},
+			(Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0) | (mesh.surface_get_format(s) & CUSTOM_FORMAT))
 		from.append(s)
 	return [out, from, down] if out.get_surface_count() > 0 else []
 
