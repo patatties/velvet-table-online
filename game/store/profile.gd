@@ -191,14 +191,14 @@ func together(f: Callable) -> void:
 	f.call()
 	_held = false
 	if _unsaved and not _readonly:
-		DiskWork.later(path, _write.bind(_file()))
+		DiskWork.later(path, _write.bind(_file()), true)
 	_unsaved = false
 
 func save() -> bool:
 	if _readonly:
 		return false
 	if not DiskWork.settle(path):
-		DiskWork.later(path, _write.bind(_file()))      # zit vast: achteraan in de rij
+		DiskWork.later(path, _write.bind(_file()), true)      # zit vast: achteraan in de rij
 		return false
 	return _write(_file())
 
@@ -229,7 +229,9 @@ func _write(c: ConfigFile) -> bool:
 	return err == OK
 
 func _load() -> void:
-	DiskWork.settle(path)
+	if not DiskWork.settle(path):
+		_readonly = true                 # half geschreven lijkt op kapot: dan liever niets aanraken
+		return
 	var damaged := false
 	for p in [path, path + ".bak"]:
 		if not FileAccess.file_exists(p):

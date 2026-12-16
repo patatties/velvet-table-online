@@ -19,10 +19,12 @@ class Job:
 	var _m := Mutex.new()
 
 	## false = deze werkdraad is net klaar, er moet een nieuwe komen.
-	func add(f: Callable) -> bool:
+	func add(f: Callable, only_last := false) -> bool:
 		_m.lock()
 		var ok := not ended
 		if ok:
+			if only_last:
+				todo.clear()
 			todo.append(f)
 		_m.unlock()
 		return ok
@@ -37,11 +39,11 @@ class Job:
 				return
 			f.call()
 
-## In de rij voor dit bestand. Wacht nooit.
-static func later(path: String, f: Callable) -> void:
+## In de rij voor dit bestand. Wacht nooit. only_last: elke opdracht schrijft het hele bestand, dus wat nog stond te wachten vervalt.
+static func later(path: String, f: Callable, only_last := false) -> void:
 	_hook()
 	if _jobs.has(path):
-		if _jobs[path].add(f):
+		if _jobs[path].add(f, only_last):
 			return
 		WorkerThreadPool.wait_for_task_completion(_jobs[path].task)      # al klaar, alleen nog opruimen
 	var j := Job.new()

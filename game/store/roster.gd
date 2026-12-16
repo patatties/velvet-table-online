@@ -59,6 +59,8 @@ var _chars: Array = []                # {id, chips, tables, hands, sessions, bes
 var _active := ""
 var _apps := {}                       # id -> AvatarAppearance, gemaakt uit look
 var _owed: Array = []                 # afgesloten tafels die nog naar schijf moeten, zie table_close_later()
+var _hands: Array = []                # handen die nog naar schijf moeten, zie table_later()
+var _hands_lock := Mutex.new()
 var _readonly := false                # bestand van een nieuwere versie
 
 func _init(p_path := "") -> void:
@@ -261,9 +263,26 @@ func table_later(id: String, sid: String, stack: int) -> void:
 		return
 	if not _after_hand(_find(id), sid, stack):
 		return
-	var file := path
-	DiskWork.later(path, func(): load("res://game/store/roster.gd").new(file).table_update(id, sid, stack))
+	_hands_lock.lock()
+	_hands.append([id, sid, stack])
+	_hands_lock.unlock()
+	DiskWork.later(path, _write_hands.bind(path))
 	changed.emit()
+
+## Op de werkdraad: alle handen die er nu liggen in een keer, zodat de rij nooit oploopt.
+func _write_hands(file: String) -> void:
+	_hands_lock.lock()
+	var list := _hands
+	_hands = []
+	_hands_lock.unlock()
+	if list.is_empty():
+		return
+	var r = load("res://game/store/roster.gd").new(file)
+	r._change(func():
+		var any := false
+		for h in list:
+			any = _after_hand(r._find(h[0]), h[1], h[2]) or any
+		return any)
 
 ## Als table_close(), maar het schrijven gebeurt op de werkdraad: van tafel gaan wacht nooit op de schijf. In het geheugen klopt de
 ## balans meteen. Wat nog niet op schijf staat blijft in _owed en wordt opnieuw geprobeerd; ook elke andere wijziging neemt het mee.
@@ -424,8 +443,9 @@ func _save() -> bool:
 	return false
 
 func _load() -> void:
-	DiskWork.settle(path)
-	for p in ([path, path + ".bak"] if path != "" else []):
+	if not DiskWork.settle(path):
+		_readonly = true                 # half geschreven lijkt op kapot: dan liever niets aanraken
+	for p in ([path, path + ".bak"] if path != "" and not _readonly else []):
 		if not FileAccess.file_exists(p):
 			continue
 		var c := _read(p)
@@ -454,7 +474,7 @@ func _first() -> void:
 	_chars = [_new_char(secs)]
 	_chars[0]["picked"] = cfg.has_section("avatar")
 	_active = _chars[0]["id"]
-	if path != "" and (counts() or Session.autoplay == 0):
+	if path != "" and not _readonly and (counts() or Session.autoplay == 0):
 		_save()
 
 static func _new_char(secs: Dictionary) -> Dictionary:

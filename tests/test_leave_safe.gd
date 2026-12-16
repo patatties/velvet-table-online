@@ -68,6 +68,20 @@ func test_volgorde_blijft_en_in_de_rij_zetten_wacht_niet() -> void:
 	assert_true(DiskWork.settle(_file))
 	assert_eq(got, [0, 1, 2, 3, 4])
 
+## Snelle handen op een trage schijf: de rij loopt niet op, en geen hand raakt zoek.
+func test_veel_handen_op_een_trage_schijf() -> void:
+	var r = _begin()
+	Bankroll.sit(600)
+	DiskWork.later(_file, func(): OS.delay_msec(300))
+	for k in 200:
+		Bankroll.hand_done(k + 1, 500 + k)
+	Bankroll.leave(777)
+	var ms := _ms(func(): assert_true(DiskWork.settle(_file), "op tijd klaar"))
+	assert_true(ms < 900, "200 handen in een keer geschreven (%d ms)" % ms)
+	assert_eq(_on_disk(), [1177, 0])
+	assert_eq(Roster.new(_file).stats()["hands"], 200, "elke hand geteld")
+	_end()
+
 func test_schijf_zit_vast_bij_het_vertrek() -> void:
 	var r = _begin()
 	assert_eq(Bankroll.sit(600), 600)
