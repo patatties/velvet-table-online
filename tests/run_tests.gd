@@ -25,6 +25,9 @@ func _initialize() -> void:
 	# bestanden met NEEDS_TREE (echte tweens) draaien als laatste, na een beeld: dan pas zit de wortel in de boom
 	var late := files.filter(func(f): return load("res://tests/" + f).get_script_constant_map().has("NEEDS_TREE"))
 	files = files.filter(func(f): return not late.has(f)) + late
+	# een scriptfout breekt een test stil af: de asserties erna draaien dan nooit, en hij leek toch geslaagd
+	var watch := ScriptErrors.new()
+	OS.add_logger(watch)
 	var t0 := Time.get_ticks_msec()
 	for f in files:
 		if late.has(f) and not root.is_inside_tree():
@@ -36,7 +39,10 @@ func _initialize() -> void:
 				methods.append(m["name"])
 		for m in methods:
 			var inst = script.new()
+			watch.take()
 			inst.call(m)
+			for e in watch.take():
+				inst.failures.append("scriptfout: " + e)
 			assertions += inst.assertions
 			if inst.assertions == 0:
 				inst.failures.append("test deed geen enkele assertie (script-fout?)")
@@ -51,3 +57,21 @@ func _initialize() -> void:
 		print("FAILED: ", n)
 	print("TESTS: %d geslaagd, %d mislukt, %d asserties, %d bestanden, %.1fs" % [passed, failed, assertions, files.size(), (Time.get_ticks_msec() - t0) / 1000.0])
 	quit(1 if failed > 0 else 0)
+
+class ScriptErrors extends Logger:
+	var _found: Array = []
+	var _lock := Mutex.new()
+
+	func take() -> Array:
+		_lock.lock()
+		var out := _found
+		_found = []
+		_lock.unlock()
+		return out
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _notify: bool, type: int, _trace: Array) -> void:
+		if type != ERROR_TYPE_SCRIPT:
+			return
+		_lock.lock()
+		_found.append("%s (%s, %s:%d)" % [rationale if rationale != "" else code, function, file, line])
+		_lock.unlock()
