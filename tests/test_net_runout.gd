@@ -124,7 +124,7 @@ func test_kleine_runout_is_kort_en_een_oudere_client_houdt_het_oude_tempo() -> v
 	var small := _runout_secs()
 	_play(1, [1], {}, true)
 	var big := _runout_secs()
-	assert_true(small > 3.0 and small < 7.0, "om 30 fiches: %.1f s" % small)
+	assert_true(small > 3.0 and small < 8.0, "om 30 fiches: %.1f s" % small)
 	assert_gt(big, 11.0, "om alles: %.1f s" % big)
 	# een client tot en met v0.5.0 stuurt geen "pace": die speelt elke runout in het oude tempo af
 	var old := func(host, _msg): host.meta[0]["pace"] = 0

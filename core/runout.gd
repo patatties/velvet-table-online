@@ -8,6 +8,7 @@ const HandNames = preload("hand_names.gd")
 ## Alle tijden hieronder zijn die van een grote pot; `stakes` (core/stakes.gd, 0..1) maakt ze bij een kleine korter.
 const SMALL := 0.35            # zo veel blijft er van de stiltes over als het nergens om gaat
 const SMALL_STREET := 0.7     # en zo snel volgen de kaarten elkaar dan op (s na het leggen, zonder op de dealer te wachten)
+const NET_LAND := 0.55        # LAN: bij de spelers moet elke kaart nog landen en omdraaien; anders blijft de uitslag te kort staan
 const FOLDED_MAX := 1.4        # hooguit zo veel sneller als je zelf al gepast hebt ("After I fold")
 const DEALER_WAIT := 0.5       # vanaf dit belang wacht het bord tot de dealer elke kaart heeft genoemd
 

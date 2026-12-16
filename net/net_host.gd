@@ -700,7 +700,7 @@ func _runout_step() -> void:
 	if Runout.waits_for_dealer(st):
 		_wait = Protocol.PACE_SWEEP + maxf(Pacing.board_settle_estimate(e["cards"].size(), tempo), Protocol.PACE_STREET)
 	else:
-		_wait = Runout.street_secs(e["cards"].size()) * Pacing.pause_factor(tempo)
+		_wait = (Runout.street_secs(e["cards"].size()) + Runout.NET_LAND) * Pacing.pause_factor(tempo)
 	_wait += Runout.RIVER_HOLD * Runout.soften(st) if _runout[0].is_empty() else Runout.breath(_runout[0]["phase"], st)
 
 ## Alle handen die de showdown halen, in showvolgorde (laatste agressor eerst, met de klok mee), met de handnaam bij
