@@ -127,3 +127,31 @@ func test_plaatje_blijft_bij_zijn_speler_als_lijven_alles_dichtzetten() -> void:
 	assert_true(c.position.distance_to(start) <= NamePlates.FAR, "plaatje blijft bij zijn speler (%s)" % str(c.position))
 	assert_true(not (faces[0] as Rect2).intersects(Rect2(c.position, sz)), "en niet over het gezicht")
 	c.free()
+
+## De snelle toets tegen de opgeblazen polygoon (_spot) keurt dezelfde plekken goed als polygonen snijden (_open).
+func test_snelle_plektoets_is_gelijk_aan_polygonen_snijden() -> void:
+	var poly := PackedVector2Array()
+	for k in 32:
+		var t := TAU * k / 32.0
+		poly.append(Vector2(960 + cos(t) * 440, 520 + sin(t) * 190))
+	var sz := Vector2(150, 54)
+	var obstacles := [Rect2(300, 200, 120, 160), Rect2(1300, 700, 90, 90)]
+	var walls := NamePlates._walls(obstacles, [Rect2(500, 60, 150, 54)])
+	var hulls := NamePlates._hulls([poly], sz)
+	var cores := NamePlates._cores(hulls)
+	assert_eq(cores.size(), 3, "drie kernen binnen de ovaal")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var vrij := 0
+	var anders := 0
+	for i in 4000:
+		var p := Vector2(rng.randf_range(0, 1770), rng.randf_range(0, 1026))
+		var open := NamePlates._open(Rect2(p, sz), walls, [poly])
+		vrij += int(open)
+		if open != NamePlates._spot(p, sz, walls, hulls):
+			anders += 1
+		for c in cores:
+			if open and c.has_point(p):
+				anders += 1
+	assert_eq(anders, 0, "zelfde uitkomst op 4000 plekken")
+	assert_true(vrij > 500 and vrij < 3500, "de proef raakt vrije en bezette plekken (%d vrij)" % vrij)
