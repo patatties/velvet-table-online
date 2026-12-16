@@ -578,7 +578,7 @@ static func _last_spot(p: Dictionary, head: Vector2) -> Vector2:
 ## volgorde van voorrang of een gezicht een paar pixels verschuift), dan blijft een plaatje na een grote verplaatsing
 ## HOLD_MIN seconden op zijn plek, tenzij die plek niet meer vrij is. Kleine verplaatsingen (meebewegen met het hoofd)
 ## volgen meteen. Houden twee vastgehouden plaatjes elkaar toch aan, dan krijgt de tweede zijn nieuwe plek.
-func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float, vp_size := Vector2(1.0e6, 1.0e6), bodies := [], heads := []) -> void:
+func hold_targets(vis: Array, all_obstacles: Array, polys: Array, delta: float, vp_size := Vector2(1.0e6, 1.0e6), bodies := [], heads := []) -> void:
 	for v in vis:
 		var hd: Control = v[0]
 		var pd: Dictionary = v[3]
@@ -586,6 +586,7 @@ func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float, vp_s
 			pd.erase("hold_pos")
 			continue
 		var t: Vector2 = hd.position
+		var obstacles := _with_own(v, all_obstacles)
 		pd["new_t"] = t
 		pd["kept"] = false
 		pd["hold_t"] = float(pd.get("hold_t", HOLD_MIN)) + delta
@@ -806,17 +807,24 @@ static func rest_head(p: Dictionary, now: Vector3, actor, delta: float) -> Vecto
 	p["rest_l"] = r
 	return r
 
+const BESIDE := 1.5      # hoofdstralen tussen het midden van het hoofd en het plaatje ernaast: ook met een knikje nog vrij
+
 ## Moest het plaatje omlaag (camera dichtbij, hoofd tegen de bovenrand), dan niet over het gezicht: ernaast zetten.
 func _beside_head(p: Dictionary, cam: Camera3D, pos: Vector2, sz: Vector2, vp_size: Vector2) -> Vector2:
 	if not p.has("rest") or cam.is_position_behind(p["rest"]):
 		return pos
 	var head: Vector3 = p["rest"]
 	var hs := cam.unproject_position(head)
-	var r := hs.distance_to(cam.unproject_position(head + cam.global_basis.y * 0.12))
-	if not Rect2(pos, sz).intersects(Rect2(hs - Vector2(r, r * 1.3), Vector2(r * 2.0, r * 2.4))):
+	return _beside(p, hs, hs.distance_to(cam.unproject_position(head + cam.global_basis.y * 0.12)), pos, sz, vp_size)
+
+static func _beside(p: Dictionary, hs: Vector2, r: float, pos: Vector2, sz: Vector2, vp_size: Vector2) -> Vector2:
+	# eenmaal ernaast blijft het daar tot er boven ruim plek is
+	var above := Rect2(pos, sz).grow(r * 0.5 if p.get("beside", false) else 0.0)
+	p["beside"] = above.intersects(Rect2(hs - Vector2(r, r * 1.3), Vector2(r * 2.0, r * 2.4)))
+	if not p["beside"]:
 		return pos
-	var right := hs.x + r * 1.1
-	var left := hs.x - r * 1.1 - sz.x
+	var right := hs.x + r * BESIDE
+	var left := hs.x - r * BESIDE - sz.x
 	pos.x = right if right + sz.x <= vp_size.x - EDGE - 450.0 or left < EDGE else left
 	pos.y = clampf(hs.y - sz.y * 0.5, _top_for(pos.x, sz.x, vp_size), vp_size.y - sz.y - 210.0)
 	return pos
@@ -826,11 +834,13 @@ func _face_rects(cam: Camera3D, others := false) -> Array:
 	var out: Array = []
 	var actors: Array = []
 	for j in view.seats.size():
+		plates[j].erase("face")
 		if (j > 0 or (not others and view.own_body.full())) and (view.seats[j]["root"] as Node3D).visible:
-			actors.append(view.seats[j].get("actor"))
+			actors.append([view.seats[j].get("actor"), j])
 	if view.dealer != null:
-		actors.append(view.dealer.actor)      # ook het gezicht van de dealer blijft vrij
-	for actor in actors:
+		actors.append([view.dealer.actor, -1])      # ook het gezicht van de dealer blijft vrij
+	for e in actors:
+		var actor = e[0]
 		if actor == null or not is_instance_valid(actor) or not actor.visible or actor.rig == null:
 			continue
 		var hh: Node3D = actor.rig.head_holder
@@ -842,17 +852,34 @@ func _face_rects(cam: Camera3D, others := false) -> Array:
 		var hs := cam.unproject_position(head)
 		var r := hs.distance_to(cam.unproject_position(head + cam.global_basis.y * 0.12))
 		out.append(Rect2(hs.x - r * 1.15, hs.y - r * 1.7, r * 2.3, r * 3.2))
+		if e[1] >= 0:
+			plates[e[1]]["face"] = out[-1]
+	return out
+
+## Voor het eigen plaatje telt van het eigen gezicht alleen ogen tot kin: wie even naar voren leunt en zijn plaatje met zijn haar
+## raakt, jaagt het niet weg. Voor de anderen blijft het hele hoofd vrij.
+static func _with_own(v: Array, obstacles: Array) -> Array:
+	if v.size() <= 3 or not v[3] is Dictionary or not v[3].has("face"):
+		return obstacles
+	var face: Rect2 = v[3]["face"]
+	var at := obstacles.find(face)
+	if at < 0:
+		return obstacles
+	var out := obstacles.duplicate()
+	var r := face.size.x / 2.3
+	out[at] = Rect2(face.position + Vector2(r * 0.45, r * 0.8), Vector2(r * 1.4, r * 2.1))
 	return out
 
 ## Laatste stap: een plaatje mag nooit een gezicht, de eigen kaarten of een HUD-paneel raken, en ook geen ander
 ## plaatje. Raakt het er een, dan naar de dichtstbijzijnde vrije plek (rechts, links, boven of onder een hindernis);
 ## is er nergens plek, dan verdwijnt het plaatje zolang dat zo is. vis: [[Control, Vector2 maat, docked], ...]
 ## (volgorde = voorrang). Statisch en zonder boom, zodat het te testen is.
-static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := [], heads := [], bodies := [], felt := []) -> void:
+static func avoid(vis: Array, all_obstacles: Array, vp_size: Vector2, polys := [], heads := [], bodies := [], felt := []) -> void:
 	var placed: Array = []
 	for v in vis:
 		var c: Control = v[0]
 		var sz: Vector2 = v[1]
+		var obstacles := _with_own(v, all_obstacles)
 		# de lijven van de andere personages (en van de dealer) zijn ook hindernis: een plaatje staat nooit op of over een
 		# ander personage. Alleen het eigen lijf (v[6] = eigen stoel) mag eronder liggen. Is er daardoor nergens plek,
 		# dan toch alleen de gezichten ontwijken, zodat een plaatje nooit verdwijnt.

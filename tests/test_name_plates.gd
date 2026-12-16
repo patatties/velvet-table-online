@@ -236,3 +236,28 @@ func test_naast_de_potbalk() -> void:
 	assert_eq(NamePlates._top_at(x, sz.x, 1720.0, 1500.0), NamePlates.EDGE + 6.0, "ook links naast de iconknoppen (%.0f)" % x)
 	assert_eq(NamePlates._past_bar(Vector2(800, 20), sz, 1720.0), 800.0, "midden onder de balk: niet opzij")
 	assert_eq(NamePlates._past_bar(Vector2(655, 90), sz, 1720.0), 655.0, "past hij eronder, dan blijft hij recht boven zijn hoofd")
+
+## Eenmaal naast het hoofd blijft een plaatje daar tot er boven ruim plek is: geen heen en weer op de grens.
+func test_naast_het_hoofd_met_marge() -> void:
+	var p := {}
+	var hs := Vector2(300, 160)
+	var r := 70.0
+	var sz := Vector2(104, 51)
+	var vp := Vector2(1280, 720)
+	var above := Vector2(248, hs.y - r * 1.3 - sz.y)
+	assert_eq(NamePlates._beside(p, hs, r, above + Vector2(0, -2), sz, vp), above + Vector2(0, -2), "boven past het")
+	var side: Vector2 = NamePlates._beside(p, hs, r, above + Vector2(0, 4), sz, vp)
+	assert_gt(side.x, hs.x + r * 1.15, "past het boven niet, dan ernaast, vrij van het gezicht")
+	assert_eq(NamePlates._beside(p, hs, r, above + Vector2(0, -2), sz, vp), side, "en daar blijft het op de grens")
+	assert_eq(NamePlates._beside(p, hs, r, above + Vector2(0, -r), sz, vp), above + Vector2(0, -r), "ruim plek: weer boven")
+
+## Het eigen haar mag het eigen plaatje raken, het eigen gezicht niet; bij een ander blijft het hele hoofd vrij.
+func test_eigen_haar_jaagt_het_plaatje_niet_weg() -> void:
+	var face := Rect2(400, 100, 115, 160)      # r = 50, hoofd op (457, 185)
+	var other := Rect2(700, 100, 115, 160)
+	var v := [null, Vector2(104, 51), false, {"face": face}]
+	var o: Array = NamePlates._with_own(v, [face, other])
+	assert_eq(o[1], other, "een ander: hele hoofd")
+	assert_true(not (o[0] as Rect2).intersects(Rect2(405, 60, 104, 69)), "het label tegen het haar mag")
+	assert_true((o[0] as Rect2).has_point(Vector2(457, 185)), "ogen blijven vrij")
+	assert_eq(NamePlates._with_own([null, Vector2.ONE, false, {}], [face]), [face])
