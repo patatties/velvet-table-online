@@ -104,6 +104,9 @@ func _initialize() -> void:
 				_expect(await _until(func(): return m._avatar.visible, LIMIT), "creator open")
 				_expect(not m._store.visible, "tweede knop telt niet")
 				m._avatar.back.emit()
+				# met beeld maakt dat scherm op de hoofddraad nog portretten; zolang bouwt het menu daar ook
+				if DisplayServer.get_name() != "headless":
+					_expect(await _until(func(): return m._avatar._portraits.size() >= App.presets().size(), 60000), "portretten klaar")
 			"_lan":
 				m._lan.before_table.call(func(): got[0] += 1, func(): got[0] += 100)
 				await _until(func(): return got[0] > 0, LIMIT)

@@ -593,7 +593,7 @@ func _quit() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and _who != null:
-		_quit()
+		_quit.call_deferred()      # nu kan er nog geen scherm bij
 
 func _exit_tree() -> void:
 	get_tree().set_auto_accept_quit(true)
