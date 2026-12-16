@@ -2147,9 +2147,9 @@ func seat_thetas(n: int) -> Array:
 	var arcs: Array = [0.0]
 	var gap := SeatCam.gap(n)
 	for j in range(1, k_r + 1):
-		arcs.append(half - gap * (k_r - j + 1) - (SeatCam.OUTER_EXTRA if k_r - j + 1 >= 3 else 0.0))
+		arcs.append(half - SeatCam.arc_of(k_r - j + 1, k_r, gap))
 	for j in range(1, k_l + 1):
-		arcs.append(half + gap * j + (SeatCam.OUTER_EXTRA if j >= 3 else 0.0))
+		arcs.append(half + SeatCam.arc_of(j, k_l, gap))
 	var out: Array = []
 	var k2 := 0
 	for sv in arcs:

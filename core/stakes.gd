@@ -7,7 +7,8 @@ const SMALL_BB := 20.0        # een pot tot hier is klein ...
 const BIG_BB := 40.0          # ... en vanaf hier groot (= BigMoment.MIN_BB)
 const HUMAN := 1.5            # zit er een mens in de hand, dan telt de pot zwaarder
 const BUST := 1.25            # en ook als er iemand uit kan vallen
-const HUMAN_OUT := 0.6        # kan een mens zelf uitvallen, dan is het nooit helemaal klein
+const HUMAN_OUT := 0.3        # kan een mens zelf uitvallen, dan is het nooit helemaal klein: wel adem bij elke kaart, maar om een
+                              # restje van een paar big blinds geen halve minuut (0,6 was ruim 27 s); vanaf zo'n 15 bb telt de pot vanzelf
 
 static func level(pot: int, big_blind: int, human_in: bool, bust: bool, human_bust := false) -> float:
 	var bb := float(pot) / maxi(big_blind, 1)

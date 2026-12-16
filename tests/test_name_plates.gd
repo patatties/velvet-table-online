@@ -171,3 +171,39 @@ func test_snelle_plektoets_is_gelijk_aan_polygonen_snijden() -> void:
 				anders += 1
 	assert_eq(anders, 0, "zelfde uitkomst op 4000 plekken")
 	assert_true(vrij > 500 and vrij < 3500, "de proef raakt vrije en bezette plekken (%d vrij)" % vrij)
+
+## Het plaatje hangt aan waar het hoofd meestal is: even leunen of knikken verplaatst het niet.
+func test_vaste_plek_volgt_geen_gebaren() -> void:
+	var p := {}
+	var upright := Vector3(0.0, 1.2, -0.1)
+	var who := RefCounted.new()
+	NamePlates.rest_head(p, upright, who, 0.0)
+	for k in 120:
+		NamePlates.rest_head(p, upright + Vector3(0.15, -0.12, -0.2), who, 1.0 / 60.0)      # 2 s ver voorover
+	var r: Vector3 = p["rest_l"]
+	assert_true(absf(r.y - upright.y) < 0.02 and r.distance_to(upright) < 0.08, "2 s vooroverleunen: %s" % str(r))
+	for k in 120:
+		NamePlates.rest_head(p, upright + Vector3(0, 0.1, 0), who, 1.0 / 60.0)
+	assert_gt(p["rest_l"].y, 1.28, "gaat hij rechtop zitten, dan gaat het plaatje wel omhoog")
+	var other := RefCounted.new()
+	assert_eq(NamePlates.rest_head(p, upright, other, 0.0), upright, "ander personage op de stoel: opnieuw")
+
+## Wisselt de camera van stand, dan zijn de plaatjes weg tot het beeld staat; een klein duwtje van de stoelcamera telt niet.
+func test_plaatjes_weg_tijdens_een_camerawissel() -> void:
+	var np = NamePlates.new()
+	var p := {"sm": Vector2(10, 10), "tgt": Vector2(10, 10), "amul": 1.0}
+	np.plates.append(p)
+	var cam := Transform3D()
+	assert_true(not np._flight([false, false, false], cam, 0.016), "begin: geen wissel")
+	np._cam_last = cam
+	cam.origin.x += 0.1
+	assert_true(not np._flight([false, false, false], cam, 0.016), "zelfde stand: bewegen mag")
+	assert_true(np._flight([true, false, false], cam, 0.016), "bovenaanzicht: weg")
+	for k in 10:
+		np._cam_last = cam
+		cam.origin.y += 0.05
+		assert_true(np._flight([true, false, false], cam, 0.016), "zolang de camera vliegt")
+	np._cam_last = cam
+	assert_true(not np._flight([true, false, false], cam, 0.016), "beeld staat: terug")
+	assert_true(not p.has("sm") and not p.has("tgt") and p["amul"] == 0.0, "op een nieuwe plek, met infaden")
+	np.free()

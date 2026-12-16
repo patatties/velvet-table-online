@@ -15,7 +15,7 @@ const Dims = preload("table_dims.gd")
 signal stack_counted(seat: int)
 
 const ANCHOR_Y := 1.5          # boven het hoofd (stoel-lokaal; zitting 0,48 m), als er geen personage is
-const HEAD_CLEAR := 0.2        # zoveel boven het midden tussen de ogen
+const HEAD_CLEAR := 0.25        # zoveel boven het midden tussen de ogen; het gezicht (zie _face_rects) reikt tot 0,2
 const EDGE := 10.0
 const BOT_CLOCK_MIN := 20.0     # seconden: de klok van een bot loopt minstens zo lang; een bot beslist veel sneller
 
@@ -254,6 +254,8 @@ var _label_rects: Array = []     # schermrechthoeken van de zwevende inzetgetall
 var _faces: Array = []           # gezichtsrechthoeken van de laatste avoid-ronde
 var _avoid_frame := 0
 var _avoid_dt := 0.0
+var _body_dt := 0.0
+var _dealer_rest := {}          # zie rest_head
 var _avoid_cache := {}          # holder -> [plek vóór het ontwijken, plek erna, zichtbaar]
 
 func _reuse_avoid(vis: Array) -> bool:
@@ -315,7 +317,7 @@ func _process(delta: float) -> void:
 		var docked := sp.x < 0.0 or sp.x > vp_size.x    # stoel buiten beeld: plaatje aan de rand
 		var head_s := Vector2.INF
 		if p.has("head") and not cam.is_position_behind(p["head"]):
-			head_s = cam.unproject_position(p["head"])
+			head_s = cam.unproject_position(p["rest"])
 			p["lead_s"] = cam.unproject_position((p["head"] as Vector3) - cam.global_basis.y * 0.30)      # schouder: het lijntje eindigt niet in het gezicht
 		vis.append([holder, Vector2(sz.x + 2.0 * pad, sz.y + (18.0 if p["pill"].visible else 0.0)), docked, p, head_s, _last_spot(p, head_s if _calm > CAM_CALM else Vector2.INF), i])
 		var pill: Control = p["pill"]
@@ -376,12 +378,22 @@ func _process(delta: float) -> void:
 			sb.bg_color = Color(0.016, 0.037, 0.030, 0.82).lerp(Color(0.18, 0.12, 0.05, 0.92), p["flash"])
 			ring.visible = false
 
+	var over: bool = view.overview and not cine
+	var ct := cam.global_transform
+	if _flight([over, cine, close], ct, delta):
+		_cam_last = ct
+		_calm = 0.0
+		for v in vis:
+			var pf: Dictionary = v[3]
+			pf["amul"] = maxf(0.0, float(pf.get("amul", 1.0)) - delta / FLY_OUT)
+			(v[0] as Control).modulate.a = float(pf["fade"]) * float(pf["amul"])
+		_leaders.clear()
+		_leader_layer.queue_redraw()
+		return
 	if close:
 		_by_hands(vis, cam, vp_size)
 	else:
 		_separate(vis, vp_size)
-	var over: bool = view.overview and not cine
-	var ct := cam.global_transform
 	_calm = _calm + delta if ct.origin.distance_to(_cam_last.origin) < 0.004 and ct.basis.z.distance_to(_cam_last.basis.z) < 0.002 else 0.0
 	_cam_last = ct
 	_avoid_frame += 1
@@ -393,6 +405,7 @@ func _process(delta: float) -> void:
 	else:
 		# stoelcamera: de vasthoudtijd telt gewoon door; in het bovenaanzicht bewust trager (rustiger)
 		var step_dt := delta if over else _avoid_dt + delta
+		_body_dt = _avoid_dt + delta
 		_avoid_dt = 0.0
 		var obstacles := _face_rects(cam)
 		var bodies := _body_rects(cam)
@@ -514,6 +527,33 @@ const PATIENCE_BODY := 3.0  # raakt de plek alleen een arm of schouder (geen gez
 const CAM_CALM := 0.25      # zo lang staat de camera al stil; draait hij, dan gaat een plaatje wel meteen goed staan
 var _calm := 0.0
 var _cam_last := Transform3D()
+
+## De camera wisselt van stand (stoel, bovenaanzicht, runout, terug uit een shot): dan zijn de plaatjes even weg en komen ze
+## terug op hun nieuwe plek zodra het beeld bijna staat. Onderweg zoeken gaf tientallen sprongen per wissel.
+const FLY_OUT := 0.08         # uitfaden (s)
+const FLY_MAX := 1.6          # nooit langer weg dan dit
+const FLY_MOVE := 0.35        # onder deze snelheid (m/s) en draaiing (rad/s) staat het beeld
+const FLY_TURN := 0.22
+var _fly := -1.0              # tijd sinds het begin van de wissel, < 0: geen wissel
+var _stand: Array = []
+
+func _flight(stand: Array, ct: Transform3D, delta: float) -> bool:
+	if stand != _stand:
+		if not _stand.is_empty():
+			_fly = 0.0
+		_stand = stand
+	elif _fly >= 0.0:
+		_fly += delta
+		var d := maxf(delta, 0.0001)
+		var still := ct.origin.distance_to(_cam_last.origin) / d < FLY_MOVE and ct.basis.z.angle_to(_cam_last.basis.z) / d < FLY_TURN
+		if _fly > FLY_MAX or (still and _fly > FLY_OUT):
+			_fly = -1.0
+			for p in plates:
+				for k in ["sm", "xf", "tgt", "hold_pos"]:
+					p.erase(k)
+				p["amul"] = 0.0      # en weer infaden
+			_avoid_cache.clear()
+	return _fly >= 0.0
 
 ## De vorige plek van een plaatje, meegeschoven met het hoofd van zijn speler.
 static func _last_spot(p: Dictionary, head: Vector2) -> Vector2:
@@ -709,12 +749,15 @@ func _anchor(i: int, root: Node3D, delta: float) -> Vector3:
 	if actor != null and is_instance_valid(actor) and actor.visible and actor.rig != null:
 		var hh: Node3D = actor.rig.head_holder
 		if hh != null and hh.is_inside_tree():
-			want = hh.global_position + Vector3(0, HEAD_CLEAR, 0)
 			plates[i]["head"] = hh.global_position
+			var rest := root.to_global(rest_head(plates[i], root.to_local(hh.global_position), actor, delta))
+			plates[i]["rest"] = rest
+			want = rest + Vector3(0, HEAD_CLEAR, 0)
 			if i == 0:
 				# eigen personage (alleen in het overzicht, camera erachter): plaatje op de rug, niet midden op de tafel
 				want = hh.global_position - Vector3(0, 0.42, 0)
 	else:
+		plates[i].erase("rest")
 		plates[i].erase("head")      # van tafel: geen lijntje naar de plek waar hij wegliep
 	var p: Dictionary = plates[i]
 	if not p.has("anchor") or (p["anchor"] as Vector3).distance_to(want) > 0.6:
@@ -722,11 +765,27 @@ func _anchor(i: int, root: Node3D, delta: float) -> Vector3:
 	p["anchor"] = (p["anchor"] as Vector3).lerp(want, 1.0 - exp(-4.0 * delta))
 	return p["anchor"]
 
+const REST_FOLLOW := 0.12     # 1/s: zo langzaam schuift de vaste plek naar waar het hoofd meestal is
+
+## Vaste plek van het hoofd (stoel-lokaal): waar het hoofd meestal is, zo hoog als het komt. Het plaatje hangt daaraan en
+## niet aan het hoofd van dit moment: wie leunt, reikt of knikt, neemt zijn plaatje niet mee en jaagt dat van de buren niet weg.
+static func rest_head(p: Dictionary, now: Vector3, actor, delta: float) -> Vector3:
+	if not p.has("rest_l") or p.get("rest_of") != actor:
+		p["rest_l"] = now
+		p["rest_of"] = actor
+	var r: Vector3 = p["rest_l"]
+	var k := 1.0 - exp(-REST_FOLLOW * delta)
+	r.x = lerpf(r.x, now.x, k)
+	r.z = lerpf(r.z, now.z, k)
+	r.y = lerpf(r.y, now.y, 1.0 - exp(-4.0 * delta) if now.y > r.y else k * 0.1)
+	p["rest_l"] = r
+	return r
+
 ## Moest het plaatje omlaag (camera dichtbij, hoofd tegen de bovenrand), dan niet over het gezicht: ernaast zetten.
 func _beside_head(p: Dictionary, cam: Camera3D, pos: Vector2, sz: Vector2, vp_size: Vector2) -> Vector2:
-	if not p.has("head") or cam.is_position_behind(p["head"]):
+	if not p.has("rest") or cam.is_position_behind(p["rest"]):
 		return pos
-	var head: Vector3 = p["head"]
+	var head: Vector3 = p["rest"]
 	var hs := cam.unproject_position(head)
 	var r := hs.distance_to(cam.unproject_position(head + cam.global_basis.y * 0.12))
 	if not Rect2(pos, sz).intersects(Rect2(hs - Vector2(r, r * 1.3), Vector2(r * 2.0, r * 2.4))):
@@ -1136,7 +1195,9 @@ func _body_rects(cam: Camera3D) -> Array:
 		var hh: Node3D = actor.rig.head_holder
 		if hh == null or not hh.is_inside_tree():
 			continue
-		var head: Vector3 = hh.global_position
+		# waar het lijf meestal is, niet waar het nu is: voor een gezicht wijkt een plaatje meteen, voor een schouder niet
+		var head: Vector3 = plates[it[0]].get("rest", hh.global_position) if it[0] >= 0 \
+				else (actor as Node3D).to_global(rest_head(_dealer_rest, (actor as Node3D).to_local(hh.global_position), actor, _body_dt))
 		if cam.is_position_behind(head):
 			continue
 		var hs := cam.unproject_position(head)

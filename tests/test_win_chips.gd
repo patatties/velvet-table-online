@@ -316,15 +316,15 @@ func test_inwisselen_als_laatste_en_niet_langer() -> void:
 func test_hoge_fiches_vooraan_bij_de_anderen() -> void:
 	var old := ChipStack.unit
 	ChipStack.unit = 10
-	for flip in [false, true]:
-		var z := {}
-		for e in ChipStack.layout(5000, false, flip):
-			if not z.has(e[0]):
-				z[e[0]] = []
-			z[e[0]].append(e[1].origin.z)
-		var top: int = z.keys().max()
-		var low: int = z.keys().min()
-		var mean := func(a: Array) -> float: return a.reduce(func(x, y): return x + y, 0.0) / a.size()
-		# -z is de kant van de pot
-		assert_eq(mean.call(z[top]) < mean.call(z[low]), flip, "hoge waarden aan de %s kant" % ("pot" if flip else "eigen"))
+	var z := {}
+	for e in ChipStack.layout(5000):
+		if not z.has(e[0]):
+			z[e[0]] = []
+		z[e[0]].append(e[1].origin.z)
+	var mean := func(a: Array) -> float: return a.reduce(func(x, y): return x + y, 0.0) / a.size()
+	# -z is de kant van de pot
+	assert_gt(mean.call(z[z.keys().max()]), mean.call(z[z.keys().min()]), "eigen stapel: hoge waarden aan de eigen kant")
+	# bij de anderen ligt alles in één rij: geen hoge fiche verdwijnt achter kleingeld
+	for e in ChipStack.layout(5000, false, true):
+		assert_true(absf(e[1].origin.z) < ChipStack.CHIP_R, "%d in de voorste rij" % e[0])
 	ChipStack.unit = old

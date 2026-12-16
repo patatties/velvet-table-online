@@ -15,6 +15,15 @@ static func gap(players: int) -> float:
 ## Extra ruimte (m) voor de buitenste van drie buren op rij: die zit het dichtst bij de camera en zou anders voor de
 ## volgende zitten.
 const OUTER_EXTRA := 0.25
+## En zijn twee buren schuiven elk zoveel (m) op naar de dealer: opschuiven naar de camera toe helpt de buitenste niet (daar
+## loopt de boog bijna recht op de camera af), opschuiven van de ander wel. Zo blijft het gezicht van zijn buurman vrij.
+const INNER_LESS := 0.065
+
+## Booglengte (m) van de dealer tot de k-de buur aan een kant met `side` spelers.
+static func arc_of(k: int, side: int, gap_m: float) -> float:
+	if side < 3:
+		return gap_m * k
+	return gap_m * k + OUTER_EXTRA if k >= 3 else (gap_m - INNER_LESS) * k
 
 ## Verticale beeldhoek bij 16:9. Bij meer spelers iets wijder; horizontaal blijft dat onder de 96 graden die op ultrawide
 ## al gold, dus de randen rekken niet uit.

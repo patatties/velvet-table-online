@@ -369,3 +369,21 @@ func test_lijntje_loopt_niet_over_een_gezicht() -> void:
 	assert_true(not np._line_clear(Vector2(100, 240), Vector2(400, 240)), "dwars door het gezicht van een ander: geen lijntje")
 	assert_true(not np._line_clear(Vector2(530, 20), Vector2(530, 260)), "ook niet door het eigen gezicht (plaatje boven het hoofd heeft geen lijntje nodig)")
 	np.free()
+
+## Bij de anderen kijk je laag tegen de stapel aan: meer geld moet van voren te zien zijn, breder of hoger.
+func test_stapel_van_een_ander_groeit_van_voren() -> void:
+	var CS = preload("res://game/chip_stack.gd")
+	CS.unit = 10
+	var last := 0.0
+	for v in [250, 500, 1000, 2000, 3500]:
+		var cols := {}
+		var n := 0
+		for e in CS.layout(v, false, true):
+			var o: Vector3 = (e[1] as Transform3D).origin
+			cols[roundi(o.x / (CS.CHIP_R * 2.08) * 2.0)] = true
+			assert_true(absf(o.z) < CS.CHIP_R, "een rij (%d)" % v)
+			n += 1
+		assert_eq(n, CS.layout(v).size(), "evenveel fiches als in twee rijen (%d)" % v)
+		assert_true(cols.size() <= CS.PER_ROW_FAR, "hooguit %d kolommen" % CS.PER_ROW_FAR)
+		assert_true(float(n) > last + 2.0, "%d fiches: voorkant groter dan de vorige" % v)
+		last = n

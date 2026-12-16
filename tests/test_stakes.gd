@@ -30,8 +30,17 @@ func test_grote_pot_en_eigen_deelname() -> void:
 	assert_gt(me, bots, "doe je zelf mee, dan telt dezelfde pot zwaarder")
 
 func test_zelf_uitvallen_is_nooit_klein() -> void:
-	assert_eq(Stakes.of(_seats([[30, 0], [30, 800]]), 10, [0]), Stakes.HUMAN_OUT)
-	assert_true(Runout.waits_for_dealer(Stakes.HUMAN_OUT), "dan ook het rustige bord")
+	var s := Stakes.of(_seats([[90, 0], [90, 800]]), 10, [0])
+	assert_true(Runout.waits_for_dealer(s), "18 bb en jij kunt eruit: het rustige bord (%.2f)" % s)
+
+func test_zelf_uitvallen_om_een_restje() -> void:
+	var s := Stakes.of(_seats([[30, 0], [30, 800]]), 10, [0])
+	assert_eq(s, Stakes.HUMAN_OUT)
+	var m := {"big": false, "busts": [0], "loser": 0, "size": 0.0}
+	var total := func(x: float): return _runout(2, x) + maxf(Pacing.hand_gap(3.0, true, x, false), BigMoment.estimate(m, true, x))
+	var t: float = total.call(s)
+	assert_true(t > total.call(0.0) + 1.0, "meer adem dan bij een bot (%.1f s)" % t)
+	assert_true(t < 14.0 and t < total.call(0.6) - 5.0, "maar geen halve minuut (%.1f s)" % t)
 
 func test_overschot_telt_niet() -> void:
 	# stoel 1 schuift 1000, stoel 2 gaat mee met zijn laatste 30: er staat 6 bb op het spel
