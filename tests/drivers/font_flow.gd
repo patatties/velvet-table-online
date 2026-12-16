@@ -95,6 +95,5 @@ func _table(s: int) -> void:
 		while t0.time_left > 0.0 and not scn.hud.end_panel.visible:
 			await process_frame
 		await create_timer(0.5).timeout
-	await create_timer(3.5).timeout      # lopende gebaren-timers van de director kijken nog naar deze tafel
 	scn.queue_free()
 	await process_frame

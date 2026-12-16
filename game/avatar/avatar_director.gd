@@ -41,6 +41,12 @@ func setup(p_view) -> void:
 		_invested.append(0)
 	idle.setup(view.seats.size(), rng.randi() | 1)
 
+## Over `secs` iets doen, als deze tafel er dan nog is: wie vertrekt laat geplande blikken en gebaren achter.
+func _later(secs: float, fn: Callable) -> void:
+	view.get_tree().create_timer(secs).timeout.connect(func():
+		if is_instance_valid(view) and view.is_inside_tree():
+			fn.call())
+
 func actor(i: int):
 	return view.seats[i].get("actor")
 
@@ -195,7 +201,7 @@ func on_hand_started(hand) -> void:
 			update_stack(i)
 		if i == 0 and a != null and gestures_on() and hand.seats[0].in_hand:
 			# je eigen kaarten: de hoeken optillen zodra ze er liggen
-			view.get_tree().create_timer(OWN_PEEK / maxf(view.spd(), 0.1)).timeout.connect(func(): _peek(0, hand, 4))
+			_later(OWN_PEEK / maxf(view.spd(), 0.1), func(): _peek(0, hand, 4))
 		if a == null or not _bot(i):
 			continue
 		var st: int = hand.seats[i].stack + hand.seats[i].bet
@@ -205,7 +211,7 @@ func on_hand_started(hand) -> void:
 		if gestures_on() and hand.seats[i].in_hand and i != 0 and rng.randf() < 0.8:
 			var seat_i := i
 			var delay := 1.4 + rng.randf() * 2.8
-			view.get_tree().create_timer(delay / maxf(view.spd(), 0.1)).timeout.connect(func():
+			_later(delay / maxf(view.spd(), 0.1), func():
 				_peek(seat_i, hand))
 
 ## Eigen kaarten bekijken. Is iemand net zijn blind of inzet aan het neerleggen, dan daarna (een afgebroken inzet liet
@@ -215,7 +221,7 @@ func _peek(i: int, hand, tries := 12) -> void:
 	if a == null or tries <= 0 or view.ctrl.hand != hand or view.seats[i]["folded"] or view.seats[i]["cards"].is_empty():
 		return
 	if a.has_method("hands_busy") and a.hands_busy():
-		view.get_tree().create_timer(0.25 / maxf(view.spd(), 0.1)).timeout.connect(func(): _peek(i, hand, tries - 1))
+		_later(0.25 / maxf(view.spd(), 0.1), func(): _peek(i, hand, tries - 1))
 		return
 	if i == 0 and not view.own_gesture():
 		return      # geen hand in beeld: de kaarten blijven liggen
@@ -330,16 +336,16 @@ func _after_tell(seat: int, tl: Dictionary, aggressive: bool) -> void:
 	var look: String = tl["look_after"]
 	if look == "away" and aggressive:
 		var side := 1.0 if rng.randf() < 0.5 else -1.0
-		view.get_tree().create_timer(rng.randf_range(1.4, 2.0) / spd).timeout.connect(func():
+		_later(rng.randf_range(1.4, 2.0) / spd, func():
 			if is_instance_valid(a) and _turn != seat:
 				a.look_out(side, rng.randf_range(2.0, 3.2)))
 	elif look == "stare":
-		view.get_tree().create_timer(rng.randf_range(1.5, 2.1) / spd).timeout.connect(func():
+		_later(rng.randf_range(1.5, 2.1) / spd, func():
 			var nx := _next_after(seat)
 			if is_instance_valid(a) and _turn != seat and nx >= 0:
 				a.look_at_point(_seat_head(nx), rng.randf_range(2.2, 3.4), 2))
 	if aggressive and tl["sip"] > 0.0 and gestures_on() and rng.randf() < tl["sip"]:
-		view.get_tree().create_timer(rng.randf_range(2.4, 3.4) / spd).timeout.connect(func():
+		_later(rng.randf_range(2.4, 3.4) / spd, func():
 			if is_instance_valid(a) and not _busy(seat) and idle.active_count(_t) < Idle.MAX_ACTIVE and a.gesture_drink():
 				idle.started(seat, "drink", _t))
 
@@ -370,7 +376,7 @@ func on_board(_phase: int, _cards: Array) -> void:
 			a.set_calm(tl["calm"] * 0.6, 5.0)
 		if rng.randf() < chance:
 			var seat_i := i
-			view.get_tree().create_timer(rng.randf_range(1.2, 3.0) / maxf(view.spd(), 0.1)).timeout.connect(func():
+			_later(rng.randf_range(1.2, 3.0) / maxf(view.spd(), 0.1), func():
 				var ac = actor(seat_i)
 				if ac != null and not view.seats[seat_i]["folded"] and view.seats[seat_i]["cards"].size() > 0 \
 						and view.ctrl.hand != null and not _busy(seat_i):
@@ -473,7 +479,7 @@ func on_hand_finished(result: Dictionary) -> void:
 			a.set_temp_mood(Social.DISAPPOINTED if rng.randf() < 0.7 else Social.IRRITATED, 7.0)
 			if gestures_on() and _visible(i) and rng.randf() < 0.65:
 				var who = a
-				view.get_tree().create_timer(rng.randf_range(0.3, 1.2)).timeout.connect(func():
+				_later(rng.randf_range(0.3, 1.2), func():
 					if is_instance_valid(who):
 						who.gesture_lose())
 		if a.has_method("set_calm"):

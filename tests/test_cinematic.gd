@@ -76,6 +76,10 @@ func test_allin_shot_gaat_over_de_speler_en_niet_over_zijn_buren() -> void:
 func test_alle_teksten_in_de_lettertypes_van_het_spel() -> void:
 	_driver("res://tests/drivers/font_flow.gd", "LETTERS OK")
 
+## Wie vlak na een bordkaart vertrekt, laat geen geplande blikken achter die nog naar de verwijderde tafel kijken.
+func test_tafel_verlaten_direct_na_een_bordkaart() -> void:
+	_driver("res://tests/drivers/leave_after_board.gd", "VERTREK OK")
+
 ## De overgang naar het win-shot (ook vanuit het bovenaanzicht, naar de andere kant van de tafel) houdt de horizon recht.
 func test_blend_kantelt_de_horizon_nooit() -> void:
 	var ov := Transform3D(Basis.looking_at(Vector3(0, 0.6, -0.08) - Vector3(0, 2.75, 1.8), Vector3.UP), Vector3(0, 2.75, 1.8))
