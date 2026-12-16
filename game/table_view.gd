@@ -1472,7 +1472,8 @@ func _defer(seat: int, kind: String, fn: Callable, gesture: bool) -> void:
 	get_tree().create_timer(1.6 / maxf(spd(), 0.1)).timeout.connect(func():
 		if d.has("defer_" + kind) and d["defer_" + kind] == fn:
 			d.erase("defer_" + kind)
-			fn.call())
+			if fn.is_valid():      # van tafel gegaan: dan is er niets meer te doen
+				fn.call())
 
 
 ## Fiches in de hand: `node` volgt vanaf nu de hand(en) van het personage (mode "R": in de rechterhand, "RL": met

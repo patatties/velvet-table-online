@@ -11,6 +11,7 @@ const NetTableController = preload("res://game/net_table_controller.gd")
 const NetSession = preload("res://net/net_session.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Fade = preload("res://game/fade.gd")
+const SceneSwitch = preload("res://game/scene_switch.gd")
 const Arrival = preload("res://game/arrival.gd")
 const Pacing = preload("res://core/pacing.gd")
 
@@ -52,7 +53,7 @@ func _ready() -> void:
 	hud.setup(ctrl)
 	Fade.fade_in(get_tree(), 1.1)
 	hud.menu_requested.connect(_to_menu)
-	hud.restart_requested.connect(func(): get_tree().reload_current_scene())
+	hud.restart_requested.connect(func(): SceneSwitch.go(get_tree(), SceneSwitch.TABLE))
 	hud.camera_requested.connect(view.toggle_camera)
 	hud._on_log(tr("Press E for moods and emotes."))
 	hud.mood_requested.connect(ctrl.human_mood)
@@ -180,7 +181,7 @@ func _to_menu() -> void:
 	if NetSession.current != null:
 		NetSession.current.shutdown()
 	var tree := get_tree()
-	Fade.out_then(tree, func(): tree.change_scene_to_file("res://scenes/main.tscn"), 0.4)
+	Fade.out_then(tree, SceneSwitch.go.bind(tree, SceneSwitch.MENU), 0.4)
 
 func _on_session_finished(summary: Dictionary) -> void:
 	if Session.autoplay > 0:

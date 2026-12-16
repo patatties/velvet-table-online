@@ -3,6 +3,7 @@ extends Control
 ## Zelfde stijl als het hoofdmenu. Gaat naar de tafelscene zodra de host het spel start.
 
 const Fade = preload("res://game/fade.gd")
+const SceneSwitch = preload("res://game/scene_switch.gd")
 const UiTheme = preload("res://game/ui_theme.gd")
 const Settings = preload("res://game/settings.gd")
 const Session = preload("res://game/session.gd")
@@ -407,6 +408,6 @@ func _process(_dt: float) -> void:
 		if net.client.started:
 			_switching = true
 			var tree := get_tree()
-			Fade.out_then(tree, func(): tree.change_scene_to_file("res://scenes/table.tscn"))
+			Fade.out_then(tree, SceneSwitch.go.bind(tree, SceneSwitch.TABLE))
 		elif net.client.status == "closed":
 			_refresh_lobby()

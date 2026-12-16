@@ -15,6 +15,7 @@ const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Audio = preload("res://game/audio.gd")
 const MenuBackdrop = preload("res://game/menu_backdrop.gd")
 const Fade = preload("res://game/fade.gd")
+const SceneSwitch = preload("res://game/scene_switch.gd")
 const CardArt = preload("res://game/card_art.gd")
 const OpponentsRow = preload("res://scenes/opponents_row.gd")
 const UpdatesPanel = preload("res://scenes/updates_panel.gd")
@@ -65,10 +66,10 @@ func _ready() -> void:
 	Audio.music(true, 3.0)
 	UpdateManager.start_once(get_tree())
 	if Session.screen == "lineup":
-		get_tree().change_scene_to_file.call_deferred("res://scenes/avatar_lineup.tscn")
+		SceneSwitch.go(get_tree(), SceneSwitch.LINEUP)
 		return
 	if (Session.autoplay > 0 or Session.hud_demo) and Session.net_mode == "":
-		get_tree().change_scene_to_file.call_deferred("res://scenes/table.tscn")
+		SceneSwitch.go(get_tree(), SceneSwitch.TABLE)
 		return
 	theme = UiTheme.make()
 	Fade.fade_in(get_tree(), 0.8)
@@ -292,7 +293,7 @@ func _start_game() -> void:
 	Session.opponents = _opponents.names.duplicate()
 	Session.arrive = true
 	var tree := get_tree()
-	Fade.out_then(tree, func(): tree.change_scene_to_file("res://scenes/table.tscn"))
+	Fade.out_then(tree, SceneSwitch.go.bind(tree, SceneSwitch.TABLE))
 
 func _build_settings() -> void:
 	_settings_box = _column()
