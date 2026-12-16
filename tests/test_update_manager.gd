@@ -136,6 +136,22 @@ func test_manager_up_to_date_en_offline() -> void:
 	m.free()
 	Updater._rm_tree(tmp)
 
+func test_manager_geeft_bezig_door() -> void:
+	var env := _setup(_tmp())
+	env["transport"].routes[API] = {"status": 403, "retry_s": 700}
+	var m := _manager(env)
+	var before := Settings.last_update_check
+	m.check()
+	_wait(m)
+	assert_eq([m.state, m.code, m.http_code, m.retry_min], [UpdateManager.S.ERROR, "busy", 403, 12])
+	assert_eq(Settings.last_update_check, before, "mislukt telt niet als laatste controle")
+	m.cfg_override = {}
+	var c: Dictionary = m._config()
+	assert_eq(c["list_url"], Updater.LATEST_LIST, "standaard eerst de lijst van github.com")
+	assert_true(not str(c["list_url"]).contains("api."))
+	m.free()
+	Updater._rm_tree(str(env["cfg"]["cache_dir"]).get_base_dir().get_base_dir())
+
 func test_installeren_geblokkeerd_in_testmodus_tenzij_hook() -> void:
 	var was_test := Session.test_mode
 	var was_hook := Session.update_hook
@@ -179,6 +195,15 @@ func test_statusteksten() -> void:
 	m.state = S.ERROR
 	m.code = "checksum_mismatch"
 	assert_true(p.status_text().contains("mismatch") and p.status_text().contains("nothing was installed"))
+	m.code = "busy"
+	assert_eq(p.status_text(), "GitHub is busy, try again later.")
+	m.retry_min = 1
+	assert_eq(p.status_text(), "GitHub is busy, try again in 1 minute.")
+	m.retry_min = 12
+	assert_eq(p.status_text(), "GitHub is busy, try again in 12 minutes.")
+	m.code = "server"
+	m.http_code = 503
+	assert_eq(p.status_text(), "The update server reported an error (503). Try again later.")
 	m.state = S.OFFLINE
 	assert_true(p.status_text().contains("internet"))
 	m.state = S.UNSUPPORTED

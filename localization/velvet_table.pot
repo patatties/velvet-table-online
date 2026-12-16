@@ -476,7 +476,7 @@ msgstr ""
 msgid "Checking…"
 msgstr ""
 
-#: scenes/updates_panel.gd:131
+#: scenes/updates_panel.gd:138
 msgid "Checksum (SHA-256) mismatch. The download was discarded; nothing was installed."
 msgstr ""
 
@@ -552,7 +552,7 @@ msgstr ""
 msgid "Could not open the table"
 msgstr ""
 
-#: scenes/updates_panel.gd:133
+#: scenes/updates_panel.gd:140
 msgid "Couldn't replace the game file. The old version was kept."
 msgstr ""
 
@@ -580,11 +580,11 @@ msgstr ""
 msgid "Disappointed"
 msgstr ""
 
-#: scenes/updates_panel.gd:51, scenes/updates_panel.gd:149
+#: scenes/updates_panel.gd:51, scenes/updates_panel.gd:156
 msgid "Download & install"
 msgstr ""
 
-#: scenes/updates_panel.gd:130
+#: scenes/updates_panel.gd:137
 msgid "Download failed. Nothing was installed."
 msgstr ""
 
@@ -764,6 +764,18 @@ msgstr ""
 msgid "Game speed"
 msgstr ""
 
+#: scenes/updates_panel.gd:130
+msgid "GitHub is busy, try again in %d minutes."
+msgstr ""
+
+#: scenes/updates_panel.gd:128
+msgid "GitHub is busy, try again in 1 minute."
+msgstr ""
+
+#: scenes/updates_panel.gd:131
+msgid "GitHub is busy, try again later."
+msgstr ""
+
 #: game/avatar/avatar_appearance.gd:24
 msgid "Glasses"
 msgstr ""
@@ -868,7 +880,7 @@ msgstr ""
 msgid "Last checked"
 msgstr ""
 
-#: game/update_manager.gd:266
+#: game/update_manager.gd:272
 msgid "Later"
 msgstr ""
 
@@ -1156,11 +1168,11 @@ msgstr ""
 msgid "Resolution (windowed)"
 msgstr ""
 
-#: game/update_manager.gd:262
+#: game/update_manager.gd:268
 msgid "Restart now"
 msgstr ""
 
-#: scenes/updates_panel.gd:146
+#: scenes/updates_panel.gd:153
 msgid "Restart to update"
 msgstr ""
 
@@ -1332,7 +1344,7 @@ msgstr ""
 msgid "The connection to the host was lost. The table has stopped."
 msgstr ""
 
-#: scenes/updates_panel.gd:128
+#: scenes/updates_panel.gd:135
 msgid "The game folder isn't writable, so the update can't be installed."
 msgstr ""
 
@@ -1356,7 +1368,7 @@ msgstr ""
 msgid "The host uses a different protocol version."
 msgstr ""
 
-#: scenes/updates_panel.gd:127
+#: scenes/updates_panel.gd:134
 msgid "The latest release has no download for this platform."
 msgstr ""
 
@@ -1380,15 +1392,19 @@ msgstr ""
 msgid "The table is yours."
 msgstr ""
 
-#: scenes/updates_panel.gd:132
+#: scenes/updates_panel.gd:139
 msgid "The update package is damaged. Nothing was installed."
 msgstr ""
 
-#: scenes/updates_panel.gd:126
+#: scenes/updates_panel.gd:132
+msgid "The update server reported an error (%d). Try again later."
+msgstr ""
+
+#: scenes/updates_panel.gd:133
 msgid "The update server sent an unreadable answer."
 msgstr ""
 
-#: scenes/updates_panel.gd:129
+#: scenes/updates_panel.gd:136
 msgid "The update's checksums are missing. Nothing was installed."
 msgstr ""
 
@@ -1480,11 +1496,11 @@ msgstr ""
 msgid "Unlimited"
 msgstr ""
 
-#: scenes/updates_panel.gd:134
+#: scenes/updates_panel.gd:141
 msgid "Update failed. Nothing was installed."
 msgstr ""
 
-#: game/update_manager.gd:254
+#: game/update_manager.gd:260
 msgid "Update installed (v%s). Restart the game to use the new version."
 msgstr ""
 

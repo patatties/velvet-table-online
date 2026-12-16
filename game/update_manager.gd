@@ -24,6 +24,8 @@ static var instance: Node = null
 var state: int = S.IDLE
 var latest_version := ""        # nieuwste versie (bij AVAILABLE/DOWNLOADING/INSTALLED), anders de huidige
 var code := ""                  # korte sleutel bij OFFLINE/ERROR (zie Updater.check/install)
+var http_code := 0              # statuscode van de server bij code busy/server
+var retry_min := 0              # minuten tot GitHub weer antwoordt bij code busy; 0 = onbekend
 var message := ""               # log-tekst (Nederlands, voor het log)
 var progress := 0.0             # 0..1 tijdens DOWNLOADING
 var transport                   # vervangbaar (tests); standaard HttpTransport
@@ -117,6 +119,8 @@ func _config() -> Dictionary:
 	if not cfg_override.is_empty():
 		return cfg_override
 	return {
+		"list_url": Updater.LATEST_LIST,
+		"download_base": Updater.DOWNLOAD_BASE,
 		"api_url": Updater.RELEASES_API,
 		"current_version": BuildInfo.version(),
 		"platform": Updater.platform_key(),
@@ -189,6 +193,8 @@ func _process(_dt: float) -> void:
 		GameLog.info("update: %s" % line)
 	code = str(_result.get("code", ""))
 	message = str(_result.get("message", ""))
+	http_code = int(_result.get("http", 0))
+	retry_min = int(_result.get("retry_min", 0))
 	var st: String = _result.get("state", "error")
 	if _op == "check":
 		_finish_check(st)

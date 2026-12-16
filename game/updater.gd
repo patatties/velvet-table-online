@@ -2,10 +2,17 @@ extends RefCounted
 ## Auto-update (AGENTS.md sectie 6). Alle logica staat hier als losse, testbare functies;
 ## UpdateManager draait check() en install() (of run()) in een achtergrond-thread.
 ##
-## Werkwijze: GitHub Releases API -> semver vergelijken -> asset voor dit platform downloaden naar
-## cache\update\ -> SHA-256 controleren tegen checksums.txt van dezelfde release -> exe in-place
-## vervangen (draaiende exe wordt .old, nieuwe komt op zijn plek). Geen internet = gewoon starten.
+## Werkwijze: checksums.txt van de nieuwste release lezen (daar staan de bestandsnamen met de versie in) -> semver
+## vergelijken -> asset voor dit platform downloaden naar cache\update\ -> SHA-256 controleren tegen checksums.txt uit de
+## vaste map van die release -> exe in-place vervangen (draaiende exe wordt .old, nieuwe komt op zijn plek).
+## Geen internet = gewoon starten.
+##
+## De lijst komt van github.com en niet van api.github.com: de API staat zonder inlog maar 60 verzoeken per uur per
+## internetaansluiting toe en geeft daarna 403. De API is alleen nog de terugval als de lijst niet lukt.
 
+const REPO_URL := "https://github.com/patatties/velvet-table-online"
+const LATEST_LIST := REPO_URL + "/releases/latest/download/checksums.txt"
+const DOWNLOAD_BASE := REPO_URL + "/releases/download"
 const RELEASES_API := "https://api.github.com/repos/patatties/velvet-table-online/releases/latest"
 const CHECK_TIMEOUT_S := 3.0
 const DOWNLOAD_IDLE_TIMEOUT_S := 20.0
@@ -143,6 +150,39 @@ static func parse_checksums(text: String) -> Dictionary:
 			out[name] = h
 	return out
 
+## Naam van een pakket ("VelvetTable-1.2.3-windows-x64.zip") -> {version, key}; iets anders -> {}.
+static func parse_package_name(name: String) -> Dictionary:
+	var re := RegEx.create_from_string("^VelvetTable-([0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.]+)?)-(windows-x64|linux-x64)(\\.zip|\\.tar\\.gz)$")
+	var m := re.search(name)
+	if m == null or not asset_extensions(m.get_string(2)).has(m.get_string(3)):
+		return {}
+	return {"version": m.get_string(1), "key": m.get_string(2)}
+
+## Leest uit checksums.txt van een release welke versie het is en welk pakket bij dit platform hoort.
+## -> {} als er geen versie uit te halen is (geen pakketten, of pakketten van verschillende versies), anders hetzelfde
+## als pick_asset; `name` is "" als er voor dit platform geen pakket is. De adressen wijzen naar de vaste map van die
+## versie, niet naar "latest": komt er intussen een nieuwere release, dan blijven lijst en pakket bij elkaar horen.
+static func pick_from_list(text: String, key: String, download_base: String) -> Dictionary:
+	var sums := parse_checksums(text)
+	var version := ""
+	for n in sums:
+		var p := parse_package_name(n)
+		if p.is_empty():
+			continue
+		if version != "" and p["version"] != version:
+			return {}
+		version = p["version"]
+	if version == "":
+		return {}
+	var dir := "%s/v%s/" % [download_base, version]
+	var out := {"version": version, "name": "", "url": "", "size": 0, "checksums_url": dir + "checksums.txt"}
+	for ext in asset_extensions(key):
+		var n := "VelvetTable-%s-%s%s" % [version, key, ext]
+		if out["name"] == "" and sums.has(n):
+			out["name"] = n
+			out["url"] = dir + n
+	return out
+
 static func file_sha256(path: String) -> String:
 	return FileAccess.get_sha256(path)
 
@@ -267,12 +307,15 @@ static func _rm_tree(dir: String) -> void:
 # ------------------------------------------------------------------ hele flow
 
 ## Stap 1: alleen controleren (geen download). Blokkeert (bedoeld voor een thread).
-## cfg: {api_url, current_version, platform, [check_timeout]}
-## -> {state: "uptodate"|"available"|"offline"|"error"|"unsupported", code, version, message, log: Array, pick: Dictionary}
-## `code` is een korte vaste sleutel voor de UI (offline, bad_reply, no_package, unsupported); `pick` is voor install().
+## cfg: {list_url, download_base, api_url, current_version, platform, [check_timeout]}; zonder list_url alleen de API.
+## -> {state: "uptodate"|"available"|"offline"|"error"|"unsupported", code, version, message, log: Array, pick: Dictionary,
+##     http: int, retry_min: int}
+## `code` is een korte vaste sleutel voor de UI (offline, busy, server, bad_reply, no_package, unsupported); `http` is de
+## statuscode bij busy/server en `retry_min` het aantal minuten tot GitHub weer antwoordt (0 = onbekend); `pick` is voor install().
 static func check(transport, cfg: Dictionary) -> Dictionary:
 	var log: Array = []
-	var res := {"state": "error", "code": "", "version": "", "message": "", "log": log, "pick": {}}
+	var res := _result(log)
+	res["pick"] = {}
 	var key: String = cfg.get("platform", "")
 	if key == "":
 		res["state"] = "unsupported"
@@ -281,37 +324,87 @@ static func check(transport, cfg: Dictionary) -> Dictionary:
 		log.append(res["message"])
 		return res
 	var cur: String = cfg["current_version"]
+	var timeout := float(cfg.get("check_timeout", CHECK_TIMEOUT_S))
 	log.append("controleren op updates (huidig v%s)" % cur)
-	var r: Dictionary = transport.get_text(cfg["api_url"], float(cfg.get("check_timeout", CHECK_TIMEOUT_S)))
-	if not r["ok"]:
+	var fails: Array = []       # mislukte antwoorden van het transport
+	var unreadable := false
+	if str(cfg.get("list_url", "")) != "":
+		var l: Dictionary = transport.get_text(cfg["list_url"], timeout)
+		if l["ok"]:
+			var p := pick_from_list(l["body"], key, cfg["download_base"])
+			if not p.is_empty():
+				return _judge(res, p["version"], p if p["name"] != "" else {}, cur, key)
+			unreadable = true
+			log.append("checksums.txt van de laatste release is onleesbaar; terugval op de API")
+		else:
+			fails.append(l)
+			log.append("checksums.txt van de laatste release niet gelukt (%s); terugval op de API" % _why(l))
+	if str(cfg.get("api_url", "")) != "" and not transport.cancelled:
+		var r: Dictionary = transport.get_text(cfg["api_url"], timeout)
+		if r["ok"]:
+			var parsed = JSON.parse_string(r["body"])
+			if parsed is Dictionary and not parse_semver(str(parsed.get("tag_name", ""))).is_empty():
+				return _judge(res, str(parsed["tag_name"]).trim_prefix("v"), pick_asset(parsed, key), cur, key)
+			unreadable = true
+		else:
+			fails.append(r)
+			log.append("GitHub-API niet gelukt (%s)" % _why(r))
+	# beide wegen mislukt: de meest bruikbare uitleg wint (bezig, onleesbaar, serverfout, geen verbinding)
+	for f in fails:
+		if f["code"] in BUSY_CODES:
+			_set_http(res, f)
+	if res["code"] == "" and unreadable:
+		res["code"] = "bad_reply"
+	for f in fails:
+		if res["code"] == "" and f["code"] >= 300:
+			_set_http(res, f)
+	if res["code"] == "":
 		res["state"] = "offline"
 		res["code"] = "offline"
-		res["message"] = "update-controle niet gelukt: %s" % r["error"]
-		log.append(res["message"])
-		return res
-	var parsed = JSON.parse_string(r["body"])
-	if not (parsed is Dictionary):
-		res["code"] = "bad_reply"
-		res["message"] = "update-controle: onleesbaar antwoord"
-		log.append(res["message"])
-		return res
-	var tag := str(parsed.get("tag_name", ""))
-	if not is_newer(tag, cur):
+	var why := PackedStringArray()
+	for f in fails:
+		why.append(_why(f))
+	if unreadable:
+		why.append("onleesbaar antwoord")
+	res["message"] = "update-controle niet gelukt: %s" % "; ".join(why)
+	log.append(res["message"])
+	return res
+
+const BUSY_CODES := [403, 429]      # GitHub weigert tijdelijk: te veel verzoeken vanaf deze aansluiting
+
+static func _result(log: Array) -> Dictionary:
+	return {"state": "error", "code": "", "version": "", "message": "", "log": log, "http": 0, "retry_min": 0}
+
+static func _why(r: Dictionary) -> String:
+	var s := str(r["error"])
+	if r["code"] > 0 and not s.contains(str(r["code"])):
+		s += " (HTTP %d)" % r["code"]
+	if int(r.get("retry_s", 0)) > 0:
+		s += ", weer mogelijk over %d s" % r["retry_s"]
+	return s
+
+## Zet de code voor een antwoord met een foutstatus: "busy" (403/429) of "server".
+static func _set_http(res: Dictionary, r: Dictionary) -> void:
+	res["code"] = "busy" if r["code"] in BUSY_CODES else "server"
+	res["http"] = int(r["code"])
+	res["retry_min"] = maxi(res["retry_min"], ceili(int(r.get("retry_s", 0)) / 60.0))
+
+## Vergelijkt de gevonden versie met de huidige en vult het resultaat van check(). `pick` {} = geen bruikbaar pakket.
+static func _judge(res: Dictionary, version: String, pick: Dictionary, cur: String, key: String) -> Dictionary:
+	if not is_newer(version, cur):
 		res["state"] = "uptodate"
 		res["version"] = cur
-		res["message"] = "up-to-date (laatste release %s)" % tag
-		log.append(res["message"])
-		return res
-	var pick := pick_asset(parsed, key)
-	if pick.is_empty():
+		res["message"] = "up-to-date (laatste release v%s)" % version
+	elif pick.is_empty():
 		res["code"] = "no_package"
-		res["message"] = "release %s heeft geen bruikbaar pakket voor %s (of checksums.txt ontbreekt)" % [tag, key]
-		log.append(res["message"])
+		res["message"] = "release v%s heeft geen bruikbaar pakket voor %s (of checksums.txt ontbreekt)" % [version, key]
+	else:
+		res["state"] = "available"
+		res["version"] = pick["version"]
+		res["pick"] = pick
+		res["log"].append("nieuwere versie %s gevonden: %s" % [pick["version"], pick["name"]])
 		return res
-	res["state"] = "available"
-	res["version"] = pick["version"]
-	res["pick"] = pick
-	log.append("nieuwere versie %s gevonden: %s" % [pick["version"], pick["name"]])
+	res["log"].append(res["message"])
 	return res
 
 ## Stap 2: downloaden, SHA-256 controleren en installeren (nooit zonder geslaagde controle). Blokkeert.
@@ -319,7 +412,8 @@ static func check(transport, cfg: Dictionary) -> Dictionary:
 ## -> {state: "installed"|"error", code, version, message, log}
 static func install(transport, cfg: Dictionary, pick: Dictionary) -> Dictionary:
 	var log: Array = []
-	var res := {"state": "error", "code": "", "version": pick.get("version", ""), "message": "", "log": log}
+	var res := _result(log)
+	res["version"] = pick.get("version", "")
 	var exe_path: String = cfg["exe_path"]
 	if not can_write_dir(exe_path.get_base_dir()):
 		res["code"] = "not_writable"
@@ -332,7 +426,9 @@ static func install(transport, cfg: Dictionary, pick: Dictionary) -> Dictionary:
 	var c: Dictionary = transport.get_text(pick["checksums_url"], CHECK_TIMEOUT_S * 3.0)
 	if not c["ok"]:
 		res["code"] = "checksums"
-		res["message"] = "checksums.txt ophalen mislukt: %s" % c["error"]
+		if c["code"] in BUSY_CODES:
+			_set_http(res, c)
+		res["message"] = "checksums.txt ophalen mislukt: %s" % _why(c)
 		log.append(res["message"])
 		return res
 	var sums := parse_checksums(c["body"])
@@ -346,7 +442,9 @@ static func install(transport, cfg: Dictionary, pick: Dictionary) -> Dictionary:
 	var d: Dictionary = transport.download(pick["url"], archive, DOWNLOAD_IDLE_TIMEOUT_S, MAX_ASSET_BYTES)
 	if not d["ok"]:
 		res["code"] = "download"
-		res["message"] = "download mislukt: %s" % d["error"]
+		if d["code"] in BUSY_CODES:
+			_set_http(res, d)
+		res["message"] = "download mislukt: %s" % _why(d)
 		log.append(res["message"])
 		_rm_tree(cache)
 		return res
@@ -378,7 +476,7 @@ static func install(transport, cfg: Dictionary, pick: Dictionary) -> Dictionary:
 	return res
 
 ## check + install in een keer (automatische update bij het starten). Blokkeert (bedoeld voor een thread).
-## cfg: {api_url, current_version, platform, cache_dir, exe_path}
+## cfg: zie check() en install().
 ## -> {state: "uptodate"|"installed"|"offline"|"error"|"unsupported", code, version, message, log: Array}
 static func run(transport, cfg: Dictionary) -> Dictionary:
 	var c := check(transport, cfg)

@@ -123,6 +123,13 @@ func status_text() -> String:
 		S.OFFLINE: return tr("Can't reach the update server. Check your internet connection.")
 		S.UNSUPPORTED: return tr("Updates are installed automatically on Windows.")
 	match manager.code:
+		"busy":
+			if manager.retry_min == 1:
+				return tr("GitHub is busy, try again in 1 minute.")
+			if manager.retry_min > 1:
+				return tr("GitHub is busy, try again in %d minutes.") % manager.retry_min
+			return tr("GitHub is busy, try again later.")
+		"server": return tr("The update server reported an error (%d). Try again later.") % manager.http_code
 		"bad_reply": return tr("The update server sent an unreadable answer.")
 		"no_package": return tr("The latest release has no download for this platform.")
 		"not_writable": return tr("The game folder isn't writable, so the update can't be installed.")
