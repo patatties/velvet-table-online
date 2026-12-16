@@ -115,8 +115,10 @@ func test_end_to_end_met_nep_release() -> void:
 	tr.routes["https://fake.invalid/dl/VelvetTable-0.2.0-windows-x64.zip"] = {"file": zip}
 	var cfg := _cfg(tmp, "https://fake.invalid/api")
 	var r := Updater.run(tr, cfg)
-	assert_eq(r["state"], "installed", str(r["log"]))
+	assert_eq(r["state"], "ready", str(r["log"]))
 	assert_eq(r["version"], "0.2.0")
+	assert_eq(FileAccess.get_file_as_string(cfg["exe_path"]), OLD_BYTES, "het lopende spel houdt zijn eigen exe")
+	assert_eq(Updater.apply_ready(cfg, false)["state"], "installed")
 	assert_eq(FileAccess.get_file_as_string(cfg["exe_path"]), NEW_BYTES, "nieuwe exe staat op zijn plek")
 	assert_eq(FileAccess.get_file_as_string(cfg["exe_path"] + ".old"), OLD_BYTES, "oude exe is .old")
 	assert_true(not DirAccess.dir_exists_absolute(tmp.path_join("cache/update")), "cache opgeruimd")
@@ -173,11 +175,70 @@ func test_offline_en_onbeschrijfbare_map() -> void:
 	assert_eq(tr2.requested.size(), 1, "niets gedownload")
 	_rm(tmp)
 
-func test_replace_exe_herstelt_bij_fout() -> void:
+func _staged(tmp: String) -> Dictionary:
+	var cfg := _cfg(tmp, "")
+	_write(cfg["exe_path"], OLD_BYTES)
+	_write(tmp.path_join("nieuw.exe"), NEW_BYTES)
+	DirAccess.make_dir_recursive_absolute(str(cfg["cache_dir"]).get_base_dir())
+	assert_true(Updater.place_ready(tmp.path_join("nieuw.exe"), cfg, "0.2.0")["ok"])
+	return cfg
+
+func test_klaarstaande_update_bij_de_volgende_start() -> void:
+	var tmp := _tmp()
+	var cfg := _staged(tmp)
+	var exe: String = cfg["exe_path"]
+	assert_eq(FileAccess.get_file_as_string(exe), OLD_BYTES, "klaarzetten raakt de exe niet aan")
+	var r := Updater.apply_ready(cfg, true)
+	assert_eq([r["state"], r["version"]], ["installed", "0.2.0"])
+	assert_eq([FileAccess.get_file_as_string(exe), FileAccess.get_file_as_string(exe + ".old")], [NEW_BYTES, OLD_BYTES])
+	assert_eq(Updater.apply_ready(cfg, true)["state"], "none", "geen tweede keer: geen herstartlus")
+	_rm(tmp)
+	# beschadigd, van een andere exe, niet nieuwer, of onleesbaar: nooit plaatsen
+	for k in 4:
+		tmp = _tmp()
+		cfg = _staged(tmp)
+		exe = cfg["exe_path"]
+		match k:
+			0: _write(Updater.new_path(exe), NEW_BYTES.left(9))
+			1: cfg["exe_path"] = tmp.path_join("app/Ander.exe")
+			2: cfg["current_version"] = "0.2.0"
+			3: _write(Updater.ready_file(cfg["cache_dir"]), "{half")
+		r = Updater.apply_ready(cfg, true)
+		assert_eq([r["state"], r["code"]], ["error", "checksum_mismatch"] if k == 0 else ["none", ""], "geval %d" % k)
+		assert_eq(FileAccess.get_file_as_string(exe), OLD_BYTES, "oude exe ongemoeid, geval %d" % k)
+		if k == 0:
+			assert_true(Updater.read_ready(cfg).is_empty() and not FileAccess.file_exists(Updater.new_path(exe)), "weggegooid")
+		_rm(tmp)
+
+## Plaatsen lukt niet: de oude exe blijft, de pogingen worden geteld (een start stopt na READY_TRIES), later kan het alsnog.
+func test_wissel_mislukt_laat_oude_exe_staan() -> void:
+	var tmp := _tmp()
+	var cfg := _staged(tmp)
+	var exe: String = cfg["exe_path"]
+	DirAccess.make_dir_recursive_absolute(exe + ".old")
+	for k in 2:
+		var r := Updater.apply_ready(cfg, true)
+		assert_eq([r["state"], r["code"]], ["error", "replace"])
+		assert_eq(FileAccess.get_file_as_string(exe), OLD_BYTES)
+	assert_eq(int(Updater.read_ready(cfg)["tries"]), 2)
+	DirAccess.remove_absolute(exe + ".old")
+	assert_eq(Updater.apply_ready(cfg, true)["state"], "installed")
+	_rm(tmp)
+
+## Staat dezelfde versie al klaar, dan niet opnieuw downloaden.
+func test_klaarstaande_versie_niet_opnieuw_downloaden() -> void:
+	var tmp := _tmp()
+	var cfg := _staged(tmp)
+	var tr := FileTransport.new()
+	var r := Updater.install(tr, cfg, {"version": "0.2.0", "name": WIN, "url": "x", "checksums_url": "y"})
+	assert_eq([r["state"], tr.requested.size()], ["ready", 0])
+	_rm(tmp)
+
+func test_swap_exe_herstelt_bij_fout() -> void:
 	var tmp := _tmp()
 	var exe := tmp.path_join("Velvet Table.exe")
 	_write(exe, OLD_BYTES)
-	var r := Updater.replace_exe(tmp.path_join("bestaat-niet.exe"), exe)
+	var r := Updater.swap_exe(exe)      # er staat niets klaar
 	assert_true(not r["ok"])
 	assert_eq(FileAccess.get_file_as_string(exe), OLD_BYTES, "oude exe teruggezet")
 	assert_true(not FileAccess.file_exists(exe + ".old"))
@@ -301,8 +362,8 @@ func test_lijst_installeren_met_vaste_release() -> void:
 	var chk := Updater.check(tr, cfg)
 	tr.routes[LIST] = _list(["VelvetTable-0.3.0-windows-x64.zip"])
 	var r := Updater.install(tr, cfg, chk["pick"])
-	assert_eq(r["state"], "installed", str(r["log"]))
-	assert_eq(FileAccess.get_file_as_string(cfg["exe_path"]), NEW_BYTES)
+	assert_eq(r["state"], "ready", str(r["log"]))
+	assert_eq(FileAccess.get_file_as_string(Updater.new_path(cfg["exe_path"])), NEW_BYTES)
 	_rm(tmp)
 
 func test_alleen_github_hosts() -> void:
@@ -414,8 +475,8 @@ func test_end_to_end_via_lokale_http_server() -> void:
 	_srv_end()
 	assert_eq([lim["ok"], lim["code"], lim["retry_s"]], [false, 403, 90])
 	assert_true(not weg["ok"] and str(weg["error"]).contains("host niet toegestaan"), "redirect naar buiten geweigerd: " + str(weg))
-	assert_eq(r["state"], "installed", str(r["log"]))
-	assert_eq(FileAccess.get_file_as_string(cfg["exe_path"]), NEW_BYTES)
+	assert_eq(r["state"], "ready", str(r["log"]))
+	assert_eq(FileAccess.get_file_as_string(Updater.new_path(cfg["exe_path"])), NEW_BYTES)
 	assert_true(_srv_hits.has("/files/VelvetTable-0.3.3-windows-x64.zip"), "asset via redirect opgehaald: " + str(_srv_hits))
 	_rm(tmp)
 
@@ -457,7 +518,8 @@ func test_vergrendelde_old() -> void:
 	var locked := FileAccess.file_exists(exe + ".old") and DirAccess.remove_absolute(exe + ".old") != OK
 	if locked:
 		assert_true(not Updater.cleanup_old(exe), "vergrendeld: nog niet opgeruimd")
-		var r := Updater.replace_exe(nieuw, exe)
+		DirAccess.copy_absolute(nieuw, Updater.new_path(exe))
+		var r := Updater.swap_exe(exe)
 		assert_true(not r["ok"], "niet hernoembaar en niet verwijderbaar: update niet toegepast")
 		assert_eq(FileAccess.get_file_as_string(exe), OLD_BYTES, "huidige exe blijft intact")
 	lock = null
@@ -465,7 +527,8 @@ func test_vergrendelde_old() -> void:
 	assert_eq(Updater.old_files(exe).size(), 0)
 	# een opzij gezette .old.<n> (hernoemd omdat hij vastzat) gaat bij de volgende poging ook weg
 	_write(exe + ".old.3", "VORIGE")
-	var r2 := Updater.replace_exe(nieuw, exe)
+	DirAccess.copy_absolute(nieuw, Updater.new_path(exe))
+	var r2 := Updater.swap_exe(exe)
 	assert_true(r2["ok"], str(r2))
 	assert_true(Updater.cleanup_old(exe))
 	assert_eq(Updater.old_files(exe).size(), 0, "ook .old en .old.3 weg")

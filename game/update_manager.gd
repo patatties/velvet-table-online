@@ -1,9 +1,11 @@
 extends Node
 ## Update-controle en -installatie in een achtergrond-thread (blokkeert nooit het spel).
 ## Twee manieren om het te gebruiken:
-##  - automatisch bij het starten (start_once): controleren, installeren, melding met herstart-knop;
+##  - automatisch bij het starten (start_once): controleren, downloaden en klaarzetten, melding met herstart-knop;
 ##  - handmatig via Instellingen > Updates (scenes/updates_panel.gd): check(), install(), restart().
 ## Beide delen dezelfde instantie en dezelfde Updater-functies (check/install).
+## De exe wordt pas gewisseld bij afsluiten (_exit_tree) of "Restart now" (restart). Lukte dat niet (spel afgebroken,
+## bestand vergrendeld), dan doet de volgende start het voordat er iets van het spel laadt (apply_at_start).
 
 signal changed
 
@@ -16,13 +18,13 @@ const Session = preload("res://game/session.gd")
 const BuildInfo = preload("res://game/build_info.gd")
 const UiTheme = preload("res://game/ui_theme.gd")
 
-enum S { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, DOWNLOADING, INSTALLED, OFFLINE, ERROR, UNSUPPORTED }
+enum S { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, DOWNLOADING, READY, OFFLINE, ERROR, UNSUPPORTED }
 
 static var _started := false
 static var instance: Node = null
 
 var state: int = S.IDLE
-var latest_version := ""        # nieuwste versie (bij AVAILABLE/DOWNLOADING/INSTALLED), anders de huidige
+var latest_version := ""        # nieuwste versie (bij AVAILABLE/DOWNLOADING/READY), anders de huidige
 var code := ""                  # korte sleutel bij OFFLINE/ERROR (zie Updater.check/install)
 var http_code := 0              # statuscode van de server bij code busy/server
 var retry_min := 0              # minuten tot GitHub weer antwoordt bij code busy; 0 = onbekend
@@ -39,6 +41,7 @@ var _thread: Thread
 var _op := ""
 var _result: Dictionary = {}
 var _done := false
+var _swap_on_exit := false      # er staat een gecontroleerde update klaar die bij het afsluiten geplaatst wordt
 
 ## De gedeelde instantie (wordt aangemaakt als hij er nog niet is).
 static func get_instance(tree: SceneTree) -> Node:
@@ -71,6 +74,44 @@ func install_block_reason() -> String:
 	if Session.test_mode or Session.no_update:
 		return "test"
 	return ""
+
+## Staat er nog een update klaar van de vorige keer, plaats die dan en herstart meteen. Als eerste aanroepen, voor er
+## iets laadt. true = het spel sluit nu af. Geen lus: herstarten gebeurt alleen als het plaatsen gelukt is (dan staat er
+## niets meer klaar), en na Updater.READY_TRIES mislukte pogingen probeert een start het niet meer.
+static func apply_at_start(tree: SceneTree) -> bool:
+	if _started:
+		return false
+	var m = instance if instance != null and is_instance_valid(instance) else new()
+	var gone := false
+	if m.install_block_reason() == "":
+		var cfg: Dictionary = m._config()
+		var r := Updater.read_ready(cfg)
+		if r.is_empty():
+			Updater.discard_ready(cfg)      # restje van een afgebroken download of een oudere versie
+		elif int(r.get("tries", 0)) >= Updater.READY_TRIES:
+			GameLog.warn("update: v%s staat klaar maar kon %d keer niet geplaatst worden; alleen nog bij afsluiten" % [r["version"], Updater.READY_TRIES])
+		else:
+			var a := Updater.apply_ready(cfg, true)
+			if a["state"] == "installed":
+				GameLog.info("update: %s; opnieuw starten" % a["message"])
+				_relaunch(cfg["exe_path"])
+				gone = true
+				tree.quit()      # ook als het starten mislukt: met een gewisselde exe mag dit proces niet doorspelen
+			else:
+				GameLog.warn("update: %s" % a["message"])
+	if m != instance:
+		m.free()
+	return gone
+
+## Start de exe opnieuw met dezelfde opdrachtregel, ook de spelopties na `--`.
+static func _relaunch(exe: String) -> void:
+	var args := Array(OS.get_cmdline_args())
+	var user := Array(OS.get_cmdline_user_args())
+	if not user.is_empty():
+		args.append("--")
+		args.append_array(user)
+	if OS.create_process(exe, args) <= 0:
+		GameLog.error("update: de nieuwe versie kon niet gestart worden; start het spel zelf opnieuw")
 
 ## Eenmalig vanuit het hoofdmenu aanroepen.
 static func start_once(tree: SceneTree) -> void:
@@ -226,9 +267,10 @@ func _finish_check(st: String) -> void:
 func _finish_install(st: String) -> void:
 	var auto := _auto
 	_auto = false
-	if st == "installed":
+	if st == "ready":
 		progress = 1.0
-		_set_state(S.INSTALLED)
+		_swap_on_exit = true
+		_set_state(S.READY)
 		if auto:
 			_show_notice(latest_version)
 	else:
@@ -240,6 +282,10 @@ func _exit_tree() -> void:
 		if transport != null:
 			transport.cancelled = true
 		_thread.wait_to_finish()
+	if _swap_on_exit:
+		_swap_on_exit = false
+		var r := Updater.apply_ready(_config(), false)
+		GameLog.info("update: bij afsluiten: %s" % r["message"])
 	if instance == self:
 		instance = null
 
@@ -257,7 +303,7 @@ func _show_notice(version: String) -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	panel.add_child(v)
-	var l := UiTheme.label(tr("Update installed (v%s). Restart the game to use the new version.") % version, 20, UiTheme.GOLD)
+	var l := UiTheme.label(tr("Update v%s is ready. It will be installed when you close the game.") % version, 20, UiTheme.GOLD)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(l)
 	var h := HBoxContainer.new()
@@ -273,13 +319,21 @@ func _show_notice(version: String) -> void:
 	later.pressed.connect(func(): layer.queue_free())
 	h.add_child(later)
 
-## Herstart het spel zodat de nieuwe versie draait. Gebruikt het exe-pad van vlak voor de installatie
-## (de draaiende exe is daarna hernoemd naar .old). In de test-hook wordt alleen afgesloten.
+## "Restart now": wisselt de exe en start de nieuwe versie. Lukt het wisselen niet, dan speel je gewoon door met de oude
+## (met een melding); bij het afsluiten probeert hij het nog eens. In de test-hook wordt alleen afgesloten.
 func restart() -> void:
 	if Session.update_hook:
 		GameLog.info("update: herstart overgeslagen (test-hook)")
 		get_tree().quit()
 		return
-	GameLog.info("update: herstarten na update")
-	OS.create_process(_exe_path if _exe_path != "" else OS.get_executable_path(), OS.get_cmdline_args())
+	var r := Updater.apply_ready(_config(), false)
+	if r["state"] != "installed":
+		code = "replace"
+		message = str(r["message"])
+		GameLog.warn("update: herstarten niet gelukt: %s" % message)
+		_set_state(S.ERROR)
+		return
+	_swap_on_exit = false
+	GameLog.info("update: %s; herstarten" % r["message"])
+	_relaunch(_exe_path if _exe_path != "" else OS.get_executable_path())
 	get_tree().quit()
