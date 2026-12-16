@@ -29,6 +29,8 @@ static func path(head: Vector3, fwd: Vector3, others: Array, aspect := 16.0 / 9.
 				for s in SHIFTS.size():
 					var cost := base + z * 0.1 + s * 0.06
 					for p: Vector3 in [p0, p1]:
+						if cost >= best_cost:
+							break      # wordt alleen maar duurder: zonder dit kostte het kiezen 10 ms en haperde het begin van het shot
 						cost += 3.0 * neighbours(aim(p, head, SHIFTS[s], t * aspect), head, others, t, aspect)
 					if cost < best_cost:
 						best_cost = cost
@@ -43,15 +45,19 @@ static func aim(cam: Vector3, head: Vector3, shift: float, tan_h: float) -> Tran
 ## Beeldvlak dat anderen innemen, opgeteld, ten opzichte van het hoofd van de speler zelf (0 = niemand in beeld). Hun
 ## schouders tellen half mee.
 static func neighbours(cam: Transform3D, head: Vector3, others: Array, tan_v: float, aspect: float) -> float:
-	var me := seen(cam, head, HEAD_R, tan_v, aspect)
+	var inv := cam.affine_inverse()
+	var me := _seen(inv * head, HEAD_R, tan_v, aspect)
 	var out := 0.0
 	for o: Vector3 in others:
-		out += seen(cam, o, HEAD_R + 0.08, tan_v, aspect) + 0.5 * seen(cam, o + Vector3(0, -0.36, 0), 0.22, tan_v, aspect)
+		out += _seen(inv * o, HEAD_R + 0.08, tan_v, aspect) + 0.5 * _seen(inv * (o + Vector3(0, -0.36, 0)), 0.22, tan_v, aspect)
 	return out / maxf(me, 1e-4)
 
 ## Deel van het beeld dat een bol (m) inneemt, voor zover hij binnen beeld valt.
 static func seen(cam: Transform3D, at: Vector3, radius: float, tan_v: float, aspect: float) -> float:
-	var q := cam.affine_inverse() * at
+	return _seen(cam.affine_inverse() * at, radius, tan_v, aspect)
+
+## Zoals seen, met het punt al in cameracoördinaten.
+static func _seen(q: Vector3, radius: float, tan_v: float, aspect: float) -> float:
 	if q.z > -0.05:
 		return 0.0
 	var r := radius / (-q.z * tan_v)
