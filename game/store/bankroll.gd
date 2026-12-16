@@ -12,6 +12,8 @@ const GameLog = preload("res://game/game_log.gd")
 
 static var _seat := {}                # {sid, id, hand, loan}; leeg = niet aan tafel
 
+static var uncounted := false         # de eigen tafel van nu telt niet mee: het personagebestand was niet te schrijven
+
 static func seated() -> bool:
 	return not _seat.is_empty()
 
@@ -36,7 +38,13 @@ static func sit(want: int) -> int:
 	leave()
 	if not Roster.counts():
 		return want
-	return _open(Crypto.new().generate_random_bytes(8).hex_encode(), want, 0)
+	var have := buy_in(want)
+	var got := _open(Crypto.new().generate_random_bytes(8).hex_encode(), want, 0)
+	uncounted = got == 0 and have > 0
+	if uncounted:
+		GameLog.warn("balans kan nu niet opgeslagen worden: deze sessie telt niet mee")
+		return have
+	return got
 
 static func _open(sid: String, want: int, loan: int) -> int:
 	var r = Roster.current()
@@ -63,7 +71,7 @@ static func leave(stack := -1) -> void:
 	var s := _seat
 	_seat = {}
 	var r = Roster.current()
-	r.table_close(s["id"], s["sid"], _own(stack, s) if stack >= 0 else -1)
+	r.table_close_later(s["id"], s["sid"], _own(stack, s) if stack >= 0 else -1)
 	GameLog.info("van tafel (balans %d)" % r.chips(s["id"]))
 
 ## Een host van voor de balansen geeft iedereen de volle startstack. Wat het personage niet zelf had, is geleend van het huis

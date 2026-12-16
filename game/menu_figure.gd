@@ -1,11 +1,11 @@
 extends Node3D
 ## Het actieve personage in 3D op het dek van het hoofdmenu (MenuBackdrop), met een eigen rustige camerabaan eromheen.
-## Het personage wordt op een werkdraad gebouwd (een MetaHuman-gezicht kost enkele honderden milliseconden), zodat camera en
-## knoppen blijven lopen; het vorige blijft staan tot het nieuwe klaar is. finish() wacht op een lopende bouw: de bouwers
-## hebben gedeelde caches, dus er mag nooit tegelijk op de hoofddraad gebouwd worden.
+## Het personage wordt op een werkdraad gebouwd (figure_build.gd), zodat camera en knoppen blijven lopen; het vorige blijft staan
+## tot het nieuwe klaar is. main.gd wacht per beeld op een lopende bouw voor het naar iets anders gaat.
 
 signal shown                     # het gevraagde personage staat er
 
+const Build = preload("res://game/figure_build.gd")
 const Builder = preload("res://game/avatar/creator_avatar_builder.gd")
 const Actor = preload("res://game/avatar/avatar_actor.gd")
 const Social = preload("res://game/avatar/avatar_social.gd")
@@ -20,9 +20,9 @@ var elsewhere := Callable()       # () -> bool: bouwt de hoofddraad nu zelf pers
 var _backdrop
 var _key := ""                    # wat er staat
 var _want = null                  # AvatarAppearance die er moet komen
-var _task := -1
-var _made: Node3D
-var _made_key := ""
+var _want_key := ""
+var _job = null                   # Build
+var hold := false                 # niets nieuws beginnen
 var _light: SpotLight3D
 
 func setup(backdrop) -> void:
@@ -53,73 +53,53 @@ func _camera_at(t: float) -> Array:
 
 func show_look(app) -> void:
 	_want = app
-	if app.key() == _key or _task >= 0:
+	_want_key = app.key()
+	_next()
+
+## Wat er gevraagd is bouwen, als dat nog niet loopt of staat. Niet zolang `hold` (het menu gaat net weg).
+func _next() -> void:
+	if hold or _want == null or _want_key == _key or _job != null or Build.busy():
 		return
-	_start()
+	if elsewhere.is_valid() and elsewhere.call():
+		_place(Builder.new().build(_want), _want_key)
+	else:
+		_job = Build.start(_want)
 
 func is_busy() -> bool:
-	return _task >= 0
-
-func _start() -> void:
-	var app = _want
-	_made_key = app.key()
-	if elsewhere.is_valid() and elsewhere.call():
-		_made = Builder.new().build(app)
-		_place_made()
-		return
-	_task = WorkerThreadPool.add_task(func():
-		var t0 := Time.get_ticks_usec()
-		_made = Builder.new().build(app)
-		build_ms = (Time.get_ticks_usec() - t0) / 1000.0, true, "menu-personage")
+	return _job != null
 
 func _process(_dt: float) -> void:
-	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
-		_take()
-		if _want != null and _want.key() != _key:
-			_start()                # intussen alweer een ander gekozen
+	if _job != null and _job.done():
+		var made: Node3D = _job.take()
+		build_ms = _job.ms
+		var key: String = _job.key
+		_job = null
+		if key == _want_key:
+			_place(made, key)
+		elif made != null:
+			made.free()             # achterhaald: niet nog even laten zien
+	_next()
 	if actor != null and _backdrop != null:
 		actor.set_rest_gaze(_backdrop.view.camera.global_position)
 
-## Wacht op de werkdraad zonder vast te lopen. Gewoon wachten kan niet: load() op de werkdraad wacht zelf op de renderserver,
-## en die wordt door deze draad afgehandeld (gemeten: het spel bleef voorgoed hangen).
-func _join() -> void:
-	while not WorkerThreadPool.is_task_completed(_task):
-		RenderingServer.force_sync()
-		OS.delay_msec(1)
-	WorkerThreadPool.wait_for_task_completion(_task)
-	_task = -1
-
-func _take() -> void:
-	_join()
-	if _want != null and _want.key() != _made_key:
-		_made.free()                # achterhaald: niet nog even laten zien
-		_made = null
+func _place(made: Node3D, key: String) -> void:
+	_key = key
+	if made == null:
 		return
-	_place_made()
-
-func _place_made() -> void:
 	if actor != null:
 		actor.queue_free()
 	actor = Actor.new()
 	add_child(actor)
-	actor.setup(_made, false, 77)
+	actor.setup(made, false, 77)
 	actor.set_mood(1)
 	actor.set_rest_gaze(_backdrop.view.camera.global_position)
-	_made = null
-	_key = _made_key
 	shown.emit()
-
-## Wacht op een lopende bouw (voor iets anders personages gaat bouwen).
-func finish() -> void:
-	if _task >= 0:
-		_take()
 
 func greet() -> void:
 	if actor != null:
 		actor.play_emote(Social.emote_index("nod"))
 
 func _exit_tree() -> void:
-	if _task >= 0:
-		_join()
-		if _made != null:
-			_made.free()
+	if _job != null:
+		_job.drop(get_tree())       # niet wachten: hij loopt los af, zie figure_build.gd
+		_job = null

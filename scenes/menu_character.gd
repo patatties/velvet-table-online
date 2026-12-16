@@ -20,6 +20,7 @@ const CARD_W := 452.0
 var figure                        # MenuFigure, of null zonder 3D
 var _roster
 var _opened := false               # avatarscherm is open geweest
+var _hold := false
 var _card: PanelContainer
 var _main: Control
 var _name: Label
@@ -53,20 +54,26 @@ func setup(backdrop, screen) -> void:
 	if backdrop != null:
 		figure = MenuFigure.new()
 		# het avatarscherm maakt na de eerste keer openen nog even portretten, ook als de speler al terug is
-		figure.elsewhere = func() -> bool: return _opened and screen._portraits.size() < App.presets().size()
+		figure.elsewhere = func() -> bool: return _opened and DisplayServer.get_name() != "headless" and screen._portraits.size() < App.presets().size()
 		figure.setup(backdrop)
+		figure.hold = _hold
 		refresh()
 
 func _on_visible() -> void:
 	if is_visible_in_tree():
 		_close_extra()
+		hold(false)
 		refresh()
 
-## Voor het avatarscherm zelf personages bouwt.
-func release() -> void:
-	_opened = true
+## Geen nieuw personage meer bouwen: het menu gaat naar iets anders. Vanzelf voorbij als het menu weer te zien is.
+func hold(on := true) -> void:
+	_hold = on
 	if figure != null:
-		figure.finish()
+		figure.hold = on
+
+## Het avatarscherm gaat zelf personages bouwen.
+func opened() -> void:
+	_opened = true
 
 # ------------------------------------------------------------------ opbouw
 
@@ -178,6 +185,8 @@ func refresh() -> void:
 		_chips.text = tr("%s chips, %s at a table") % [ChipStack.format_amount(have), ChipStack.format_amount(away)]
 	else:
 		_chips.text = tr("%s chips") % ChipStack.format_amount(have)
+	if _roster.unsaved():
+		_chips.text += "\n" + tr("Not saved yet, trying again...")
 	var list: Array = _roster.ids()
 	_prev.visible = list.size() > 1
 	_next.visible = list.size() > 1
@@ -221,8 +230,11 @@ func _pick(id: String) -> void:
 ## Nieuw personage: staat er meteen (een gezicht dat nog niet in gebruik is); daarna kiest de speler zijn uiterlijk.
 func _create() -> void:
 	_close_extra()
+	hold()                           # het avatarscherm gaat toch meteen open
 	if _roster.create() != "":
 		edit.emit(true)
+	else:
+		hold(false)
 
 func _open_rename() -> void:
 	_close_extra()

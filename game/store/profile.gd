@@ -197,7 +197,9 @@ func together(f: Callable) -> void:
 func save() -> bool:
 	if _readonly:
 		return false
-	DiskWork.settle(path)
+	if not DiskWork.settle(path):
+		DiskWork.later(path, _write.bind(_file()))      # zit vast: achteraan in de rij
+		return false
 	return _write(_file())
 
 func _file() -> ConfigFile:

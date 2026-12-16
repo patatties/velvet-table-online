@@ -61,6 +61,8 @@ func _ready() -> void:
 	hud.restart_requested.connect(_play_again)
 	hud.camera_requested.connect(view.toggle_camera)
 	hud._on_log(tr("Press E for moods and emotes."))
+	if Bankroll.uncounted and ctrl.get("is_network") != true:
+		hud._on_log(tr("Your chips cannot be saved right now. This session does not count."))
 	hud.mood_requested.connect(ctrl.human_mood)
 	hud.emote_requested.connect(ctrl.human_emote)
 	view.cinema.state_changed.connect(hud.set_cinematic)

@@ -25,6 +25,8 @@ const MAX_CHIPS := 1_000_000_000
 const STALE_SEC := 12 * 3600          # tafelregel zonder nieuwe hand: ook terug als het procesnummer weer in gebruik is
 const LOCK_MS := 400
 
+enum { WRITING, DONE, FAILED }        # _owed
+
 const META := &"vt_roster"
 
 ## Hangt aan de wortel van de boom en niet in een static var: die zou zijn eigen script vasthouden en bij het afsluiten een
@@ -56,6 +58,7 @@ var path := ""
 var _chars: Array = []                # {id, chips, tables, hands, sessions, best, look (secties van AvatarStore)}
 var _active := ""
 var _apps := {}                       # id -> AvatarAppearance, gemaakt uit look
+var _owed: Array = []                 # afgesloten tafels die nog naar schijf moeten, zie table_close_later()
 var _readonly := false                # bestand van een nieuwere versie
 
 func _init(p_path := "") -> void:
@@ -234,7 +237,7 @@ func table_open(id: String, sid: String, want: int) -> int:
 		c["sessions"] += 1
 		c["tables"].append({"sid": sid, "pid": OS.get_process_id(), "at": int(Time.get_unix_time_from_system()), "stack": got[0]})
 		return true)
-	return got[0]
+	return got[0] if _find(id).get("tables", []).any(func(t): return t["sid"] == sid) else 0      # niet opgeslagen: niet aangeschoven
 
 ## Stand na een hand.
 func table_update(id: String, sid: String, stack: int) -> bool:
@@ -256,12 +259,61 @@ func table_later(id: String, sid: String, stack: int) -> void:
 	if path == "" or _readonly:
 		table_update(id, sid, stack)
 		return
-	DiskWork.settle(path)
 	if not _after_hand(_find(id), sid, stack):
 		return
 	var file := path
 	DiskWork.later(path, func(): load("res://game/store/roster.gd").new(file).table_update(id, sid, stack))
 	changed.emit()
+
+## Als table_close(), maar het schrijven gebeurt op de werkdraad: van tafel gaan wacht nooit op de schijf. In het geheugen klopt de
+## balans meteen. Wat nog niet op schijf staat blijft in _owed en wordt opnieuw geprobeerd; ook elke andere wijziging neemt het mee.
+func table_close_later(id: String, sid: String, stack := -1) -> void:
+	if path == "" or _readonly:
+		table_close(id, sid, stack)
+		return
+	for t in _find(id).get("tables", []):
+		if t["sid"] == sid:
+			var o := {"id": id, "sid": sid, "stack": stack if stack >= 0 else t["stack"], "state": WRITING, "warned": false}
+			_close(_find(id), sid, o["stack"])
+			_owed.append(o)
+			_write_owed(o)
+			_watch_owed(1.0)
+			changed.emit()
+			return
+
+func _write_owed(o: Dictionary) -> void:
+	o["state"] = WRITING
+	var file := path
+	DiskWork.later(path, func():
+		var r = load("res://game/store/roster.gd").new(file)
+		r.table_close(o["id"], o["sid"], o["stack"])
+		o["state"] = FAILED if r._find(o["id"]).get("tables", []).any(func(t): return t["sid"] == o["sid"]) else DONE)
+
+func _watch_owed(secs: float) -> void:
+	var me: WeakRef = weakref(self)
+	Engine.get_main_loop().create_timer(secs, true, false, true).timeout.connect(func():
+		var r = me.get_ref()
+		if r != null:
+			r._check_owed())
+
+func _check_owed() -> void:
+	var was := _owed.size()
+	_owed = _owed.filter(func(o): return o["state"] != DONE)
+	for o in _owed:
+		if not o["warned"]:
+			GameLog.warn("fiches staan nog niet op schijf (%d), nieuwe poging volgt" % o["stack"])
+			o["warned"] = true
+			was = -1
+		if o["state"] == FAILED:
+			_write_owed(o)
+	if not _owed.is_empty():
+		_watch_owed(2.0)
+	if was != _owed.size():
+		changed.emit()
+
+## Staat er een afgeloopen tafel nog niet op schijf, terwijl dat al had gemoeten?
+func unsaved() -> bool:
+	return _owed.any(func(o): return o["warned"] and o["state"] != DONE)
 
 ## Terug naar de balans: `stack`, of de laatst vastgelegde stand bij -1. Tweede keer: niets.
 func table_close(id: String, sid: String, stack := -1) -> bool:
@@ -310,9 +362,13 @@ static func _gone(t: Dictionary) -> bool:
 func _change(f: Callable) -> bool:
 	var disk := path != "" and not _readonly
 	if disk:
-		DiskWork.settle(path)
+		if not DiskWork.settle(path):
+			GameLog.warn("personagebestand zit vast: wijziging niet uitgevoerd")
+			return false
 		_lock()
 		_reload()
+		for o in _owed:                   # wat het bestand nog niet weet (al geschreven: dan is de tafel daar weg, en gebeurt er niets)
+			_close(_find(o["id"]), o["sid"], o["stack"])
 	var before := [_chars.duplicate(true), _active]
 	var ok: bool = f.call()
 	if ok and disk and not _save():
@@ -320,6 +376,8 @@ func _change(f: Callable) -> bool:
 		_active = before[1]
 		_apps.clear()
 		ok = false
+	elif ok and disk:
+		_owed.clear()
 	if disk:
 		DirAccess.remove_absolute(path + ".lock")
 	if ok:

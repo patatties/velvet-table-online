@@ -62,5 +62,7 @@ func refresh() -> void:
 		_text.text = tr("%s sits down with %s of %s chips.") % [who, ChipStack.format_amount(w), amount]
 	if have > 0 and w > 0 and usual.is_valid() and w < usual.call():
 		_text.text += "\n" + tr("The next table is smaller to match: %s each.") % ChipStack.format_amount(w)
+	if r.unsaved():
+		_text.text += "\n" + tr("Not saved yet, trying again...")
 	for b in gate:
 		b.disabled = have == 0

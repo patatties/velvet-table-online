@@ -15,7 +15,6 @@ const Goals = preload("res://game/store/goals.gd")
 const Evaluator = preload("res://core/hand_evaluator.gd")
 const Winnings = preload("res://core/winnings.gd")
 const GameLog = preload("res://game/game_log.gd")
-const DiskWork = preload("res://game/store/disk_work.gd")
 
 ## lines: [{reason, amount, text?, detail}] in de volgorde van de melding; total = wat er echt bij kwam; hand = handnummer.
 signal awarded(lines: Array, total: int, hand: int)
@@ -40,9 +39,6 @@ func _on_hand_finished(res: Dictionary) -> void:
 		return
 	_last_key = key
 	award(observe(ctrl, res))
-
-func _exit_tree() -> void:
-	DiskWork.settle()
 
 ## Handnummer van de tafel (lokaal en LAN allebei `hands_played`).
 func _hand_key() -> int:

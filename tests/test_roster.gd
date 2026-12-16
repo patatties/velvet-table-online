@@ -4,6 +4,7 @@ extends "case_base.gd"
 
 const Roster = preload("res://game/store/roster.gd")
 const Bankroll = preload("res://game/store/bankroll.gd")
+const DiskWork = preload("res://game/store/disk_work.gd")
 const Store = preload("res://game/avatar/avatar_store.gd")
 const App = preload("res://game/avatar/avatar_appearance.gd")
 const Cat = preload("res://game/avatar/creator_catalog.gd")
@@ -31,6 +32,7 @@ func _end() -> void:
 	Bankroll._seat = {}
 
 func _wipe() -> void:
+	DiskWork.settle()          # afrekenen wordt op de werkdraad geschreven
 	for e in ["", ".bak", ".tmp", ".broken", ".bak.broken"]:
 		if FileAccess.file_exists(_file + e):
 			DirAccess.remove_absolute(_file + e)

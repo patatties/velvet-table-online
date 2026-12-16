@@ -49,6 +49,7 @@ func _end() -> void:
 	Bankroll._seat = {}
 
 func _wipe() -> void:
+	DiskWork.settle()          # afrekenen wordt op de werkdraad geschreven
 	for f in [_file, _avatar]:
 		for e in ["", ".bak", ".tmp"]:
 			if FileAccess.file_exists(f + e):

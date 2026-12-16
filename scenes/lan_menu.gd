@@ -45,6 +45,7 @@ var _lobby_bots_label: Label
 var _start_btn: Button
 var _host_controls: Control
 var _switching := false
+var before_table := Callable()     # (dan, te laat): main.gd, wacht op het menupersonage
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -426,7 +427,16 @@ func _process(_dt: float) -> void:
 	if net != null and _lobby_box.visible and not _switching:
 		if net.client.started:
 			_switching = true
-			var tree := get_tree()
-			Fade.out_then(tree, func(): tree.change_scene_to_file("res://scenes/table.tscn"))
+			if before_table.is_valid():
+				before_table.call(_to_table, func():
+					_switching = false
+					NetSession.current.shutdown()
+					show_home(tr("Your character is still loading. Please try again.")))
+			else:
+				_to_table()
 		elif net.client.status == "closed":
 			_refresh_lobby()
+
+func _to_table() -> void:
+	var tree := get_tree()
+	Fade.out_then(tree, func(): tree.change_scene_to_file("res://scenes/table.tscn"))
