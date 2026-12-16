@@ -11,6 +11,7 @@ const NetTableController = preload("res://game/net_table_controller.gd")
 const NetSession = preload("res://net/net_session.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Fade = preload("res://game/fade.gd")
+const SceneSwitch = preload("res://game/scene_switch.gd")
 const Arrival = preload("res://game/arrival.gd")
 const Pacing = preload("res://core/pacing.gd")
 const HandAwards = preload("res://game/store/hand_awards.gd")
@@ -193,14 +194,14 @@ func _exit_tree() -> void:
 func _play_again() -> void:
 	Bankroll.leave_table(ctrl)
 	Session.start_stack = Bankroll.fit(Session.start_stack, Session.STACKS)
-	get_tree().reload_current_scene()
+	SceneSwitch.go(get_tree(), SceneSwitch.TABLE)
 
 func _to_menu() -> void:
 	Bankroll.leave_table(ctrl)
 	if NetSession.current != null:
 		NetSession.current.shutdown()
 	var tree := get_tree()
-	Fade.out_then(tree, func(): tree.change_scene_to_file("res://scenes/main.tscn"), 0.4)
+	Fade.out_then(tree, SceneSwitch.go.bind(tree, SceneSwitch.MENU), 0.4)
 
 func _on_session_finished(summary: Dictionary) -> void:
 	if Session.autoplay > 0:

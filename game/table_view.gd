@@ -1499,7 +1499,8 @@ func _defer(seat: int, kind: String, fn: Callable, gesture: bool) -> void:
 		# is_inside_tree bindt deze functie aan de tafel: is die weg, dan vervalt hij vanzelf
 		if is_inside_tree() and d.has("defer_" + kind) and d["defer_" + kind] == fn:
 			d.erase("defer_" + kind)
-			fn.call())
+			if fn.is_valid():      # van tafel gegaan: dan is er niets meer te doen
+				fn.call())
 
 
 ## Fiches in de hand: `node` volgt vanaf nu de hand(en) van het personage (mode "R": in de rechterhand, "RL": met

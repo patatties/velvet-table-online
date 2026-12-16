@@ -73,6 +73,13 @@ func _initialize() -> void:
 		_expect(not Build.busy(), "geen bouw meer bezig aan tafel")
 		if k % 2 == 1:
 			await _until(func(): return current_scene.ctrl._awaiting_human, 6000)
+		if k % 5 == 2:
+			var was: int = current_scene.get_instance_id()
+			var sum: int = r.chips() + r.at_table()
+			current_scene.hud.restart_requested.emit()
+			_expect(await _until(func(): return current_scene != null and current_scene.get_instance_id() != was and current_scene.is_node_ready(), LIMIT), "Play Again")
+			_expect(r.at_table() > 0 and r.chips() + r.at_table() <= sum, "Play Again: verrekend en opnieuw aangeschoven")
+			_errors("Play Again")
 		var total: int = r.chips() + r.at_table()
 		current_scene.hud.menu_requested.emit()
 		_expect(r.at_table() == 0 and r.chips() <= total, "verrekend bij het vertrek")
