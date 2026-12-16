@@ -37,6 +37,7 @@ func setup(p_view) -> void:
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_theme_constant_override("separation", -14)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_to_group("plate_avoid")      # een naamplaatje schuift er niet overheen
 	layer.add_child(box)
 	title = _text(Mats.heading(700), 30, UiTheme.CREAM, 8)
 	amount_l = _text(Mats.serif_bold(), 84, UiTheme.GOLD_BRIGHT, 14)

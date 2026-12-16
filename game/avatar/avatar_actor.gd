@@ -1342,7 +1342,22 @@ func _update_rest(dt: float) -> void:
 func _process(delta: float) -> void:
 	if avatar == null or not avatar.is_visible_in_tree():
 		return
+	if unseen and maxf(gw_r, gw_l) <= 0.01:
+		_unseen_dt += delta
+		_unseen_n += 1
+		if _unseen_n < UNSEEN_EVERY:
+			return
+		delta = _unseen_dt
+	_unseen_dt = 0.0
+	_unseen_n = 0
 	_update(minf(delta, 0.1))
+
+## Niemand ziet dit personage (je eigen lijf in de stoelcamera, zie OwnBody) en het gebruikt zijn handen niet: dan is de
+## houding om de UNSEEN_EVERY beelden genoeg. Scheelt ongeveer een halve ms per beeld; met een gebaar telt elk beeld weer.
+const UNSEEN_EVERY := 4
+var unseen := false
+var _unseen_dt := 0.0
+var _unseen_n := 0
 
 ## Transform van een node t.o.v. de avatar-wortel (zonder SceneTree nodig te hebben).
 func local_xf(n: Node3D) -> Transform3D:

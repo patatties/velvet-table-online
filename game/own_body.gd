@@ -92,6 +92,7 @@ func _apply() -> void:
 			m[0].visible = m[1] and not fp
 	_show_arms()
 	_actor.first_person = fp
+	_actor.unseen = fp
 	view.own_body_changed()
 
 ## Alleen de arm die iets doet. Of er een arm komt, staat bij het begin van het gebaar vast en wisselt niet halverwege.

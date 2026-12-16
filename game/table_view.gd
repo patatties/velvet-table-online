@@ -1336,8 +1336,12 @@ func _knock(seat: int) -> void:
 ## Doet je eigen personage deze handeling met zijn handen? Niet als je ze toch niet ziet, niet in het bovenaanzicht (hij
 ## buigt dan met zijn hoofd over je kaarten en de uitslag), en niet versneld (het gebaar loopt in zijn eigen tempo en zou
 ## achterblijven bij het spel).
-func own_gesture() -> bool:
-	return own_body != null and not overview and own_body.hands_seen() and spd() < 1.6
+## Fiches inzetten doet hij nooit zichtbaar zelf: van achter de eigen ogen komt de elleboog dan hoog voor de camera, over
+## de fiches heen. Die schuiven zelf over het vilt, net als aan een grotere tafel.
+const CHIP_KINDS := ["call", "bet", "raise", "allin", "post_sb", "post_bb"]
+
+func own_gesture(kind := "") -> bool:
+	return not CHIP_KINDS.has(kind) and own_body != null and not overview and own_body.hands_seen() and spd() < 1.6
 
 func _on_action(seat: int, entry: Dictionary) -> void:
 	_clock_token += 1
@@ -1354,12 +1358,13 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 	match entry["t"]:
 		"allin":
 			_hand_allin = true
-			cinema.request_allin(seat)
+			if cinema.worth_allin(int(ctrl.disp_bet[seat]), ctrl.pot_display_total(), ctrl.big_blind):
+				cinema.request_allin(seat)
 			Audio.event("allin_sting")
 			if Settings.camera_shake and not Session.no_sway and not cinema.active:
 				_shake = 1.0
 	# zie je je eigen handen niet (4 spelers of meer), dan bewegen kaarten en fiches zelf: geen gebaar om op te wachten
-	var gesture: bool = director != null and director.gestures_on() and d["avatar"].visible and (seat != 0 or own_gesture())
+	var gesture: bool = director != null and director.gestures_on() and d["avatar"].visible and (seat != 0 or own_gesture(entry["t"]))
 	var all_in: bool = AllinMoment.is_allin(ctrl, seat, entry)
 	var push: bool = all_in and seat == 0 and not gesture and spd() < 6.0      # eigen all-in in de stoelcamera
 	var wid := _wait_act(seat, int(entry.get("amount", 0))) if gesture or push else 0

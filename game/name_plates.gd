@@ -247,12 +247,13 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		p["act"].add_theme_color_override("font_color", UiTheme.CREAM)
 	p["name"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if state == "win" else UiTheme.CREAM)
 
-## Het ontwijken in het bovenaanzicht (tafel-polygoon, ringzoeken) kost tot enkele ms CPU per frame; het draait daarom
+## Het ontwijken (gezichten, lijven, ringzoeken; in het bovenaanzicht ook de tafel-polygoon) kost tot enkele ms CPU per frame; het draait daarom
 ## om de AVOID_EVERY frames. Tussendoor krijgen de plaatjes hun vorige plek, zolang hun eigen plek nauwelijks verschoof.
 const AVOID_EVERY := 4
 var _label_rects: Array = []     # schermrechthoeken van de zwevende inzetgetallen (laatste avoid-ronde)
 var _faces: Array = []           # gezichtsrechthoeken van de laatste avoid-ronde
 var _avoid_frame := 0
+var _avoid_dt := 0.0
 var _avoid_cache := {}          # holder -> [plek vóór het ontwijken, plek erna, zichtbaar]
 
 func _reuse_avoid(vis: Array) -> bool:
@@ -381,9 +382,12 @@ func _process(delta: float) -> void:
 	if close:
 		_avoid_cache.clear()
 		_faces = _face_rects(cam, true)
-	elif over and _avoid_frame % AVOID_EVERY != 0 and _reuse_avoid(vis):
-		pass       # bovenaanzicht: de zoekstap (duur, polygoon) niet elk frame; tussendoor de vorige plekken
+	elif _avoid_frame % AVOID_EVERY != 0 and _reuse_avoid(vis):
+		_avoid_dt += delta       # de zoekstap (duur: gezichten, lijven, polygoon) niet elk frame; tussendoor de vorige plekken
 	else:
+		# stoelcamera: de vasthoudtijd telt gewoon door; in het bovenaanzicht bewust trager (rustiger)
+		var step_dt := delta if over else _avoid_dt + delta
+		_avoid_dt = 0.0
 		var obstacles := _face_rects(cam)
 		var bodies := _body_rects(cam)
 		_faces = obstacles.duplicate()      # alleen de gezichten (zonder HUD-panelen), voor de noodsprong tijdens het schuiven
@@ -403,7 +407,7 @@ func _process(delta: float) -> void:
 			if (v[4] as Vector2) != Vector2.INF:
 				heads.append(v[4])
 		avoid(vis, obstacles, vp_size, polys, heads, bodies)
-		hold_targets(vis, obstacles, polys, delta, vp_size, bodies)
+		hold_targets(vis, obstacles, polys, step_dt, vp_size, bodies)
 		_avoid_cache.clear()
 		for k in vis.size():
 			var hc: Control = vis[k][0]
@@ -440,7 +444,7 @@ func _process(delta: float) -> void:
 		# plaatje naast het hoofd (op hoofdhoogte): geen lijntje, dat zou dwars over het gezicht lopen
 		var beside := hs.y > r.position.y and hs.y < r.end.y
 		if near.distance_to(le) > 46.0 and not beside and _line_clear(near, le):
-			_leaders.append([near, le, (v[3] as Dictionary)["fade"]])
+			_leaders.append([near, le, float((v[3] as Dictionary)["fade"]) * float((v[3] as Dictionary).get("amul", 1.0))])
 	_leader_layer.queue_redraw()
 
 const HAND_GAP := 10.0
@@ -666,6 +670,8 @@ func _anchor(i: int, root: Node3D, delta: float) -> Vector3:
 			if i == 0:
 				# eigen personage (alleen in het overzicht, camera erachter): plaatje op de rug, niet midden op de tafel
 				want = hh.global_position - Vector3(0, 0.42, 0)
+	else:
+		plates[i].erase("head")      # van tafel: geen lijntje naar de plek waar hij wegliep
 	var p: Dictionary = plates[i]
 	if not p.has("anchor") or (p["anchor"] as Vector3).distance_to(want) > 0.6:
 		p["anchor"] = want
@@ -726,11 +732,23 @@ static func avoid(vis: Array, obstacles: Array, vp_size: Vector2, polys := [], h
 		var pos := _place_one(v, obs, placed, polys, vp_size, heads)
 		if pos == Vector2.INF and obs.size() != obstacles.size():
 			pos = _place_one(v, obstacles, placed, polys, vp_size, heads)
+		elif obs.size() != obstacles.size() and _is_far(pos, v, heads):
+			# alleen ver weg nog plek (andere kant van de tafel, of bij een buurman): dan liever over een lijf dan zo ver weg
+			var near := _place_one(v, obstacles, placed, polys, vp_size, heads)
+			if near != Vector2.INF and not _is_far(near, v, heads):
+				pos = near
 		if pos == Vector2.INF:
 			c.visible = false
 		else:
 			c.position = pos.round()
 			placed.append(Rect2(c.position, sz))
+
+const FAR := 260.0      # verder van zijn eigen plek hoort een plaatje zichtbaar niet meer bij zijn speler
+
+## Staat het plaatje op deze plek te ver van zijn speler, of dichter bij het hoofd van een ander?
+static func _is_far(pos: Vector2, v: Array, heads: Array) -> bool:
+	var own: Vector2 = v[4] if v.size() > 4 else Vector2.INF
+	return pos.distance_to((v[0] as Control).position) > FAR or not _zone_ok(pos + (v[1] as Vector2) * 0.5, own, heads)
 
 ## Beste plek voor één plaatje (Vector2.INF = nergens). Zie avoid().
 static func _place_one(v: Array, obstacles: Array, placed: Array, polys: Array, vp_size: Vector2, heads: Array) -> Vector2:
@@ -789,7 +807,7 @@ static func _place_one(v: Array, obstacles: Array, placed: Array, polys: Array, 
 		best = prev
 	return best
 
-const KEEP_NEAR := 220.0     # zo dicht bij zijn eigen plek blijft een uitgeweken plaatje gewoon staan
+const KEEP_NEAR := 120.0     # zo dicht bij zijn eigen plek blijft een uitgeweken plaatje gewoon staan (220: bleef seconden lang laag op een arm hangen)
 const KEEP_GAIN := 120.0     # verder weg: alleen verhuizen als het zoveel px dichterbij kan
 
 ## Plek binnen het beeld voor deze maat (een plaatje kan breder zijn geworden, bv. door een handnaam eronder).

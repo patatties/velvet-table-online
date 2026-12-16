@@ -96,7 +96,7 @@ msgstr ""
 msgid "%s get %s each"
 msgstr ""
 
-#: game/allin_moment.gd:154
+#: game/allin_moment.gd:155
 msgid "%s is all-in"
 msgstr ""
 
@@ -1564,7 +1564,7 @@ msgstr ""
 msgid "You"
 msgstr ""
 
-#: game/allin_moment.gd:154
+#: game/allin_moment.gd:155
 msgid "You are all-in"
 msgstr ""
 
@@ -1688,7 +1688,7 @@ msgstr ""
 msgid "none"
 msgstr ""
 
-#: game/table_view.gd:1907
+#: game/table_view.gd:1912
 msgid "returned %s"
 msgstr ""
 
@@ -1700,7 +1700,7 @@ msgstr ""
 msgid "v%s installed. Restart to update."
 msgstr ""
 
-#: game/table_view.gd:1901
+#: game/table_view.gd:1906
 msgid "wins %s"
 msgstr ""
 

@@ -185,3 +185,46 @@ func test_andere_arm_blijft_niet_hangen() -> void:
 		a._w_tween.custom_step(0.5)
 	assert_true(a.gw_l < 0.01 and a.gw_r > 0.9, "links weg, rechts bezig: %.2f %.2f" % [a.gw_l, a.gw_r])
 	a.queue_free()
+
+## In de stoelcamera zie je je eigen lijf niet: zolang de handen rusten is de houding om de paar beelden genoeg, maar
+## een gebaar krijgt elk beeld en de tijd loopt niet achter.
+func test_ongezien_lijf_rekent_minder_vaak() -> void:
+	var t = T.new()
+	var a = t._actor(0)
+	a.unseen = true
+	var dt := 1.0 / 120.0
+	var t0: float = a._t
+	var steps := 0
+	for k in 40:
+		var b: float = a._t
+		a._process(dt)
+		steps += 1 if a._t > b else 0
+	assert_eq(steps, 40 / a.UNSEEN_EVERY, "in rust om de paar beelden")
+	assert_true(absf(a._t - t0 - 40 * dt) < 0.001, "de tijd loopt gewoon door")
+	a.gw_r = 0.5
+	for k in 5:
+		var b: float = a._t
+		a._process(dt)
+		assert_true(a._t > b, "bij een gebaar elk beeld")
+	a.free()
+
+func test_eigen_personage_harkt_de_pot_niet() -> void:
+	# van achter de eigen ogen stak zijn elleboog als een stomp voor de camera; de fiches schuiven dan gewoon naar de stapel
+	var dir = load("res://game/avatar/avatar_director.gd").new()
+	assert_true(not dir.wants_rake(0, 500), "stoel 0 harkt niet")
+	if dir is Node:
+		dir.free()
+
+class NearBody extends Node:
+	func hands_seen() -> bool:
+		return true
+
+func test_eigen_fiches_schuiven_zonder_arm() -> void:
+	# kloppen en folden mag je zien; bij inzetten stak de elleboog voor de camera, over de fiches heen
+	var v = load("res://game/table_view.gd").new()
+	var nb := NearBody.new()
+	v.own_body = nb
+	for k in ["call", "bet", "raise", "allin", "post_sb", "post_bb"]:
+		assert_true(not v.own_gesture(k), k + ": geen eigen arm")
+	nb.free()
+	v.free()

@@ -216,10 +216,14 @@ func test_kleine_verplaatsing_blijft_zacht_schuiven() -> void:
 func test_vasthouden_op_uitgeweken_plek_tot_natuurlijke_plek_ruim_vrij_is() -> void:
 	var c := Control.new()
 	c.position = Vector2(300, 200)                            # natuurlijke plek
-	var vis := [[c, Vector2(100, 50), false, {}, Vector2.INF, Vector2(300, 400)]]    # stond op (300,400): uitgeweken
+	var vis := [[c, Vector2(100, 50), false, {}, Vector2.INF, Vector2(300, 310)]]    # stond op (300,310): uitgeweken
 	# obstakel vlak naast de natuurlijke plek (6 px ruimte): vrij, maar niet ruim vrij
 	NamePlates.avoid(vis, [Rect2(Vector2(406, 200), Vector2(60, 60))], Vector2(1920, 1080))
-	assert_eq(c.position, Vector2(300, 400), "blijft op de vorige plek zolang de natuurlijke plek maar net vrij is")
+	assert_eq(c.position, Vector2(300, 310), "blijft op de vorige plek zolang de natuurlijke plek maar net vrij is")
+	# 200 px weg is te ver om te blijven hangen: het plaatje van een speler hing zo seconden lang laag op zijn arm
+	c.position = Vector2(300, 200)
+	NamePlates.avoid([[c, Vector2(100, 50), false, {}, Vector2.INF, Vector2(300, 400)]], [Rect2(Vector2(406, 200), Vector2(60, 60))], Vector2(1920, 1080))
+	assert_eq(c.position, Vector2(300, 200), "ver uitgeweken: terug zodra de eigen plek vrij is")
 	c.position = Vector2(300, 200)
 	NamePlates.avoid(vis, [Rect2(Vector2(600, 200), Vector2(60, 60))], Vector2(1920, 1080))
 	assert_eq(c.position, Vector2(300, 200), "natuurlijke plek ruim vrij: terug")

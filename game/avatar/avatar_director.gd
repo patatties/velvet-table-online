@@ -318,7 +318,7 @@ func on_action(seat: int, entry: Dictionary) -> void:
 	# gebaren
 	if a == null or not gestures_on() or not _visible(seat):
 		return
-	if seat == 0 and not view.own_gesture():
+	if seat == 0 and not view.own_gesture(kind):
 		return      # TableView._on_action laat kaarten en fiches dan zelf bewegen
 	var d: Dictionary = view.seats[seat]
 	var stack_l: Vector3 = d["root"].to_local(view.ship.to_global(d["stack_pos"]))
@@ -510,7 +510,8 @@ func on_emote(seat: int, e: int) -> void:
 
 ## Harkt de winnaar de pot zelf binnen (met beide handen), in plaats van dat de fiches naar de stapel vliegen? Ook een
 ## kleine pot: het reiken begint al tijdens het schuiven, dus het kost geen tijd.
+## Je eigen personage harkt niet: van achter je eigen ogen steekt zijn elleboog dan als een stomp voor de camera.
 func wants_rake(i: int, amount: int) -> bool:
-	if i == 0 and not view.own_gesture():
+	if i == 0:
 		return false
 	return actor(i) != null and gestures_on() and _visible(i) and amount > 0

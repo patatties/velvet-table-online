@@ -95,3 +95,10 @@ func test_blend_kantelt_de_horizon_nooit() -> void:
 			assert_true(absf(t.basis.x.y) < 0.001, "stoel %d, w=%.1f: geen roll (%.4f)" % [k, w, t.basis.x.y])
 	var same := Cinematic.blend(ov, ov, 0.5)
 	assert_true(same.origin.is_equal_approx(ov.origin) and same.basis.z.is_equal_approx(ov.basis.z), "gelijke standen blijven gelijk")
+
+func test_klein_allin_krijgt_geen_close_up() -> void:
+	var C = load("res://game/cinematic.gd")
+	assert_true(not C.worth_allin(30, 45, 10), "30 fiches in een pot van 45: geen shot")
+	assert_true(C.worth_allin(395, 1920, 10), "grote all-in: wel een shot")
+	assert_true(C.worth_allin(30, 600, 10), "laatste fiches in een grote pot: wel een shot")
+	assert_true(not C.worth_allin(300, 450, 100), "telt in big blinds, niet in fiches")
