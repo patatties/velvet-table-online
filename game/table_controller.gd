@@ -6,6 +6,7 @@ extends Node
 
 const PokerTable = preload("res://core/poker_table.gd")
 const Bot = preload("res://core/bot.gd")
+const BotProfiles = preload("res://core/bot_profiles.gd")
 const CryptoRng = preload("res://core/crypto_rng.gd")
 const LogText = preload("res://game/log_text.gd")
 const Evaluator = preload("res://core/hand_evaluator.gd")
@@ -16,11 +17,16 @@ const BotWear = preload("res://game/avatar/wear/bot_wear.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Profile = preload("res://game/store/profile.gd")
+const Lineup = preload("res://game/lineup.gd")
 const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
 const MetaHumanCatalog = preload("res://game/avatar/metahuman_catalog.gd")
 const Session = preload("res://game/session.gd")
 const Winnings = preload("res://core/winnings.gd")
+const Runout = preload("res://core/runout.gd")
+const BetRest = preload("bet_rest.gd")
+const AllinMoment = preload("allin_moment.gd")
+const BigMoment = preload("res://core/big_moment.gd")
 
 
 signal hand_started(hand)
@@ -46,6 +52,7 @@ var bots := {}                 # stoel -> Bot
 var human_seat := 0            # de stoel van de speler (altijd stoel 0)
 var human_controlled := true   # false bij autoplay: de menselijke stoel wordt door een bot gespeeld
 var num_bots := 3
+var opponents: Array = []      # namen die het menu al liet zien (Lineup); leeg = zelf schudden
 var start_stack := 1000
 var human_stack := -1          # fiches van de speler (Bankroll.sit); -1 = gelijk aan start_stack
 var small_blind := 5
@@ -53,10 +60,16 @@ var big_blind := 10
 var tempo: int = Pacing.Speed.NORMAL   # "Game speed" (Settings.tempo_index): denktijd van bots en pauzes
 ## Wacht na elke handeling en bordkaart tot stem en gebaar (grotendeels) klaar zijn (presentation_busy), zodat
 ## niets door elkaar loopt. Uit bij autoplay/--fast/tests: dan de oude vaste, korte pauzes.
+const REWARD_CAP := 24.0           # vangnet: nooit langer wachten op het moment na een grote pot
 var wait_for_presentation := false
 var dealer_busy := Callable()          # () -> bool: de dealer moet nog bordkaarten of een melding uitspreken
 var presentation_busy := Callable()     # () -> bool, zie TableView.presentation_busy
+var _out_seats: Array = []         # wie uitgeschakeld is maar nog aan tafel zit (zie tell_out)
+var reward_busy := Callable()      # het moment na een grote pot of uitschakeling loopt nog (RewardMoment)
 var payout_busy := Callable()            # () -> bool: gaat de pot nog naar de winnaar(s) (WinChips.busy)
+var bet_rest := Callable()               # () -> float: hoe lang de laatste inzet nog moet blijven liggen (TableView.bet_rest_left)
+var _runout_next := false                # tijdens een runout geklikt: de volgende kaart komt meteen
+var _hands_shown := false                # all-in-runout: de handen liggen al open voordat het bord compleet is
 var log_tempo := false                  # testmodus: per handeling de tijd sinds de vorige in het log ("TEMPO")
 var _last_act_ms := 0
 ## "After I fold" (Pacing.AfterFold): na een eigen fold de rest van de hand kijken, versneld of doorspoelen.
@@ -77,6 +90,7 @@ var rng_seed := -1
 var appearances: Array = []       # per stoel: AvatarAppearance (mens = eigen personage, bots = preset met dezelfde naam)
 var _last_social := -99.0
 var hold := false              # presentatie (screenshot) kan de flow even vasthouden
+var menu_pause := false        # spelmenu open: bots wachten (hold) en de beurtklok van de mens staat stil
 
 var hands_played := 0
 var expected_total := 0
@@ -105,11 +119,14 @@ func setup() -> void:
 	table.add_seat(tr("You"), human_stack if human_stack >= 0 else start_stack)
 	var me = AvatarStore.load_current()
 	var names := AvatarAppearance.bot_names([me.model])     # niet de look van de mens en niet die van de dealer
-	names.shuffle()
+	# gezaaid: dezelfde seed geeft dezelfde tegenstanders (hun speelstijl hoort bij hun naam), en zo verschillend mogelijk
+	names = BotProfiles.cast(names, _bot_rng(77))
+	if not opponents.is_empty():
+		names = Lineup.seat_names(opponents, names, names.size())      # wie het menu liet zien, zit er ook echt
 	MetaHumanCatalog.seat_name_first(names, Session.metahuman_seat - 1, Session.metahuman_id)
 	for i in num_bots:
 		var s: int = table.add_seat(names[i], start_stack)
-		bots[s] = Bot.new(i % 3, _bot_rng(i))
+		bots[s] = Bot.new(i % 3, _bot_rng(i), names[i])
 	if not human_controlled:
 		bots[0] = Bot.new(0, _bot_rng(99))
 	var look_rng := RandomNumberGenerator.new()      # eigen toeval: het denktempo van de bots blijft bij dezelfde seed gelijk
@@ -210,6 +227,8 @@ func _play_one_hand() -> void:
 	hands_played += 1
 	_log_idx = 0
 	_skip_requested = false
+	_hands_shown = false
+	_runout_next = false
 	_hand_live = true
 	_set_ff(1.0)
 	_hand_t0 = Time.get_ticks_msec()
@@ -272,6 +291,9 @@ func _flush_log() -> void:
 				log_line.emit(_describe(e))
 				if e["t"] == "fold" and e["seat"] == human_seat:
 					_on_own_fold()
+				if wait_for_presentation and AllinMoment.is_allin(self, e["seat"], e):
+					# alleen bij een all-in: even stilte aan tafel
+					await _delay(Runout.ALLIN_HUMAN_HOLD if _human_up_next() else Runout.ALLIN_HOLD)
 				if wait_for_presentation and _human_up_next():
 					_busy_until = 0
 					await _delay(Pacing.human_next_pause(e["t"]))      # de mens is aan de beurt: niet op stem/gebaar wachten
@@ -283,19 +305,33 @@ func _flush_log() -> void:
 				else:
 					await _delay(0.45)
 			"street":
-				_busy_until = 0       # het vegen wacht zelf op de vorige handeling
-				_sweep()
+				_busy_until = 0
+				var rested := await _rest_bets()      # de laatste inzet ligt eerst even voor de speler
+				var any := _sweep()
 				if wait_for_presentation and _human_up_next():
-					await _delay(0.5)            # vegen loopt door terwijl de mens al kan kiezen
+					await _delay(0.5 if any else 0.1)            # vegen loopt door terwijl de mens al kan kiezen
 				elif wait_for_presentation:
-					await _settle(0.45, 1.1)     # de dealer veegt de inzetten naar de pot
+					# de dealer veegt de inzetten naar de pot; wat hiervoor al gewacht is, gaat van het uitpraten af
+					await _settle(0.45 if any else 0.1, maxf(0.35, 1.1 - rested))
 				else:
 					await _delay(0.5)
+				if Runout.pending(hand.action_log, _log_idx - 1):
+					# niemand kan meer inzetten: eerst alle handen open, dan het bord kaart voor kaart
+					if not _hands_shown:
+						await _open_hands(_board_count(e["phase"]) - e["cards"].size())
+						await _runout_wait(Runout.OPEN_PAUSE)
+					await _wait_dealer()
+					await _runout_wait(Runout.breath(e["phase"]))
+					_runout_next = false
 				await _wait_dealer()
 				board_dealt.emit(e["phase"], e["cards"])
 				log_line.emit("%s: %s" % [_street_name(e["phase"]), _board_text(e["phase"])])
 				if wait_for_presentation and _human_up_next():
 					await _delay(Pacing.human_board_pause(e["cards"].size()))
+				elif _hands_shown and wait_for_presentation:
+					await _runout_wait(Pacing.board_pause(e["cards"].size(), tempo))
+					if not _runout_next:
+						_busy_until = Time.get_ticks_msec() + int(Pacing.settle_cap(true, tempo) * 1000.0)
 				elif wait_for_presentation:
 					# de dealer noemt de kaarten; de volgende bot denkt intussen al na
 					await _delay(Pacing.board_pause(e["cards"].size(), tempo))
@@ -324,8 +360,23 @@ func _wait_dealer() -> void:
 	if not wait_for_presentation or not dealer_busy.is_valid():
 		return
 	var t0 := Time.get_ticks_msec()
-	while dealer_busy.call() and Time.get_ticks_msec() - t0 < 15000:
+	while dealer_busy.call() and not _runout_next and Time.get_ticks_msec() - t0 < 15000:
 		await get_tree().process_frame
+
+## Wachten tijdens een all-in-runout: staat het spelmenu open, dan staat ook het bord stil; een klik gaat meteen door.
+func _runout_wait(sec: float) -> void:
+	var left := sec
+	while (left > 0.0 and not _runout_next) or hold:
+		await get_tree().process_frame
+		if not hold:
+			left -= get_process_delta_time() * speed * ff_mult
+
+## Klik of toets tijdens een runout: niet langer op de volgende kaart wachten. false = er loopt geen runout.
+func next_runout_card() -> bool:
+	if not _hands_shown or not _hand_live or finished:
+		return false
+	_runout_next = true
+	return true
 
 ## Minstens `min_sec` wachten, en daarna (als dat aan staat) tot stem en gebaar klaar zijn, hooguit `cap` seconden.
 func _settle(min_sec: float, cap: float) -> void:
@@ -337,9 +388,41 @@ func _settle(min_sec: float, cap: float) -> void:
 	while presentation_busy.call() and (Time.get_ticks_msec() - t0) < cap * 1000.0:
 		await get_tree().process_frame
 
+## "X is out of chips and leaves the table": pas op het moment dat hij opstaat (RewardMoment). -1 = iedereen die nog open staat.
+func tell_out(seat := -1) -> void:
+	for i in _out_seats.duplicate():
+		if seat < 0 or i == seat:
+			_out_seats.erase(i)
+			log_line.emit(LogText.out(seat_name(i), i == human_seat and human_controlled))
+
+func _board_count(phase: int) -> int:
+	return 3 if phase == 2 else (4 if phase == 3 else 5)
+
 func _board_text(phase: int) -> String:
-	var n := 3 if phase == 2 else (4 if phase == 3 else 5)
-	return Card.list_to_str(hand.board.slice(0, n))
+	return Card.list_to_str(hand.board.slice(0, _board_count(phase)))
+
+## De laatste inzet even laten liggen voor het vegen (versneld alleen het all-in-shot afwachten; niet in de snelle testmodus).
+func _rest_bets() -> float:
+	if not wait_for_presentation:
+		return 0.0
+	return await BetRest.wait(self, bet_rest, speed)
+
+## Alle handen open in showvolgorde (laatste agressor eerst, dan met de klok mee), met de handnamen bij de `n_board`
+## bordkaarten die er dan liggen.
+func _open_hands(n_board: int) -> void:
+	_hands_shown = true
+	var hands := {}
+	var active: Array = []
+	for i in table.seats.size():
+		if table.seats[i].active():
+			active.append(i)
+	for i in Showdown.order(active, table.seats.size(), hand.button, hand.last_aggressor):
+		hands[i] = table.seats[i].hole.duplicate()
+	var names: Dictionary = Runout.names(hands, hand.board.slice(0, n_board))
+	showdown.emit(hands)
+	for i in hands:
+		log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(hands[i]), names.get(i, "")))
+	await _delay(Showdown.duration(hands.size()) + 0.3)
 
 func _street_name(phase: int) -> String:
 	match phase:
@@ -354,7 +437,7 @@ func _apply_entry(e: Dictionary) -> void:
 		disp_stack[s] -= e["amount"]
 		disp_bet[s] += e["amount"]
 
-func _sweep() -> void:
+func _sweep() -> bool:
 	var any := false
 	for i in disp_bet.size():
 		if disp_bet[i] > 0:
@@ -363,6 +446,7 @@ func _sweep() -> void:
 			any = true
 	if any:
 		bets_swept.emit()
+	return any
 
 func _describe(e: Dictionary) -> String:
 	var s: int = e["seat"]
@@ -375,21 +459,15 @@ func pot_display_total() -> int:
 	return t
 
 func _finish_hand() -> void:
-	_sweep()
-	await _delay(0.5)
 	var res: Dictionary = hand.result
-	if res.get("showdown", false):
-		var hands := {}      # in showvolgorde: laatste agressor eerst, dan met de klok mee
-		var active: Array = []
-		for i in table.seats.size():
-			if table.seats[i].active():
-				active.append(i)
-		for i in Showdown.order(active, table.seats.size(), hand.button, hand.last_aggressor):
-			hands[i] = table.seats[i].hole.duplicate()
-		showdown.emit(hands)
-		for i in hands:
-			log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(hands[i]), res["descriptions"].get(i, "")))
-		await _delay(Showdown.duration(hands.size()) + 0.3)
+	if _hands_shown:
+		await _runout_wait(Runout.RIVER_HOLD)      # de handen lagen al open: de river even laten landen
+	else:
+		await _rest_bets()
+		_sweep()
+		await _delay(0.5)
+		if res.get("showdown", false):
+			await _open_hands(5)
 	var payouts: Array = res["payouts"]
 	var won := Winnings.won(res)
 	var refunds := Winnings.refunds(res)
@@ -409,6 +487,11 @@ func _finish_hand() -> void:
 			log_line.emit(LogText.wins(seat_name(i), i == human_seat, won[i], how))
 		if refunds[i] > 0:
 			log_line.emit(LogText.returned(seat_name(i), i == human_seat, refunds[i]))
+	_out_seats = BigMoment.busts(res, table.seats)
+	if human_controlled:
+		tell_out(human_seat)
+	if not wait_for_presentation:
+		tell_out()
 	if table.total_chips() != expected_total:
 		chip_violations += 1
 		GameLog.error("fiches kloppen niet: %d, verwacht %d" % [table.total_chips(), expected_total])
@@ -426,6 +509,12 @@ func _finish_hand() -> void:
 	await _delay(hand_pause)
 	# de pot gaat nog naar de winnaar(s) (TableView.presentation_busy): de volgende hand wacht daarop, met een bovengrens
 	await _settle(0.0, 3.0)
+	# grote pot of uitschakeling: de volgende hand begint pas als het moment voorbij is en de banner weg is
+	var t_rw := 0.0
+	while wait_for_presentation and reward_busy.is_valid() and reward_busy.call() and t_rw < REWARD_CAP:
+		await get_tree().process_frame
+		t_rw += get_process_delta_time()
+	tell_out()
 	while hold:
 		await get_tree().process_frame
 
@@ -476,16 +565,25 @@ func _human_turn(i: int) -> Dictionary:
 	_turn_token += 1
 	var token := _turn_token
 	turn_started.emit(i, true, turn_time)
-	var timer := get_tree().create_timer(turn_time)
-	timer.timeout.connect(func():
-		if _awaiting_human and token == _turn_token:
-			var can_check: bool = hand.legal_actions(i)["can_check"]
-			GameLog.info("tijd om voor %s: automatisch %s (fase %d)" % [seat_name(i), "check" if can_check else "fold", hand.phase])
-			log_line.emit(tr("Time is up: automatic check") if can_check else tr("Time is up: automatic fold"))
-			human_decided.emit({"action": "check" if can_check else "fold"}))
+	_turn_clock(i, token, turn_time)
 	var choice: Dictionary = await human_decided
 	_awaiting_human = false
 	return choice
+
+## Beurtklok van de mens. Staat het spelmenu open (menu_pause), dan loopt de tijd niet door.
+func _turn_clock(i: int, token: int, secs: float) -> void:
+	var left := secs
+	while left > 0.0:
+		await get_tree().process_frame
+		if not _awaiting_human or token != _turn_token:
+			return
+		if not menu_pause:
+			left -= get_process_delta_time()
+	if _awaiting_human and token == _turn_token:
+		var can_check: bool = hand.legal_actions(i)["can_check"]
+		GameLog.info("tijd om voor %s: automatisch %s (fase %d)" % [seat_name(i), "check" if can_check else "fold", hand.phase])
+		log_line.emit(tr("Time is up: automatic check") if can_check else tr("Time is up: automatic fold"))
+		human_decided.emit({"action": "check" if can_check else "fold"})
 
 ## Door de UI aangeroepen. Ongeldige keuzes geven invalid_action en de beurt blijft staan.
 func submit_human(choice: Dictionary) -> void:

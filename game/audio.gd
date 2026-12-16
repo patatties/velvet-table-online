@@ -8,7 +8,7 @@ const BUS_MUSIC := "Muziek"
 const BUS_SFX := "Effecten"
 const BUS_AMB := "Omgeving"
 const BUS_VOICE := "Stemmen"   # personages die hun handelingen uitspreken (table_voices.gd)
-const LOOPS := ["amb_sea", "amb_wind", "amb_hull", "amb_rigging", "amb_lounge", "lantern", "music_lounge"]
+const LOOPS := ["amb_sea", "amb_wind", "amb_hull", "amb_rigging", "amb_lounge", "lantern", "music_lounge", "tension_drone", "tension_heart"]
 const POOL := 12
 
 ## Gebeurtenissen aan tafel -> geluid. Spelcode roept `Audio.event_at(parent, pos, "chip_bet")` of `Audio.event("turn_cue")`
@@ -34,6 +34,7 @@ const EVENTS := {
 	"time_warn":    {"sound": "time_warn",   "db": -14.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
 	"time_tick":    {"sound": "time_tick",   "db": -20.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
 	"allin_sting":  {"sound": "allin",       "db": -9.0,  "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
+	"win_glow":     {"sound": "win_glow",    "db": -11.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
 	"win":          {"sound": "ui_win",      "db": -11.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
 }
 
@@ -170,7 +171,7 @@ static func _scale_to(c: Control, s: float, secs: float) -> void:
 	if not c.is_inside_tree() or c is CheckButton or c is CheckBox:
 		return
 	c.pivot_offset = c.size * 0.5
-	var old = c.get_meta("vt_tw", null)
+	var old = c.get_meta("vt_tw") if c.has_meta("vt_tw") else null      # get_meta met null als standaard geeft toch een fout
 	if old is Tween and old.is_valid():
 		old.kill()
 	var t := c.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)

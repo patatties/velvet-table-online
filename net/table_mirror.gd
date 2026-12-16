@@ -73,8 +73,16 @@ func apply_lobby_apps(lobby: Dictionary, seating := false) -> bool:
 		for pl in lobby["players"]:
 			if pl["seat"] >= 0 and pl["seat"] < n:
 				now[d(pl["seat"])] = pl["kind"]
-		changed = now != kinds
+		# ook wie er even weg is of terug: "(offline)" bij de naam
+		var on: Array = []
+		on.resize(n)
+		on.fill(false)
+		for pl in lobby["players"]:
+			if pl["seat"] >= 0 and pl["seat"] < n:
+				on[d(pl["seat"])] = pl.get("conn", true)
+		changed = now != kinds or on != conn
 		kinds = now
+		conn = on
 	for pl in lobby.get("players", []):
 		var real: int = pl["seat"]
 		if real < 0 or real >= n or not pl.has("app"):

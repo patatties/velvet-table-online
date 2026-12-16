@@ -9,6 +9,7 @@ const ChipStack = preload("res://game/chip_stack.gd")
 const MocapLayer = preload("mocap_layer.gd")
 const Temperament = preload("avatar_temperament.gd")
 const HandGuard = preload("hand_guard.gd")
+const AvatarLeave = preload("avatar_leave.gd")
 const Graphics = preload("res://game/graphics.gd")
 
 ## Tafelmaten (avatar-ruimte = stoelruimte, vloer op y=0): leren rand (buis rond de middellijn, zie table_view.gd)
@@ -35,6 +36,7 @@ const MOODS := [
 ]
 
 const SEAT_BASE_LEAN := 0.13
+const RECLINE := -0.4            # romp bij `recline` = 1 (radialen, achterover)
 ## Mocap aan de pokertafel: polsen zoveel voorbij de middellijn van de rand, en de romp iets voorover (radialen,
 ## per geslacht: de vrouwelijke opnames houden de handen dichter bij het lichaam).
 const TABLE_REACH := 0.05
@@ -470,6 +472,42 @@ func _apply_rest() -> void:
 	if _glass_hold:
 		_release_glass()
 
+# ------------------------------------------------------------------ van tafel weglopen (zie avatar_leave.gd)
+
+var leaving := false
+var rise := 0.0                  # 0 zit, 1 staat
+var stride := 0.0                # 0 stil, 1 loopt
+var walked := 0.0                # gelopen afstand (m), bepaalt de passen
+var leave_from := {}             # kant -> pols bij het begin
+var leave_feet := {}             # "Left"/"Right" -> enkel bij het begin
+
+func begin_leave() -> void:
+	_apply_rest()
+	finish_events()
+	if _w_tween != null and _w_tween.is_valid():
+		_w_tween.kill()
+	if mocap != null:
+		mocap.suspended = true
+		mocap.stop_fidget()
+	leave_from = _eff.duplicate()
+	leave_feet = rig.ankles()
+	rise = 0.0
+	stride = 0.0
+	walked = 0.0
+	leaving = true
+	rig.leg_solver = AvatarLeave.legs.bind(self)
+
+func end_leave() -> void:
+	leaving = false
+	rise = 0.0
+	stride = 0.0
+	gw_r = 0.0
+	gw_l = 0.0
+	rig.leg_solver = Callable()
+	if mocap != null:
+		mocap.suspended = false
+	set_stance(true)
+
 # ------------------------------------------------------------------ stemming, blik, glow
 
 func set_mood(m: int, hold_seconds := -1.0) -> void:
@@ -560,8 +598,16 @@ func _new_gesture(arms := "R") -> Tween:
 		# alleen een tween als er een arm over te nemen is: een lege tween geeft "Tween started with no Tweeners"
 		# (gebaren zonder armen: knikken, hoofdschudden, verloren)
 		_w_tween = null
-		if arms != "":
+		# je eigen andere arm was nog bezig (kaarten kijken): die gaat nu uit beeld in plaats van te blijven hangen
+		var idle := ""
+		if first_person:
+			idle = ("R" if gw_r > 0.0 and not arms.contains("R") else "") + ("L" if gw_l > 0.0 and not arms.contains("L") else "")
+		if arms + idle != "":
 			_w_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT).set_parallel(true)
+		if idle.contains("R"):
+			_w_tween.tween_property(self, "gw_r", 0.0, 0.28)
+		if idle.contains("L"):
+			_w_tween.tween_property(self, "gw_l", 0.0, 0.28)
 		if arms.contains("R"):
 			if gw_r < 0.05:
 				hand_r = _eff["R"]
@@ -573,7 +619,7 @@ func _new_gesture(arms := "R") -> Tween:
 	_g_tween = create_tween()
 	# stemming bepaalt het tempo: nerveus sneller, verveeld/teleurgesteld trager (half zo sterk als bij de idles);
 	# een tell (AvatarDirector) kan het eerstvolgende gebaar sneller of bedachtzamer maken
-	last_gesture_speed = lerpf(1.0, MOOD_TEMPO[clampi(mood, 0, MOOD_TEMPO.size() - 1)], 0.5) * sqrt(_tempo()) * _next_speed
+	last_gesture_speed = lerpf(1.0, MOOD_TEMPO[clampi(mood, 0, MOOD_TEMPO.size() - 1)], 0.5) * sqrt(_tempo()) * _next_speed * own_speed
 	_g_tween.set_speed_scale(last_gesture_speed)
 	_next_speed = 1.0
 	_g_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -595,6 +641,8 @@ func hands_busy() -> bool:
 
 func _finish_to_rest(tw: Tween, dur := 0.4) -> void:
 	tw.tween_callback(func(): rig.set_hand_pose("R", "relaxed"); rig.set_hand_pose("L", "relaxed"); _remove_chip())
+	if first_person:
+		dur *= 0.6      # je eigen arm gaat meteen weer uit beeld
 	if mocap != null:
 		# terug naar de mocap-houding: het gebaargewicht zakt weg, de hand glijdt naar waar de mocap hem wil
 		dur *= 1.5
@@ -649,11 +697,12 @@ func gesture_fold(card_local: Vector3) -> void:
 	tw.tween_property(self, "hand_r", c + Vector3(0.0, 0.02, 0.09), 0.35)
 	tw.parallel().tween_property(self, "lean_add", 0.08, 0.35)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); _ev("fold_push"))
-	tw.tween_property(self, "hand_r", c + Vector3(0.0, 0.0, -0.22), 0.4).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(0.1)
-	tw.tween_property(self, "lean_add", -0.1, 0.6)
-	tw.parallel().tween_property(self, "hand_r", c + Vector3(0.02, 0.03, 0.14), 0.6)
-	tw.parallel().tween_property(self, "smile_add", -0.1, 0.6)
+	tw.tween_property(self, "hand_r", c + Vector3(0.0, 0.0, -0.02 if first_person else -0.22), 0.2 if first_person else 0.4).set_ease(Tween.EASE_OUT)
+	var back := 0.25 if first_person else 0.6
+	tw.tween_interval(back / 6.0)
+	tw.tween_property(self, "lean_add", -0.1, back)
+	tw.parallel().tween_property(self, "hand_r", c + Vector3(0.02, 0.03, 0.14), back)
+	tw.parallel().tween_property(self, "smile_add", -0.1, back)
 	_finish_to_rest(tw, 0.5)
 
 ## Inzetten: hand naar de stapel, fiches aftellen (duim laat ze klikken), naar voren schuiven.
@@ -710,11 +759,15 @@ func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 	tw.parallel().tween_property(self, "lean_add", 0.2, 0.55)
 	tw.tween_callback(func(): _ev("chips_release"))
 	tw.tween_interval(0.25)
+	if first_person:
+		_finish_to_rest(tw, 0.4)      # in een keer weg uit beeld
+		return
 	# terug in de stoel: handen glijden terug, romp leunt achterover, kin omhoog
-	tw.tween_property(self, "lean_add", -0.16, 0.8).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(self, "hand_r", s + Vector3(hw + 0.03, 0.03, 0.16), 0.8)
-	tw.parallel().tween_property(self, "hand_l", s + Vector3(-hw - 0.03, 0.03, 0.16), 0.8)
-	tw.parallel().tween_property(self, "head_nod", -0.08, 0.8)
+	var back := 0.8
+	tw.tween_property(self, "lean_add", -0.16, back).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(self, "hand_r", s + Vector3(hw + 0.03, 0.03, 0.16), back)
+	tw.parallel().tween_property(self, "hand_l", s + Vector3(-hw - 0.03, 0.03, 0.16), back)
+	tw.parallel().tween_property(self, "head_nod", -0.08, back)
 	tw.tween_interval(0.6)
 	_finish_to_rest(tw, 0.6)
 
@@ -1137,6 +1190,21 @@ func set_cards(local_center) -> void:
 ## Handen laag (in de schoot) houden en vastzetten, bv. voor de buren van de winnaar in het filmische win-shot: hun
 ## handen komen dan niet in beeld. `false`: weer de vorige rusthouding, met normale wissels.
 var _rest_saved := ""
+var reach_max := 0.6             # grootste buiging bij het reiken (rad), zie SeatCam.reach_max
+var first_person := false        # OwnBody: alleen de armen zijn te zien, vanuit de ogen van dit personage
+var recline := 0.0               # 0..1: ontspannen achterover tegen de leuning (OwnBody in het bovenaanzicht)
+var own_speed := 1.0             # vast tempo van de eigen gebaren
+
+## Eigen personage (OwnBody): tussen gebaren altijd in deze rusthouding, rustig en iets achterover.
+func settle_low(kind: String, speed: float) -> void:
+	own_speed = speed
+	_switch_rest(kind if rig.has_method("bone_root_pos") else "rail")
+	_rest_t = 1.0
+	_rest_next = 1.0e9
+	_back_bias = 0.1
+	if mocap != null:
+		mocap.restrict(["breathe", "neutral1", "neutral2"], ["look"])
+
 func hands_low(on: bool) -> void:
 	if not seated:
 		return
@@ -1285,7 +1353,22 @@ func _update_rest(dt: float) -> void:
 func _process(delta: float) -> void:
 	if avatar == null or not avatar.is_visible_in_tree():
 		return
+	if unseen and maxf(gw_r, gw_l) <= 0.01:
+		_unseen_dt += delta
+		_unseen_n += 1
+		if _unseen_n < UNSEEN_EVERY:
+			return
+		delta = _unseen_dt
+	_unseen_dt = 0.0
+	_unseen_n = 0
 	_update(minf(delta, 0.1))
+
+## Niemand ziet dit personage (je eigen lijf in de stoelcamera, zie OwnBody) en het gebruikt zijn handen niet: dan is de
+## houding om de UNSEEN_EVERY beelden genoeg. Scheelt ongeveer een halve ms per beeld; met een gebaar telt elk beeld weer.
+const UNSEEN_EVERY := 4
+var unseen := false
+var _unseen_dt := 0.0
+var _unseen_n := 0
 
 ## Transform van een node t.o.v. de avatar-wortel (zonder SceneTree nodig te hebben).
 func local_xf(n: Node3D) -> Transform3D:
@@ -1380,6 +1463,7 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 	var pole_r := Vector3(sg * 0.75, -0.55, 0.35)      # rust: ellebogen iets naar buiten en omlaag
 	var pole_g := Vector3(sg * elbow_pole.x, elbow_pole.y, elbow_pole.z)
 	var pole := pole_m.normalized().lerp(pole_r.normalized(), rb).lerp(pole_g.normalized(), minf(ws * elbow_hold, 1.0))
+	pole = guard.elbow(side, pole, ux.origin, tgt, dt)
 	var bl: Basis = rig.solve_chain(up, low, hand, tgt, pole, ux.basis, lx.basis)
 	var hm: Quaternion = (bl.inverse() * hand_w).orthonormalized().get_rotation_quaternion()
 	var hg: Quaternion = (Basis(Vector3.UP, sg * pron * PI * 0.5) * Basis(Vector3.RIGHT, flex)).get_rotation_quaternion()
@@ -1391,7 +1475,7 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 		bl = rig.solve_chain(up, low, hand, out[0], pole, ux.basis, lx.basis)
 	hand.basis = (bl.inverse() * out[1]).orthonormalized()
 	if guard.fine:
-		guard.elbow(side, local_xf(low).origin, out[0], dt)
+		guard.raise_elbow(side, local_xf(low).origin, out[0], dt)
 	_eff[side] = out[0]
 
 func _update(dt: float) -> void:
@@ -1413,7 +1497,10 @@ func _update(dt: float) -> void:
 		_temper_lean(_pose)
 		rig.mocap = _pose
 		rig.mocap_hips = _pose["_hips"]
-		rig.set_hips(rig.dims["hips_seated"], SEAT_HIPS_Z)
+		if not leaving:
+			rig.set_hips(rig.dims["hips_seated"], SEAT_HIPS_Z)
+	if leaving:
+		AvatarLeave.pose(self)
 	# ademhaling: b01 0 = uitgeademd .. 1 = ingeademd; br dezelfde golf van -1 tot 1
 	var b01 := _update_breath(dt)
 	var br := b01 * 2.0 - 1.0
@@ -1422,6 +1509,7 @@ func _update(dt: float) -> void:
 	_update_shift(dt)
 	# romp
 	var lean_base: float = (TABLE_LEAN.get(mocap.sex, 0.05) * (1.0 - _lean_back()) if mocap != null else SEAT_BASE_LEAN) if seated else 0.02
+	lean_base = lerpf(lean_base, 0.02, rise)
 	var sw: float = float(_tp["sway"]) * (1.0 - 0.4 * maxf(_calm, 0.0) + 0.35 * maxf(-_calm, 0.0))
 	var sway := (sin(tt * 0.37) * 0.012 + sin(tt * 0.91) * 0.005 + sin(tt * 1.73 + 0.5) * 0.002) * sw
 	var gaze_yaw_body := 0.0
@@ -1514,7 +1602,7 @@ func _update(dt: float) -> void:
 			if _rest_w > 0.01 and _rest_cur.has(sd[3]):
 				need = maxf(need, (sh.distance_to(_rest_cur[sd[3]][0]) - arm * 0.84) * _rest_w * (1.0 - sd[2]))
 	if maxf(gw_r, gw_l) > 0.01 or _rest_w > 0.01:
-		_reach_lean = clampf(_reach_lean + clampf(need, -0.05, 0.2) * 6.0 * dt, 0.0, 0.6)
+		_reach_lean = clampf(_reach_lean + clampf(need, -0.05, 0.2) * 6.0 * dt, 0.0, reach_max)
 	else:
 		_reach_lean = lerpf(_reach_lean, 0.0, 1.0 - exp(-3.0 * dt))
 	# reiken met de schouder: bij een ver doel gaat de schouder mee naar voren en draait de romp een beetje mee
@@ -1523,6 +1611,8 @@ func _update(dt: float) -> void:
 	_reach_r = lerpf(_reach_r, reach_w["R"], kr)
 	_reach_l = lerpf(_reach_l, reach_w["L"], kr)
 	var spine_pitch: float = lean_base + _p["lean"] + float(_tp["lean"]) + lean_add + _reach_lean - 0.014 * b01 * bamp
+	if recline > 0.0:
+		spine_pitch = lerpf(spine_pitch, RECLINE, recline * (1.0 - smoothstep(0.0, 0.6, maxf(gw_r, gw_l))))
 	var spine_roll: float = _shift.x + sin(tt * 0.5) * 0.006 * sw + roll_add
 	var spine_yaw: float = gaze_yaw_body + spine_yaw_add + sway * 0.4 + _shift.y + 0.1 * (_reach_r - _reach_l)
 	rig.set_spine(-spine_pitch, spine_roll, spine_yaw)

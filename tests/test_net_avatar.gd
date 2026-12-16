@@ -8,6 +8,10 @@ const NetClient = preload("res://net/net_client.gd")
 const TableMirror = preload("res://net/table_mirror.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Social = preload("res://game/avatar/avatar_social.gd")
+const AvatarStore = preload("res://game/avatar/avatar_store.gd")
+const NetSession = preload("res://net/net_session.gd")
+const Paths = preload("res://game/paths.gd")
+const LanMenu = preload("res://scenes/lan_menu.gd")
 
 func test_protocol_versie_3() -> void:
 	assert_eq(Protocol.PROTO, 3)
@@ -186,3 +190,89 @@ func test_client_beperkt_zelf_het_verzenden() -> void:
 			moods += 1
 	assert_eq(emotes, 1, "client stuurt max. 1 emote per seconde")
 	assert_eq(moods, 1, "client stuurt max. 1 stemming per 1,5 s en alleen geldige")
+
+func _join(host, app: Dictionary, name := "Speler"):
+	var c := NetClient.new()
+	c.player_name = name
+	c.appearance = app
+	if host.transport == null and host._local_client == null:
+		c.connect_local(host)
+		host.tick(0.01)
+		return c
+	# een tweede speler zonder netwerk: direct het bericht dat de client zou sturen
+	var msg := {"t": "hello", "proto": Protocol.PROTO, "game": Protocol.GAME_ID, "name": name}
+	if not app.is_empty():
+		msg["app"] = app
+	host._on_peer_connected(1000 + host._peer_seat.size())
+	host._on_message(1000 + host._peer_seat.size(), msg)
+	return c
+
+func _models(host) -> Array:
+	return host.meta.filter(func(m): return m["kind"] != "empty").map(func(m): return m["app"].get("md", -1))
+
+func test_wie_niets_koos_krijgt_een_eigen_personage() -> void:
+	for seed in 8:
+		var host := NetHost.new()
+		host.max_players = 6
+		host.rng_seed = seed
+		host.open(null)
+		for k in 4:
+			_join(host, {}, "S%d" % k)
+		host.num_bots = 2
+		assert_true(host.start_game())
+		var md := _models(host)
+		assert_eq(md.size(), 6)
+		var uniek := {}
+		for m in md:
+			uniek[m] = true
+		assert_eq(uniek.size(), 6, "allemaal anders, ook dan de bots: " + str(md))
+
+func test_eigen_keuze_blijft_staan() -> void:
+	var host := NetHost.new()
+	host.max_players = 6
+	host.open(null)
+	_join(host, {}, "Anna")
+	var same: Dictionary = host.meta[0]["app"].duplicate()
+	_join(host, same, "Bram")
+	assert_eq(host.meta[1]["app"], same, "gekozen look blijft")
+	assert_true(host.meta[0]["app"]["md"] != same["md"], "wie hem toevallig kreeg, krijgt een andere")
+	_join(host, same, "Cas")
+	assert_eq(host.meta[2]["app"], same, "twee spelers mogen hetzelfde kiezen")
+	assert_eq(host.meta[1]["app"], same)
+	_join(host, {}, "Dirk")
+	assert_true(not [same["md"], host.meta[0]["app"]["md"]].has(host.meta[3]["app"]["md"]), "nieuw personage voor Dirk")
+	# aan tafel wisselt niemand meer van lichaam
+	host.start_game()
+	var gave: Dictionary = host.meta[0]["app"].duplicate()
+	_join(host, gave, "Eva")
+	assert_eq(host.meta[0]["app"], gave)
+	assert_eq(host.meta[4]["app"], gave)
+
+func test_client_meldt_alleen_een_echte_keuze() -> void:
+	var was = AvatarStore.override
+	AvatarStore.override = null
+	if not FileAccess.file_exists(Paths.avatar_file()):
+		assert_eq(NetSession.own_look(), {}, "nooit gekozen: de host kiest")
+	AvatarStore.override = AvatarAppearance.presets()[2]
+	assert_eq(NetSession.own_look(), AvatarAppearance.presets()[2].to_wire())
+	AvatarStore.override = null
+	var f := OS.get_cache_dir().path_join("vt_look_%d.cfg" % OS.get_process_id())
+	AvatarStore.save(AvatarAppearance.presets()[0], f)
+	assert_eq(NetSession.own_look(f), AvatarAppearance.presets()[0].to_wire(), "bewust de standaard gekozen telt ook")
+	DirAccess.remove_absolute(f)
+	AvatarStore.override = was
+
+func test_wachtkamer_toont_bots_bij_de_clients() -> void:
+	var host := NetHost.new()
+	host.max_players = 4
+	host.open(null)
+	_join(host, {}, "Anna")
+	_join(host, {}, "Bram")
+	host.num_bots = 1
+	var lob := func() -> Dictionary: return Protocol.validate(host.lobby_msg(), true)
+	assert_eq(LanMenu.bots_to_come(lob.call()), 1, "uit het bericht dat iedereen krijgt")
+	host.num_bots = 3
+	assert_eq(LanMenu.bots_to_come(lob.call()), 2, "niet meer dan er stoelen vrij zijn")
+	host.start_game()
+	assert_eq(LanMenu.bots_to_come(lob.call()), 0, "na de start staan ze in de lijst")
+	assert_eq(LanMenu.bots_to_come({}), 0)

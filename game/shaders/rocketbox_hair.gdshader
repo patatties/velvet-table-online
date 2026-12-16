@@ -8,8 +8,12 @@ uniform float rough = 0.8;
 uniform float spec = 0.07;      // laag: anders spiegelen de haarkaarten de lucht als witte banen
 uniform float albedo_gain = 1.0;
 uniform vec3 dye : source_color = vec3(1.0);   // haarkleur voor grijze haartexturen (character creator)
+instance uniform float gone = 0.0;  // 0 = gewoon, 1 = weg (AvatarLeave: van tafel weglopen)
 
 void fragment() {
+	if (gone > 0.0 && fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))) < gone) {
+		discard;
+	}
 	vec4 c = texture(albedo_tex, UV);
 	// kaarten die we bijna van opzij zien iets donkerder: verbergt de platte "plank" van een haarkaart
 	float facing = abs(dot(normalize(NORMAL), VIEW));

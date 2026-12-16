@@ -15,11 +15,15 @@ const Settings = preload("settings.gd")
 const Session = preload("session.gd")
 const Mats = preload("materials.gd")
 const HudText = preload("hud_text.gd")
+const SessionStats = preload("session_stats.gd")
 const Winnings = preload("res://core/winnings.gd")
 const HandHint = preload("hand_hint.gd")
 const PreAction = preload("pre_action.gd")
 const TurnCaption = preload("turn_caption.gd")
-const LeaveGuard = preload("leave_guard.gd")
+const MenuFlow = preload("menu_flow.gd")
+const GameSettingsPanel = preload("game_settings_panel.gd")
+const BetSlider = preload("bet_slider.gd")
+const InputGuard = preload("input_guard.gd")
 const PacingRef = preload("res://core/pacing.gd")
 const TurnRing = preload("turn_ring.gd")
 const IconButton = preload("icon_button.gd")
@@ -70,6 +74,9 @@ var me_ring: Control
 var hint_label: Label
 var draw_label: Label
 var end_panel: PanelContainer
+var end_info: Label
+var end_again: Button
+var stats := SessionStats.new()
 var end_label: Label
 var emote_panel: EmoteWheel
 var banner: PanelContainer
@@ -84,11 +91,24 @@ var _lg: Dictionary = {}
 var _shown: Dictionary = {}
 var pre := PreAction.new()
 var turn_cap := TurnCaption.new()
-var leave := LeaveGuard.new()
+var flow := MenuFlow.new()
+var menu_dim: ColorRect
+var menu_layer: Control
+var menu_panel: PanelContainer
+var confirm_panel: PanelContainer
+var settings_panel: PanelContainer
+var btn_resume: Button
+var btn_settings: Button
+var btn_leave_menu: Button
+var btn_keep: Button
+var _intercept_close := false      # sluiten van het venster vraagt eerst om bevestiging
+var guard := InputGuard.new()      # korte ongevoeligheid na een actie of wissel van bediening
+var bet_edit: LineEdit             # bedrag intypen
+var _bet_lo := 0
+var _bet_hi := 0
+var _bet_to := 0                   # het gekozen bedrag (raise to / bet to)
 var note_panel: PanelContainer
 var note_label: Label
-var leave_panel: PanelContainer
-var btn_leave_stay: Button
 var btn_leave_go: Button
 var _note_tw: Tween
 var _me_in := false            # eigen stoel speelt nog mee in deze hand (niet gefold, niet all-in)
@@ -124,15 +144,13 @@ func setup(controller) -> void:
 	_build_end_panel()
 	_build_emote_menu()
 	_build_note()
-	_build_leave()
+	_build_menu()
 	_build_banner()
 	if ctrl.get("is_network") == true:
 		_build_chat()
 	_layout_safe()
 	if view != null and view.get("pot_stack") != null:
 		view.pot_stack.show_label = false      # één pot: de HUD toont hem, niet ook nog een label boven de fiches
-	if view != null and view.get("seats") != null and not view.seats.is_empty() and view.seats[0].get("bet") != null:
-		view.seats[0]["bet"].show_label = false   # eigen inzet staat in het eigen paneel; het 3D-label viel eronder
 	if view != null and view.get("lift_human_cards") != null:
 		view.lift_human_cards = not Settings.card_preview   # kaarten groot in de HUD: in 3D blijven ze op het vilt liggen
 	ctrl.hand_started.connect(_on_hand_started)
@@ -241,8 +259,8 @@ func _build_icons() -> void:
 	var emo := IconButton.new("gestures", tr("Moods and gestures (G)"))
 	emo.pressed.connect(_toggle_emotes)
 	box.add_child(emo)
-	var menu := IconButton.new("menu", tr("Main menu (Esc)"))
-	menu.pressed.connect(ask_leave)
+	var menu := IconButton.new("menu", tr("Menu (Esc)"))
+	menu.pressed.connect(toggle_menu)
 	box.add_child(menu)
 
 ## Actielog linksonder: inklapbaar (klik op de kop of L), nette regels met kleur per actie.
@@ -357,12 +375,13 @@ func _build_me() -> void:
 		preview.add_child(tr)
 		_preview_cards.append(tr)
 	hint_label = UiTheme.label("", 14, UiTheme.CREAM)
+	hint_label.custom_minimum_size.y = 20
 	hint_label.add_theme_font_override("font", Mats.ui(500))
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint_label)
 	draw_label = UiTheme.label("", MIN_LABEL, UiTheme.GOLD)
 	draw_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	draw_label.visible = false
+	draw_label.custom_minimum_size.y = 18      # altijd ruimte voor de draw-regel: het paneel heeft een vaste hoogte
 	v.add_child(draw_label)
 	var st := HBoxContainer.new()
 	st.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -408,10 +427,35 @@ func _build_actions() -> void:
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.step = 1
+	slider.scrollable = false          # het wiel loopt via het paneel: één big blind per tik
 	slider.focus_mode = Control.FOCUS_NONE
-	slider.tooltip_text = tr("Choose your bet (the mouse wheel works too)")
-	slider.value_changed.connect(func(_v): _update_amount_label())
+	slider.tooltip_text = tr("Choose your bet (mouse wheel: one big blind per click)")
+	slider.value_changed.connect(_on_slider_moved)
 	row2.add_child(slider)
+	bet_edit = LineEdit.new()
+	bet_edit.custom_minimum_size = Vector2(86, 30)
+	bet_edit.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	bet_edit.max_length = 15
+	bet_edit.select_all_on_focus = true
+	bet_edit.add_theme_font_size_override("font_size", 14)
+	bet_edit.tooltip_text = tr("Type an amount and press Enter")
+	bet_edit.text_submitted.connect(_on_bet_typed)
+	bet_edit.text_changed.connect(func(t: String):
+		var digits := ""
+		for ch in t:
+			if ch >= "0" and ch <= "9":
+				digits += ch
+		if digits != t:
+			var caret := bet_edit.caret_column
+			bet_edit.text = digits
+			bet_edit.caret_column = mini(caret, digits.length()))
+	bet_edit.gui_input.connect(func(e: InputEvent):
+		if e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE:
+			bet_edit.release_focus()
+			bet_edit.accept_event())
+	bet_edit.focus_exited.connect(func(): _on_bet_typed(bet_edit.text))
+	row2.add_child(bet_edit)
+	action_panel.gui_input.connect(_on_action_panel_input)
 	for p in [[tr("½ Pot"), 0.5, tr("Half the pot")], [tr("Pot"), 1.0, tr("The size of the pot")], [tr("Max"), -1.0, tr("All your chips")]]:
 		var b := Button.new()
 		b.text = p[0]
@@ -508,6 +552,9 @@ func _build_pre_actions() -> void:
 		b.add_theme_stylebox_override("hover_pressed", sel)
 		var mm: int = m
 		b.pressed.connect(func():
+			if _locked():
+				_refresh_pre()      # net iets gedaan: een tweede klik op dezelfde plek telt niet
+				return
 			pre.toggle(mm)
 			_refresh_pre())
 		row.add_child(b)
@@ -600,9 +647,14 @@ func _build_end_panel() -> void:
 	end_label = UiTheme.heading("", 34, UiTheme.GOLD)
 	end_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(end_label)
+	end_info = UiTheme.label("", 19)
+	end_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	end_info.visible = false
+	v.add_child(end_info)
 	var note := BankNote.new()
 	v.add_child(note)
 	var b1 := Button.new()
+	end_again = b1
 	b1.text = tr("New Session")
 	b1.visible = ctrl.get("is_network") != true      # netwerk: alleen de host start een nieuwe tafel
 	b1.pressed.connect(func(): restart_requested.emit())
@@ -664,59 +716,173 @@ func _show_note(text: String, secs := 4.0) -> void:
 	_note_tw.tween_property(note_panel, "modulate:a", 0.0, 0.8)
 	_note_tw.tween_callback(func(): note_panel.visible = false)
 
-## Esc of het menu-icoon: eerst "Leave table?". Het spel loopt intussen gewoon door (geen pauze, ook niet in LAN: de
-## anderen wachten niet op jouw keuze); je beurt-timer loopt dus ook door.
-func _build_leave() -> void:
-	leave_panel = PanelContainer.new()
-	leave_panel.name = "LeavePanel"
-	leave_panel.set_anchors_preset(Control.PRESET_CENTER)
-	leave_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	leave_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	leave_panel.add_theme_stylebox_override("panel", _panel_style(0.97))
-	leave_panel.visible = false
-	safe.add_child(leave_panel)
+## Spelmenu (Esc of het menu-icoon) over de tafel: Resume (standaard), Settings, Leave table. Alleen Leave table vraagt om
+## bevestiging, met Keep playing als standaard. Esc gaat altijd een stap terug naar het spel. Zie menu_flow.gd.
+## Tegen bots pauzeert het spel zolang het menu open is (bots wachten met hun actie, jouw beurtklok en -ring staan stil);
+## op LAN loopt het gewoon door.
+func _build_menu() -> void:
+	menu_layer = Control.new()      # bovenop alles, over het hele scherm; het menu staat hierin (niet in het veilige vlak)
+	menu_layer.name = "MenuLayer"
+	menu_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(menu_layer)
+	menu_dim = ColorRect.new()
+	menu_dim.name = "MenuDim"
+	menu_dim.color = Color(0, 0, 0, 0.5)
+	menu_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_dim.mouse_filter = Control.MOUSE_FILTER_STOP      # niets achter het menu aanklikken
+	menu_dim.visible = false
+	menu_layer.add_child(menu_dim)
+	menu_panel = _center_panel("MenuPanel")
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
-	leave_panel.add_child(v)
-	var title := UiTheme.heading(tr("Leave table?"), 26, UiTheme.GOLD, 700)
+	menu_panel.add_child(v)
+	var title := UiTheme.heading(tr("Game menu"), 26, UiTheme.GOLD, 700)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
-	var msg := UiTheme.label(tr("The other players keep playing.") if ctrl.get("is_network") == true else tr("Your game ends and you go back to the main menu."), 15, UiTheme.CREAM)
+	btn_resume = _menu_button(tr("Resume"), v, func(): _apply_menu(flow.choose_resume()))
+	UiTheme.tint_button(btn_resume, UiTheme.EMERALD, UiTheme.EMERALD_HOVER, UiTheme.GOLD)
+	btn_settings = _menu_button(tr("Settings"), v, func(): _apply_menu(flow.choose_settings()))
+	btn_leave_menu = _menu_button(tr("Leave table"), v, func(): _apply_menu(flow.choose_leave()))
+	UiTheme.tint_button(btn_leave_menu, UiTheme.NEUTRAL, UiTheme.NEUTRAL_HOVER, Color(0.46, 0.48, 0.46))
+	var hint := UiTheme.label(tr("Esc: back to the game"), MIN_LABEL, UiTheme.GOLD_DIM)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(hint)
+	settings_panel = GameSettingsPanel.new()
+	settings_panel.name = "SettingsPanel"
+	settings_panel.add_theme_stylebox_override("panel", _panel_style(0.97))
+	settings_panel.set_anchors_preset(Control.PRESET_CENTER)
+	settings_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	settings_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	settings_panel.visible = false
+	menu_layer.add_child(settings_panel)
+	settings_panel.back_requested.connect(func(): _apply_menu(flow.settings_back()))
+	settings_panel.changed.connect(_on_settings_changed)
+	confirm_panel = _center_panel("ConfirmPanel")
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 10)
+	confirm_panel.add_child(cv)
+	var ct := UiTheme.heading(tr("Leave table?"), 26, UiTheme.GOLD, 700)
+	ct.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cv.add_child(ct)
+	var msg := UiTheme.label(leave_text(ctrl), 15, UiTheme.CREAM)
+	msg.name = "LeaveText"
 	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(msg)
+	cv.add_child(msg)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_child(row)
-	btn_leave_stay = Button.new()
-	btn_leave_stay.text = tr("Keep playing")
-	btn_leave_stay.focus_mode = Control.FOCUS_NONE
-	btn_leave_stay.custom_minimum_size = Vector2(150, 42)
-	btn_leave_stay.pressed.connect(func(): _apply_leave(leave.choose(false)))
-	UiTheme.tint_button(btn_leave_stay, UiTheme.EMERALD, UiTheme.EMERALD_HOVER, UiTheme.GOLD)
-	row.add_child(btn_leave_stay)
+	cv.add_child(row)
+	btn_keep = Button.new()
+	btn_keep.text = tr("Keep playing")
+	btn_keep.custom_minimum_size = Vector2(150, 42)
+	btn_keep.pressed.connect(func(): _apply_menu(flow.confirm(false)))
+	UiTheme.tint_button(btn_keep, UiTheme.EMERALD, UiTheme.EMERALD_HOVER, UiTheme.GOLD)
+	row.add_child(btn_keep)
 	btn_leave_go = Button.new()
 	btn_leave_go.text = tr("Leave table")
-	btn_leave_go.focus_mode = Control.FOCUS_NONE
+	btn_leave_go.focus_mode = Control.FOCUS_CLICK        # alleen met de muis: Enter of spatie kan hier nooit vertrekken
 	btn_leave_go.custom_minimum_size = Vector2(150, 42)
-	btn_leave_go.pressed.connect(func(): _apply_leave(leave.choose(true)))
+	btn_leave_go.pressed.connect(func(): _apply_menu(flow.confirm(true)))
 	UiTheme.tint_button(btn_leave_go, UiTheme.NEUTRAL, UiTheme.NEUTRAL_HOVER, Color(0.46, 0.48, 0.46))
 	row.add_child(btn_leave_go)
-	var hint := UiTheme.label(tr("Esc: keep playing"), MIN_LABEL, UiTheme.GOLD_DIM)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(hint)
+	var chint := UiTheme.label(tr("Esc: back"), MIN_LABEL, UiTheme.GOLD_DIM)
+	chint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cv.add_child(chint)
+	_intercept_close = not Session.test_mode and DisplayServer.get_name() != "headless"
+	call_deferred("_arm_close_intercept")
 
-## Menu gevraagd (menu-icoon): is de sessie al voorbij (eindscherm), dan meteen; anders eerst "Leave table?".
-func ask_leave() -> void:
-	_apply_leave(leave.request(end_panel != null and end_panel.visible))
+## Wat vertrekken betekent. Wie de LAN-tafel host, neemt hem mee: dat moet hij weten voor hij gaat.
+static func leave_text(controller) -> String:
+	if controller.get("is_network") != true:
+		return TranslationServer.translate("Your game ends and you go back to the main menu.")
+	if controller.client.host_link != null:
+		return TranslationServer.translate("You are the host: the table closes for everyone.")
+	return TranslationServer.translate("The other players keep playing.")
 
-func _apply_leave(outcome: int) -> void:
-	leave_panel.visible = leave.open
-	match outcome:
-		LeaveGuard.LEAVE:
+func _center_panel(pname: String) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.name = pname
+	p.set_anchors_preset(Control.PRESET_CENTER)
+	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	p.grow_vertical = Control.GROW_DIRECTION_BOTH
+	p.add_theme_stylebox_override("panel", _panel_style(0.97))
+	p.visible = false
+	menu_layer.add_child(p)
+	return p
+
+func _menu_button(text: String, parent: Control, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(240, 46)
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+func _session_over() -> bool:
+	return end_panel != null and end_panel.visible
+
+## Menu-icoon: opent het spelmenu of sluit het weer (na "Session over": meteen naar het hoofdmenu).
+func toggle_menu() -> void:
+	_apply_menu(flow.menu_icon(_session_over()))
+
+## Sluitverzoek van het venster (kruisje, Alt+F4). Zie MenuFlow.close_request().
+func on_close_request() -> void:
+	if not root.visible:
+		set_cinematic(false)      # tijdens een filmisch shot: de vraag moet wel te zien zijn
+	_apply_menu(flow.close_request(_session_over()))
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and _intercept_close:
+		on_close_request()
+
+func _exit_tree() -> void:
+	if _intercept_close and get_tree() != null:
+		get_tree().set_auto_accept_quit(true)      # het hoofdmenu sluit gewoon met het kruisje
+
+func _apply_menu(out: int) -> void:
+	var was_settings := settings_panel.visible
+	root.move_child(menu_layer, root.get_child_count() - 1)      # altijd boven de rest van de HUD
+	menu_dim.visible = flow.is_open()
+	menu_panel.visible = flow.state == MenuFlow.State.MENU
+	settings_panel.visible = flow.state == MenuFlow.State.SETTINGS
+	confirm_panel.visible = flow.state == MenuFlow.State.CONFIRM
+	match flow.state:
+		MenuFlow.State.MENU:
+			btn_resume.grab_focus()           # Resume is de standaard: Enter of spatie hervat alleen het spel
+		MenuFlow.State.SETTINGS:
+			settings_panel.open()
+		MenuFlow.State.CONFIRM:
+			btn_keep.grab_focus()             # Keep playing is de standaard
+	if was_settings and not settings_panel.visible:
+		settings_panel.save()
+	_set_game_pause(flow.is_open())
+	match out:
+		MenuFlow.Out.LEAVE:
 			menu_requested.emit()
-		LeaveGuard.CLOSE_PANEL:
-			emote_panel.visible = false
+		MenuFlow.Out.QUIT:
+			get_tree().quit()
+
+## Tegen bots pauzeert het spel zolang het menu open is; op LAN loopt het door.
+func _set_game_pause(on: bool) -> void:
+	if ctrl.get("is_network") == true:
+		return
+	ctrl.set("hold", on)
+	ctrl.set("menu_pause", on)
+	me_ring.pause(on)
+
+## Een instelling uit het spelmenu meteen doorvoeren in het lopende spel.
+func _on_settings_changed(key: String) -> void:
+	match key:
+		"tempo":
+			ctrl.tempo = Settings.tempo_index
+		"after_fold":
+			if ctrl.get("after_fold") != null:
+				ctrl.after_fold = Settings.after_fold
+
+func _arm_close_intercept() -> void:
+	if _intercept_close and is_inside_tree():
+		get_tree().set_auto_accept_quit(false)
 
 ## Winst-melding: een smalle balk op de plek van de pot (bovenin), zodat hij geen hoofd van de overbuur en geen
 ## bordkaarten bedekt. De potbalk wijkt zolang de melding staat.
@@ -780,6 +946,17 @@ func show_banner(title: String, sub: String, secs := 3.0, extra := "") -> void:
 		_banner_tw.parallel().tween_property(pot_panel, "modulate:a", 1.0, 0.6 / speed)
 	_banner_tw.tween_callback(func(): banner.visible = false)
 
+## Nieuwe hand: een banner die nog staat gaat vlot weg (geen tekst van de vorige hand over de nieuwe kaarten).
+func fade_banner() -> void:
+	if not banner.visible:
+		return
+	if _banner_tw != null:
+		_banner_tw.kill()
+	_banner_tw = create_tween()
+	_banner_tw.tween_property(banner, "modulate:a", 0.0, 0.25)
+	_banner_tw.parallel().tween_property(pot_panel, "modulate:a", 1.0, 0.25)
+	_banner_tw.tween_callback(func(): banner.visible = false)
+
 ## De winst-banner blijft staan zolang de pot nog naar de winnaar(s) gaat (WinChips): eerst de uitslag, dan de fiches
 ## en de optellende stack, en pas daarna verdwijnt de banner. Zonder dit was hij bij een grote pot (dealer schuift,
 ## winnaar harkt) al weg voordat het getal begon op te tellen. Hoogstens 8 s extra.
@@ -791,7 +968,7 @@ func _hold_banner_for_payout(secs: float) -> void:
 	var fade_at := (0.45 + secs) / speed - 0.05     # net voor het uitfaden
 	var t0 := Time.get_ticks_msec()
 	while is_inside_tree() and tw == _banner_tw and tw.is_valid():
-		var busy: bool = view.win_chips.busy() and Time.get_ticks_msec() - t0 < int((secs + 8.0) * 1000.0)
+		var busy: bool = view.reward.holds_banner() or (view.win_chips.busy() and Time.get_ticks_msec() - t0 < int((secs + 8.0) * 1000.0))
 		if busy and tw.get_total_elapsed_time() >= fade_at:
 			tw.pause()
 		elif not tw.is_running():
@@ -826,29 +1003,73 @@ func _set_preview(cards: Array) -> void:
 func _update_hint() -> void:
 	if not _own_shown or _folded or _hole.size() < 2 or _hole[0] < 0:
 		hint_label.text = ""
-		draw_label.visible = false
+		draw_label.text = ""
 		return
 	var h := HandHint.describe(_hole, _board)
 	hint_label.text = h[0]
-	draw_label.text = h[1]
-	draw_label.visible = h[1] != "" and _me_in
+	draw_label.text = h[1] if _me_in else ""
 
 # ------------------------------------------------------------------ gedrag
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	if not _feed.is_empty():
 		_drain()
+	_fit_me_panel(dt)
 	if me_ring.visible:
-		me_ring.position = me_panel.position - Vector2(3, 3)
-		me_ring.size = me_panel.size + Vector2(6, 6)
+		var s := me_panel.scale.x
+		me_ring.position = me_panel.position + Vector2(me_panel.size.x * (1.0 - s) * 0.5, me_panel.size.y * (1.0 - s)) - Vector2(3, 3)
+		me_ring.size = me_panel.size * s + Vector2(6, 6)
+	# kort ongevoelig na een actie of wissel van paneel: laat dat zien (gedimd), zodat een genegeerde klik niet raadselachtig is
+	var dim := 0.55 if _locked() else 1.0
+	pre_panel.modulate.a = dim
+	action_panel.modulate.a = dim
+
+var _fit_t := 0.0
+
+## Het kaartpaneel dekt het bord nooit af: het paneel heeft een vaste hoogte (de draw-regel heeft altijd ruimte), en
+## staat het bord toch lager dan de bovenkant van het paneel (nabije camera, weinig bots), dan wordt het paneel kleiner
+## (vanaf de onderrand) tot het eronder past. Liever een klein paneel dan een afgedekt bord.
+func _fit_me_panel(dt: float) -> void:
+	_fit_t += dt
+	if _fit_t < 0.12 or view == null or view.get("board_cards") == null or view.get("camera") == null:
+		return
+	_fit_t = 0.0
+	var cam: Camera3D = view.camera
+	var board_bottom := 0.0
+	for c in view.board_cards:
+		var n3 := c as Node3D
+		if n3 == null or not n3.visible or not n3.is_inside_tree() or cam.is_position_behind(n3.global_position):
+			continue
+		var sp := cam.unproject_position(n3.global_position)
+		var r := sp.distance_to(cam.unproject_position(n3.global_position + cam.global_basis.x * 0.045))
+		board_bottom = maxf(board_bottom, sp.y + r * 1.6)
+	me_panel.pivot_offset = Vector2(me_panel.size.x * 0.5, me_panel.size.y)
+	var s := 1.0
+	if board_bottom > 0.0 and me_panel.size.y > 1.0:
+		var f := get_tree().root.get_final_transform()
+		var k := f.get_scale().y
+		var end_phys := (f * Vector2(0.0, me_panel.get_global_rect().end.y)).y
+		s = clampf((end_phys - (board_bottom + 6.0)) / (me_panel.size.y * k), 0.62, 1.0)
+	me_panel.scale = Vector2(s, s)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
+	if not root.visible:
+		return      # aankomst of filmisch shot: elke toets slaat dat alleen over (Cinematic, Arrival), je speelt of opent niets onzichtbaars
+	if flow.is_open():
+		# menu open: alleen Esc (een stap terug naar het spel); de rest van de sneltoetsen doet niets
+		if event.keycode == KEY_ESCAPE:
+			_apply_menu(flow.escape(_session_over()))
+			get_viewport().set_input_as_handled()
+		return
 	match event.keycode:
 		KEY_TAB, KEY_C: camera_requested.emit()
 		KEY_ESCAPE:
-			_apply_leave(leave.escape(emote_panel.visible, end_panel != null and end_panel.visible))
+			if emote_panel.visible:
+				emote_panel.visible = false
+			else:
+				_apply_menu(flow.escape(_session_over()))
 		KEY_F: if _human_turn and not btn_fold.disabled: _press(btn_fold, _on_fold)
 		KEY_K: if _human_turn and not btn_call.disabled: _press(btn_call, _on_call)
 		KEY_N: if ff_panel.visible and btn_skip.visible: _press(btn_skip, _on_skip)
@@ -862,6 +1083,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 ## Sneltoets: dezelfde klik-animatie en hetzelfde geluid als met de muis.
 func _press(b: Button, cb: Callable) -> void:
+	if _locked():
+		return
 	b.pivot_offset = b.size * 0.5
 	var t := b.create_tween()
 	t.tween_property(b, "scale", Vector2(0.95, 0.95), 0.05)
@@ -872,6 +1095,8 @@ func _press(b: Button, cb: Callable) -> void:
 
 ## Aan de beurt: actiepaneel zichtbaar; anders weg (dan hangen er ook geen tooltips boven de knoppen).
 func _set_buttons_enabled(on: bool) -> void:
+	if action_panel.visible != on:
+		_arm_guard()      # het paneel onder de muis wisselt
 	for b in [btn_fold, btn_call, btn_raise, btn_allin, slider] + presets:
 		if b is Button:
 			b.disabled = not on
@@ -931,6 +1156,7 @@ func _update_pot() -> void:
 	my_bet_label.visible = mine > 0
 	my_bet_label.text = ChipStack.format_amount(mine)
 
+var _told_out := false
 func _on_hand_started(hand) -> void:
 	street_label.text = tr("PREFLOP")
 	turn_cap.clear()
@@ -943,10 +1169,14 @@ func _on_hand_started(hand) -> void:
 	_own_shown = false
 	preview.visible = false
 	_hand_on = true
+	fade_banner()
 	_folded = false
 	pre.new_hand()
 	var hs = hand.seats[ctrl.human_seat] if hand != null and hand.seats.size() > ctrl.human_seat else null
 	_me_in = hs != null and hs.in_hand and ctrl.human_controlled
+	if hs != null and not hs.in_hand and hs.stack == 0 and ctrl.get("is_network") == true and not _told_out:
+		_told_out = true
+		_show_note(tr("You are out of chips. Keep watching, or leave the table from the menu."), 8.0)
 	_hole = hs.hole.duplicate() if hs != null and hs.in_hand else []
 	_demo_pre()
 	_update_pot()
@@ -954,6 +1184,10 @@ func _on_hand_started(hand) -> void:
 		c.modulate = Color.WHITE
 	_update_hint()
 	_show_own()
+	if hs != null and hs.in_hand and hs.folded:
+		mark_folded()                  # terug aan een LAN-tafel in een hand die je al had weggelegd
+	elif hs != null and hs.all_in:
+		_me_in = false
 	_refresh_pre()
 	_refresh_ff()
 
@@ -1066,10 +1300,12 @@ func _enable_turn(_seat: int) -> void:
 	slider.get_parent().visible = can_raise
 	for b in presets:
 		b.disabled = not can_raise
-	slider.min_value = _lg["min_raise_to"]
-	slider.max_value = maxi(_lg["max_raise_to"], _lg["min_raise_to"])
-	slider.value = _lg["min_raise_to"]
-	_update_amount_label()
+	_bet_lo = int(_lg["min_raise_to"])
+	_bet_hi = maxi(int(_lg["max_raise_to"]), _bet_lo)
+	slider.min_value = 0
+	slider.max_value = BetSlider.RESOLUTION
+	bet_edit.editable = can_raise
+	_set_amount(BetSlider.start_amount(_bet_lo, _bet_hi, ctrl.hand.current_bet, ctrl.hand.pot_total(), int(_lg["call_amount"]), ctrl.big_blind))
 
 func _update_turn_label() -> void:
 	turn_label.text = turn_cap.text(func(s: int): return ctrl.seat_name(s))
@@ -1085,37 +1321,88 @@ func _on_turn_ended(seat: int) -> void:
 
 func _update_amount_label() -> void:
 	if _human_turn and not _lg.is_empty():
-		var p := HudText.raise_parts(_lg["kind"], int(slider.value), _lg["max_raise_to"])
+		var p := HudText.raise_parts(_lg["kind"], _bet_to, _lg["max_raise_to"])
 		_set_money(btn_raise, p[0], p[1])
+
+## Het gekozen bedrag instellen (begrensd): schuif, invoerveld en Raise-knop volgen.
+func _set_amount(a: int) -> void:
+	_bet_to = clampi(a, _bet_lo, maxi(_bet_hi, _bet_lo))
+	slider.set_value_no_signal(BetSlider.t_for(_bet_to, _bet_lo, _bet_hi) * BetSlider.RESOLUTION)
+	if bet_edit != null and not bet_edit.has_focus():
+		bet_edit.text = str(_bet_to)
+	_update_amount_label()
+
+func _on_slider_moved(v: float) -> void:
+	_set_amount(BetSlider.amount_for(v / float(BetSlider.RESOLUTION), _bet_lo, _bet_hi, ctrl.big_blind))
+
+func _on_bet_typed(text: String) -> void:
+	var a := BetSlider.parse_text(text, _bet_lo, _bet_hi)
+	if a >= 0:
+		_set_amount(a)
+	bet_edit.text = str(_bet_to)
+	bet_edit.release_focus()
+
+## Muiswiel boven het actiepaneel: één big blind per tik.
+func _on_action_panel_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton) or not event.pressed or not _human_turn or _bet_hi <= _bet_lo:
+		return
+	var dir := 0
+	if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+		dir = 1
+	elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		dir = -1
+	if dir != 0:
+		_set_amount(BetSlider.wheel(_bet_to, dir, ctrl.big_blind, _bet_lo, _bet_hi))
+		get_viewport().set_input_as_handled()
 
 func _preset(frac: float) -> void:
 	if _lg.is_empty():
 		return
 	if frac < 0.0:
-		slider.value = _lg["max_raise_to"]
+		_set_amount(_bet_hi)
 		return
-	var pot: int = ctrl.hand.pot_total()
-	var base: int = ctrl.hand.current_bet
-	var to := base + int(round(frac * (pot + _lg["call_amount"])))
-	slider.value = clampi(to, _lg["min_raise_to"], _lg["max_raise_to"])
+	# halve pot / pot volgens de pokerregels: huidige inzet + deel van (alles wat ligt + wat je moet bijleggen)
+	_set_amount(BetSlider.pot_to(frac, ctrl.hand.current_bet, ctrl.hand.pot_total(), _lg["call_amount"], _bet_lo, _bet_hi))
+
+## Net iets gedaan of van paneel gewisseld (Bet -> voor-acties): een tweede klik of toets kort negeren, zodat een
+## dubbelklik nooit "Call any" of een andere knop onder de muis zet.
+func _locked() -> bool:
+	return guard.blocked(Time.get_ticks_msec())
+
+func _arm_guard() -> void:
+	guard.arm(Time.get_ticks_msec())
 
 func _on_fold() -> void:
+	if _locked():
+		return
+	_arm_guard()
 	ctrl.submit_human({"action": "fold"})
 
 func _on_call() -> void:
+	if _locked():
+		return
+	_arm_guard()
 	ctrl.submit_human({"action": "check" if _lg.get("can_check", false) else "call"})
 
 func _on_raise() -> void:
-	var to := int(slider.value)
+	if _locked():
+		return
+	_arm_guard()
+	var to := _bet_to
 	if to >= _lg["max_raise_to"]:
 		ctrl.submit_human({"action": "allin"})
 	else:
 		ctrl.submit_human({"action": _lg["kind"], "amount": to})
 
 func _on_allin() -> void:
+	if _locked():
+		return
+	_arm_guard()
 	ctrl.submit_human({"action": "allin"})
 
 func _on_hand_finished(result: Dictionary) -> void:
+	if ctrl.human_controlled:
+		stats.add(result, ctrl.human_seat)
 	# de pot blijft staan tot de volgende hand (wat er gewonnen is), alleen de eigen stack telt bij
 	stack_label.text = ChipStack.format_amount(_my_stack())
 	turn_cap.clear()
@@ -1156,7 +1443,7 @@ func _add_log(text: String) -> void:
 	_show_last(text)
 
 ## Laatste handeling groot bovenaan het log ("Malik raises to 80"), met een korte opflits als hij verandert.
-const LAST_KINDS := ["fold", "check", "call", "bet", "raise", "allin", "board", "show", "win"]
+const LAST_KINDS := ["fold", "check", "call", "bet", "raise", "allin", "board", "show", "win", "out"]
 func _show_last(text: String) -> void:
 	if last_action == null:
 		return
@@ -1174,9 +1461,12 @@ func _show_last(text: String) -> void:
 
 func _on_session_finished(summary: Dictionary) -> void:
 	_drain(true)
-	leave.open = false
-	leave_panel.visible = false
+	flow.state = MenuFlow.State.CLOSED
+	_apply_menu(MenuFlow.Out.NONE)
 	_set_buttons_enabled(false)
+	_hand_on = false               # de host kan midden in een hand sluiten: geen voor-acties of "You folded" meer
+	_refresh_pre()
+	_refresh_ff()
 	if ctrl.max_hands > 0 and not ctrl.human_controlled:
 		return
 	match summary.get("reason", ""):
@@ -1184,6 +1474,10 @@ func _on_session_finished(summary: Dictionary) -> void:
 		"uitgeschakeld": end_label.text = tr("You have been eliminated")
 		"gesloten": end_label.text = summary.get("message", tr("The table has stopped."))
 		_: end_label.text = tr("Session over")
+	end_info.visible = summary.get("reason", "") != "gesloten"
+	end_info.text = stats.lines(summary)
+	if summary.get("reason", "") in ["winnaar", "uitgeschakeld"]:
+		end_again.text = tr("Play Again")
 	end_panel.visible = true
 
 # ------------------------------------------------------------------ filmische shots
@@ -1193,19 +1487,27 @@ var _skip_hint: Label
 ## Verbergt de bediening tijdens een filmisch shot en toont een kleine "overslaan"-hint.
 func set_cinematic(on: bool) -> void:
 	if _skip_hint == null:
-		_skip_hint = UiTheme.label(tr("Click or press any key to skip"), 15, Color(1, 1, 1, 0.55))
+		_skip_hint = UiTheme.label(tr("Click or press any key to skip"), 15, Color(UiTheme.CREAM, 0.72))
 		_skip_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 		_skip_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		_skip_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
 		_skip_hint.position = Vector2(0, -22)
 		_skip_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_skip_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-		_skip_hint.add_theme_constant_override("shadow_offset_x", 1)
+		_skip_hint.add_theme_font_override("font", UiTheme.ui_font(450))
+		_skip_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.35))
+		_skip_hint.add_theme_constant_override("shadow_outline_size", 10)
+		_skip_hint.add_theme_constant_override("shadow_offset_x", 0)
 		_skip_hint.add_theme_constant_override("shadow_offset_y", 1)
 		add_child(_skip_hint)
 		_skip_hint.visible = false
-	root.visible = not on
+	# bij een grote pot blijven de uitslag en je oplopende stack in beeld
+	root.visible = not on or (view != null and view.reward != null and view.reward.running)
 	_skip_hint.visible = on
+	# staat de HUD er nog (grote pot), dan rechtsonder in plaats van over je eigen kaarten
+	var corner: bool = on and root.visible
+	_skip_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT if corner else Control.PRESET_CENTER_BOTTOM)
+	_skip_hint.grow_horizontal = Control.GROW_DIRECTION_BEGIN if corner else Control.GROW_DIRECTION_BOTH
+	_skip_hint.position += Vector2(-24 if corner else 0, -22)
 
 # ------------------------------------------------------------------ chat (alleen netwerk)
 

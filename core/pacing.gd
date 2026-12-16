@@ -20,7 +20,7 @@ enum Speed { FAST, NORMAL, RELAXED }     # = Settings.tempo_index (0 snel, 1 nor
 const THINK_FACTOR := [0.55, 1.0, 1.4]   # per Speed: denktijd van bots
 const PAUSE_FACTOR := [0.7, 1.0, 1.3]    # per Speed: pauzes na handelingen en bordkaarten
 const TANK_MAX := 9.0                    # nooit langer dan dit nadenken (normaal tempo)
-const STYLE_FACTOR := [1.15, 0.8, 1.0]   # Bot.Style: CAUTIOUS, AGGRESSIVE, UNPREDICTABLE
+const STYLE_FACTOR := [1.15, 0.8, 1.0, 1.0, 0.9, 1.05]   # Bot.Style: CAUTIOUS, AGGRESSIVE, UNPREDICTABLE, CALLER, BLUFFER, SOLID
 
 static func think_factor(speed: int) -> float:
 	return THINK_FACTOR[clampi(speed, 0, 2)]

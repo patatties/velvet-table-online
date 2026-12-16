@@ -106,6 +106,7 @@ var mocap_hips := Vector3.ZERO
 var floor_y := 0.0                # hoogte van de vloer t.o.v. de wortel
 var _shrug_mouth := 0.0
 var _shrug_lip := 0.0
+var leg_solver := Callable()      # neemt de benen over (opstaan en lopen, zie avatar_leave.gd)
 var _foot_lock := {}              # "Left"/"Right" -> vergrendelde enkelpositie (wortel-ruimte)
 var curl_open := {"L": 0.0, "R": 0.0}      # 0..1: vingers zoveel rechter dan de houding (HandGuard, rustende hand op het blad)
 var curl_rest := {}               # zijde -> per vinger (wijsvinger..pink) 3 hoeken: zoveel krommer is de rusthand al dan die van Rocketbox, en 3: de kromming zelf
@@ -340,10 +341,16 @@ func set_spine(pitch: float, roll := 0.0, yaw := 0.0) -> void:
 		_legs()
 
 func _legs() -> void:
-	if mocap.is_empty():
+	if leg_solver.is_valid():
+		leg_solver.call()
+	elif mocap.is_empty():
 		_solve_legs()
 	else:
 		_solve_legs_mocap()
+
+## Waar de enkels nu staan ("Left"/"Right" -> wortel-ruimte).
+func ankles() -> Dictionary:
+	return {"Left": proxy_xf(bones["LeftFoot"]).origin, "Right": proxy_xf(bones["RightFoot"]).origin}
 
 func _mb(n: String) -> Basis:
 	return mocap.get(n, Basis.IDENTITY)

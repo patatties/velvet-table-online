@@ -49,7 +49,10 @@ static func _amt(v: int) -> String:
 		out += s[i]
 	return out
 
+## `hand_name` leeg = nog geen bord (all-in voor de flop): alleen de kaarten.
 static func shows(who: String, you: bool, cards: String, hand_name: String) -> String:
+	if hand_name == "":
+		return (_t("You show %s") % cards) if you else (_t("%s shows %s") % [who, cards])
 	return (_t("You show %s (%s)") % [cards, hand_name]) if you else (_t("%s shows %s (%s)") % [who, cards, hand_name])
 
 ## `hand_name` leeg = zonder " with ...".
@@ -61,6 +64,10 @@ static func wins(who: String, you: bool, amount: int, hand_name: String) -> Stri
 static func returned(who: String, you: bool, amount: int) -> String:
 	return _f(_t("Your uncalled bet of %d is returned"), [amount]) if you else _f(_t("%s's uncalled bet of %d is returned"), [who, amount])
 
+## Laatste fiches kwijt.
+static func out(who: String, you: bool) -> String:
+	return _t("You are out of chips") if you else (_t("%s is out of chips and leaves the table") % who)
+
 ## Alle sjablonen met hun soort (voor het kleuren van het actielog, zie hud_text.gd). Zelfde teksten als hierboven.
 static func templates() -> Array:
 	return [
@@ -70,7 +77,8 @@ static func templates() -> Array:
 		["call", "You call %d"], ["call", "%s calls %d"], ["bet", "You bet %d"], ["bet", "%s bets %d"],
 		["raise", "You raise to %d"], ["raise", "%s raises to %d"],
 		["allin", "You are all-in (%d)"], ["allin", "%s is all-in (%d)"],
-		["show", "You show %s (%s)"], ["show", "%s shows %s (%s)"],
+		["show", "You show %s (%s)"], ["show", "%s shows %s (%s)"], ["show", "You show %s"], ["show", "%s shows %s"],
 		["win", "You win %d%s"], ["win", "%s wins %d%s"],
+		["out", "You are out of chips"], ["out", "%s is out of chips and leaves the table"],
 		["returned", "Your uncalled bet of %d is returned"], ["returned", "%s's uncalled bet of %d is returned"],
 	]

@@ -189,6 +189,10 @@ func muck() -> void:
 		return
 	actor.gesture_muck(local(view.MUCK_POS))
 
+## Is een schudgebaar dat `at` s na de uitslag begint klaar voor de volgende hand (`pause` s na de uitslag)?
+static func shuffle_fits(at: float, pause: float) -> bool:
+	return at + DealerActor.SHUFFLE_SECS <= pause
+
 func shuffle() -> void:
 	if not _prep():
 		return

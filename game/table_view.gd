@@ -14,6 +14,9 @@ const Graphics = preload("graphics.gd")
 const Settings = preload("settings.gd")
 const Session = preload("session.gd")
 const Cinematic = preload("cinematic.gd")
+const SeatCam = preload("seat_cam.gd")
+const RewardMoment = preload("reward_moment.gd")
+const Tension = preload("tension.gd")
 const AvatarActor = preload("res://game/avatar/avatar_actor.gd")
 const AvatarBuilder = preload("res://game/avatar/creator_avatar_builder.gd")      # gemaakt gezicht, anders Rocketbox
 const CreatorCatalog = preload("res://game/avatar/creator_catalog.gd")
@@ -35,6 +38,11 @@ const YachtDressing = preload("res://game/env/yacht_dressing.gd")
 const DealerScript = preload("dealer.gd")
 const GameLog = preload("game_log.gd")
 const WinChips = preload("win_chips.gd")
+const RunoutView = preload("runout_view.gd")
+const AllinMoment = preload("allin_moment.gd")
+const BetRest = preload("bet_rest.gd")
+const Runout = preload("res://core/runout.gd")
+const OwnBody = preload("own_body.gd")
 const Winnings = preload("res://core/winnings.gd")
 const CardGuards = preload("res://game/avatar/wear/card_guards.gd")
 var A := Dims.A               # halve lengte van de tafel (x), tot de middellijn van de leren rand (per aantal spelers, zie Dims.table_size)
@@ -52,10 +60,11 @@ var MUCK_POS := Vector3(-0.21, TOP_Y + 0.002, -0.33)
 var TRAY_POS := Vector3(0.0, TOP_Y, -0.43)
 const TRAY_SIZE := Vector2(0.37, 0.10)   # fichebak: breedte x diepte
 const BOARD_Z := 0.05         # iets naar de speler toe: leesbaarder vanuit de stoelcamera, pot erachter
-const BOARD_SCALE := 1.45    # bordkaarten groter dan echt (91 x 128 mm), voor leesbaarheid vanuit de stoel (1080p tot ultrawide)
+var BOARD_SCALE := 1.45      # bordkaarten groter dan echt, naar het aantal spelers (SeatCam.board_scale), voor leesbaarheid vanuit de stoel (1080p tot ultrawide)
 const BOARD_OV_SCALE := 1.3    # in het bovenaanzicht (showdown) nog eens groter en naar de camera gekanteld, zoals de open handen
 const BOARD_OV_TILT := 0.35
-const BOARD_STEP := 0.072 * BOARD_SCALE   # met een vingerbreedte ertussen
+var BOARD_STEP: float:
+	get: return 0.072 * BOARD_SCALE   # met een vingerbreedte ertussen
 ## Plekken per stoel in stoelruimte: [x (rechts van de speler), afstand voorbij de middellijn van de rand]
 const CARD_SPOT := [0.026, 0.135]
 const STACK_SPOT := [0.17, 0.095]
@@ -72,8 +81,9 @@ const SEAT_CAM_FOV := 54.0       # verticaal bij 16:9 (horizontaal ~84 graden)
 const CAM_MAX_HFOV := 96.0       # bredere schermen (21:9, 32:9): horizontaal nooit breder, verticaal wordt dan kleiner
 var SEAT_CAM_POS := Vector3(0.0, SEAT_CAM_EYE_Y, 0.9)
 var SEAT_CAM_TARGET := Vector3(0.0, SEAT_CAM_LOOK_Y, -0.45)
-var OVERVIEW_POS := Vector3(0.0, 2.75, 1.8)      # voor de 6-max-tafel; kleinere tafels: dichterbij (zie _build_camera)
-const OVERVIEW_TARGET := Vector3(0.0, 0.6, -0.08)
+const OVERVIEW_FULL := Vector3(0.0, 2.85, 1.5)   # steil genoeg om over het eigen hoofd heen op het bord te kijken, met de hanglamp net buiten beeld
+var OVERVIEW_POS := OVERVIEW_FULL      # voor de 6-max-tafel; kleinere tafels: dichterbij (zie _build_camera)
+const OVERVIEW_TARGET := Vector3(0.0, 0.6, 0.06)
 const AVATAR_COLORS := [Color(0.16, 0.19, 0.30), Color(0.34, 0.14, 0.14), Color(0.13, 0.27, 0.22), Color(0.30, 0.24, 0.12), Color(0.24, 0.14, 0.30), Color(0.14, 0.22, 0.30)]
 const SKIN_COLORS := [Color(0.78, 0.60, 0.50), Color(0.55, 0.38, 0.28), Color(0.86, 0.70, 0.60), Color(0.42, 0.28, 0.2), Color(0.72, 0.55, 0.42), Color(0.9, 0.75, 0.65)]
 
@@ -83,6 +93,8 @@ var rig: Node3D
 var ship: Node3D
 var yacht
 var cinema
+var reward                        # RewardMoment: het moment na een grote pot of uitschakeling
+var tension                       # Tension: muziek, zee en hartslag volgen de spanning
 var overview := false
 var seats: Array = []          # per stoel: Dictionary met nodes en posities
 var board_cards: Array = []
@@ -103,7 +115,10 @@ var ambience
 var _clock_token := 0           # verhoogt bij elke beurt/handeling: oude tijdwaarschuwingen vervallen
 const CLOCK_WARN_LEAD := 5.0    # seconden voor het einde van jouw beurttijd: zachte waarschuwing
 var plates
+var own_body                   # OwnBody: je eigen personage, vanuit je ogen alleen de armen
 var win_chips                  # WinChips: de pot naar de winnaar(s), stacks groeien zichtbaar
+var runout                     # RunoutView: winstkansen bij een all-in-runout
+var moment                     # AllinMoment: bedrag groot in beeld, blikken en stilte bij een all-in
 var _shake := 0.0
 var _shake_t := 0.0
 var _win_cards: Array = []
@@ -142,6 +157,7 @@ func setup(controller) -> void:
 	var tsz := Dims.table_size(ctrl.table.seats.size())
 	A = tsz.x
 	B = tsz.y
+	BOARD_SCALE = SeatCam.board_scale(ctrl.table.seats.size())
 	_build_table()
 	_build_seats()
 	_build_camera()
@@ -150,6 +166,9 @@ func setup(controller) -> void:
 	cinema.name = "Cinematic"
 	add_child(cinema)
 	cinema.setup(self)
+	cinema.state_changed.connect(func(on: bool):
+		if not on:
+			_landing(0.0, false))      # terug aan tafel: de inzetten liggen nu pas weer in beeld
 	pot_stack = ChipStack.new(false)   # geen 3D-getal: de pot staat groot in de HUD
 	pot_stack.pile = true
 	pot_stack.position = POT_POS
@@ -162,10 +181,23 @@ func setup(controller) -> void:
 	plates.name = "NamePlates"
 	add_child(plates)
 	plates.setup(self)
+	own_body = OwnBody.new()
+	own_body.name = "OwnBody"
+	add_child(own_body)
+	own_body.setup(self)
 	win_chips = WinChips.new()
 	add_child(win_chips)
 	win_chips.setup(self)
 	win_chips.first_payout.connect(_show_win_text)
+	moment = AllinMoment.new()
+	add_child(moment)
+	moment.setup(self)
+	reward = RewardMoment.new()
+	add_child(reward)
+	reward.setup(self)
+	tension = Tension.new()
+	add_child(tension)
+	tension.setup(self)
 	add_child(CardGuards.new(self))
 	ctrl.hand_started.connect(_on_hand_started)
 	ctrl.action_taken.connect(_on_action)
@@ -189,6 +221,9 @@ func setup(controller) -> void:
 	ctrl.appearance_changed.connect(_on_appearance_changed)
 	ctrl.mood_changed.connect(func(s, m): director.on_mood(s, m))
 	ctrl.emote_played.connect(func(s, e, lv): director.on_emote(s, e, lv))
+	runout = RunoutView.new()
+	add_child(runout)
+	runout.setup(self)
 	for i in seats.size():
 		_refresh_seat(i)
 	_warm_up.call_deferred()
@@ -198,20 +233,12 @@ func setup(controller) -> void:
 func _warm_up() -> void:
 	if DisplayServer.get_name() == "headless" or not is_inside_tree() or seats.is_empty():
 		return
-	var root0: Node3D = seats[0]["root"]
-	var av0: Node3D = seats[0]["avatar"]
-	var was := [root0.visible, av0.visible if av0 != null else false]
-	root0.visible = true
-	if av0 != null:
-		av0.visible = true
+	own_body.warm_up(true)
 	cinema.warm_up(true)
 	for i in 3:
 		await get_tree().process_frame
 	cinema.warm_up(false)
-	if is_instance_valid(root0) and not overview and not cinema.active:
-		root0.visible = was[0]
-		if av0 != null and is_instance_valid(av0):
-			av0.visible = was[1]
+	own_body.warm_up(false)
 
 ## Decor voor het hoofdmenu: jacht, tafel, lege stoelen, een paar fiches en kaarten. Geen spel, geen personages.
 func build_backdrop(quality: int) -> void:
@@ -328,6 +355,7 @@ func _on_appearance_changed(i: int) -> void:
 	var look = ctrl.seat_appearance(i)
 	if look.key() == d.get("look_key", ""):
 		_refresh_staff()        # zelfde look, maar de stoel kan net bezet of leeg zijn geworden
+		_refresh_seat(i)        # of de speler is weggevallen of terug ("(offline)" bij de naam)
 		return
 	var old: Node3D = d["actor"]
 	var vis := old.visible
@@ -344,8 +372,11 @@ func _on_appearance_changed(i: int) -> void:
 	if "stack_cols" in old and "stack_cols" in na:
 		na.stack_cols = old.stack_cols
 	d["actor"] = na
+	na.reach_max = SeatCam.reach_max(seats.size(), i)
 	d["look_key"] = look.key()
 	old.queue_free()
+	if own_body != null:
+		own_body.refresh()      # meteen: geen beeld met het hele lichaam voor de eigen ogen
 	_refresh_staff()
 
 ## Dealer en loungegasten opnieuw kiezen als een van hen nu ook aan tafel zit.
@@ -561,12 +592,14 @@ func _build_seats() -> void:
 		actor.set_rim(_rim_samples(root.position, yaw))
 		d["avatar"] = actor
 		d["actor"] = actor
+		actor.reach_max = SeatCam.reach_max(ctrl.table.seats.size(), i)
 		d["look_key"] = look.key()
 		# fiches
 		var st := ChipStack.new(false)
 		st.position = d["stack_pos"]
 		st.rotation.y = yaw
 		ship.add_child(st)
+		st.flip = i != 0          # hoge fiches vooraan, zichtbaar voor de andere spelers
 		d["stack"] = st
 		var bt := ChipStack.new(true)
 		bt.position = d["bet_pos"]
@@ -608,13 +641,31 @@ func _build_seats() -> void:
 ## In de smalle bocht ligt de inzet van de een bijna tegen de stapel van de buur: daar schuift de inzetplek er vandaan,
 ## zodat de hand bij het inzetten niet door andermans fiches gaat.
 const BET_CLEAR := 0.27
+const BET_APART := 0.17           # twee inzetten van buren liggen minstens zo ver (m) van elkaar
+## De eigen inzet ligt altijd rechts naast het bord (schip-ruimte, x en z): recht voor de eigen stoel stond een hoge
+## stapel in de stoelcamera voor de bordkaarten en achter het kaartpaneel.
+const OWN_BET_SPOT := Vector2(0.41, 0.21)
+const OWN_BET_OUT := 0.25         # bij meer spelers zijn de bordkaarten groter (SeatCam.board_scale): dan zoveel (m) verder naar rechts per hele schaal
 func _spread_bet_spots() -> void:
+	if not seats.is_empty():
+		seats[0]["bet_pos"] = Vector3(OWN_BET_SPOT.x + OWN_BET_OUT * maxf(0.0, BOARD_SCALE - 1.45), TOP_Y, OWN_BET_SPOT.y)
 	for d in seats:
 		for o in seats:
 			var away: Vector3 = d["bet_pos"] - o["stack_pos"]
 			away.y = 0.0
 			if o != d and away.length() < BET_CLEAR and away.length() > 0.01:
 				d["bet_pos"] += away.normalized() * (BET_CLEAR - away.length())
+	# daarna de inzetten onderling: buren schuiven elk de helft op, de eigen plek ligt vast
+	for k in 6:
+		for i in range(1, seats.size()):
+			for j in i:
+				var gap: Vector3 = seats[i]["bet_pos"] - seats[j]["bet_pos"]
+				var short := BET_APART - gap.length()
+				if short > 0.0 and gap.length() > 0.01:
+					seats[i]["bet_pos"] += gap.normalized() * short * (0.5 if j > 0 else 1.0)
+					if j > 0:
+						seats[j]["bet_pos"] -= gap.normalized() * short * 0.5
+	for d in seats:
 		d["bet"].position = d["bet_pos"]
 
 ## Bijzettafeltjes (yacht_dressing.add_seat_side, rechts van elke stoel) tussen de stoelen en iets naar achteren, zodat
@@ -738,13 +789,13 @@ func _build_camera() -> void:
 	var seat_z := B + SEAT_RIM
 	SEAT_CAM_POS = Vector3(0.0, SEAT_CAM_EYE_Y, seat_z + SEAT_CAM_BACK)
 	var ov := lerpf(1.0, A / Dims.A, 0.6)   # kleinere tafel: overzicht dichterbij
-	OVERVIEW_POS = OVERVIEW_TARGET + (Vector3(0.0, 2.75, 1.8) - OVERVIEW_TARGET) * ov   # zelfde hoek, kortere afstand
+	OVERVIEW_POS = OVERVIEW_TARGET + (OVERVIEW_FULL - OVERVIEW_TARGET) * ov   # zelfde hoek, kortere afstand
 	SEAT_CAM_TARGET = SEAT_CAM_POS + Vector3(0.0, SEAT_CAM_LOOK_Y - SEAT_CAM_EYE_Y, -(SEAT_CAM_EYE_Y - SEAT_CAM_LOOK_Y) / tan(deg_to_rad(SEAT_CAM_PITCH)))
 	rig = Node3D.new()
 	rig.name = "CameraRig"
 	ship.add_child(rig)
 	camera = Camera3D.new()
-	camera.fov = fov_for_aspect()
+	camera.fov = fov_for_aspect(SeatCam.lens(seats.size()))
 	camera.near = 0.05
 	camera.far = 9000.0
 	rig.add_child(camera)
@@ -758,6 +809,7 @@ var debug_pose = null   # Transform3D voor testmodus (--view low)
 var _focus_seat := -1     # wie de camera (heel licht) aankijkt: wie aan de beurt is of net iets deed
 var _attn := Vector3.ZERO   # meekijken met _focus_seat: [draai (rad, + = naar links), opzij (m), extra naar achteren (m)]
 var _attn_v := Vector3.ZERO
+var _fov := -1.0         # huidige beeldhoek: loopt rustig mee tussen stoelcamera, overzicht en shots
 var _dolly := -1.0       # huidige terugschuif van de stoelcamera (zie cam_dolly)
 
 func base_transform() -> Transform3D:
@@ -798,8 +850,31 @@ func auto_overview(reason: String) -> void:
 		return
 	if reason != "showdown" and not cinema.enabled():
 		return
+	while cinema.holding():      # eerst het gezicht van wie all-in ging uitspelen
+		await get_tree().process_frame
+	if overview:
+		return
 	toggle_camera(true)
 	auto_overview_started.emit(reason)
+
+## Een shot neemt het over van het automatische bovenaanzicht: de camera zelf beweegt niet, maar keert straks terug naar
+## de stoel.
+func leave_auto_overview() -> void:
+	if not (_auto_overview and overview):
+		return
+	if _cam_tween:
+		_cam_tween.kill()
+	overview = false
+	_auto_overview = false
+	# de camera staat in het overzicht iets terug (cam_dolly) of dicht op het bord (runout); het shot begint op precies
+	# die plek, zonder sprong
+	rig.transform = rig.transform * camera.transform
+	camera.transform = Transform3D.IDENTITY
+	_dolly = 0.0
+	_close_to = false
+	_close = 0.0
+	_cam_flags(false)
+	_board_pose()
 
 func end_auto_overview() -> void:
 	if _auto_overview and overview:
@@ -816,11 +891,88 @@ func set_camera(is_overview: bool, instant := false) -> void:
 	else:
 		toggle_camera()
 
-## Eigen personage tonen of verbergen (filmische shots in de stoelcamera). `_refresh_seat` laat het zo staan: zonder
-## deze vlag zette het personage van stoel 0 buiten het bovenaanzicht meteen weer uit en bleef de stoel in het shot leeg.
-var human_avatar_forced := false
+# ---- all-in-runout: het bovenaanzicht komt langzaam dichterbij, tot bord en open handen het beeld vullen
+
+const CLOSE_PITCH := 60.0         # graden omlaag: steiler dan het gewone bovenaanzicht, dan staan de kaarten rechter in beeld
+const CLOSE_SAFE := Rect2(-0.8, -0.42, 1.6, 1.12)      # vrij stuk beeld (-1..1, y omhoog): onder de potbalk en plaatjes, boven het kaartpaneel
+const CLOSE_NEAR := 1.25          # nooit dichterbij dan dit (m)
+const CLOSE_START := 1.16         # eerst nog zoveel verder weg; tijdens het bord schuift hij naar 1
+const CLOSE_SECS := 1.8           # van het gewone bovenaanzicht naar de eerste stand
+var _close_to := false            # runout in beeld (tot de volgende hand)
+var _close := 0.0                 # 0 gewoon bovenaanzicht, 1 dichtbij
+var _close_push := 0.0            # 0..1 rustige beweging naar voren, vol bij de river
+var _close_dir := Vector3.DOWN
+var _close_pts: Array = []
+var close_hands: Array = []       # stoelen met een open hand in de runout
+var _close_at := Vector3.ZERO     # dichtste stand, en daarvoor berekende beeldmaat
+var _close_for := Vector2.ZERO
+
+func _start_close(hands: Dictionary) -> void:
+	_close_to = true
+	close_hands = hands.keys()
+	_close_push = 0.0
+	_close_for = Vector2.ZERO
+	_close_dir = Vector3(0.0, -sin(deg_to_rad(CLOSE_PITCH)), -cos(deg_to_rad(CLOSE_PITCH)))
+	_close_pts = []
+	var h := BOARD_SCALE * BOARD_OV_SCALE * Dims.CARD_SIZE.y * 0.5
+	for k in [-2.45, 2.45]:
+		for z in [-h, h]:
+			_close_pts.append(Vector3(k * 0.072 * BOARD_SCALE * BOARD_OV_SCALE, TOP_Y, BOARD_Z + z))
+	for i in hands:
+		var mid := _show_spot(i)
+		for x in [-0.1, 0.1]:
+			for z in [-0.07, 0.07]:
+				_close_pts.append(Vector3(mid.x + x, TOP_Y, mid.z + z))
+
+## Staat (of schuift) de camera dicht op het bord? Dan horen de naamplaatjes bij de open handen (NamePlates._by_hands).
+func close_up() -> bool:
+	return _close_to and overview and _close > 0.35 and not (cinema != null and cinema.active)
+
+func close_hand_rect(i: int, cam: Camera3D) -> Rect2:
+	return _screen_rect(cam, _show_spot(i), Vector2(0.092, 0.066))
+
+func close_board_rect(cam: Camera3D) -> Rect2:
+	var s := BOARD_SCALE * BOARD_OV_SCALE
+	return _screen_rect(cam, Vector3(0.0, TOP_Y, BOARD_Z), Vector2(2.45 * 0.072, Dims.CARD_SIZE.y * 0.5) * s)
+
+func _screen_rect(cam: Camera3D, mid: Vector3, half: Vector2) -> Rect2:
+	var r := Rect2(cam.unproject_position(ship.to_global(mid)), Vector2.ZERO)
+	for x in [-1.0, 1.0]:
+		for z in [-1.0, 1.0]:
+			r = r.expand(cam.unproject_position(ship.to_global(mid + Vector3(x * half.x, 0.0, z * half.y))))
+	return r
+
+## Waar de open hand van stoel `i` ligt. In een runout iets verder het vilt op: daar liggen geen handen meer overheen.
+const SHOW_INWARD := 0.1
+func _show_spot(i: int) -> Vector3:
+	var mid: Vector3 = (seats[i]["card_pos"][0] + seats[i]["card_pos"][1]) * 0.5
+	if _close_to:
+		var to := Vector3(-mid.x, 0.0, BOARD_Z - mid.z)
+		mid += to.normalized() * (SHOW_INWARD if i != 0 else 0.03)
+	return mid
+
+## Camera van de runout (in de ruimte van het schip): `cur` is het gewone bovenaanzicht van dit frame.
+func _close_pose(cur: Transform3D, delta: float) -> Transform3D:
+	var on: bool = _close_to and overview and debug_pose == null and not (cinema != null and cinema.active)
+	_close = move_toward(_close, 1.0 if on else 0.0, delta * spd() / (CLOSE_SECS if on else 0.7))
+	if _close <= 0.0 or _close_pts.is_empty():
+		return cur
+	if on:
+		var goal: float = [0.15, 0.4, 0.4, 0.4, 1.0, 1.0][clampi(board_open, 0, 5)]
+		_close_push = lerpf(_close_push, goal, 1.0 - exp(-0.55 * delta * spd()))
+	var sz := get_viewport().get_visible_rect().size
+	var frame := Vector2(sz.x / maxf(sz.y, 1.0), cam_fov() if on else _close_for.y)
+	if not frame.is_equal_approx(_close_for) and on:
+		_close_for = frame
+		_close_at = SeatCam.fit_points(_close_pts, _close_dir, tan(deg_to_rad(frame.y) * 0.5), frame.x, CLOSE_SAFE, CLOSE_NEAR)
+	var mid := Vector3(0.0, TOP_Y, BOARD_Z)
+	var back := (mid - _close_at).dot(_close_dir) * (CLOSE_START - 1.0) * (1.0 - _close_push)
+	var near := Transform3D(Basis.looking_at(_close_dir, Vector3.UP), _close_at - _close_dir * back)
+	return Cinematic.blend(cur, near, smoothstep(0.0, 1.0, _close))
+
+## Filmisch shot begint of eindigt. Of het eigen personage helemaal te zien is of alleen zijn armen, volgt uit de camera
+## (OwnBody).
 func show_human_avatar(on: bool) -> void:
-	human_avatar_forced = on and not overview
 	_cam_flags(on)
 
 func _process(delta: float) -> void:
@@ -838,14 +990,17 @@ func _process(delta: float) -> void:
 	var want := Vector3.ZERO
 	if not overview and not Session.no_sway and debug_pose == null and (calm > 0.0 or cinema.returning):
 		want = attn_target(_focus_seat, float(ctrl.ff_mult))
+		if own_body.busy():
+			want.z = 0.0        # je eigen handen zijn nog bezig: niet naar achteren, uit je eigen lijf
 	for k in 3:
-		var e := _ease_to(_attn[k], _attn_v[k], want[k], ATTN_SPEED, delta)
+		var e := _ease_to(_attn[k], _attn_v[k], want[k], ATTN_SPEED if Settings.turn_camera == SeatCam.FOLLOW else SeatCam.NUDGE_SPEED, delta)
 		_attn[k] = e.x
 		_attn_v[k] = e.y
 	var breathe := 1.0 if (Settings.breathing and not Session.no_sway) else 0.0
 	var amp := calm * breathe * (0.35 if overview else 1.0)
 	var off := Vector3(sin(_t * 0.83) * 0.004, sin(_t * 1.21 + 0.8) * 0.005 + sin(_t * 0.37) * 0.003, sin(_t * 0.61 + 2.0) * 0.004) * amp
 	var rot := Vector3(sin(_t * 0.67 + 1.0) * 0.0013 * amp + _look.y * calm, sin(_t * 0.49) * 0.0017 * amp + _look.x * calm, sin(_t * 0.41) * 0.0009 * amp)
+	_fov = cam_fov() if _fov < 0.0 else lerpf(_fov, cam_fov(), 1.0 - exp(-6.0 * delta))
 	# bovenaanzicht op brede schermen: iets naar beneden kijken, zodat bovenin geen rand van de lounge (witte balk) in beeld komt
 	if overview and debug_pose == null and not (cinema != null and cinema.active):
 		rot.x -= overview_wide_tilt()
@@ -856,18 +1011,22 @@ func _process(delta: float) -> void:
 		var s := _shake * _shake
 		off += Vector3(sin(_shake_t * 31.0) * 0.006, sin(_shake_t * 23.0 + 1.0) * 0.005, 0.0) * s
 		rot.z += sin(_shake_t * 17.0) * 0.004 * s
-		camera.fov = cam_fov() - 3.0 * sin(minf(_shake_t / 1.2, 1.0) * PI) * (1.0 if _shake_t < 1.2 else 0.0)
+		camera.fov = _fov - 3.0 * sin(minf(_shake_t / 1.2, 1.0) * PI) * (1.0 if _shake_t < 1.2 else 0.0)
 	else:
 		_shake = 0.0
 		_shake_t = 0.0
-		camera.fov = cam_fov()
+		camera.fov = _fov
 	_dolly = cam_dolly() if _dolly < 0.0 else lerpf(_dolly, cam_dolly(), 1.0 - exp(-6.0 * delta))
 	off += Vector3(_attn.y, 0.0, _dolly + _attn.z)
 	# draaien om de verticale as (niet om de gekantelde as van de camera: dan zou de horizon scheef gaan)
 	var rb := rig.transform.basis
 	camera.transform = Transform3D(rb.inverse() * Basis(Vector3.UP, _attn.x) * rb * Basis.from_euler(rot), off)
+	if _close_to or _close > 0.0:
+		camera.transform = rig.transform.affine_inverse() * _close_pose(rig.transform * camera.transform, delta)
 
-## Meekijken met de speler aan de beurt. Wie al ruim in beeld zit, krijgt alleen een lichte draai; wie ver opzij zit
+## Instelling "Turn camera". Calm: het basisbeeld (SeatCam.fit_back) staat stil en laat iedereen al zien, met hooguit een
+## duwtje van 1,5 graad naar wie aan de beurt is. Off: helemaal stil. Follow: zoals hieronder.
+## Meekijken met de speler aan de beurt (Follow). Wie al ruim in beeld zit, krijgt alleen een lichte draai; wie ver opzij zit
 ## (de buren) komt met hoofd en handen binnen beeld door iets meer draaien en iets naar achteren schuiven, niet meer
 ## dan nodig. Het terugschuiven geldt voor de hele ronde langs de anderen (zolang een buur meespeelt), niet per beurt:
 ## dat scheelt heen en weer schuiven. Bij de eigen beurt (stoel 0) of niemand: recht vooruit.
@@ -876,7 +1035,6 @@ const ATTN_LIGHT_MAX := 0.2      # ... tot hooguit zoveel (rad)
 const ATTN_HEAD_EDGE := 0.78     # het midden van het hoofd blijft binnen dit deel van de halve beeldbreedte
 const ATTN_HAND_EDGE := 0.94
 const ATTN_BACK := 0.40          # extra terugschuif zolang een buur nog meespeelt en een ander aan de beurt is (m)
-const ATTN_BACK_FF := 0.50       # versneld na een eigen fold: de hele rest van de hand ruimer, dan hoeft hij amper te draaien
 const ATTN_HIDE := 0.17          # zit er een ander hoofd zo dicht (rad) voor dat van de speler aan de beurt ...
 const ATTN_PEEK := Vector2(0.35, -0.10)   # ... dan kijkt de camera erlangs: opzij van de speler af, en iets naar voren (m)
 const ATTN_SPEED := 0.9          # nooit sneller draaien (rad/s) of schuiven (m/s)
@@ -885,17 +1043,17 @@ const ATTN_EASE := 6.5           # veer zonder doorschot (1/s)
 ## -> doel voor _attn bij deze stoel.
 func attn_target(seat: int, ff := 1.0) -> Vector3:
 	var fast := ff > 1.0
-	if ff >= Pacing.SKIP_SPEED:
-		return Vector3(0.0, 0.0, ATTN_BACK_FF)      # doorspoelen: stilstaan, niet achter elke flits aan
-	if seat <= 0 or seat >= seats.size():
-		return Vector3(0.0, 0.0, ATTN_BACK_FF if fast else 0.0)
+	if ff >= Pacing.SKIP_SPEED or seat <= 0 or seat >= seats.size() or Settings.turn_camera == SeatCam.OFF:
+		return Vector3.ZERO      # doorspoelen: stilstaan, niet achter elke flits aan; eigen beurt: recht vooruit
 	var sz := get_viewport().get_visible_rect().size
-	var tan_h := tan(deg_to_rad(fov_for_aspect()) * 0.5) * sz.x / maxf(sz.y, 1.0)
+	var tan_h := tan(deg_to_rad(fov_for_aspect(SeatCam.lens(seats.size()))) * 0.5) * sz.x / maxf(sz.y, 1.0)
 	var eye := SEAT_CAM_POS + Basis.looking_at(SEAT_CAM_TARGET - SEAT_CAM_POS, Vector3.UP).z * cam_dolly()
 	var back_dir := (SEAT_CAM_POS - SEAT_CAM_TARGET).normalized()
-	var back := ATTN_BACK_FF
+	if Settings.turn_camera == SeatCam.CALM:
+		var at: Vector3 = seats[seat]["root"].position
+		return Vector3(SeatCam.nudge(atan2(eye.x - at.x, eye.z - at.z)), 0.0, 0.0)
+	var back := 0.0
 	if not fast:
-		back = 0.0
 		for i in range(1, seats.size()):
 			if i == seat or not (seats[i]["folded"] or seats[i]["cards"].is_empty()):
 				var need := absf(frame_yaw(attn_points(seats[i]["root"].transform), eye, tan_h, 0.0))
@@ -1024,7 +1182,7 @@ func _refresh_seat(i: int) -> void:
 		if director != null:
 			director.update_stack(i)
 	var shown: int = d.get("plate_stack", stack)
-	var out_of_game: bool = stack == 0 and d["cards"].is_empty()
+	var out_of_game: bool = (stack == 0 and d["cards"].is_empty()) or d.get("gone", false)
 	var state := "normal"
 	if d.get("won", false):
 		state = "win"
@@ -1052,9 +1210,8 @@ func _refresh_seat(i: int) -> void:
 				status = tr("All-in")
 		elif out_of_game:
 			status = tr("Sitting out")
-		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or overview or human_avatar_forced) and ctrl.seat_name(i) != "", d.get("act_kind", ""), badge, status, stack)
-	d["avatar"].visible = (i != 0 or overview or human_avatar_forced) and not out_of_game
-	d["root"].visible = i != 0 or overview or human_avatar_forced
+		plates.refresh(i, ctrl.seat_name(i), stack_txt, d["action"], state, (i != 0 or overview or own_body.full()) and ctrl.seat_name(i) != "" and not d.get("leaving", false), d.get("act_kind", ""), badge, status, stack)
+	d["avatar"].visible = not out_of_game
 
 # ------------------------------------------------------------------ signalen
 
@@ -1063,8 +1220,11 @@ const HUMAN_TILT := 1.05
 const HUMAN_SCALE := 0.88
 
 func _clear_hand() -> void:
+	if reward != null:
+		reward.finish_now()
 	if win_chips != null:
 		win_chips.finish_now()
+	_close_to = false
 	_muck_n = 0
 	board_open = 0
 	own_dealt = 0
@@ -1080,6 +1240,9 @@ func _clear_hand() -> void:
 			d["actor"].set_cards(null)
 		d["folded"] = false
 		d["won"] = false
+		d.erase("shown")
+		d.erase("gone")
+		d.erase("leaving")
 		_drop_bet_motion(d)
 		d["bet_want"] = 0
 		d["bet"].set_amount(0)
@@ -1124,8 +1287,14 @@ func _fly(t: Tween, card: Node3D, dest: Vector3, yaw: float, dur := 0.36, height
 
 func _on_hand_started(hand) -> void:
 	end_auto_overview()
-	_hand_allin = false
 	_clear_hand()
+	# halverwege aangeschoven of terug na een verbroken verbinding (LAN): wie al foldde heeft geen kaarten meer, en een
+	# all-in van voor die tijd telt mee voor de runout
+	_hand_allin = hand.seats.any(func(s): return s.in_hand and s.all_in)
+	for i in seats.size():
+		seats[i]["folded"] = hand.seats[i].in_hand and hand.seats[i].folded
+	if seats[0]["folded"]:
+		own_dealt = 2
 	if ctrl.get("big_blind") != null and int(ctrl.big_blind) > 0:
 		ChipStack.unit = int(ctrl.big_blind)     # stapelgrootte in verhouding tot de blinds
 	_turn_seat = -1
@@ -1144,7 +1313,7 @@ func _on_hand_started(hand) -> void:
 		for k in n:
 			var i: int = (hand.button + 1 + k) % n
 			var s = hand.seats[i]
-			if not s.in_hand:
+			if not s.in_hand or s.folded:
 				continue
 			var d: Dictionary = seats[i]
 			var card := _make_card(s.hole[r])
@@ -1156,7 +1325,7 @@ func _on_hand_started(hand) -> void:
 			if _is_human_cards(i) and lift_human_cards:
 				# eigen kaarten: optillen naar de speler en omdraaien, groter en goed leesbaar
 				var side := -1.0 if r == 0 else 1.0
-				var lift := SEAT_CAM_POS + HUMAN_LIFT + Vector3(side * 0.033, 0.003 * r, 0.0)
+				var lift := SEAT_CAM_POS + (SEAT_CAM_POS - SEAT_CAM_TARGET).normalized() * (_seat_dolly() - SEAT_CAM_DOLLY) + HUMAN_LIFT + Vector3(side * 0.033, 0.003 * r, 0.0)
 				t.tween_interval(0.12)
 				t.tween_callback(func(): Audio.event_at(ship, lift, "card_flip", 1.0))
 				t.tween_property(card, "rotation:z", 0.0, 0.32).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -1188,6 +1357,16 @@ func _on_hand_started(hand) -> void:
 func _knock(seat: int) -> void:
 	Audio.event_at(ship, _seat_pos(1.0, seats[seat]["theta"], TOP_Y + 0.08), "knock")
 
+## Doet je eigen personage deze handeling met zijn handen? Niet als je ze toch niet ziet, niet in het bovenaanzicht (hij
+## buigt dan met zijn hoofd over je kaarten en de uitslag), en niet versneld (het gebaar loopt in zijn eigen tempo en zou
+## achterblijven bij het spel).
+## Fiches inzetten doet hij nooit zichtbaar zelf: van achter de eigen ogen komt de elleboog dan hoog voor de camera, over
+## de fiches heen. Die schuiven zelf over het vilt, net als aan een grotere tafel.
+const CHIP_KINDS := ["call", "bet", "raise", "allin", "post_sb", "post_bb"]
+
+func own_gesture(kind := "") -> bool:
+	return not CHIP_KINDS.has(kind) and own_body != null and not overview and own_body.hands_seen() and spd() < 1.6
+
 func _on_action(seat: int, entry: Dictionary) -> void:
 	_clock_token += 1
 	var d: Dictionary = seats[seat]
@@ -1203,12 +1382,16 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 	match entry["t"]:
 		"allin":
 			_hand_allin = true
-			cinema.request_allin(seat)
+			if cinema.worth_allin(int(ctrl.disp_bet[seat]), ctrl.pot_display_total(), ctrl.big_blind):
+				cinema.request_allin(seat)
 			Audio.event("allin_sting")
 			if Settings.camera_shake and not Session.no_sway and not cinema.active:
 				_shake = 1.0
-	var gesture: bool = director != null and director.gestures_on() and d["avatar"].visible
-	var wid := _wait_act(seat, int(entry.get("amount", 0))) if gesture else 0
+	# zie je je eigen handen niet (4 spelers of meer), dan bewegen kaarten en fiches zelf: geen gebaar om op te wachten
+	var gesture: bool = director != null and director.gestures_on() and d["avatar"].visible and (seat != 0 or own_gesture(entry["t"]))
+	var all_in: bool = AllinMoment.is_allin(ctrl, seat, entry)
+	var push: bool = all_in and seat == 0 and not gesture and spd() < 6.0      # eigen all-in in de stoelcamera
+	var wid := _wait_act(seat, int(entry.get("amount", 0))) if gesture or push else 0
 	if entry["t"] == "check":
 		_defer(seat, "knock", func(): _act_seen(seat, wid), gesture)
 	if entry["t"] == "check" and not gesture:
@@ -1246,6 +1429,7 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 					var t3 := _tween()
 					t3.tween_property(d["bet"], "position", d["bet_pos"], 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 					t3.tween_callback(func():
+						_bet_landed(seat, entry, all_in)
 						Audio.event_at(ship, d["bet_pos"], bet_ev)
 						if d.get("bet_want", 0) == bet:
 							d["bet"].set_amount(bet)
@@ -1253,13 +1437,51 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 				return
 			var t2 := _tween()
 			t2.tween_property(d["bet"], "position", d["bet_pos"], 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			_landing(0.3 / maxf(spd(), 0.1), all_in)
 			t2.tween_callback(func():
+				_bet_landed(seat, entry, all_in)
 				Audio.event_at(ship, d["bet_pos"], bet_ev)
 				_act_seen(seat, wid, true))
-		_defer(seat, "chips_grab", chips_move, gesture)
+		if push:
+			d["wait"]["stack"] = 0
+			moment.push(d, int(entry.get("amount", 0)), func():
+				_bet_landed(seat, entry, all_in)
+				Audio.event_at(ship, d["bet_pos"], "chip_allin")
+				if d.get("bet_want", 0) == bet:
+					d["bet"].set_amount(bet)
+				_act_seen(seat, wid, true))
+		else:
+			_defer(seat, "chips_grab", chips_move, gesture)
 	_refresh_seat(seat)
 	if director != null:
 		director.on_action(seat, entry)
+	if all_in:
+		moment.react(seat)
+
+var _rest_until := 0.0         # tot dan (_t) blijven de inzetten op het vilt liggen, zie BetRest
+
+## Over `secs` ligt er een inzet op het vilt: vanaf dan hoort hij even te blijven liggen.
+func _landing(secs: float, all_in: bool) -> void:
+	_rest_until = maxf(_rest_until, _t + secs + (BetRest.REST_ALLIN if all_in else BetRest.REST) / maxf(spd(), 0.1))
+
+func _bet_landed(seat: int, entry: Dictionary, all_in: bool) -> void:
+	_landing(0.0, all_in)
+	if all_in and ctrl.hand != null:
+		moment.landed(seat, maxi(int(entry.get("amount", 0)), int(ctrl.disp_bet[seat])))      # wat er nu voor hem ligt
+
+## Hoe lang (s) de inzetten nog moeten blijven liggen voor de dealer ze mag verzamelen; <= 0 = nu (zie BetRest).
+## Is het all-in-shot in beeld, dan telt dat eerst: de fiches liggen buiten beeld en er gaat nog geen hand open. Versneld
+## (na een eigen fold) wacht hij alleen daarop.
+func bet_rest_left() -> float:
+	if cinema != null and cinema.allin_shot():
+		cinema.next_player(-1)      # er komt geen volgende beurt: rond af zodra het minimum om is
+		return BetRest.REST
+	if ctrl.ff_mult > 1.0:
+		return 0.0
+	for d in seats:
+		if d.has("defer_chips_grab") or (d.has("hold") and d["hold"]["node"] == d["bet"]) or int(d.get("wait", {}).get("bet", 0)) > 0:
+			return BetRest.REST
+	return _rest_until - _t
 
 ## Voert `fn` uit als het gebaar de gebeurtenis `kind` meldt (of na een korte reservetijd, of meteen zonder gebaar).
 func _defer(seat: int, kind: String, fn: Callable, gesture: bool) -> void:
@@ -1342,7 +1564,8 @@ func _on_gesture_event(seat: int, kind: String) -> void:
 		if now >= _fiddle_next_ms:
 			_fiddle_next_ms = now + int((4000.0 if talking else 1600.0) / maxf(spd(), 0.1))
 			Audio.event_at(ship, d["stack_pos"], "chip_fiddle")
-	var own_lifted: bool = not d["cards"].is_empty() and d["cards"][0].has_meta("lifted")
+	# eigen kaarten (die hangen bij de camera) en een hand die al open ligt tilt niemand meer op
+	var own_lifted: bool = d.get("shown", false) or (not d["cards"].is_empty() and d["cards"][0].has_meta("lifted"))
 	if kind == "peek_lift" and not d["cards"].is_empty() and not d["folded"] and not own_lifted:
 		var c = d["cards"][0]
 		var t := create_tween().set_parallel(true)
@@ -1357,6 +1580,7 @@ func _on_gesture_event(seat: int, kind: String) -> void:
 ## Lopende fiche-beweging van een inzet stoppen: een uitgestelde "fiches pakken" en fiches die nog in de hand zitten.
 func _drop_bet_motion(d: Dictionary) -> void:
 	d.erase("defer_chips_grab")
+	AllinMoment.drop(d)
 	if d.has("hold") and d["hold"]["node"] == d["bet"]:
 		d.erase("hold")
 	if int(d.get("wait", {}).get("bet", 0)) > 0:
@@ -1411,6 +1635,13 @@ func _on_swept() -> void:
 		slide.call()
 	if moves.is_empty() and ctrl.disp_pot > 0 and pot_stack.amount == 0:
 		pot_stack.set_amount(ctrl.disp_pot)
+	# terug midden in een straat (LAN): wat er deze straat al ingezet is, ligt nog voor de spelers
+	for i in seats.size():
+		var still: int = ctrl.disp_bet[i] if i < ctrl.disp_bet.size() else 0
+		if still > 0:
+			seats[i]["bet_want"] = still
+			seats[i]["bet"].position = seats[i]["bet_pos"]
+			seats[i]["bet"].set_amount(still)
 	for i in seats.size():
 		_refresh_seat(i)
 
@@ -1479,10 +1710,7 @@ func _board_count() -> int:
 
 func _on_turn_started(seat: int, is_human: bool, secs: float) -> void:
 	_clock_token += 1   # een nieuwe beurt (of handeling) stopt de waarschuwing van de vorige
-	if is_human and cinema.active:
-		cinema.abort(true)
-	elif not is_human:
-		cinema.next_player(seat)
+	cinema.next_player(seat)      # een all-in-shot maakt eerst zijn minimum af (overslaan kan altijd)
 	_turn_seat = seat; yacht.set_active_seat(seats[seat]["root"])   # subtiele spot op de speler aan de beurt (yacht.gd)
 	_focus_seat = seat
 	_refresh_seat(seat)
@@ -1518,6 +1746,8 @@ func dealer_voice_pending() -> bool:
 	return voices != null and voices.dealer_pending()
 
 func presentation_busy() -> bool:
+	if cinema != null and cinema.holding():
+		return true      # het gezicht van wie all-in ging is nog maar net in beeld
 	if voices != null and voices.busy():
 		return true
 	if win_chips != null and win_chips.busy():
@@ -1553,11 +1783,16 @@ func _on_showdown(hands: Dictionary) -> void:
 	var board := _board_ints()
 	var k := 0
 	# handnamen van alle handen samen: met kicker als twee handen anders dezelfde naam hebben
-	var hand_names: Dictionary = HandNames.describe_group(hands, board) if board.size() >= 3 else {}
+	var hand_names: Dictionary = Runout.names(hands, board)
+	if board.size() < 5:
+		_start_close(hands)
 	# De handen staan in showvolgorde (laatste agressor eerst, met de klok mee): één voor één omdraaien, met de handnaam
 	# op het moment dat de hand open gaat. Hand voor hand een vaste tik (Showdown.STEP), zodat je elke hand kunt lezen.
 	for i in hands:
 		var cards: Array = seats[i]["cards"]
+		seats[i]["shown"] = true
+		if i != 0 and is_instance_valid(seats[i]["actor"]):
+			seats[i]["actor"].set_cards(null)      # handen van de kaarten af
 		var at := 0.2 + k * Showdown.STEP
 		for j in cards.size():
 			var c = cards[j]
@@ -1599,7 +1834,7 @@ const SHOW_SCALE := 1.45
 const SHOW_TILT := 0.45
 func _present_step(t: Tween, c: Node3D, seat: int, j: int) -> void:
 	var d: Dictionary = seats[seat]
-	var mid: Vector3 = (d["card_pos"][0] + d["card_pos"][1]) * 0.5
+	var mid := _show_spot(seat)
 	var dest := Vector3(mid.x + (j - 0.5) * 0.085, TOP_Y + 0.012 + 0.002 * j, mid.z)
 	t.tween_property(c, "position", dest, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	t.parallel().tween_property(c, "rotation", Vector3(SHOW_TILT, (j - 0.5) * 0.06, 0.0), 0.35)
@@ -1666,6 +1901,8 @@ func _show_win_text(i: int) -> void:
 
 func _on_hand_finished(result: Dictionary) -> void:
 	_result_ms = Time.get_ticks_msec()
+	runout.finish()
+	reward.prepare(result)
 	if director != null:
 		director.on_hand_finished(result)
 	var payouts: Array = result["payouts"]
@@ -1683,9 +1920,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 	# pot naar de winnaar(s): even wachten zodat de winnende kaarten gezien worden; dan schuift de dealer elke pot naar
 	# zijn winnaar(s) en springen de fiches op de stack (WinChips: zijpotten en gedeelde potten als eigen stromen)
 	var wait: float = WinChips.SHOW_WAIT if showdown else WinChips.FOLD_WAIT
-	var waves := 1
-	for s in WinChips.streams(result):
-		waves = maxi(waves, int(s["wave"]) + 1)
+	var shuffle_at := WinChips.shuffle_at(WinChips.streams(result), showdown)
 	_win_text.clear()
 	win_chips.start(result, wait)
 	for i in winners:
@@ -1706,16 +1941,20 @@ func _on_hand_finished(result: Dictionary) -> void:
 	if ctrl.human_controlled and won.size() > ctrl.human_seat and won[ctrl.human_seat] > 0:
 		get_tree().create_timer((wait + 0.3) / maxf(spd(), 0.1)).timeout.connect(func(): Audio.event("win"))
 	# dealer schudt alvast voor de volgende hand (na het laatste schuifgebaar)
-	get_tree().create_timer((wait + 1.6 + (waves - 1) * WinChips.WAVE_GAP) / maxf(spd(), 0.1)).timeout.connect(func():
+	get_tree().create_timer(shuffle_at / maxf(spd(), 0.1)).timeout.connect(func():
 		if is_inside_tree():
 			Audio.event_at(ship, DECK_POS, "shuffle")
-			if dealer != null:
+			# het schudgebaar mag de volgende hand niet ophouden: alleen als het voor die tijd klaar is
+			var pause = ctrl.get("hand_pause")
+			var moment = get("reward")      # RewardMoment (grote pot): dan is er tijd genoeg
+			if dealer != null and ((moment != null and moment.running) or DealerScript.shuffle_fits(shuffle_at, float(pause) if pause != null else 3.0)):
 				dealer.shuffle())
 	var best := 0
 	for i in won.size():
 		if won[i] > won[best]:
 			best = i
-	if won[best] > 0 and not showdown and float(ctrl.get("ff_mult") if ctrl.get("ff_mult") != null else 1.0) <= 1.0:
+	reward.start(result)
+	if not reward.running and won[best] > 0 and not showdown and float(ctrl.get("ff_mult") if ctrl.get("ff_mult") != null else 1.0) <= 1.0:
 		cinema.request_win(best, won[best])
 
 
@@ -1749,34 +1988,14 @@ func _rake(seat: int, share: Node3D, on_done := Callable(), at := Vector3.INF, r
 		# de fiches vertrekken al tijdens het harken (release_after >= 0), niet pas als de handen klaar zijn
 		if release_after >= 0.0:
 			get_tree().create_timer(release_after / maxf(spd(), 0.1)).timeout.connect(done), true)
-const HUMAN_GHOST := 0.88      # bovenaanzicht: romp en armen van je eigen personage nog net zichtbaar; hoofd, haar en bril weg
-
-## Eigen personage in het bovenaanzicht: hoofd, haar en bril onzichtbaar (die liepen dwars over je kaarten en stack),
-## romp en armen (mesh "Body") bijna doorzichtig. Uit: alles weer zoals het was.
-func ghost_human(on: bool) -> void:
-	var root: Node3D = seats[0]["root"]
-	if not is_instance_valid(root):
-		return
-	for n in root.find_children("*", "MeshInstance3D", true, false):
-		var mi := n as MeshInstance3D
-		if on:
-			if not mi.has_meta("ghost_vis"):
-				mi.set_meta("ghost_vis", mi.visible)
-			if mi.name == "Body":
-				mi.transparency = HUMAN_GHOST
-			else:
-				mi.visible = false
-		else:
-			mi.transparency = 0.0
-			if mi.has_meta("ghost_vis"):
-				mi.visible = bool(mi.get_meta("ghost_vis"))
-				mi.remove_meta("ghost_vis")
-
-func _cam_flags(is_overview: bool) -> void:
-	seats[0]["root"].visible = is_overview
-	seats[0]["avatar"].visible = is_overview
-	ghost_human(is_overview and overview)
+func _cam_flags(_is_overview: bool) -> void:
+	own_body.refresh()
 	_refresh_seat(0)
+
+## Welk deel van het eigen personage te zien is, is veranderd (OwnBody): naamplaatje mee.
+func own_body_changed() -> void:
+	if is_inside_tree():
+		_refresh_seat(0)
 
 func yacht_quality() -> int:
 	return Graphics.current
@@ -1839,18 +2058,47 @@ const SEAT_CAM_DOLLY := 0.16
 func cam_dolly() -> float:
 	if (cinema != null and cinema.active) or debug_pose != null:
 		return 0.0
-	var t := tan(deg_to_rad(SEAT_CAM_FOV) * 0.5)
-	var t2 := tan(deg_to_rad(fov_for_aspect()) * 0.5)
 	if overview:
 		return overview_frame().x
-	var dist := 2.0 * (B + SEAT_RIM) + SEAT_CAM_BACK     # ongeveer tot de overbuur
-	return SEAT_CAM_DOLLY + maxf(0.0, dist * (t / maxf(t2, 0.01) - 1.0))
+	return _seat_dolly()
 
-## Beeldhoek van de camera nu: in het overzicht zie overview_frame, anders fov_for_aspect.
+## Zo ver (m) staat de stoelcamera nu achter de eigen ogen.
+func seat_cam_back() -> float:
+	return _seat_dolly() + _attn.z
+
+## Terugschuif van de stoelcamera (m), ook als er net een shot of het bovenaanzicht in beeld is.
+func _seat_dolly() -> float:
+	var t := tan(deg_to_rad(SEAT_CAM_FOV) * 0.5)
+	var t2 := tan(deg_to_rad(fov_for_aspect()) * 0.5)
+	var dist := 2.0 * (B + SEAT_RIM) + SEAT_CAM_BACK     # ongeveer tot de overbuur
+	var back := SEAT_CAM_DOLLY + maxf(0.0, dist * (t / maxf(t2, 0.01) - 1.0))
+	return back + _fit_back(back)
+
+## Zo ver moet de stoelcamera daarbovenop nog terug tot iedereen in beeld past (verandert alleen met de beeldverhouding).
+var _fit := Vector2(-1.0, 0.0)     # [beeldverhouding, terugschuif]
+func _fit_back(dolly: float) -> float:
+	var sz := get_viewport().get_visible_rect().size
+	var aspect := sz.x / maxf(sz.y, 1.0)
+	if not is_equal_approx(aspect, _fit.x) and seats.size() > 1:
+		var dir := (SEAT_CAM_POS - SEAT_CAM_TARGET).normalized()
+		var heads: Array = []
+		for i in range(1, seats.size()):
+			for p in attn_points(seats[i]["root"].transform).slice(0, 3):
+				heads.append(p[0])
+		_fit = Vector2(aspect, SeatCam.fit_back(heads, SEAT_CAM_POS + dir * dolly, dir, tan(deg_to_rad(fov_for_aspect(SeatCam.lens(seats.size()))) * 0.5) * aspect))
+	return _fit.y
+
+## Beeldhoek van de camera nu: in het overzicht zie overview_frame, in de stoel SeatCam.lens, in een shot de standaard.
 func cam_fov() -> float:
 	if overview and debug_pose == null and not (cinema != null and cinema.active):
 		return overview_frame().y
-	return fov_for_aspect()
+	if debug_pose != null or (cinema != null and cinema.active and not cinema.returning):
+		return fov_for_aspect(cinema.lens() if debug_pose == null else SEAT_CAM_FOV) * (reward.zoom if reward != null else 1.0)
+	return fov_for_aspect(SeatCam.lens(seats.size()))
+
+## Plek op de vloer van een stoel bij hoek theta.
+func seat_point(theta: float) -> Vector3:
+	return (_seat_place(theta)[0] as Vector3) * Vector3(1, 0, 1)
 
 ## Overzichtscamera op brede schermen (21:9, 32:9): de verticale beeldhoek wordt daar kleiner (CAM_MAX_HFOV), waardoor
 ## de hoofden aan de overkant en de eigen stoel buiten beeld vielen. Net als de stoelcamera schuift hij dan terug
@@ -1887,11 +2135,11 @@ func overview_frame() -> Vector2:
 ## Verticale beeldhoek voor de huidige beeldverhouding: bij 16:9 SEAT_CAM_FOV. Smaller (16:10, 4:3): dezelfde
 ## horizontale hoek als 16:9 (de tafel blijft passen). Breder (21:9, 32:9): eerst meer zijkant, maar horizontaal nooit
 ## meer dan CAM_MAX_HFOV (anders rekken de personages aan de rand uit).
-func fov_for_aspect() -> float:
+func fov_for_aspect(lens := SEAT_CAM_FOV) -> float:
 	var vp := get_viewport()
 	var sz := Vector2(1920, 1080) if vp == null else vp.get_visible_rect().size
 	var aspect := sz.x / maxf(sz.y, 1.0)
-	var t := tan(deg_to_rad(SEAT_CAM_FOV) * 0.5)
+	var t := tan(deg_to_rad(lens) * 0.5)
 	var base := 16.0 / 9.0
 	if aspect < base:
 		return rad_to_deg(2.0 * atan(t * base / aspect))
@@ -1902,8 +2150,9 @@ func fov_for_aspect() -> float:
 ## op gelijke hoeken: dan vallen er op een ovale tafel gaten midden op de lange zijden). Stoel 0 (de speler) zit midden
 ## op de lange zijde aan de kant van de camera, de dealer recht tegenover hem (DEALER_THETA). Stoel i+1 zit gezien van
 ## bovenaf met de klok mee naast stoel i (in de stoelcamera links van stoel i, zoals aan een echte tafel: delen,
-## dealerknop en beurten gaan naar links). De andere spelers gaan over de twee helften tussen stoel 0 en de dealer: elke helft in gelijke bogen, waarbij de dealer
-## als één plek telt. Bij een even aantal spelers zit er aan één kant één speler meer (daar iets dichter op elkaar).
+## dealerknop en beurten gaan naar links). De andere spelers zitten aan weerszijden van de dealer, met SeatCam.gap tussen
+## twee buren: als groep tegenover stoel 0, zodat hun gezichten in het basisbeeld passen en niemand naast de camera zit.
+## Bij een even aantal spelers zit er links van de speler één meer.
 func seat_thetas(n: int) -> Array:
 	var cum := _seat_arc()
 	var steps := cum.size() - 1
@@ -1912,10 +2161,11 @@ func seat_thetas(n: int) -> Array:
 	var k_r := (others + 1) / 2          # helft met oplopende theta (stoel 1, 2, ...)
 	var k_l := others - k_r
 	var arcs: Array = [0.0]
+	var gap := SeatCam.gap(n)
 	for j in range(1, k_r + 1):
-		arcs.append(half * j / (k_r + 1))
+		arcs.append(half - gap * (k_r - j + 1) - (SeatCam.OUTER_EXTRA if k_r - j + 1 >= 3 else 0.0))
 	for j in range(1, k_l + 1):
-		arcs.append(half + half * j / (k_l + 1))
+		arcs.append(half + gap * j + (SeatCam.OUTER_EXTRA if j >= 3 else 0.0))
 	var out: Array = []
 	var k2 := 0
 	for sv in arcs:

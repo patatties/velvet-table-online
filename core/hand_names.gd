@@ -127,8 +127,9 @@ static func describe_score(score: int, five: Array = []) -> String:
 
 ## Handnamen voor alle handen die samen de showdown halen ({stoel: holekaarten}, plus het bord). Hebben twee handen
 ## dezelfde naam maar wint de ene op een kicker ("Pair of Threes" tegen "Pair of Threes"), dan krijgen die handen er de
-## beslissende kicker(s) bij: "Pair of Threes, Ace kicker". Bij een echte gelijke stand (split) blijft de naam gewoon.
-static func describe_group(holes: Dictionary, board: Array) -> Dictionary:
+## beslissende kicker(s) bij: "Pair of Threes, Ace kicker". Bij een echte gelijke stand (split) blijft de naam gewoon, en
+## ook als een derde hand toch al beter is. `sides`: er is een zijpot, dan kan de kicker ook tussen lagere handen beslissen.
+static func describe_group(holes: Dictionary, board: Array, sides := false) -> Dictionary:
 	var names := {}
 	var scores := {}
 	for i in holes:
@@ -142,7 +143,7 @@ static func describe_group(holes: Dictionary, board: Array) -> Dictionary:
 		by_name[names[i]].append(i)
 	for nm in by_name:
 		var group: Array = by_name[nm]
-		if group.size() < 2:
+		if group.size() < 2 or not (sides or group.any(func(i): return scores[i] == scores.values().max())):
 			continue
 		var cat := Evaluator.category(scores[group[0]])
 		var from := _named_ranks(cat)

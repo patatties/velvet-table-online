@@ -65,7 +65,9 @@ func host_lobby(info: Dictionary) -> String:
 	peer.peer_connected.connect(func(id):
 		_tune_peer(id)
 		peer_connected.emit(id))
-	peer.peer_disconnected.connect(func(id): peer_disconnected.emit(id))
+	peer.peer_disconnected.connect(func(id):
+		_drain(id)
+		peer_disconnected.emit(id))
 	_info = info.duplicate()
 	_beacon = PacketPeerUDP.new()
 	_beacon.set_broadcast_enabled(bind_address != "127.0.0.1")
@@ -146,6 +148,7 @@ func _on_client_peer_disconnected(id: int) -> void:
 	if id != HOST_PEER:
 		return
 	var was_joined := _joined
+	_drain(id)
 	_close_peer()
 	if was_joined:
 		peer_disconnected.emit(id)
@@ -173,11 +176,11 @@ func _close_peer() -> void:
 	_connecting = false
 
 func disconnect_peer(peer_id: int) -> void:
-	if _is_host and peer != null and peer_id != HOST_PEER:
+	if _is_host and peer != null and peer_id != HOST_PEER and peer_id != _gone:
 		peer.disconnect_peer(peer_id)
 
 func send_message(peer_id: int, message: Dictionary) -> Error:
-	if peer == null or not is_connected_to_lobby():
+	if peer == null or not is_connected_to_lobby() or peer_id == _gone:
 		return ERR_UNCONFIGURED
 	if not _is_host and peer_id != HOST_PEER:
 		return ERR_INVALID_PARAMETER
@@ -194,17 +197,27 @@ func broadcast(message: Dictionary) -> Error:
 	peer.set_target_peer(MultiplayerPeer.TARGET_PEER_BROADCAST)
 	return peer.put_packet(Protocol.encode(message))
 
+var _gone := -1          # deze speler is net weg: hem niets meer sturen
+
+## Ontvangen berichten doorgeven. Valt iemand weg, dan eerst wat hij nog stuurde: een afscheid ("bye", "closed") komt vaak
+## in dezelfde poll() binnen als het ophangen zelf, en zou anders te laat of nooit gelezen worden.
+func _drain(gone := -1) -> void:
+	_gone = gone
+	while peer != null and peer.get_available_packet_count() > 0:
+		var from := peer.get_packet_peer()
+		var data := peer.get_packet()
+		if not _is_host and from != HOST_PEER:
+			continue
+		# rommel (te groot, verkeerde kop, geen Dictionary) komt door als {}: de spellaag telt en beperkt dat
+		message_received.emit(from, Protocol.decode(data, max_incoming))
+	_gone = -1
+
 func poll(delta: float = 0.0) -> void:
 	_clock += delta
-	if peer != null:
-		peer.poll()
-		while peer != null and peer.get_available_packet_count() > 0:
-			var from := peer.get_packet_peer()
-			var data := peer.get_packet()
-			if not _is_host and from != HOST_PEER:
-				continue
-			# rommel (te groot, verkeerde kop, geen Dictionary) komt door als {}: de spellaag telt en beperkt dat
-			message_received.emit(from, Protocol.decode(data, max_incoming))
+	var p := peer          # vasthouden: valt de verbinding weg, dan laat een signaal uit poll() `peer` los, en verdwijnt ENet onder zijn eigen poll()
+	if p != null:
+		p.poll()
+		_drain()
 		if peer != null and _connecting:
 			_connect_t += delta
 			if _connect_t > CONNECT_TIMEOUT or peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:

@@ -164,6 +164,7 @@ func build_face(app) -> Node3D:
 	if hm != null:                         # ook op Laag van dichtbij alle kaarten: anders gaten bij de scheiding
 		hm.lod_bias = 1.0
 	var body_mat: ShaderMaterial = root.get_meta("body_mat")
+	body_mat.set_shader_parameter("face_skin", Vector3.ZERO)      # SkinMatch hoort bij het Rocketbox-hoofd; hier regelt skin_gain het
 	var to := _tone(f)
 	var from := _body_skin(app.model)
 	for k in 2:

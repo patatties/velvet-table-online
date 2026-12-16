@@ -109,3 +109,21 @@ func test_sitting_out_toont_geen_nul() -> void:
 	root.free()
 	plates.free()
 	view.free()
+
+func test_plaatje_blijft_bij_zijn_speler_als_lijven_alles_dichtzetten() -> void:
+	# bovenaanzicht: naast, boven en onder de speler staan de lijven van de buren. Dan liever over een schouder dan een
+	# plaatje aan de andere kant van de tafel met een lange lijn erdoorheen.
+	var vp := Vector2(1920, 1080)
+	var heads := [Vector2(640, 100), Vector2(400, 180), Vector2(940, 180)]
+	var sz := Vector2(156, 100)
+	var c := Control.new()
+	c.position = Vector2(562, 30)
+	var start := c.position
+	var v := [c, sz, false, {}, heads[0], Vector2.INF, 3]
+	var faces := [Rect2(590, 30, 100, 140)]
+	var bodies := [[Rect2(0, 10, 570, 700), 2], [Rect2(710, 10, 1210, 700), -1]]
+	NamePlates.avoid([v], faces, vp, [], heads, bodies)
+	assert_true(c.visible, "plaatje blijft zichtbaar")
+	assert_true(c.position.distance_to(start) <= NamePlates.FAR, "plaatje blijft bij zijn speler (%s)" % str(c.position))
+	assert_true(not (faces[0] as Rect2).intersects(Rect2(c.position, sz)), "en niet over het gezicht")
+	c.free()

@@ -313,7 +313,9 @@ func _on_board(phase: int, cards: Array) -> void:
 	var fast: bool = float(view.ctrl.get("ff_mult")) > 1.0
 	# een kaart van de vorige straat die nog in de rij staat, hoort niet meer bij het bord dat nu ligt
 	_dealer_queue = _dealer_queue.filter(func(l): return not (str(l).begins_with("c_") or str(l).begins_with("d_flop") or str(l).begins_with("d_turn") or str(l).begins_with("d_river")))
-	dealer_say(Voice.board_announcement(phase, cards, fast), 0.25, true)
+	# bij een all-in-runout hangt alles aan die ene kaart: de dealer noemt hem pas als hij open ligt
+	var tense: bool = view.get("runout") != null and view.runout.active
+	dealer_say(Voice.board_announcement(phase, cards, fast), 0.6 if tense else 0.25, true)
 
 func _on_turn(seat: int, is_human: bool, _seconds: float) -> void:
 	if is_human and seat == 0:
@@ -354,6 +356,10 @@ func _on_hand_finished(result: Dictionary) -> void:
 	_dealer_winner(result)
 	if not enabled() or not chatter():
 		return
+	if view.get("reward") != null:
+		view.reward.prepare(result)
+		if view.reward.was_moment:
+			return      # wie wat zegt na een grote pot: RewardMoment
 	var payouts: Array = Winnings.won(result)
 	var showdown: bool = result.get("showdown", false)
 	var winners: Array = []

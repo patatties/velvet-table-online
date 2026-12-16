@@ -48,6 +48,10 @@ var _bot
 var _nack_retry := false
 var _dc_at := -1.0
 var _retry_t := 0.0
+## Na "bye" hangt de host op; hooguit zo lang (s) wachten we daarop (tick() pollt door). Zelf meteen ophangen wist het
+## bericht uit ENets wachtrij: dan is dit voor de host iemand die wegviel, met een minuut wachten op terugkomst.
+const LEAVE_LINGER := 1.0
+var _leave_at := -1.0
 var _transport_factory: Callable
 var _last_mood_at := -99.0
 var _last_emote_at := -99.0
@@ -88,6 +92,10 @@ func tick(delta: float) -> void:
 	clock += delta
 	if transport != null:
 		transport.poll(delta)
+	if _leave_at >= 0.0 and clock >= _leave_at:
+		_leave_at = -1.0
+		if transport != null:
+			transport.leave_lobby()
 	if status == "reconnecting":
 		if clock - _dc_at > reconnect_window:
 			_close(tr("The connection to the host was lost. The table has stopped."))
@@ -150,19 +158,22 @@ func send_chat(text: String) -> void:
 		_send({"t": "chat", "text": text})
 
 ## Netjes vertrekken.
+## Nog bezig met afscheid nemen?
+func is_leaving() -> bool:
+	return _leave_at >= 0.0 and transport != null and transport.is_connected_to_lobby()
+
 func leave() -> void:
 	if status == "closed":
 		return
 	_send({"t": "bye"})
-	if transport != null:
-		transport.leave_lobby()
+	_leave_at = clock + LEAVE_LINGER
 	_close(tr("You left the table."), false)
 
 func _close(reason: String, emit := true) -> void:
 	if status == "closed":
 		return
 	closed_reason = reason
-	if transport != null:
+	if transport != null and _leave_at < 0.0:
 		transport.leave_lobby()
 	_set_status("closed")
 	if emit:
@@ -237,6 +248,8 @@ func _on_message(_from: int, raw: Dictionary) -> void:
 			if msg["t"] == "end":
 				ended = true
 			model.apply(msg)
+			if msg["t"] == "turn":
+				msg["at"] = Time.get_ticks_msec()      # de beurtklok loopt bij de host vanaf nu, ook als de tafel hier nog iets afspeelt
 			queue.append(msg)
 			game_message.emit(msg)
 			if autoplay:

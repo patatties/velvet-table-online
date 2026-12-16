@@ -27,9 +27,10 @@ func stop() -> void:
 
 ## 1 = vol, 0 = tijd op; -1 = geen beurttijd (pulseren).
 func fraction() -> float:
+	var now := _paused_at if _paused_at != 0 else Time.get_ticks_msec()
 	if _total <= 0.0:
 		return -1.0
-	return clampf((_deadline_ms - Time.get_ticks_msec()) / (_total * 1000.0), 0.0, 1.0)
+	return clampf((_deadline_ms - now) / (_total * 1000.0), 0.0, 1.0)
 
 func _process(delta: float) -> void:
 	if visible:
@@ -86,3 +87,14 @@ static func _partial(pts: PackedVector2Array, f: float) -> PackedVector2Array:
 		acc += seg
 		out.append(pts[i])
 	return out
+
+var _paused_at := 0
+
+## Beurttimer stilzetten (spelmenu open): de ring staat stil en loopt daarna door waar hij stond.
+func pause(on: bool) -> void:
+	if on and _paused_at == 0:
+		_paused_at = Time.get_ticks_msec()
+	elif not on and _paused_at != 0:
+		_deadline_ms += Time.get_ticks_msec() - _paused_at
+		_paused_at = 0
+		queue_redraw()
