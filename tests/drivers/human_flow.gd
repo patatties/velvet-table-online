@@ -42,6 +42,7 @@ func _on_turn(_seat: int, is_human: bool, _secs: float) -> void:
 			var modes: Array = _hud.pre_buttons.keys()
 			var b: Button = _hud.pre_buttons[modes[(_bot_turns / 3) % modes.size()]]
 			if b.visible:
+				_hud.guard.until_ms = 0      # een speler die even gewacht heeft (de HUD negeert klikken kort na een paneelwissel)
 				b.pressed.emit()
 				_pre_set += 1
 		return
@@ -49,6 +50,7 @@ func _on_turn(_seat: int, is_human: bool, _secs: float) -> void:
 		_pre_fired += 1      # de HUD verstuurt de voor-actie zelf (normale actie via submit_human)
 		return
 	await process_frame
+	_hud.guard.until_ms = 0      # een speler die even gewacht heeft
 	_n += 1
 	var k := _n % 13
 	if k == 12 and not _hud.btn_allin.disabled:

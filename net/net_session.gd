@@ -9,6 +9,7 @@ const NetClient = preload("net_client.gd")
 const Enet = preload("enet_transport.gd")
 const GameLog = preload("res://game/game_log.gd")
 const BuildInfo = preload("res://game/build_info.gd")
+const Paths = preload("res://game/paths.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const Settings = preload("res://game/settings.gd")
 
@@ -71,11 +72,18 @@ static func host_table(tree: SceneTree, cfg: Dictionary) -> String:
 	s.host = h
 	var c := NetClient.new()
 	c.player_name = str(cfg.get("player_name", "Host"))
-	c.appearance = cfg.get("appearance", AvatarStore.load_current().to_wire())
+	c.appearance = cfg.get("appearance", own_look())
 	c.autoplay = bool(cfg.get("autoplay", false))
 	s._wire_client(c)
 	c.connect_local(h)
 	return ""
+
+## Het gekozen personage in wire-vorm; {} als de speler er nooit een koos: dan geeft de host hem er een die nog niemand
+## heeft, in plaats van iedereen dezelfde standaard.
+static func own_look(path := "") -> Dictionary:
+	if path == "" and AvatarStore.override == null and not FileAccess.file_exists(Paths.avatar_file()):
+		return {}
+	return AvatarStore.load_current(path).to_wire()
 
 ## Verbind met een tafel ("ip:poort"). Geeft "" als het verbinden gestart is, anders een foutmelding.
 static func join_table(tree: SceneTree, address: String, player_name: String, autoplay := false, appearance := {}) -> String:
@@ -87,7 +95,7 @@ static func join_table(tree: SceneTree, address: String, player_name: String, au
 	var c := NetClient.new()
 	c.player_name = player_name
 	c.autoplay = autoplay
-	c.appearance = appearance if not appearance.is_empty() else AvatarStore.load_current().to_wire()
+	c.appearance = appearance if not appearance.is_empty() else own_look()
 	s._wire_client(c)
 	var err: Error = c.connect_remote("%s:%d" % [addr[0], addr[1]], s._transport_factory())
 	if err != OK:
@@ -116,14 +124,36 @@ func shutdown(reason := "") -> void:
 		current = null
 	if host != null:
 		host.close(reason)
-		_closing = 0.6        # nog even doorticken zodat het bericht aankomt
+		_closing = 1.2        # doorticken tot het bericht is aangekomen, zie _farewell()
 	elif client != null:
 		client.leave()
-		_closing = 0.2
+		_closing = 1.2
 	else:
 		_closing = 0.0
 
+## Het spel sluit (kruisje, Alt+F4) zonder langs het menu te gaan: toch afscheid nemen, anders wacht de host een minuut op
+## deze speler, of zoeken de spelers tevergeefs naar hun host.
+func _exit_tree() -> void:
+	if _closing >= 0.0 or (host == null and client == null):
+		return
+	shutdown()
+	for k in 120:
+		_tick(0.01)
+		if not _farewell():
+			break
+		OS.delay_msec(10)
+
+func _farewell() -> bool:
+	return host.is_closing() if host != null else (client != null and client.is_leaving())
+
 func _process(delta: float) -> void:
+	_tick(delta)
+	if _closing >= 0.0:
+		_closing -= delta
+		if _closing < 0.0 or not _farewell():
+			queue_free()
+
+func _tick(delta: float) -> void:
 	if host != null:
 		host.tick(delta)
 		if autostart_min > 0 and host.state == NetHost.State.LOBBY and host.human_count() >= autostart_min:
@@ -131,7 +161,3 @@ func _process(delta: float) -> void:
 			host.start_game()
 	if client != null:
 		client.tick(delta)
-	if _closing >= 0.0:
-		_closing -= delta
-		if _closing < 0.0:
-			queue_free()

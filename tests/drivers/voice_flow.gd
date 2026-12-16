@@ -62,6 +62,9 @@ func _initialize() -> void:
 	_view = scn.view
 	_vo = _view.voices
 	_ctrl.max_hands = _hands
+	if allin_always:
+		for s in _ctrl.bots:
+			_ctrl.bots[s] = Payer.new()      # een gewone bot foldt op een blinde all-in; hier is de runout nodig
 	_ctrl.hand_started.connect(func(_h):
 		_hand_no += 1
 		_log({"k": "hand", "n": _hand_no}))
@@ -108,8 +111,12 @@ func _log(d: Dictionary) -> void:
 				_open.erase(d["who"])
 		"board":
 			_boards.append(d.duplicate())
+		"showdown":
+			_shows.append(d.duplicate())
 		"result":
 			_results.append(d.duplicate())
+
+var _shows: Array = []
 
 func _summary() -> void:
 	var hands := {}
@@ -134,7 +141,8 @@ func _summary() -> void:
 				wrong += 1
 			else:
 				pos = i
-		if bs.size() >= 3 and bs[1]["t"] - bs[0]["t"] < 6000.0:
+		# runout: de handen liggen al open terwijl het bord nog komt (core/runout.gd)
+		if _shows.any(func(s): return s["h"] == h and s["t"] < bs[bs.size() - 1]["t"]):
 			runouts += 1
 		# elke straat: de dealer is klaar (kop + alle kaarten) voordat de volgende komt
 		for k in bs.size():
@@ -229,3 +237,9 @@ var _clips: Array = []
 var _open := {}
 var _boards: Array = []
 var _results: Array = []
+
+## Bot die elke inzet betaalt.
+class Payer:
+	var style := 0
+	func decide(hand, i: int) -> Dictionary:
+		return {"action": "check" if hand.legal_actions(i)["can_check"] else "call"}

@@ -166,12 +166,22 @@ func test_geen_kicker_zonder_beslissend_verschil() -> void:
 	assert_eq(s[0], s[1])
 
 func test_kicker_alleen_voor_de_handen_met_dezelfde_naam() -> void:
-	# drie handen: twee met "Pair of Sevens" (kicker beslist), een met twee paar
-	var g := HN.describe_group({0: Card.parse("Ah 3c"), 1: Card.parse("Kh 3d"), 2: Card.parse("9c 4h")},
-		Card.parse("7h 7d 2c 9s 4d"))
+	# drie handen: twee met "Pair of Sevens", een met twee paar. Alleen bij een zijpot beslist de kicker daar nog iets.
+	var holes := {0: Card.parse("Ah 3c"), 1: Card.parse("Kh 3d"), 2: Card.parse("9c 4h")}
+	var kaal := HN.describe_group(holes, Card.parse("7h 7d 2c 9s 4d"))
+	assert_eq(kaal[0], "Pair of Sevens", "de beste hand wint toch al: geen kicker")
+	assert_eq(kaal[1], "Pair of Sevens")
+	var g := HN.describe_group(holes, Card.parse("7h 7d 2c 9s 4d"), true)
 	assert_eq(g[0], "Pair of Sevens, Ace kicker")
 	assert_eq(g[1], "Pair of Sevens, King kicker")
 	assert_eq(g[2], "Two Pair, Nines and Sevens")
+
+func test_tijdens_de_runout_geen_kickers() -> void:
+	var Runout = load("res://core/runout.gd")
+	var holes := {0: Card.parse("Ah 3c"), 1: Card.parse("Ad 4s")}
+	assert_eq(Runout.names(holes, Card.parse("Kh Qd Tc"))[0], "High Card, Ace")
+	assert_eq(Runout.names(holes, Card.parse("Kh Qd Tc 7s"))[1], "High Card, Ace")
+	assert_eq(Runout.names(holes, [])[0], "")
 
 func test_zonder_gegroepeerde_kickers_blijft_describe_hetzelfde() -> void:
 	assert_eq(HN.describe(Card.parse("Ah 3c 7h 7d 2c 9s 4d")), "Pair of Sevens")

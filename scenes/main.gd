@@ -16,6 +16,7 @@ const Audio = preload("res://game/audio.gd")
 const MenuBackdrop = preload("res://game/menu_backdrop.gd")
 const Fade = preload("res://game/fade.gd")
 const CardArt = preload("res://game/card_art.gd")
+const OpponentsRow = preload("res://scenes/opponents_row.gd")
 const UpdatesPanel = preload("res://scenes/updates_panel.gd")
 
 const STACKS := [500, 1000, 2000, 5000, 10000]
@@ -30,6 +31,7 @@ static var _args_done := false
 
 var _menu_box: Control
 var _setup_box: Control
+var _opponents: Control
 var _settings_box: Control
 var _bots_label: Label
 var _bots_slider: HSlider
@@ -223,12 +225,12 @@ func _row(parent: Control, caption: String, cap_w := 300) -> HBoxContainer:
 
 func _build_setup() -> void:
 	_setup_box = _column()
-	_title(_setup_box, tr("New Session"), 56)
 	var panel := PanelContainer.new()
 	_setup_box.add_child(panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 18)
+	v.add_theme_constant_override("separation", 16)
 	panel.add_child(v)
+	_title(v, tr("New Session"), 46)
 	var r1 := _row(v, tr("Number of bots"))
 	_bots_slider = HSlider.new()
 	_bots_slider.min_value = 1
@@ -241,7 +243,14 @@ func _build_setup() -> void:
 	_bots_label = UiTheme.label(str(Session.num_bots), 22, UiTheme.GOLD)
 	_bots_label.custom_minimum_size.x = 30
 	r1.add_child(_bots_label)
-	_bots_slider.value_changed.connect(func(v2): _bots_label.text = str(int(v2)))
+	_opponents = OpponentsRow.new(Session.num_bots)
+	_opponents.names = Session.opponents.duplicate()
+	_bots_slider.value_changed.connect(func(v2):
+		_bots_label.text = str(int(v2))
+		_opponents.set_count(int(v2)))
+	_setup_box.visibility_changed.connect(func():
+		if _setup_box.visible:
+			_opponents.reopen())
 	var r2 := _row(v, tr("Starting stack"))
 	_stack_option = OptionButton.new()
 	for s in STACKS:
@@ -258,8 +267,9 @@ func _build_setup() -> void:
 	tempo.tooltip_text = tr("How long the other players think and how long the table pauses after each action")
 	tempo.item_selected.connect(func(i): Settings.tempo_index = 2 - i; Settings.save_settings())
 	r3.add_child(tempo)
-	var info := UiTheme.label("", 15, UiTheme.GOLD_DIM)
+	var info := UiTheme.label("", 16, UiTheme.CREAM)
 	v.add_child(info)
+	v.add_child(_opponents)
 	var upd := func():
 		var st: int = STACKS[_stack_option.selected]
 		var old: int = Session.start_stack
@@ -279,6 +289,8 @@ func _build_setup() -> void:
 func _start_game() -> void:
 	Session.num_bots = int(_bots_slider.value)
 	Session.start_stack = STACKS[_stack_option.selected]
+	Session.opponents = _opponents.names.duplicate()
+	Session.arrive = true
 	var tree := get_tree()
 	Fade.out_then(tree, func(): tree.change_scene_to_file("res://scenes/table.tscn"))
 
@@ -327,6 +339,7 @@ func _build_settings() -> void:
 	_option(v2, tr("Start time"), Settings.start_time_names(), Settings.start_time_index, func(i): Settings.start_time_index = i)
 	_check(v2, tr("Ship sway"), Settings.ship_sway, func(on): Settings.ship_sway = on)
 	_check(v2, tr("Cinematic camera shots"), Settings.cinematic, func(on): Settings.cinematic = on)
+	_option(v2, tr("Turn camera"), Settings.turn_camera_names(), Settings.turn_camera, func(i): Settings.turn_camera = i)
 	_check(v2, tr("Camera breathing (subtle)"), Settings.breathing, func(on): Settings.breathing = on)
 	v2.add_child(UiTheme.label(tr("Game"), 18, UiTheme.GOLD_DIM))
 	_option(v2, tr("Game speed"), tempo_names(), 2 - Settings.tempo_index, func(i): Settings.tempo_index = 2 - i)

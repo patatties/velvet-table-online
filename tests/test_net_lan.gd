@@ -8,6 +8,10 @@ const Protocol = preload("res://net/protocol.gd")
 const NetHost = preload("res://net/net_host.gd")
 const NetClient = preload("res://net/net_client.gd")
 const Enet = preload("res://net/enet_transport.gd")
+const NetSession = preload("res://net/net_session.gd")
+const NetTable = preload("res://game/net_table_controller.gd")
+const SessionStats = preload("res://game/session_stats.gd")
+const Hud = preload("res://game/hud.gd")
 
 ## Poorten per test willekeurig en vrij (free_udp_port), zodat parallelle Godot-runs niet botsen.
 var _port := 0
@@ -67,6 +71,19 @@ func _client(name: String):
 	c.reconnect_window = 8.0
 	return c
 
+## Kan er echt niemand meer inzetten? Hooguit een speler met fiches over, en die heeft de hoogste inzet gecalld.
+func _betting_closed(chips: Dictionary, bets: Dictionary, folded: Dictionary) -> bool:
+	var top := 0
+	for i in bets:
+		top = maxi(top, bets[i])
+	var able := 0
+	for i in chips:
+		if not folded.has(i) and chips[i] > 0:
+			able += 1
+			if bets[i] < top:
+				return false
+	return able <= 1
+
 ## Controleert dat een client nooit gatkaarten van anderen kreeg behalve in "show", en dat "show" alleen
 ## spelers bevat die niet gepast hebben en pas komt als het bord compleet is.
 func _check_no_leaks(c, host) -> int:
@@ -75,6 +92,8 @@ func _check_no_leaks(c, host) -> int:
 	var folded := {}
 	var board_n := 0
 	var my_hole: Array = []
+	var chips := {}
+	var bets := {}
 	for msg in c.received:
 		match msg["t"]:
 			"hand":
@@ -82,6 +101,12 @@ func _check_no_leaks(c, host) -> int:
 				folded = {}
 				board_n = 0
 				my_hole = host.history[hand_no][c.seat] if host.history.has(hand_no) else []
+				chips = {}
+				bets = {}
+				for i in msg["stacks"].size():
+					if msg["in_hand"][i] == 1:
+						chips[i] = int(msg["stacks"][i])
+						bets[i] = 0
 				if msg["in_hand"][c.seat] == 1:
 					if msg["hole"] != my_hole:
 						leaks += 1
@@ -92,7 +117,12 @@ func _check_no_leaks(c, host) -> int:
 				hand_no = msg["hand_no"]
 				board_n = msg["board"].size()
 				folded = {}
+				chips = {}
+				bets = {}
 				for i in msg["seats"].size():
+					if msg["seats"][i]["in_hand"]:
+						chips[i] = int(msg["seats"][i]["stack"])
+						bets[i] = int(msg["seats"][i]["bet"])
 					if msg["seats"][i]["folded"]:
 						folded[i] = true
 				if msg["active"] and msg["hole"].size() > 0:
@@ -101,10 +131,15 @@ func _check_no_leaks(c, host) -> int:
 			"act":
 				if msg["a"] == "fold":
 					folded[msg["s"]] = true
+				chips[msg["s"]] = chips.get(msg["s"], 0) - int(msg["n"])
+				bets[msg["s"]] = bets.get(msg["s"], 0) + int(msg["n"])
 			"board":
+				for i in bets:
+					bets[i] = 0
 				board_n += msg["c"].size()
 			"show":
-				if board_n != 5:
+				# voor het bord compleet is alleen als niemand meer kan inzetten (all-in-runout, core/runout.gd)
+				if board_n != 5 and not _betting_closed(chips, bets, folded):
 					leaks += 1
 				for h in msg["hands"]:
 					if folded.has(h["s"]):
@@ -253,6 +288,11 @@ func test_lan_ander_proto_en_rommel_worden_geweigerd() -> void:
 	assert_eq(rej.get("code", ""), "proto")
 	assert_true(str(rej.get("reason", "")).contains("protocol"), "duidelijke melding")
 	assert_eq(host.human_count(), 0, "geen stoel voor een ander proto")
+	# de host hing op: dat signaal komt uit ENets eigen poll(), en mag het transport niet onder zich weghalen
+	assert_true(_pump(host, [], 5.0, func():
+		raw.poll(0.01)
+		return raw.peer == null), "verbinding opgeruimd")
+	assert_true(raw.get_script() == Enet and is_instance_valid(host.transport), "transport nog heel na ophangen door de host")
 	raw.leave_lobby()
 
 	# rommel: onbekende types, verkeerde types, te lange tekst, acties zonder stoel -> genegeerd, daarna verbroken
@@ -274,6 +314,7 @@ func test_lan_ander_proto_en_rommel_worden_geweigerd() -> void:
 		junk.poll(0.01)
 		return dropped[0])
 	assert_true(dropped[0], "host verbreekt de verbinding na veel rommel")
+	assert_true(junk.get_script() == Enet, "transport nog heel nadat de host verbrak")
 	assert_eq(host.human_count(), 0, "rommel kreeg geen stoel")
 	assert_eq(host.state, NetHost.State.LOBBY, "host draait gewoon door")
 	junk.leave_lobby()
@@ -364,3 +405,154 @@ func test_lan_terugkeertijd_verloopt_na_hard_wegvallen() -> void:
 	assert_true(freed, "stoel komt vrij nadat de terugkeertijd (12 s) om is")
 	assert_eq(host.chips_on_table(), host.expected_total, "chipbehoud na het vertrek")
 	host.close()
+
+## Host met eigen speler en een client, al aan het spelen. Geeft [host, host-client, client].
+func _playing(bots: int) -> Array:
+	_pick_ports()
+	var host = _make_host(bots, 5)
+	var me = _client("Host")
+	me.connect_local(host)
+	var a = _client("Anna")
+	a.connect_remote("127.0.0.1:%d" % _port, _factory())
+	assert_true(_pump(host, [me, a], 6.0, func(): return a.status == "waiting"), "Anna verbonden")
+	host.max_hands = 30
+	host.start_game()
+	assert_true(_pump(host, [me, a], 10.0, func(): return host.hands_played >= 1 and a.status == "playing"), "speelt")
+	return [host, me, a]
+
+func _left_neatly(host, me, seat: int, tick: Callable) -> void:
+	var info: Array = []
+	me.game_message.connect(func(m):
+		if m["t"] == "info":
+			info.append(m["text"]))
+	assert_true(_pump(host, [me], 3.0, func():
+		tick.call()
+		return not host.meta[seat]["conn"]), "de host merkt het vertrek")
+	assert_true(_pump(host, [me], 15.0, func():
+		tick.call()
+		return host.meta[seat]["kind"] == "empty"), "stoel na deze hand vrij, zonder een minuut wachten")
+	assert_eq(info.filter(func(x): return x == "Anna left the table.").size(), 1, "een keer gemeld: " + str(info))
+	assert_true(not info.any(func(x): return x.contains("lost connection")), "geen melding van een verbroken verbinding")
+	assert_eq(host.chips_on_table(), host.expected_total, "chipbehoud na vertrek")
+
+## "Leave table": het afscheid moet aankomen. Eerder hing de client op voordat het bericht weg was.
+func test_lan_wie_vertrekt_houdt_geen_stoel_bezet() -> void:
+	var p := _playing(3)
+	var a = p[2]
+	a.leave()
+	assert_eq(a.status, "closed", "voor de speler zelf meteen klaar")
+	_left_neatly(p[0], p[1], a.seat, func(): a.tick(0.01))
+	assert_true(a.transport == null or not a.transport.is_connected_to_lobby(), "verbinding daarna dicht")
+	p[0].close()
+
+## Het venster sluiten slaat het menu over: ook dan nemen client en host afscheid.
+func test_lan_venster_sluiten_is_ook_afscheid() -> void:
+	var p := _playing(3)
+	var s := NetSession.new()
+	s.client = p[2]
+	var th := Thread.new()         # zoals in het echt: de ander draait door terwijl dit spel sluit
+	th.start(s._exit_tree)
+	_left_neatly(p[0], p[1], p[2].seat, func(): pass)
+	th.wait_to_finish()
+	s.client = null
+	s.free()
+	p[0].close()
+	var q := _playing(3)
+	var h := NetSession.new()
+	h.host = q[0]
+	h.client = q[1]
+	var t0 := Time.get_ticks_msec()
+	th = Thread.new()
+	th.start(h._exit_tree)
+	assert_true(_pump(null, [q[2]], 3.0, func(): return q[2].status == "closed"), "client hoort het meteen")
+	_pump(null, [q[2]], 0.1, func(): return false)
+	th.wait_to_finish()
+	assert_true(Time.get_ticks_msec() - t0 < 900, "sluiten houdt niet op zodra iedereen het weet")
+	assert_true(q[2].closed_reason.contains("closed"), "duidelijke melding: " + q[2].closed_reason)
+	assert_eq(q[2].reconnects, 0, "niet eerst zoeken naar een host die weg is")
+	h.host = null
+	h.client = null
+	h.free()
+
+func _state(stacks: Array) -> Dictionary:
+	var ss: Array = []
+	for i in stacks.size():
+		ss.append({"name": "S%d" % i, "kind": "human", "conn": true, "stack": stacks[i], "bet": 0, "total": 0, "in_hand": true,
+			"folded": false, "all_in": false})
+	return {"t": "state", "you": 0, "hand_no": 1, "active": true, "button": 0, "sb": 5, "bb": 10, "board": [], "hole": [1, 2],
+		"current": 1, "cur_bet": 0, "last_raise": 10, "seats": ss}
+
+func _net_table(stacks: Array):
+	var c := NetTable.new()
+	c.client = _client("Anna")
+	c.client.queue.append(_state(stacks))
+	c.setup()
+	c.human_controlled = true
+	return c
+
+## De host telt vanaf het versturen: wie de beurt later te zien krijgt (er liep nog een shot), ziet de echte resttijd.
+func test_lan_beurtklok_toont_de_echte_resttijd() -> void:
+	var c = _net_table([1000, 1000, 1000])
+	var got: Array = []
+	c.turn_started.connect(func(_i, _m, secs): got.append(secs))
+	c._on_turn({"t": "turn", "s": 0, "ms": 30000, "at": Time.get_ticks_msec() - 8000, "seq": 1, "legal": {}})
+	assert_true(got.size() == 1 and absf(got[0] - 22.0) < 0.3, "22 s over, getoond: " + str(got))
+	c._on_turn({"t": "turn", "s": 0, "ms": 0, "seq": 2, "legal": {}})
+	assert_eq(got[1], 0.0, "zonder tijdslimiet geen klok")
+	c.free()
+
+## Het moment na een grote pot maakt zich af voor de volgende hand begint, tenzij de eigen beurt al wacht.
+func test_lan_volgende_hand_wacht_op_het_moment() -> void:
+	var c = _net_table([1000, 1000, 1000])
+	var busy := [true]
+	c.reward_busy = func() -> bool: return busy[0]
+	assert_true(not c._reward_holds(), "versneld (tests, autoplay): niet wachten")
+	c.wait_for_presentation = true
+	assert_true(c._reward_holds(), "moment loopt: wachten")
+	c.client.queue.append({"t": "turn", "s": 1})
+	assert_true(c._reward_holds(), "beurt van een ander: wachten")
+	c.client.queue.append({"t": "turn", "s": 0})
+	assert_true(not c._reward_holds(), "eigen beurt: niet wachten")
+	c.client.queue.clear()
+	busy[0] = false
+	assert_true(not c._reward_holds(), "moment voorbij")
+	c.free()
+
+func test_lan_eindplaats_is_die_van_het_uitvallen() -> void:
+	var c = _net_table([0, 500, 0, 2500, 0])
+	c.table.seats[4].in_hand = false           # lege stoel
+	c._out_seats = [0, 2]
+	c._count_places()
+	assert_eq(c._place, 3, "twee spelers over: derde")
+	assert_eq(c._players, 4, "lege stoel telt niet mee")
+	# later wint er een; de plaats blijft
+	c.table.seats[1].stack = 0
+	c.table.seats[0].in_hand = false
+	c.table.seats[2].in_hand = false
+	c._out_seats = [1]
+	c._count_places()
+	var s := SessionStats.new().lines({"reason": "uitgeschakeld", "hands": 9, "place": c._place, "players": c._players,
+		"stacks": [{"stack": 0}, {"stack": 0}, {"stack": 0}, {"stack": 3000}, {"stack": 0}]})
+	assert_true(s.contains("You finished 3rd of 4"), s)
+	c.free()
+
+func test_lan_host_weet_dat_zijn_tafel_sluit() -> void:
+	var c = _net_table([1000, 1000])
+	assert_eq(Hud.leave_text(c), "The other players keep playing.")
+	c.client.host_link = RefCounted.new()
+	assert_true(Hud.leave_text(c).contains("closes for everyone"), "host: " + Hud.leave_text(c))
+	c.free()
+
+## Wie later aanschuift of terugkomt is niet "(offline)"; wie wegvalt wel, meteen en niet pas na het zelf opnieuw verbinden.
+func test_lan_offline_bij_de_naam_klopt() -> void:
+	var c = _net_table([1000, 1000, 0])
+	c.table.kinds[2] = "empty"
+	c.table.conn[2] = false
+	var pl := func(s: int, on: bool) -> Dictionary: return {"seat": s, "name": "S%d" % s, "kind": "human", "conn": on, "stack": 1000}
+	c.table.apply_lobby_apps({"players": [pl.call(0, true), pl.call(1, true), pl.call(2, true)]}, true)
+	assert_eq(c.seat_name(2), "S2", "net aangeschoven")
+	assert_true(c.table.apply_lobby_apps({"players": [pl.call(0, true), pl.call(1, false), pl.call(2, true)]}, true), "verandering gemeld")
+	assert_eq(c.seat_name(1), "S1 (offline)", "weggevallen")
+	c.table.apply_lobby_apps({"players": [pl.call(0, true), pl.call(1, true), pl.call(2, true)]}, true)
+	assert_eq(c.seat_name(1), "S1", "weer terug")
+	c.free()

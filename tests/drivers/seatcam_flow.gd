@@ -5,6 +5,7 @@ extends SceneTree
 
 const Session = preload("res://game/session.gd")
 const GameLog = preload("res://game/game_log.gd")
+const Settings = preload("res://game/settings.gd")
 
 const SIZES := [Vector2i(1920, 1080), Vector2i(3440, 1440)]
 const HEAD_R := 0.11       # straal van een hoofd: dat moet helemaal binnen beeld
@@ -30,7 +31,9 @@ func _initialize() -> void:
 		for sz in SIZES:
 			root.size = sz
 			await process_frame
+			Settings.turn_camera = 1      # Follow
 			_check_table(scn.view, sz)
+			_check_calm(scn.view, sz)
 		if bots == 5:
 			await _check_after_allin(scn)
 		# niet vrijgeven: lopende timers van de tafel zouden dan op niets meer uitkomen
@@ -59,8 +62,10 @@ func _check_after_allin(scn) -> void:
 	view.cinema.next_player(1)
 	await create_timer(0.3).timeout
 	_expect(not view.cinema.returning, "all-in blijft eerst nog even in beeld")
-	await create_timer(1.8).timeout
-	_expect(not view.cinema.active, "shot klaar binnen 3,4 s na de all-in")
+	await create_timer(0.9).timeout
+	_expect(not view.cinema.returning, "het gezicht is minstens 2 s vrij in beeld (na 0,7 s aanloop)")
+	await create_timer(1.6).timeout
+	_expect(not view.cinema.active, "shot klaar binnen 4,1 s na de all-in")
 	var cam: Camera3D = view.camera
 	var head: Vector3 = view.seats[1]["actor"].rig.bone("Head").global_position
 	_expect(not cam.is_position_behind(head) and root.get_visible_rect().has_point(cam.unproject_position(head)), "camera is bij de volgende speler (%s)" % cam.unproject_position(head))
@@ -74,6 +79,32 @@ func _settle(view, seat: int, secs: float) -> float:
 		view._process(DT)
 		top = maxf(top, before.z.angle_to(view.camera.transform.basis.z) / DT)
 	return top
+
+## Turn camera = Calm en Off: het basisbeeld toont iedereen, en een beurt beweegt de camera hooguit een duwtje.
+func _check_calm(view, sz: Vector2i) -> void:
+	var vs := root.get_visible_rect().size
+	var cam: Camera3D = view.camera
+	for m in [0, 2]:
+		Settings.turn_camera = m
+		_settle(view, 0, 2.0)
+		var base: Vector3 = cam.transform.basis.z
+		for focus in view.seats.size():
+			var top := _settle(view, focus, 1.2)
+			var tag := "stand %d, %d spelers, %dx%d, beurt %d" % [m, view.seats.size(), sz.x, sz.y, focus]
+			_expect(top < 0.12, "%s: rustig (%.3f rad/s)" % [tag, top])
+			_expect(base.angle_to(cam.transform.basis.z) < (0.035 if m == 0 else 0.004), "%s: hooguit een duwtje (%.3f rad)" % [tag, base.angle_to(cam.transform.basis.z)])
+			_expect(absf(view._attn.y) + absf(view._attn.z) < 0.001, "%s: schuift niet" % tag)
+			for i in range(1, view.seats.size()):
+				var h: Vector3 = view.seats[i]["actor"].rig.bone("Head").global_position + Vector3(0, 0.08, 0)
+				var d := -(cam.global_transform.affine_inverse() * h).z
+				var px := HEAD_R / maxf(d, 0.2) / tan(deg_to_rad(cam.fov) * 0.5) * vs.y * 0.5
+				var hp := cam.unproject_position(h)
+				_expect(d > 1.0 and Rect2(Vector2.ZERO, vs).grow(-px).has_point(hp), "%s: gezicht van stoel %d in beeld (%s van %s, %.2f m)" % [tag, i, hp.round(), vs, d])
+				for o in range(1, view.seats.size()):
+					if o != i:
+						var oh: Vector3 = view.seats[o]["actor"].rig.bone("Head").global_position + Vector3(0, 0.08, 0)
+						_expect(cam.unproject_position(oh).distance_to(hp) > px * 1.3, "%s: gezichten %d en %d los van elkaar" % [tag, i, o])
+	Settings.turn_camera = 1
 
 func _check_table(view, sz: Vector2i) -> void:
 	var vs := root.get_visible_rect().size

@@ -116,9 +116,12 @@ static func _dot(col: Color, size: int) -> ImageTexture:
 				img.set_pixel(x, y, Color(col.r, col.g, col.b, size - d))
 	return ImageTexture.create_from_image(img)
 
+## Gewone tekst in Jost. Het lettertype staat er zelf op: wat buiten een boom met dit thema hangt (ondertitels in een eigen
+## CanvasLayer, de overslaan-hint) viel anders terug op het standaardlettertype van Godot.
 static func label(text: String, size := 20, col := CREAM) -> Label:
 	var l := Label.new()
 	l.text = text
+	l.add_theme_font_override("font", Mats.ui(400))
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", col)
 	return l

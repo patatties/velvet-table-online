@@ -11,6 +11,7 @@ const NetTableController = preload("res://game/net_table_controller.gd")
 const NetSession = preload("res://net/net_session.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Fade = preload("res://game/fade.gd")
+const Arrival = preload("res://game/arrival.gd")
 const Pacing = preload("res://core/pacing.gd")
 
 var ctrl
@@ -38,6 +39,12 @@ func _ready() -> void:
 		ctrl.dealer_busy = view.dealer_voice_pending
 	if "payout_busy" in ctrl:
 		ctrl.payout_busy = func() -> bool: return view.win_chips != null and view.win_chips.busy()
+	if "bet_rest" in ctrl:
+		ctrl.bet_rest = view.bet_rest_left
+	if ctrl.get("is_network") == true:
+		ctrl.reward_busy = view.reward.busy
+	elif "reward_busy" in ctrl:
+		ctrl.reward_busy = func() -> bool: return view.reward.busy() or (view.reward.was_moment and hud != null and hud.banner.visible)
 	hud = Hud.new()
 	hud.name = "Hud"
 	add_child(hud)
@@ -117,7 +124,14 @@ func _ready() -> void:
 			view.debug_pose = view._cam_transform(cam_pos, mid)
 			view.rig.transform = view.debug_pose
 	GameLog.info("tafel gestart: %s bots=%d stack=%d blinds=%d/%d autoplay=%d" % ["LAN" if ctrl.get("is_network") == true else "lokaal", Session.num_bots, Session.start_stack, ctrl.small_blind, ctrl.big_blind, Session.autoplay])
-	ctrl.start()
+	if Arrival.none():
+		ctrl.start()
+	else:
+		# eerst aankomen; delen begint pas als het beeld licht is
+		var arrival := Arrival.new()
+		add_child(arrival)
+		arrival.finished.connect(ctrl.start)
+		arrival.begin(view, hud)
 
 func _make_local_controller() -> void:
 	ctrl = TableController.new()
@@ -126,6 +140,7 @@ func _make_local_controller() -> void:
 	ctrl.small_blind = bl.x
 	ctrl.big_blind = bl.y
 	ctrl.num_bots = Session.num_bots
+	ctrl.opponents = Session.opponents
 	ctrl.start_stack = Session.start_stack
 	ctrl.rng_seed = Session.rng_seed
 	if Session.turn_time > 0.0:

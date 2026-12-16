@@ -15,7 +15,7 @@ const MODELS := [
 	{"id": "bf02", "src": "Business_Female_02", "cat": "Professions", "frame": "f", "desc": "Burgundy tweed blazer, glasses", "glasses": true},
 	{"id": "bf04", "src": "Business_Female_04", "cat": "Professions", "frame": "f", "desc": "Charcoal pinstripe", "glasses": false},
 	{"id": "fa09", "src": "Female_Adult_09", "cat": "Adults", "frame": "f", "desc": "Beige cardigan, white blouse, necklace", "glasses": false},
-	{"id": "fp02", "src": "Female_Party_02", "cat": "Adults", "frame": "f", "desc": "Printed evening dress, earrings", "glasses": false},
+	{"id": "fp02", "src": "Female_Party_02", "cat": "Adults", "frame": "f", "desc": "Printed evening dress, earrings", "glasses": false, "bare_arms": true},
 	{"id": "fa05", "src": "Female_Adult_05", "cat": "Adults", "frame": "f", "desc": "Pink blazer, light blue blouse", "glasses": false},
 	{"id": "bm01", "src": "Business_Male_01", "cat": "Professions", "frame": "m", "desc": "Black suit, red tie", "glasses": false},
 	{"id": "bm02", "src": "Business_Male_02", "cat": "Professions", "frame": "m", "desc": "Navy suit, tie", "glasses": false},

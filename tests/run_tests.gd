@@ -25,6 +25,9 @@ func _initialize() -> void:
 	# bestanden met NEEDS_TREE (echte tweens) draaien als laatste, na een beeld: dan pas zit de wortel in de boom
 	var late := files.filter(func(f): return load("res://tests/" + f).get_script_constant_map().has("NEEDS_TREE"))
 	files = files.filter(func(f): return not late.has(f)) + late
+	# een scriptfout breekt een test stil af: de asserties erna draaien dan nooit, en hij leek toch geslaagd
+	var watch = load("res://tests/script_errors.gd").new()
+	OS.add_logger(watch)
 	var t0 := Time.get_ticks_msec()
 	for f in files:
 		if late.has(f) and not root.is_inside_tree():
@@ -36,7 +39,10 @@ func _initialize() -> void:
 				methods.append(m["name"])
 		for m in methods:
 			var inst = script.new()
+			watch.take()
 			inst.call(m)
+			for e in watch.take():
+				inst.failures.append("scriptfout: " + e)
 			assertions += inst.assertions
 			if inst.assertions == 0:
 				inst.failures.append("test deed geen enkele assertie (script-fout?)")
