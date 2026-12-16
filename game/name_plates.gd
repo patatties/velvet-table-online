@@ -802,14 +802,15 @@ static func _place_one(v: Array, obstacles: Array, placed: Array, polys: Array, 
 	# (KEEP_NEAR) wordt alleen vastgehouden als er niets duidelijk dichterbij is: draait de camera of schakelt hij naar
 	# het bovenaanzicht, dan blijft het plaatje niet achter op een plek uit het vorige beeld.
 	var prev: Vector2 = v[5] if v.size() > 5 else Vector2.INF
+	var walls := _walls(obstacles, placed)
 	var keep := false
 	if prev != Vector2.INF and not v[2]:
 		prev = _in_view(prev, sz, vp_size)
-		keep = prev.distance_to(c.position) > 30.0 and not _free(Rect2(c.position, sz).grow(14.0), obstacles, placed, polys) \
+		keep = prev.distance_to(c.position) > 30.0 and not _open(Rect2(c.position, sz).grow(14.0), walls, polys) \
 			and _free(Rect2(prev, sz), [], placed) and _free(Rect2(prev, sz).grow(-KEEP_SLACK), obstacles, [], polys)
 		if keep and prev.distance_to(c.position) < KEEP_NEAR:
 			return prev
-	if _free(Rect2(c.position, sz), obstacles, placed, polys):
+	if _open(Rect2(c.position, sz), walls, polys):
 		return c.position
 	var cands: Array = []
 	for o in obstacles:
@@ -827,18 +828,22 @@ static func _place_one(v: Array, obstacles: Array, placed: Array, polys: Array, 
 	var own: Vector2 = v[4] if v.size() > 4 else Vector2.INF
 	var best := Vector2.INF
 	var best_d := INF
+	var hulls := _hulls(polys, sz)
+	var safe_x := UiTheme.safe_rect(vp_size).end.x
 	for cp in cands:
 		var p: Vector2 = cp
 		p.x = clampf(p.x, EDGE, vp_size.x - sz.x - EDGE)
-		p.y = clampf(p.y, _top_for(p.x, sz.x, vp_size), vp_size.y - sz.y - EDGE)
+		p.y = clampf(p.y, _top_at(p.x, sz.x, vp_size.x, safe_x), vp_size.y - sz.y - EDGE)
 		var d := p.distance_squared_to(c.position)
+		if d >= best_d or _hit.intersects(Rect2(p, sz)) or not _spot(p, sz, walls, hulls):
+			continue
 		if not _zone_ok(p + sz * 0.5, own, heads):
 			d += 1.0e9      # liever een plek in de eigen zone (dichter bij het eigen hoofd dan bij een buurman)
-		if d < best_d and _free(Rect2(p, sz), obstacles, placed, polys):
+		if d < best_d:
 			best_d = d
 			best = p
 	if best == Vector2.INF or not polys.is_empty() or best_d >= 1.0e9:
-		var rb := _ring_search(c.position, sz, obstacles, placed, polys, vp_size, own, heads)
+		var rb := _ring_search(c.position, sz, walls, polys, hulls, vp_size, own, heads)
 		if rb != Vector2.INF:
 			var rd := rb.distance_squared_to(c.position)
 			if not _zone_ok(rb + sz * 0.5, own, heads):
@@ -870,22 +875,80 @@ static func _zone_ok(center: Vector2, own: Vector2, heads: Array) -> bool:
 	return true
 
 static func _free(r: Rect2, obstacles: Array, placed: Array, polys := []) -> bool:
+	return _open(r, _walls(obstacles, placed), polys)
+
+## Alle rechthoeken die vrij moeten blijven in één lijst. Het zoeken toetst er duizenden plekken tegen.
+static func _walls(obstacles: Array, placed: Array) -> Array[Rect2]:
+	var out: Array[Rect2] = []
 	for o in obstacles:
-		if (o as Rect2).intersects(r):
-			return false
+		out.append(o)
 	for q in placed:
-		if (q as Rect2).grow(3.0).intersects(r):
+		out.append((q as Rect2).grow(3.0))
+	_hit = NO_RECT
+	return out
+
+const NO_RECT := Rect2(-1.0e9, -1.0e9, 0.0, 0.0)
+static var _hit := NO_RECT      # hindernis die de vorige plek blokkeerde: ligt meestal ook op de volgende
+
+## De (bolle) polygonen, opgeblazen met de maat van het plaatje: het plaatje raakt de polygoon precies als zijn
+## linkerbovenhoek in de opgeblazen polygoon ligt. Dat is een enkele toets in plaats van twee polygonen snijden.
+static func _hulls(polys: Array, sz: Vector2) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	for pl: PackedVector2Array in polys:
+		var pts := PackedVector2Array()
+		for q in pl:
+			pts.append_array([q, q - sz, q - Vector2(sz.x, 0.0), q - Vector2(0.0, sz.y)])
+		out.append(Geometry2D.convex_hull(pts))
+	return out
+
+## Drie rechthoeken die helemaal in de bolle polygoon h liggen: daarmee zijn de meeste plekken al afgekeurd zonder de
+## (tragere) toets tegen de polygoon zelf.
+static func _cores(hulls: Array[PackedVector2Array]) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for h in hulls:
+		if h.is_empty():
+			continue
+		var box := Rect2(h[0], Vector2.ZERO)
+		for q in h:
+			box = box.expand(q)
+		for k: Vector2 in [Vector2(0.9, 0.38), Vector2(0.68, 0.68), Vector2(0.38, 0.9)]:
+			var c := Rect2(box.get_center() - box.size * k * 0.5, box.size * k)
+			if Geometry2D.is_point_in_polygon(c.position, h) and Geometry2D.is_point_in_polygon(c.end, h) \
+					and Geometry2D.is_point_in_polygon(Vector2(c.end.x, c.position.y), h) and Geometry2D.is_point_in_polygon(Vector2(c.position.x, c.end.y), h):
+				out.append(c)
+	return out
+
+## Zoals _open, voor een plaatje van maat sz op p en polygonen uit _hulls.
+static func _spot(p: Vector2, sz: Vector2, walls: Array[Rect2], hulls: Array[PackedVector2Array]) -> bool:
+	var r := Rect2(p, sz)
+	if _hit.intersects(r):
+		return false
+	for h in hulls:
+		if Geometry2D.is_point_in_polygon(p, h):
+			return false
+	for w in walls:
+		if w.intersects(r):
+			_hit = w
+			return false
+	return true
+
+static func _open(r: Rect2, walls: Array[Rect2], polys: Array) -> bool:
+	if _hit.intersects(r):
+		return false
+	for w in walls:
+		if w.intersects(r):
+			_hit = w
 			return false
 	if not polys.is_empty():
 		var rp := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
-		for pl in polys:
+		for pl: PackedVector2Array in polys:
 			if not Geometry2D.intersect_polygons(rp, pl).is_empty():
 				return false
 	return true
 
 ## Laatste redmiddel: in ringen om de huidige plek zoeken naar de dichtstbijzijnde vrije plek. Bij een tafel-polygoon
 ## eerst de richting van het midden van de tafel af (naar buiten). INF = niets gevonden.
-static func _ring_search(pos: Vector2, sz: Vector2, obstacles: Array, placed: Array, polys: Array, vp_size: Vector2, own := Vector2.INF, heads := []) -> Vector2:
+static func _ring_search(pos: Vector2, sz: Vector2, walls: Array[Rect2], polys: Array, hulls: Array[PackedVector2Array], vp_size: Vector2, own := Vector2.INF, heads := []) -> Vector2:
 	var out_dir := Vector2.DOWN
 	if not polys.is_empty():
 		var cen := Vector2.ZERO
@@ -896,24 +959,55 @@ static func _ring_search(pos: Vector2, sz: Vector2, obstacles: Array, placed: Ar
 		if d.length() > 1.0:
 			out_dir = d.normalized()
 	var base := out_dir.angle()
+	var dirs := PackedVector2Array()
+	for k in 24:
+		var off := (float(k) / 2.0 if k % 2 == 0 else -float(k + 1) / 2.0) * TAU / 24.0     # 0, -1, 1, -2, 2, ... stappen om `base`
+		dirs.append(Vector2(cos(base + off), sin(base + off)))
+	var lo := Vector2(EDGE, EDGE)
+	var hi := vp_size - sz - Vector2(EDGE, EDGE)
+	var safe_x := UiTheme.safe_rect(vp_size).end.x
 	var fallback := Vector2.INF
+	var last := Vector2.INF
+	var hit := NO_RECT
+	var cores := _cores(hulls)
 	for rad in range(8, 480, 8):
-		var best := Vector2.INF
-		var best_off := INF
-		for k in 24:
-			var off := (float(k) / 2.0 if k % 2 == 0 else -float(k + 1) / 2.0) * TAU / 24.0     # 0, -1, 2, -3, ... stappen om `base`
-			var a := base + off
-			var p := pos + Vector2(cos(a), sin(a)) * float(rad)
-			p.x = clampf(p.x, EDGE, vp_size.x - sz.x - EDGE)
-			p.y = clampf(p.y, _top_for(p.x, sz.x, vp_size), vp_size.y - sz.y - EDGE)
-			if absf(off) < best_off and _free(Rect2(p, sz), obstacles, placed, polys):
+		# van de gewenste richting af naar beide kanten: de eerste vrije plek in de eigen zone is de beste van deze ring
+		for dir in dirs:
+			var p := pos + dir * float(rad)
+			p.x = clampf(p.x, lo.x, hi.x)
+			p.y = minf(p.y, hi.y)
+			if p.y < EDGE + 58.0:
+				p.y = clampf(p.y, _top_at(p.x, sz.x, vp_size.x, safe_x), hi.y)
+			# uitgeschreven en niet via _spot: dit loopt duizenden keren per beeld als de camera beweegt (bovenaanzicht bij de
+			# showdown); daar kostte het zoeken eerst 20 tot 35 ms per beeld en haperde het spel
+			var r := Rect2(p, sz)
+			if p == last or hit.intersects(r):
+				continue
+			last = p
+			if fallback != Vector2.INF and not _zone_ok(p + sz * 0.5, own, heads):
+				continue
+			var open := true
+			for c in cores:
+				if c.has_point(p):
+					open = false
+					break
+			if not open:
+				continue
+			for h in hulls:
+				if Geometry2D.is_point_in_polygon(p, h):
+					open = false
+					break
+			if not open:
+				continue
+			for w in walls:
+				if w.intersects(r):
+					hit = w
+					open = false
+					break
+			if open:
 				if _zone_ok(p + sz * 0.5, own, heads):
-					best_off = absf(off)
-					best = p
-				elif fallback == Vector2.INF:
-					fallback = p
-		if best != Vector2.INF:
-			return best
+					return p
+				fallback = p
 	return fallback
 
 ## Het tafelblad (rand inbegrepen) als polygoon in schermcoördinaten, met een ruime marge. Leeg als iets achter de camera ligt.
@@ -997,12 +1091,14 @@ func _extra_obstacles(cam: Camera3D) -> Array:
 
 ## Hoogste plek voor een plaatje: niet onder de pot-/knoppenbalk bovenin (links en rechts), elders mag het hoger.
 static func _top_for(x: float, w: float, vp_size: Vector2) -> float:
+	return _top_at(x, w, vp_size.x, UiTheme.safe_rect(vp_size).end.x)
+
+static func _top_at(x: float, w: float, vp_w: float, safe_x: float) -> float:
 	# pot (boven-midden) en iconknoppen (rechtsboven in het veilige HUD-vlak)
-	var safe := UiTheme.safe_rect(vp_size)
-	var cx := vp_size.x * 0.5
+	var cx := vp_w * 0.5
 	if x + w > cx - 150.0 and x < cx + 150.0:
 		return EDGE + 58.0
-	if x + w > safe.end.x - 150.0:
+	if x + w > safe_x - 150.0:
 		return EDGE + 50.0
 	return EDGE + 6.0
 

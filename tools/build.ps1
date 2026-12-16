@@ -97,29 +97,11 @@ try {
 & (Join-Path $PSScriptRoot "set_dpi_manifest.ps1") -Exe (Join-Path $winDir "Velvet Table.exe")
 if (-not $?) { Fail "DPI-manifest zetten mislukt" }
 
-# --- release-assets
-$winZip = Join-Path $relDir "VelvetTable-$ver-windows-x64.zip"
-$linTgz = Join-Path $relDir "VelvetTable-$ver-linux-x64.tar.gz"
-Compress-Archive -Path (Join-Path $winDir "Velvet Table.exe") -DestinationPath $winZip -CompressionLevel Optimal
-$gnuTar = "C:\Program Files\Git\usr\bin\tar.exe"
-if (Test-Path $gnuTar) {
-  & $gnuTar --force-local --mode=0755 --owner=0 --group=0 -czf $linTgz -C $linDir "Velvet Table.x86_64"
-} else {
-  Write-Host "  (GNU tar niet gevonden; bsdtar gebruikt, uitvoerbit niet gegarandeerd)" -ForegroundColor Yellow
-  tar -czf $linTgz -C $linDir "Velvet Table.x86_64"
-}
-if ($LASTEXITCODE -ne 0) { Fail "tar mislukt" }
-Copy-Item (Join-Path $proj "twofly.json") (Join-Path $relDir "twofly.json")
-
-$lines = @()
-foreach ($f in @($winZip, $linTgz, (Join-Path $relDir "twofly.json"))) {
-  $h = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
-  $lines += "$h  $(Split-Path $f -Leaf)"
-}
-[IO.File]::WriteAllText((Join-Path $relDir "checksums.txt"), (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
+# --- release-assets en checksums.txt (met nieuwe pogingen zolang de exe vergrendeld is)
+& (Join-Path $PSScriptRoot "pack_release.ps1") -Version $ver -Root $root
+if ($LASTEXITCODE -ne 0) { Fail "inpakken mislukt" }
 
 Write-Host ""
 Write-Host "Klaar: $relDir"
 Get-ChildItem $relDir | ForEach-Object { "{0,-44} {1,12:N0} bytes" -f $_.Name, $_.Length }
 Get-Content (Join-Path $relDir "checksums.txt")
-foreach ($f in @($winZip, $linTgz)) { if ((Get-Item $f).Length -ge 2GB) { Fail "$f is 2 GiB of groter (GitHub-limiet)" } }
