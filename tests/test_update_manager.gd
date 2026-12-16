@@ -215,7 +215,7 @@ func test_statusteksten() -> void:
 	m.progress = 0.5
 	assert_eq(p.status_text(), "Downloading v0.2.0… 50%")
 	m.state = S.READY
-	assert_eq(p.status_text(), "v0.2.0 is ready. Restart to update, or it installs when you close the game.")
+	assert_eq(p.status_text(), "v0.2.0 is ready. Restart now, or it installs when you quit.")
 	m.state = S.ERROR
 	m.code = "checksum_mismatch"
 	assert_true(p.status_text().contains("mismatch") and p.status_text().contains("nothing was installed"))

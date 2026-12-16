@@ -1713,7 +1713,7 @@ msgid "strs:6"
 msgstr ""
 
 #: scenes/updates_panel.gd:122
-msgid "v%s is ready. Restart to update, or it installs when you close the game."
+msgid "v%s is ready. Restart now, or it installs when you quit."
 msgstr ""
 
 #: game/table_view.gd:1915

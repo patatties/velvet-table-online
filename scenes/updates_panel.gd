@@ -119,7 +119,7 @@ func status_text() -> String:
 				"test": t += "\n" + tr("(installing is off in test mode)")
 			return t
 		S.DOWNLOADING: return tr("Downloading v%s… %d%%") % [manager.latest_version, int(manager.progress * 100.0)]
-		S.READY: return tr("v%s is ready. Restart to update, or it installs when you close the game.") % manager.latest_version
+		S.READY: return tr("v%s is ready. Restart now, or it installs when you quit.") % manager.latest_version
 		S.OFFLINE: return tr("Can't reach the update server. Check your internet connection.")
 		S.UNSUPPORTED: return tr("Updates are installed automatically on Windows.")
 	match manager.code:
