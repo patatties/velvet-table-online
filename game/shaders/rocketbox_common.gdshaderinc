@@ -29,7 +29,10 @@ vec3 match_face(vec3 c) {
 	vec3 g = c * face_skin / hand_skin;
 	float y = dot(face_skin, LUM) * pow(max(dot(c, LUM), 0.0001) / dot(hand_skin, LUM), 0.75);
 	// handen liggen in het warme licht van de tafellamp, het gezicht niet: een fractie minder verzadigd
-	return y * mix(vec3(1.0), mix(g / max(dot(g, LUM), 0.0001), face_skin / dot(face_skin, LUM), 0.6), 0.92);
+	// een bruine huid (weinig blauw, zoals die van de dealer) wordt onder die lamp het snelst oranje: daar meer, en iets minder rood
+	float brown = smoothstep(4.4, 6.0, face_skin.r / max(face_skin.b, 0.0001));
+	vec3 hue = mix(g / max(dot(g, LUM), 0.0001), face_skin / dot(face_skin, LUM), 0.6);
+	return y * mix(vec3(1.0), hue, mix(0.92, 0.78, brown)) * mix(vec3(1.0), vec3(0.88, 0.97, 1.0), brown);
 }
 
 // Huidmasker uit de kleur: warme tinten (r > g > b) met matige verzadiging.

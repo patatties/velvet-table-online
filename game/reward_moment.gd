@@ -29,6 +29,7 @@ var closing := false           # camera terug naar de stoel; de banner mag weg
 var plan := {}                 # BigMoment.read van deze hand
 var was_moment := false        # deze hand had een moment (de volgende hand wacht dan ook op de banner)
 var quick := false             # versneld na een eigen fold: korte versie
+var brief := false             # uitschakeling in een kleine pot: zonder shots, hij loopt weg terwijl er uitbetaald wordt
 var _plan_for := {}
 var _gen := 0
 var _shot_t := 0.0
@@ -62,6 +63,8 @@ func prepare(result: Dictionary) -> Dictionary:
 	var m = view.ctrl.get("ff_mult")
 	var ff := float(m) if m != null else 1.0
 	quick = ff > 1.0
+	var s = view.ctrl.get("stakes")
+	brief = BigMoment.is_brief(plan, float(s) if s != null else 1.0)
 	was_moment = allowed() and BigMoment.is_moment(plan) and ff < Pacing.SKIP_SPEED
 	return plan
 
@@ -93,7 +96,9 @@ func start(result: Dictionary) -> void:
 	_zoom_to = 1.0
 	if view.ctrl.get("log_tempo") == true:
 		GameLog.info("MOMENT stoel %d wint %.0f bb, verliezer %d, uit %s" % [plan["winner"], plan["bb"], plan["loser"], str(plan["busts"])])
-	if quick:
+	if brief:
+		_run_brief(_gen, result.get("showdown", false))
+	elif quick:
 		_run_quick(_gen)
 	else:
 		_run(_gen, result.get("showdown", false))
@@ -165,6 +170,18 @@ func _run_quick(gen: int) -> void:
 	_home()
 	await _sleep(BigMoment.RETURN)
 	if gen != _gen: return
+	_done()
+
+## Kleine pot: wie eruit ligt baalt, staat op en loopt weg terwijl de fiches al naar de winnaar gaan.
+func _run_brief(gen: int, showdown: bool) -> void:
+	await _sleep(BigMoment.BRIEF_FIRST if showdown else 0.3)
+	if gen != _gen: return
+	var l: int = plan["loser"]
+	if l >= 0 and not _human(l):
+		_say(l, "bust", 0.2)
+	if await _leave(gen, BigMoment.BRIEF_LEAVE):
+		return
+	closing = true
 	_done()
 
 ## Iedereen die uitgeschakeld is staat op en loopt weg. true = onderbroken.

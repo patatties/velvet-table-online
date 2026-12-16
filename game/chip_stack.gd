@@ -20,6 +20,7 @@ const CHIP_H := 0.0034          # 3,4 mm dik
 const MAX_COLUMN := 20          # casino: kolommen van 20
 const MAX_COLUMNS := 8
 const PER_ROW := 4
+const PER_ROW_FAR := 6          # bij de anderen (flip): daar kijk je er laag tegenaan en valt een tweede rij weg achter de eerste
 const CHIPS_EXP := 0.75         # aantal fiches ~ CHIPS_K x (bedrag in tienden van de grote blind)^0,75: 100 bb ~ 82 fiches
 const CHIPS_K := 0.4611         # (82 / 1000^0,75); bijna lineair: een pot van 10% van je stack maakt de stapel zo'n 7% hoger
 const RICH_MIN_CHIPS := 24      # stapels vanaf zoveel fiches krijgen hogere waarden (zie display_breakdown)
@@ -161,8 +162,10 @@ static func layout(value: int, p_pile := false, p_flip := false) -> Array:
 	if value <= 0:
 		return out
 	var cols: Array = column_list(display_breakdown(value)).slice(0, MAX_COLUMNS)
+	if p_flip:
+		cols = _one_row(cols)
 	var n := cols.size()
-	var per_row := mini(n, PER_ROW)
+	var per_row := mini(n, PER_ROW_FAR if p_flip else PER_ROW)
 	for k in n:
 		var row := k / per_row
 		var rows := (n + per_row - 1) / per_row
@@ -171,7 +174,8 @@ static func layout(value: int, p_pile := false, p_flip := false) -> Array:
 		var x := (col_in_row - (in_this_row - 1) / 2.0) * (CHIP_R * 2.08)
 		var z := -row * (CHIP_R * 2.06)
 		if p_flip:
-			x = -x
+			# breder dan vier kolommen: alleen van de kaarten af, die liggen er links naast
+			x = -x + maxi(per_row - PER_ROW, 0) * 0.5 * (CHIP_R * 2.08)
 			z = -(rows - 1 - row) * (CHIP_R * 2.06)
 		if p_pile:
 			x += _jit(k, 31) * CHIP_R * 0.25
@@ -183,6 +187,31 @@ static func layout(value: int, p_pile := false, p_flip := false) -> Array:
 				var lean := 0.0007 if p_pile else 0.0004
 				var p := Vector3(x + _jit(k, j) * lean * 2.0, CHIP_H * (j + 0.5), z + _jit(k, j + 7) * lean * 2.0)
 				out.append([part[0], Transform3D(Basis(Vector3.UP, _jit(k + 3, j + 11) * TAU), p)])
+	return out
+
+## Alle fiches in één rij van hooguit PER_ROW_FAR kolommen: wat daar niet in past komt bovenop de laagste kolommen. Zo is
+## een stapel van 200 grote blinds van voren breder en hoger dan een van 100, en een van 350 weer hoger.
+static func _one_row(cols: Array) -> Array:
+	if cols.size() <= PER_ROW_FAR:
+		return cols
+	var out: Array = []
+	var high := PackedInt32Array()
+	for c in cols.slice(0, PER_ROW_FAR):
+		out.append((c as Array).duplicate())
+		high.append(_total(c))
+	for c in cols.slice(PER_ROW_FAR):
+		for part in c:
+			var left: int = part[1]
+			var each := ceili(float(left) / PER_ROW_FAR)
+			while left > 0:
+				var low := 0
+				for k in high.size():
+					if high[k] < high[low]:
+						low = k
+				var q := mini(each, left)
+				out[low].append([part[0], q])
+				high[low] += q
+				left -= q
 	return out
 
 ## Hoeveel fiches een stapel met deze waarde laat zien: groeit met het bedrag^0,75 (in verhouding tot de grote blind,

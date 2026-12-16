@@ -49,7 +49,7 @@ func _ready() -> void:
 	if ctrl.get("is_network") == true:
 		ctrl.reward_busy = view.reward.busy
 	elif "reward_busy" in ctrl:
-		ctrl.reward_busy = func() -> bool: return view.reward.busy() or (view.reward.was_moment and hud != null and hud.banner.visible)
+		ctrl.reward_busy = func() -> bool: return view.reward.busy() or (view.reward.was_moment and not view.reward.brief and hud != null and hud.banner.visible)
 	hud = Hud.new()
 	hud.name = "Hud"
 	add_child(hud)

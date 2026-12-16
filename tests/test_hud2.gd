@@ -271,12 +271,38 @@ func test_vasthoudtijd_tegen_heen_en_weer_springen() -> void:
 	assert_eq(flips, 0, "binnen de vasthoudtijd geen wissel van plek")
 	# na de vasthoudtijd mag het wel
 	c.position = a
-	np.hold_targets(vis, [], [], 0.7)
+	np.hold_targets(vis, [], [], NamePlates.HOLD_MIN + 0.1)
 	assert_eq(c.position, a, "na de vasthoudtijd naar de nieuwe plek")
 	# kleine verplaatsing (meebewegen met het hoofd) volgt meteen
 	c.position = a + Vector2(6, 3)
 	np.hold_targets(vis, [], [], 0.016)
 	assert_eq(c.position, a + Vector2(6, 3))
+	c.free()
+	np.free()
+
+
+func test_plaatje_beweegt_met_het_hoofd_mee_en_wisselt_niet_om_een_leunende_speler() -> void:
+	var np = NamePlates.new()
+	var c := Control.new()
+	var vis := [[c, Vector2(100, 50), false, {}, Vector2(400, 200), Vector2.INF]]
+	c.position = Vector2(300, 100)
+	np._calm = 5.0                       # de camera staat stil
+	np.hold_targets(vis, [], [], 0.016)
+	vis[0][3]["hold_t"] = 10.0           # de vasthoudtijd is allang om
+	# de speler leunt 30 px opzij; even lijkt een andere plek beter
+	vis[0][4] = Vector2(430, 200)
+	for k in 6:
+		c.position = Vector2(600, 100)
+		np.hold_targets(vis, [], [], 0.04)
+		assert_eq(c.position, Vector2(330, 100), "meegeschoven met het hoofd, niet van plek gewisseld")
+	for k in 6:
+		c.position = Vector2(600, 100)
+		np.hold_targets(vis, [Rect2(300, 80, 200, 120)], [], 0.04)      # nu staat er een gezicht onder
+	assert_eq(c.position, Vector2(600, 100), "over een gezicht: na PATIENCE naar de andere plek")
+	for k in 2:
+		c.position = Vector2(300, 100)
+		np.hold_targets(vis, [], [], NamePlates.PATIENCE_BODY * 0.6)
+		assert_eq(c.position, Vector2(600, 100) if k == 0 else Vector2(300, 100), "alleen een arm of schouder: pas na een volle inzet")
 	c.free()
 	np.free()
 
@@ -343,3 +369,21 @@ func test_lijntje_loopt_niet_over_een_gezicht() -> void:
 	assert_true(not np._line_clear(Vector2(100, 240), Vector2(400, 240)), "dwars door het gezicht van een ander: geen lijntje")
 	assert_true(not np._line_clear(Vector2(530, 20), Vector2(530, 260)), "ook niet door het eigen gezicht (plaatje boven het hoofd heeft geen lijntje nodig)")
 	np.free()
+
+## Bij de anderen kijk je laag tegen de stapel aan: meer geld moet van voren te zien zijn, breder of hoger.
+func test_stapel_van_een_ander_groeit_van_voren() -> void:
+	var CS = preload("res://game/chip_stack.gd")
+	CS.unit = 10
+	var last := 0.0
+	for v in [250, 500, 1000, 2000, 3500]:
+		var cols := {}
+		var n := 0
+		for e in CS.layout(v, false, true):
+			var o: Vector3 = (e[1] as Transform3D).origin
+			cols[roundi(o.x / (CS.CHIP_R * 2.08) * 2.0)] = true
+			assert_true(absf(o.z) < CS.CHIP_R, "een rij (%d)" % v)
+			n += 1
+		assert_eq(n, CS.layout(v).size(), "evenveel fiches als in twee rijen (%d)" % v)
+		assert_true(cols.size() <= CS.PER_ROW_FAR, "hooguit %d kolommen" % CS.PER_ROW_FAR)
+		assert_true(float(n) > last + 2.0, "%d fiches: voorkant groter dan de vorige" % v)
+		last = n

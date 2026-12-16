@@ -157,7 +157,7 @@ func landed(seat: int, amount: int) -> void:
 	box.reset_size()
 	box.size = box.get_combined_minimum_size()
 	var vp: Vector2 = view.get_viewport().get_visible_rect().size
-	box.position = Vector2(_free_x(vp, box.size), BANNER_TOP)
+	box.position = Vector2(_free_x(vp, box.size, seat), BANNER_TOP)
 	box.pivot_offset = box.size * 0.5
 	box.visible = true
 	box.modulate.a = 0.0
@@ -173,8 +173,8 @@ func landed(seat: int, amount: int) -> void:
 	_tw.tween_callback(func(): box.visible = false)
 	view.tension.hush()
 
-## Waar het bedrag niemands gezicht bedekt: midden boven de tafel als dat kan, anders er zo dicht mogelijk naast.
-func _free_x(vp: Vector2, size: Vector2) -> float:
+## Waar het bedrag niemands gezicht bedekt: zo dicht mogelijk bij wie all-in gaat; voor jezelf midden boven de tafel.
+func _free_x(vp: Vector2, size: Vector2, seat: int) -> float:
 	var heads: Array = []
 	for i in view.seats.size():
 		if view.seats[i]["avatar"].visible:
@@ -194,10 +194,18 @@ func _free_x(vp: Vector2, size: Vector2) -> float:
 		for pl in view.plates.plates:
 			if pl["panel"].is_visible_in_tree():
 				blocked.append(pl["panel"].get_global_rect().grow(8.0))
-	var mid := (vp.x - size.x) * 0.5
+	var want := vp.x * 0.5
+	if seat != view.ctrl.human_seat and view.seats[seat]["avatar"].visible:
+		var head: Vector3 = view.director._seat_head(seat)
+		if not cam.is_position_behind(head):
+			want = cam.unproject_position(head).x
+	return pick_x(vp, size, want, blocked)
+
+static func pick_x(vp: Vector2, size: Vector2, want: float, blocked: Array) -> float:
+	var mid := clampf(want - size.x * 0.5, 24.0, maxf(24.0, vp.x - size.x - 24.0))
 	var best := mid
 	var least := INF
-	for k in 13:
+	for k in ceili(vp.x / (vp.y * 0.05)):
 		for side in [1.0, -1.0]:
 			var x: float = mid + side * k * vp.y * 0.05
 			if x < 24.0 or x + size.x > vp.x - 24.0:

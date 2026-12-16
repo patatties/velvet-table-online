@@ -42,17 +42,29 @@ static func weight(choice: Dictionary, lg: Dictionary, pot: int, stack: int, big
 			# folden tegen een grote inzet is wel even nadenken; folden tegen een blind niet
 			return 1 if to_call > maxi(pot / 2, 4 * bb) else 0
 		"call":
-			if to_call * 3 >= st or to_call > pot:
+			if (to_call * 3 >= st or to_call > pot) and to_call >= BIG_COST_BB * bb:
 				return 2
 			return 0 if to_call <= 2 * bb else 1
 		"allin":
-			return 2
+			# met een paar big blinds over is all-in gaan een gewone keuze, geen groot dilemma
+			return 2 if st >= BIG_COST_BB * bb else 1
 		"bet", "raise":
 			var amt: int = int(choice.get("amount", 0))
-			if amt * 2 >= st or amt > pot + to_call:
+			if (amt * 2 >= st or amt > pot + to_call) and amt >= BIG_COST_BB * bb:
 				return 2
 			return 1
 	return 0
+
+const BIG_COST_BB := 10       # pas vanaf zoveel big blinds is een beslissing groot, hoe klein de stack ook is
+const TANK_COST_BB := 4       # en voor minder dan dit twijfelt niemand lang
+
+## Wat deze keuze de speler kost (fiches); bij een fold: wat callen had gekost.
+static func cost(choice: Dictionary, lg: Dictionary, stack: int) -> int:
+	match str(choice.get("action", "fold")):
+		"allin": return stack
+		"bet", "raise": return int(choice.get("amount", 0))
+		"check": return 0
+	return int(lg.get("call_amount", lg.get("to_call", 0)))
 
 ## Denktijd in seconden. style = Bot.Style (-1 = onbekend), rng = RandomNumberGenerator (eigen rng voor het tempo, niet
 ## die van de bot, zodat de beslissingen met een vaste seed gelijk blijven). checks_before = hoeveel spelers in deze
@@ -70,6 +82,8 @@ static func think_time(choice: Dictionary, lg: Dictionary, pot: int, stack: int,
 			t *= rng.randf_range(0.7, 1.35)
 	# af en toe tanken (iemand twijfelt lang), vaker bij een grote beslissing
 	var tank_p := 0.12 if w == 2 else (0.04 if w == 1 else 0.0)     # een simpele beslissing wordt nooit lang
+	if cost(choice, lg, stack) < TANK_COST_BB * maxi(big_blind, 1):
+		tank_p = 0.0
 	if rng.randf() < tank_p:
 		t += rng.randf_range(2.0, 4.0)
 	if choice.get("action", "") == "check" and checks_before > 0:
@@ -139,6 +153,22 @@ static func human_next_pause(kind: String) -> float:
 ## Bordkaarten en daarna meteen de mens: even de kaarten zien landen, niet wachten tot de dealer ze heeft uitgesproken.
 static func human_board_pause(n_cards: int) -> float:
 	return 0.6 if n_cards >= 3 else 0.4
+
+# ------------------------------------------------------------------ tussen twee handen
+
+## Van de uitslag tot de volgende hand, als deel van de basispauze (hand_pause, gewoon 3 s). De fiches gaan intussen naar de
+## winnaar; duurt dat langer, dan wacht het spel daarop. Wie zelf paste heeft de uitslag zo gezien en wacht het kortst.
+const GAP_FOLDS := 0.8         # iedereen paste: geen handen om te lezen
+const GAP_SHOWDOWN_SMALL := 0.9
+const GAP_SAT_OUT := 0.4       # zelf gepast, na de (versnelde) uitbetaling; bij een showdown iets langer
+const GAP_SAT_OUT_SHOWDOWN := 0.6
+
+static func hand_gap(base: float, showdown: bool, stakes: float, sat_out: bool) -> float:
+	if sat_out:
+		return base * (GAP_SAT_OUT_SHOWDOWN if showdown else GAP_SAT_OUT)
+	if not showdown:
+		return base * GAP_FOLDS
+	return base * lerpf(GAP_SHOWDOWN_SMALL, 1.0, clampf(stakes, 0.0, 1.0))
 
 ## Na een eigen fold ("After I fold", Settings.after_fold): de rest van de hand gewoon kijken, versneld afspelen of
 ## meteen doorspoelen naar de volgende hand. Alleen weergave: het model/de host bepaalt wat er gebeurt.

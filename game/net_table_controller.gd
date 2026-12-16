@@ -17,6 +17,7 @@ const Runout = preload("res://core/runout.gd")
 const BetRest = preload("bet_rest.gd")
 const AllinMoment = preload("allin_moment.gd")
 const BigMoment = preload("res://core/big_moment.gd")
+const Stakes = preload("res://core/stakes.gd")
 
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Profile = preload("res://game/store/profile.gd")
@@ -54,6 +55,8 @@ var bet_rest := Callable()             # zie TableController
 var reward_busy := Callable()          # zie TableController
 const REWARD_WAIT := 4.0               # zo lang (s) houdt het moment na een grote pot de volgende hand hier hooguit op
 var _hands_shown := false              # all-in-runout: de handen liggen al open voordat het bord compleet is
+var stakes := 1.0                      # zie TableController; hier uit de spiegel berekend, de host komt op hetzelfde uit
+var show_rate := 1.0
 var _card_ms := 0                      # wanneer er voor het laatst iets open ging (adempauze tussen de straten)
 var log_tempo := false
 ## "After I fold" (Pacing.AfterFold), alleen lokale weergave: de host bepaalt het echte tempo, dus versneld afspelen
@@ -305,6 +308,8 @@ func _on_hand(msg: Dictionary) -> void:
 		disp_bet[i] = 0
 	disp_pot = 0
 	_hand_live = true
+	stakes = 0.0
+	show_rate = 1.0
 	_count_hand()
 	_hands_shown = false
 	_shown_desc.clear()
@@ -327,12 +332,13 @@ func _on_act(msg: Dictionary) -> void:
 		e["to"] = msg["to"]
 	disp_stack[i] -= msg["n"]
 	disp_bet[i] += msg["n"]
+	stakes = _stakes_now()
 	action_taken.emit(i, e)
 	log_line.emit(_describe(e))
 	if i == 0 and e["t"] == "fold" and (human_controlled or ff_in_autoplay):
 		_set_ff(Pacing.view_mult(after_fold, true))
 	if wait_for_presentation and AllinMoment.is_allin(self, i, e):
-		await _delay(Runout.ALLIN_HUMAN_HOLD if my_turn_queued() else Runout.ALLIN_HOLD)
+		await _delay((Runout.ALLIN_HUMAN_HOLD if my_turn_queued() else Runout.ALLIN_HOLD) * Runout.soften(stakes))
 	if wait_for_presentation and not str(e["t"]).begins_with("post_"):
 		await _settle(Pacing.action_pause(e["t"], tempo), 0.0)
 		_busy_until = 0 if my_turn_queued() else Time.get_ticks_msec() + int(Pacing.settle_cap(false, tempo) * 1000.0)
@@ -358,7 +364,7 @@ func _on_board(msg: Dictionary) -> void:
 		await _settle(Protocol.PACE_SWEEP if any else 0.1, 1.2)
 	else:
 		await _delay(Protocol.PACE_SWEEP)
-	if wait_for_presentation and dealer_busy.is_valid():
+	if wait_for_presentation and dealer_busy.is_valid() and (not _hands_shown or Runout.waits_for_dealer(stakes)):
 		var t0 := Time.get_ticks_msec()
 		while dealer_busy.call() and Time.get_ticks_msec() - t0 < 15000:
 			await _frame()
@@ -384,11 +390,12 @@ func _breathe(phase: int) -> void:
 	if not wait_for_presentation:
 		await _delay(Protocol.PACE_SWEEP)
 		return
-	if dealer_busy.is_valid():
+	var slow := Runout.waits_for_dealer(stakes)
+	if slow and dealer_busy.is_valid():
 		var t0 := Time.get_ticks_msec()
 		while dealer_busy.call() and Time.get_ticks_msec() - t0 < 15000:
 			await _frame()
-	var gap := (1.4 + Runout.breath(phase)) / maxf(speed * ff_mult, 0.01)
+	var gap := ((1.4 if slow else 0.6) + Runout.breath(phase, stakes)) / maxf(speed * ff_mult, 0.01)
 	while (Time.get_ticks_msec() - _card_ms) / 1000.0 < gap:
 		await _frame()
 
@@ -470,6 +477,7 @@ func _on_show(msg: Dictionary) -> void:
 	await _delay(Protocol.PACE_SWEEP)
 	table.apply(msg)
 	_hands_shown = table.board.size() < 5
+	show_rate = Showdown.rate(stakes) if _hands_shown else 1.0
 	var hands := {}
 	var lines: Array = []
 	for h in msg["hands"]:
@@ -485,19 +493,23 @@ func _on_show(msg: Dictionary) -> void:
 	showdown.emit(hands)
 	for l in lines:
 		log_line.emit(l)      # na het signaal, zoals TableController: de HUD toont elke regel als die hand open ligt
-	await _delay(Showdown.duration(hands.size()) + 0.3)
+	await _delay((Showdown.duration(hands.size()) + 0.3) * show_rate)
 	_card_ms = Time.get_ticks_msec()
 	if _hands_shown:
-		await _delay(Runout.OPEN_PAUSE)
+		await _delay(Runout.OPEN_PAUSE * Runout.soften(stakes))
+
+func _stakes_now() -> float:
+	return Stakes.of(table.seats, big_blind, range(table.seats.size()).filter(func(i): return i < table.kinds.size() and table.kinds[i] == "human"))
 
 func _on_result(msg: Dictionary) -> void:
+	stakes = _stakes_now()
 	if _hands_shown:
 		if not _shown_desc.is_empty() and table.board.size() >= 5:
 			var holes := {}
 			for i in _shown_desc:
 				holes[i] = table.seats[i].hole
 			_shown_desc = Runout.names(holes, table.board)
-		await _delay(Runout.RIVER_HOLD)      # de river even laten landen
+		await _delay(Runout.RIVER_HOLD * Runout.soften(stakes))      # de river even laten landen
 	else:
 		await _rest_bets()
 	_sweep()

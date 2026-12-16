@@ -31,7 +31,11 @@ func _initialize() -> void:
 				scn.view._focus_seat = 0
 				for k in 90:
 					scn.view._process(1.0 / 60.0)
+				if not ov:
+					_stack(scn, "%d spelers %s" % [bots + 1, sz])
 				_screen(scn.view, "%d spelers %s %s" % [bots + 1, sz, "overzicht" if ov else "stoel"])
+		if bots == 5:
+			await _banner(scn)
 		scn.process_mode = Node.PROCESS_MODE_DISABLED
 	print("PLEK %s controles=%d fouten=%d %s" % ["OK" if _errors.is_empty() and _checks > 0 else "FOUT", _checks, _errors.size(), "\n  ".join(_errors.slice(0, 12))])
 	quit(0 if _errors.is_empty() and _checks > 0 else 2)
@@ -77,6 +81,65 @@ func _screen(view, what: String) -> void:
 		if not r.grow(-4.0).has_point(p):
 			_errors.append("%s: eigen inzet valt buiten beeld %s" % [what, p])
 			break
+
+## Bovenaanzicht: de uitslag valt over niemands hoofd, hij en de potbalk zijn nooit samen te lezen, en het eigen plaatje
+## staat naast het eigen kaartpaneel. Begint er een shot, dan gaat de banner naar boven (onderin liggen dan de kaarten).
+func _banner(scn) -> void:
+	var view = scn.view
+	var hud = scn.hud
+	view.set_camera(true, true)
+	for k in 20:
+		await process_frame
+	hud.show_banner("Split pot", "Yara and Kenji get 110 each", 0.6)
+	var seen := false
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 2600:
+		await process_frame
+		_checks += 1
+		var a: float = hud.banner.modulate.a if hud.banner.visible else 0.0
+		if a > 0.02 and hud.pot_panel.modulate.a > 0.02:
+			_errors.append("banner (%.2f) en potbalk (%.2f) door elkaar" % [a, hud.pot_panel.modulate.a])
+		if a < 0.9:
+			continue
+		seen = true
+		var r: Rect2 = hud.banner.get_global_rect()
+		for i in range(1, view.seats.size()):
+			var h: Vector2 = view.camera.unproject_position(view.seats[i]["actor"].rig.head_holder.global_position)
+			if r.grow(10.0).has_point(h):
+				_errors.append("banner over het hoofd van stoel %d" % i)
+		view.cinema.active = true
+		var y0: float = hud.banner.position.y
+		for k in 12:
+			hud._place_banner(1.0 / 60.0)
+			if hud.banner.position.y != y0 and hud.banner.modulate.a > 0.2 and y0 > 40.0:
+				_errors.append("banner springt zichtbaar (%.2f)" % hud.banner.modulate.a)
+			y0 = hud.banner.position.y
+		if hud.banner.position.y > 40.0:
+			_errors.append("banner blijft tijdens een shot onderin staan: %s" % hud.banner.position)
+		view.cinema.active = false
+		for k in 18:
+			hud._place_banner(1.0 / 60.0)
+	_checks += 1
+	if not seen or hud.pot_panel.modulate.a < 0.9:
+		_errors.append("banner niet gezien of potbalk niet terug (%.2f)" % hud.pot_panel.modulate.a)
+
+## De eigen stapel (beginstand) staat vrij van het kaartpaneel en het actiepaneel.
+func _stack(scn, what: String) -> void:
+	var view = scn.view
+	var pts: Array = []
+	for e in ChipStack.layout(1000):
+		for dx in [-1.0, 1.0]:
+			for dz in [-1.0, 1.0]:
+				for y in [0.0, Dims.CHIP_H]:
+					pts.append(view.seats[0]["stack_pos"] + e[1].origin + Vector3(dx * Dims.CHIP_R, y, dz * Dims.CHIP_R))
+	var r := Rect2(view.camera.unproject_position(view.ship.to_global(pts[0])), Vector2.ZERO)
+	for p in pts:
+		r = r.expand(view.camera.unproject_position(view.ship.to_global(p)))
+	var vp := root.get_visible_rect().size
+	for pr in [["kaartpaneel", Rect2(vp.x * 0.5 - 103.0, vp.y - 207.0, 206.0, 207.0)], ["actiepaneel", scn.hud.action_panel.get_global_rect()]]:      # kaartpaneel: maat met kaarten erin
+		_checks += 1
+		if r.grow(-2.0).intersects(pr[1]):
+			_errors.append("%s: eigen stapel %s achter het %s %s" % [what, r, pr[0], pr[1]])
 
 func _space(view, n: int) -> void:
 	var at: Vector3 = view.seats[0]["bet_pos"]

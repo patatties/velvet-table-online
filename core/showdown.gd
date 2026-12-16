@@ -8,8 +8,12 @@ const STEP := 0.65        # seconden per hand die wordt omgedraaid (bij tempo 1,
 const LEAD := 0.5         # aanloop voor de eerste hand
 
 ## Hoe lang de showdown-presentatie duurt voor `hands` handen (de uitslag volgt daarna).
-static func duration(hands: int) -> float:
-	return LEAD + STEP * maxi(hands, 1)
+static func duration(hands: int, stakes := 1.0) -> float:
+	return (LEAD + STEP * maxi(hands, 1)) * rate(stakes)
+
+## Bij een kleine pot gaan de handen vlotter open (zie Stakes).
+static func rate(stakes: float) -> float:
+	return lerpf(0.65, 1.0, clampf(stakes, 0.0, 1.0))
 
 ## Volgorde van tonen: de laatste agressor eerst, dan met de klok mee (oplopende stoelnummers; zo loopt ook de actie).
 ## Zonder agressor (iedereen checkte door of de actie was al klaar): de eerste actieve speler links van de button.

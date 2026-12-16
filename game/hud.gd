@@ -341,6 +341,7 @@ func _build_me() -> void:
 	me_panel = PanelContainer.new()
 	me_panel.name = "MePanel"
 	me_panel.add_to_group("plate_avoid")
+	me_panel.add_to_group("own_panel")
 	me_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	me_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	me_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -923,6 +924,37 @@ func _build_banner() -> void:
 	banner.set_meta("plate_margin", 70.0)    # de handnaam onder een plaatje is breder dan het plaatje zelf
 
 const BANNER_Y := 8.0
+const SWAP := 0.18           # potbalk en banner wisselen na elkaar, nooit twee teksten door elkaar (s)
+var _banner_low := false     # in het bovenaanzicht staat hij boven het kaartpaneel: bovenin zitten daar de overburen
+
+## Plek van de banner: bovenin, waar de pot stond. In het gewone bovenaanzicht vallen daar de hoofden aan de overkant; dan
+## vlak boven het eigen kaartpaneel, over de eigen rug. In de runout van dichtbij liggen daar juist de open kaarten.
+func _banner_y() -> float:
+	var shot: bool = view != null and (view.close_up() or view.cinema.active or view.debug_pose != null)
+	_banner_low = view != null and not shot and (view.overview or (_banner_low and banner.modulate.a > 0.0))      # zweeft de camera terug, dan blijft hij waar hij staat
+	if not _banner_low:
+		return BANNER_Y
+	var top: float = me_panel.get_global_rect().position.y if me_panel.visible else root.size.y
+	return maxf(BANNER_Y, round(top - banner.size.y - 10.0))
+
+var _banner_slide := 0.0     # komt een paar px aanschuiven
+var _banner_a := 0.0         # dichtheid (de tween); tijdens een wissel van plek kort naar 0
+var _banner_hop := 1.0
+const BANNER_HOP := 0.12
+
+## Elk beeld: begint er een shot terwijl de banner laag staat, dan gaat hij naar boven. Niet met een sprong: even weg en terug.
+func _place_banner(dt := 0.0) -> void:
+	if not banner.visible:
+		return
+	var was := _banner_low
+	var y := _banner_y()
+	if was != _banner_low and _banner_a * _banner_hop > 0.05:
+		_banner_low = was
+		_banner_hop = maxf(0.0, _banner_hop - dt / BANNER_HOP)
+	else:
+		_banner_hop = minf(1.0, _banner_hop + dt / BANNER_HOP)
+		banner.position.y = y + _banner_slide * (1.0 if _banner_low else -1.0)
+	banner.modulate.a = _banner_a * _banner_hop
 
 func show_banner(title: String, sub: String, secs := 3.0, extra := "") -> void:
 	banner_extra.text = extra
@@ -934,21 +966,22 @@ func show_banner(title: String, sub: String, secs := 3.0, extra := "") -> void:
 	banner.reset_size()
 	banner.size = banner.get_combined_minimum_size()
 	banner.position.x = round((root.size.x - banner.size.x) * 0.5)
+	_banner_a = 0.0
+	_banner_hop = 1.0
 	banner.modulate.a = 0.0
-	banner.position.y = BANNER_Y - 8.0
+	_banner_slide = 8.0
+	_place_banner()
 	if _banner_tw != null:
 		_banner_tw.kill()
 	var speed := 1.0 / Settings.anim_factor()
 	_banner_tw = create_tween()
-	_banner_tw.tween_property(banner, "modulate:a", 1.0, 0.35 / speed).set_trans(Tween.TRANS_SINE)
-	_banner_tw.parallel().tween_property(banner, "position:y", BANNER_Y, 0.45 / speed).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	if pot_panel != null:
-		_banner_tw.parallel().tween_property(pot_panel, "modulate:a", 0.0, 0.25 / speed)
+	_banner_tw.tween_property(pot_panel, "modulate:a", 0.0, SWAP / speed)
+	_banner_tw.tween_property(self, "_banner_a", 1.0, 0.3 / speed).set_trans(Tween.TRANS_SINE)
+	_banner_tw.parallel().tween_property(self, "_banner_slide", 0.0, 0.45 / speed).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_banner_tw.tween_interval(secs / speed)
-	_banner_tw.tween_property(banner, "modulate:a", 0.0, 0.6 / speed)
-	if pot_panel != null:
-		_banner_tw.parallel().tween_property(pot_panel, "modulate:a", 1.0, 0.6 / speed)
+	_banner_tw.tween_property(self, "_banner_a", 0.0, 0.4 / speed)
 	_banner_tw.tween_callback(func(): banner.visible = false)
+	_banner_tw.tween_property(pot_panel, "modulate:a", 1.0, 0.25 / speed)
 
 ## Nieuwe hand: een banner die nog staat gaat vlot weg (geen tekst van de vorige hand over de nieuwe kaarten).
 func fade_banner() -> void:
@@ -957,9 +990,9 @@ func fade_banner() -> void:
 	if _banner_tw != null:
 		_banner_tw.kill()
 	_banner_tw = create_tween()
-	_banner_tw.tween_property(banner, "modulate:a", 0.0, 0.25)
-	_banner_tw.parallel().tween_property(pot_panel, "modulate:a", 1.0, 0.25)
+	_banner_tw.tween_property(self, "_banner_a", 0.0, SWAP)
 	_banner_tw.tween_callback(func(): banner.visible = false)
+	_banner_tw.tween_property(pot_panel, "modulate:a", 1.0, 0.25)
 
 ## De winst-banner blijft staan zolang de pot nog naar de winnaar(s) gaat (WinChips): eerst de uitslag, dan de fiches
 ## en de optellende stack, en pas daarna verdwijnt de banner. Zonder dit was hij bij een grote pot (dealer schuift,
@@ -969,7 +1002,7 @@ func _hold_banner_for_payout(secs: float) -> void:
 	if tw == null or view == null or view.get("win_chips") == null:
 		return
 	var speed := 1.0 / Settings.anim_factor()
-	var fade_at := (0.45 + secs) / speed - 0.05     # net voor het uitfaden
+	var fade_at := (SWAP + 0.45 + secs) / speed - 0.05     # net voor het uitfaden
 	var t0 := Time.get_ticks_msec()
 	while is_inside_tree() and tw == _banner_tw and tw.is_valid():
 		var busy: bool = view.reward.holds_banner() or (view.win_chips.busy() and Time.get_ticks_msec() - t0 < int((secs + 8.0) * 1000.0))
@@ -1019,6 +1052,7 @@ func _process(dt: float) -> void:
 	if not _feed.is_empty():
 		_drain()
 	_fit_me_panel(dt)
+	_place_banner(dt)
 	if me_ring.visible:
 		var s := me_panel.scale.x
 		me_ring.position = me_panel.position + Vector2(me_panel.size.x * (1.0 - s) * 0.5, me_panel.size.y * (1.0 - s)) - Vector2(3, 3)

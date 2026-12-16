@@ -28,6 +28,8 @@ var view
 var mode := -1
 var _arms_on := false        # armen tonen: ligt vast zolang een gebaar loopt
 var _in_gesture := false
+const ARM_FADE := 0.16       # een arm komt en gaat vloeiend (s): hij schuift van onderaf in beeld (OwnArmFit) en wordt meteen dichter
+var _seen := {"R": 0.0, "L": 0.0}      # 0 weg .. 1 helemaal te zien
 var _actor = null            # personage waarvoor de uitsnede gemaakt is
 var _body: Array = []        # gewone meshes van het personage (en van de stoel)
 var _arms: Array = []        # uitgesneden armen: [MeshInstance3D, "R"/"L", ArmFit]
@@ -82,7 +84,7 @@ func refresh() -> void:
 		mode = want
 		_apply()
 	if mode == FP:
-		_show_arms()
+		_show_arms(view.get_process_delta_time() if view.is_inside_tree() else 0.0)
 
 func _apply() -> void:
 	var fp := mode == FP
@@ -95,15 +97,21 @@ func _apply() -> void:
 	view.own_body_changed()
 
 ## Alleen de arm die iets doet. Of er een arm komt, staat bij het begin van het gebaar vast en wisselt niet halverwege.
-func _show_arms() -> void:
+func _show_arms(dt := 0.0) -> void:
 	var now := maxf(_actor.gw_r, _actor.gw_l) > 0.01
 	if now != _in_gesture or not now:
 		_in_gesture = now
 		_arms_on = _near()
+	var seated: bool = mode == FP and _from_seat()      # een shot of het bovenaanzicht: meteen weg, dat kijkt van buitenaf
+	for side in _seen:
+		var busy_arm: bool = seated and _arms_on and (_actor.gw_r if side == "R" else _actor.gw_l) > 0.01
+		_seen[side] = move_toward(_seen[side], 1.0 if busy_arm else 0.0, dt / ARM_FADE) if seated else 0.0
 	for m in _arms:
-		var on: bool = mode == FP and _arms_on and _from_seat() and (_actor.gw_r if m[1] == "R" else _actor.gw_l) > 0.01
+		var k: float = _seen[m[1]]
+		var on := k > 0.0
 		if m[0].visible != on:
 			m[0].visible = on
+		m[0].transparency = 1.0 - smoothstep(0.0, 1.0, k)
 		if on and view.camera != null:
 			m[2].update(view.camera, _actor.gw_r if m[1] == "R" else _actor.gw_l)
 

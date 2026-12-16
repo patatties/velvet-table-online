@@ -31,6 +31,11 @@ const PACE_FLOP := 1.0
 const PACE_STREET := 0.8
 const PACE_SHOWDOWN := 1.6
 
+## Tempo dat een client aankan (veld "pace" in hello, ontbreekt tot en met v0.5.0). Vanaf 1 speelt hij een kleine runout en de
+## pauze tussen twee handen korter af. Zit er iemand met een oudere versie aan tafel, dan houdt de host het oude tempo aan:
+## die client zou anders steeds verder achterlopen.
+const PACE := 1
+
 const ACTIONS := ["fold", "check", "call", "bet", "raise", "allin"]
 const ENTRY_KINDS := ["post_sb", "post_bb", "fold", "check", "call", "bet", "raise", "allin"]
 const SEAT_KINDS := ["empty", "human", "bot"]
@@ -45,7 +50,8 @@ const SEAT_KINDS := ["empty", "human", "bot"]
 ##   personage laat het veld weg (het bericht blijft geldig). Moeten minstens "n" (naam) bevatten.
 ##   Een "?" vooraan betekent optioneel.
 const FROM_CLIENT := {
-	"hello": {"proto": "int", "game": "str:20", "name": "str:40", "token": "?str:64", "app": "?app", "buy": "?int"},      # buy: fiches die de speler heeft; de host geeft hooguit de startstack
+	"hello": {"proto": "int", "game": "str:20", "name": "str:40", "token": "?str:64", "app": "?app", "buy": "?int", "pace": "?int"},
+	# buy: fiches die de speler heeft; de host geeft hooguit de startstack. pace: zie PACE. Een oude host laat beide velden vallen.
 	"action": {"seq": "int", "a": "str:8", "n": "?int"},
 	"chat": {"text": "str:400"},
 	"mood": {"m": "int"},

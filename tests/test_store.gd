@@ -291,7 +291,8 @@ func test_accessoires_opslaan_en_bril() -> void:
 	_end()
 
 func _hello(app) -> Dictionary:
-	return {"t": "hello", "proto": Protocol.PROTO, "game": "velvet-table", "name": "W".repeat(20), "token": "x".repeat(64), "app": app}
+	return {"t": "hello", "proto": Protocol.PROTO, "game": "velvet-table", "name": "W".repeat(20), "token": "x".repeat(64), "app": app,
+		"buy": 999999999999, "pace": Protocol.PACE}
 
 func _full():
 	var a = App.preset_for_model(6)
@@ -310,6 +311,11 @@ func test_lan_accessoires() -> void:
 		w["ex"] = PackedInt32Array([191, 190, 0, 0, 0, 0, 0, 0, 0, 999])
 	var bytes := Protocol.encode(_hello(w))
 	assert_true(bytes.size() <= Protocol.MAX_FROM_CLIENT, "hello past: %d bytes" % bytes.size())
+	var wide: Dictionary = _hello(w.duplicate())
+	wide["name"] = char(0x6f22).repeat(20)                # drie bytes per teken
+	wide["app"]["n"] = wide["name"]
+	print("HELLO met alles, buy en pace: %d en %d bytes" % [bytes.size(), Protocol.encode(wide).size()])
+	assert_true(Protocol.encode(wide).size() <= Protocol.MAX_FROM_CLIENT, "ook met zo'n naam: %d" % Protocol.encode(wide).size())
 	var v := Protocol.validate(Protocol.decode(bytes, Protocol.MAX_FROM_CLIENT), false)
 	var b = App.from_wire(v["app"])
 	assert_eq([b.extra("glasses"), b.extra("hat"), b.extra("card_guard")], [191, 190, 0], "onbekend nummer wordt 0, de rest blijft")
