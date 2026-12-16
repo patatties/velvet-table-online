@@ -295,3 +295,23 @@ func test_sieraden_zitten_aan_je_eigen_armen() -> void:
 					worn += 1 if was != 0 else 0
 		assert_true(worn > 0, "gezicht %d: horloge of ring aan de eigen armen" % face)
 		n.free()
+
+## Weglopen van tafel: alle haarkaarten lossen mee op, ook het losse haar van een gemaakt personage.
+func test_haar_lost_op_bij_weglopen() -> void:
+	const App = preload("res://game/avatar/avatar_appearance.gd")
+	const Cat = preload("res://game/avatar/creator_catalog.gd")
+	const Builder = preload("res://game/avatar/creator_avatar_builder.gd")
+	for s in ["rocketbox_hair", "rocketbox_hair_fringe", "metahuman_hair", "metahuman_hair_fringe"]:
+		var code: String = load("res://game/shaders/%s.gdshader" % s).code
+		if s.begins_with("metahuman"):
+			code += FileAccess.get_file_as_string("res://game/shaders/metahuman_hair.gdshaderinc")
+		assert_true(code.contains("instance uniform float gone"), s + ": kent gone")
+	var a = App.presets()[0]
+	a.face = Cat.default_face(0)
+	a.frame = Cat.frame_of(a.face)
+	var n: Node3D = Builder.new().build(a)
+	(Engine.get_main_loop() as SceneTree).root.add_child(n)
+	preload("res://game/avatar/avatar_leave.gd").fade(n, 1.0)
+	var hair: GeometryInstance3D = n.find_children("Hair", "MeshInstance3D", true, false)[0]
+	assert_eq(hair.get_instance_shader_parameter("gone"), 1.0, "los haar is weg aan het eind van het weglopen")
+	n.free()

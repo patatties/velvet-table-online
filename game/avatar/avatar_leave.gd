@@ -47,7 +47,7 @@ static func fade(actor, k: float) -> void:
 	for n in actor.find_children("*", "GeometryInstance3D", true, false):
 		(n as GeometryInstance3D).transparency = k
 		# haar is alpha-scissor en blijft anders als losse ring staan: het lost zelf op, iets eerder dan het lichaam
-		if n is MeshInstance3D and n.name == "Head":
+		if n is MeshInstance3D and n.name in [&"Head", &"Hair"]:      # Hair: los haar van een gemaakt personage
 			(n as GeometryInstance3D).set_instance_shader_parameter("gone", clampf(k * 1.6, 0.0, 1.0))
 
 ## Houding bij opstaan en lopen: de zithouding van de mocap gaat over in rechtop, de heupen van zit- naar stahoogte.

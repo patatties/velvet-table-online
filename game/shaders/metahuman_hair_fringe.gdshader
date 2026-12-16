@@ -9,7 +9,7 @@ void fragment() {
 		discard;
 	}
 	ALBEDO = hair_albedo(c.rgb, NORMAL, VIEW);
-	ALPHA = smoothstep(0.04, alpha_cut, c.a) * 0.9;
+	ALPHA = smoothstep(0.04, alpha_cut, c.a) * 0.9 * (1.0 - gone);
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.05;
 }

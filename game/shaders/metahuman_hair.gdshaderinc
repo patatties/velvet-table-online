@@ -5,6 +5,7 @@ uniform vec3 dye : source_color = vec3(1.0);   // haarkleur voor grijze haartext
 uniform vec3 streak_dye : source_color = vec3(1.0);      // highlights: tweede kleur voor een deel van de lokken
 uniform float streak = 0.0;           // 0 = geen, 1 = bijna de helft
 uniform float alpha_cut = 0.42;
+instance uniform float gone = 0.0;    // 0 = gewoon, 1 = weg (AvatarLeave: van tafel weglopen)
 uniform float lock_var = 0.3;        // helderheidsverschil tussen lokken
 uniform float lock_size = 26.0;       // lokken over de hoofdhuid (UV2 = wortelplaats)
 uniform float shine = 0.006;         // witte glans; meer geeft onder het beurtlicht grijze vlekken

@@ -4,6 +4,9 @@ render_mode cull_disabled, depth_draw_opaque, alpha_to_coverage;
 #include "metahuman_hair.gdshaderinc"
 
 void fragment() {
+	if (gone > 0.0 && fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))) < gone) {
+		discard;
+	}
 	vec4 c = texture(albedo_tex, UV);
 	ALBEDO = hair_albedo(c.rgb, NORMAL, VIEW);
 	ALPHA = c.a;
