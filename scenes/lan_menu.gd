@@ -431,7 +431,8 @@ func _process(_dt: float) -> void:
 			if before_table.is_valid():
 				before_table.call(_to_table, func():
 					_switching = false
-					NetSession.current.shutdown()
+					Bankroll._leave_net(net.client, true)      # hij zat al aan tafel
+					net.shutdown()
 					show_home(tr("Your character is still loading. Please try again.")))
 			else:
 				_to_table()
