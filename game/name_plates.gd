@@ -380,6 +380,7 @@ func _process(delta: float) -> void:
 
 	var over: bool = view.overview and not cine
 	var ct := cam.global_transform
+	var flying := _fly >= 0.0
 	if _flight([over, cine, close], ct, delta):
 		_cam_last = ct
 		_calm = 0.0
@@ -395,6 +396,8 @@ func _process(delta: float) -> void:
 	else:
 		_separate(vis, vp_size)
 	_calm = _calm + delta if ct.origin.distance_to(_cam_last.origin) < 0.004 and ct.basis.z.distance_to(_cam_last.basis.z) < 0.002 else 0.0
+	if flying:
+		_calm = CAM_CALM + 0.01      # het beeld staat: de eerste plek is meteen de vaste plek
 	_cam_last = ct
 	_avoid_frame += 1
 	if close:
@@ -428,6 +431,7 @@ func _process(delta: float) -> void:
 			if (v[4] as Vector2) != Vector2.INF:
 				heads.append(v[4])
 		avoid(vis, obstacles, vp_size, polys, heads, bodies, felt)
+		_patience = PATIENCE_OVER if over else PATIENCE
 		hold_targets(vis, obstacles, polys, step_dt, vp_size, bodies)
 		_avoid_cache.clear()
 		for k in vis.size():
@@ -524,16 +528,19 @@ const HOLD_MIN := 1.2       # na een grote verplaatsing (> HOLD_JUMP) niet metee
 const HOLD_JUMP := 40.0
 const PATIENCE := 0.35      # en pas naar een andere plek als die zo lang beter blijft: wie even vooroverleunt jaagt niemand weg
 const PATIENCE_BODY := 3.0  # raakt de plek alleen een arm of schouder (geen gezicht, kaarten of fiches), dan langer: een inzet duurt zo'n 3 s
+const PATIENCE_OVER := 1.2  # bovenaanzicht: gezichten zijn daar klein, rust gaat voor
+const SNAP_FADE := 24.0
 const CAM_CALM := 0.25      # zo lang staat de camera al stil; draait hij, dan gaat een plaatje wel meteen goed staan
 var _calm := 0.0
+var _patience := PATIENCE
 var _cam_last := Transform3D()
 
 ## De camera wisselt van stand (stoel, bovenaanzicht, runout, terug uit een shot): dan zijn de plaatjes even weg en komen ze
 ## terug op hun nieuwe plek zodra het beeld bijna staat. Onderweg zoeken gaf tientallen sprongen per wissel.
 const FLY_OUT := 0.08         # uitfaden (s)
 const FLY_MAX := 1.6          # nooit langer weg dan dit
-const FLY_MOVE := 0.35        # onder deze snelheid (m/s) en draaiing (rad/s) staat het beeld
-const FLY_TURN := 0.22
+const FLY_MOVE := 0.1        # onder deze snelheid (m/s) en draaiing (rad/s) staat het beeld
+const FLY_TURN := 0.06
 var _fly := -1.0              # tijd sinds het begin van de wissel, < 0: geen wissel
 var _stand: Array = []
 
@@ -588,7 +595,7 @@ func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float, vp_s
 			pd["want_t"] = float(pd.get("want_t", 0.0)) + delta if d > HOLD_JUMP else 0.0
 			if d > HOLD_JUMP:
 				var want_t := float(pd["want_t"])
-				if pd.get("hold_calm", false) and _calm > CAM_CALM and (want_t < PATIENCE or (want_t < PATIENCE_BODY and _free(Rect2(held, v[1]).grow(-KEEP_SLACK), obstacles, [], polys))):
+				if pd.get("hold_calm", false) and _calm > CAM_CALM and (want_t < _patience or (want_t < PATIENCE_BODY and _free(Rect2(held, v[1]).grow(-KEEP_SLACK), obstacles, [], polys))):
 					hd.position = (held as Vector2).round()
 					pd["kept"] = true
 					continue
@@ -679,10 +686,7 @@ func _snap_overlaps(vis: Array, labels: Array = [], faces: Array = []) -> void:
 					var pa: Dictionary = vis[a][3]
 					var tga: Vector2 = pa.get("tgt", ha.position)
 					if ha.position != tga:
-						ha.position = tga
-						pa["sm"] = tga
-						pa["amul"] = 0.0
-						pa.erase("xf")
+						_snap(ha, pa, tga)
 						snapped = true
 					break
 			for b in range(a + 1, vis.size()):
@@ -695,13 +699,19 @@ func _snap_overlaps(vis: Array, labels: Array = [], faces: Array = []) -> void:
 						var pc: Dictionary = vis[k][3]
 						var tg: Vector2 = pc.get("tgt", hc.position)
 						if hc.position != tg:
-							hc.position = tg
-							pc["sm"] = tg
-							pc["amul"] = 0.0
-							pc.erase("xf")
+							_snap(hc, pc, tg)
 							snapped = true
 		if not snapped:
 			return
+
+## Meteen naar de doelplek. Alleen een echte verplaatsing begint opnieuw met infaden: een plaatje dat een paar pixels achter
+## zijn doel aan schuift begon anders elk beeld opnieuw en knipperde.
+static func _snap(hd: Control, pd: Dictionary, to: Vector2) -> void:
+	if hd.position.distance_to(to) > SNAP_FADE:
+		pd["amul"] = 0.0
+	hd.position = to
+	pd["sm"] = to
+	pd.erase("xf")
 
 func _draw_leaders() -> void:
 	for l in _leaders:

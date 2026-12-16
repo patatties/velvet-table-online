@@ -207,3 +207,16 @@ func test_plaatjes_weg_tijdens_een_camerawissel() -> void:
 	assert_true(not np._flight([true, false, false], cam, 0.016), "beeld staat: terug")
 	assert_true(not p.has("sm") and not p.has("tgt") and p["amul"] == 0.0, "op een nieuwe plek, met infaden")
 	np.free()
+
+## Een plaatje dat een paar pixels achter zijn doel aan schuift en daarbij een gezicht raakt, staat meteen goed zonder te knipperen.
+func test_kleine_correctie_knippert_niet() -> void:
+	var hd := Control.new()
+	var pd := {"amul": 1.0, "sm": Vector2(100, 100), "xf": 0.05}
+	hd.position = Vector2(100, 100)
+	NamePlates._snap(hd, pd, Vector2(106, 100))
+	assert_eq(hd.position, Vector2(106, 100))
+	assert_eq(pd["amul"], 1.0, "kleine correctie: blijft zichtbaar")
+	assert_true(not pd.has("xf"))
+	NamePlates._snap(hd, pd, Vector2(300, 100))
+	assert_eq(pd["amul"], 0.0, "echte verplaatsing: infaden")
+	hd.free()
