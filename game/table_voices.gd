@@ -10,6 +10,7 @@ const Audio = preload("audio.gd")
 const Settings = preload("settings.gd")
 const Session = preload("session.gd")
 const GameLog = preload("game_log.gd")
+const Runout = preload("res://core/runout.gd")
 const Winnings = preload("res://core/winnings.gd")
 
 const HEAD := Vector3(0.0, 1.22, 0.05)   # ongeveer de mond van een zittend personage, in de stoel-ruimte
@@ -310,7 +311,8 @@ func _on_board(phase: int, cards: Array) -> void:
 	if dealer_mode() == 0:
 		return
 	# versneld (na een eigen fold): alleen de kop ("The flop."), geen halve opsomming van kaarten
-	var fast: bool = float(view.ctrl.get("ff_mult")) > 1.0
+	# en ook bij een runout om weinig: de kaarten volgen elkaar dan vlotter op dan hij ze kan noemen
+	var fast: bool = float(view.ctrl.get("ff_mult")) > 1.0 or (view.get("runout") != null and view.runout.active and not Runout.waits_for_dealer(float(view.ctrl.get("stakes"))))
 	# een kaart van de vorige straat die nog in de rij staat, hoort niet meer bij het bord dat nu ligt
 	_dealer_queue = _dealer_queue.filter(func(l): return not (str(l).begins_with("c_") or str(l).begins_with("d_flop") or str(l).begins_with("d_turn") or str(l).begins_with("d_river")))
 	# bij een all-in-runout hangt alles aan die ene kaart: de dealer noemt hem pas als hij open ligt

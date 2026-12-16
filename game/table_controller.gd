@@ -23,6 +23,7 @@ const Runout = preload("res://core/runout.gd")
 const BetRest = preload("bet_rest.gd")
 const AllinMoment = preload("allin_moment.gd")
 const BigMoment = preload("res://core/big_moment.gd")
+const Stakes = preload("res://core/stakes.gd")
 
 
 signal hand_started(hand)
@@ -65,6 +66,8 @@ var payout_busy := Callable()            # () -> bool: gaat de pot nog naar de w
 var bet_rest := Callable()               # () -> float: hoe lang de laatste inzet nog moet blijven liggen (TableView.bet_rest_left)
 var _runout_next := false                # tijdens een runout geklikt: de volgende kaart komt meteen
 var _hands_shown := false                # all-in-runout: de handen liggen al open voordat het bord compleet is
+var stakes := 1.0                        # belang van de lopende hand (core/stakes.gd, 0 klein .. 1 groot): bepaalt hoeveel stilte een runout krijgt
+var show_rate := 1.0                     # tempofactor voor het omdraaien van de handen (Showdown.rate)
 var log_tempo := false                  # testmodus: per handeling de tijd sinds de vorige in het log ("TEMPO")
 var _last_act_ms := 0
 ## "After I fold" (Pacing.AfterFold): na een eigen fold de rest van de hand kijken, versneld of doorspoelen.
@@ -219,6 +222,8 @@ func _play_one_hand() -> void:
 	_skip_requested = false
 	_hands_shown = false
 	_runout_next = false
+	stakes = 0.0
+	show_rate = 1.0
 	_hand_live = true
 	_set_ff(1.0)
 	_hand_t0 = Time.get_ticks_msec()
@@ -273,6 +278,7 @@ func _flush_log() -> void:
 		match e["t"]:
 			"post_sb", "post_bb", "fold", "check", "call", "bet", "raise", "allin":
 				_apply_entry(e)
+				stakes = _stakes_now()
 				if log_tempo:
 					var now := Time.get_ticks_msec()
 					GameLog.info("TEMPO stoel %d %s na %.2f s" % [e["seat"], e["t"], (now - _last_act_ms) / 1000.0])
@@ -283,7 +289,7 @@ func _flush_log() -> void:
 					_on_own_fold()
 				if wait_for_presentation and AllinMoment.is_allin(self, e["seat"], e):
 					# alleen bij een all-in: even stilte aan tafel
-					await _delay(Runout.ALLIN_HUMAN_HOLD if _human_up_next() else Runout.ALLIN_HOLD)
+					await _delay((Runout.ALLIN_HUMAN_HOLD if _human_up_next() else Runout.ALLIN_HOLD) * Runout.soften(stakes))
 				if wait_for_presentation and _human_up_next():
 					_busy_until = 0
 					await _delay(Pacing.human_next_pause(e["t"]))      # de mens is aan de beurt: niet op stem/gebaar wachten
@@ -296,10 +302,14 @@ func _flush_log() -> void:
 					await _delay(0.45)
 			"street":
 				_busy_until = 0
+				var brisk := Runout.pending(hand.action_log, _log_idx - 1) and not Runout.waits_for_dealer(stakes)
 				var rested := await _rest_bets()      # de laatste inzet ligt eerst even voor de speler
 				var any := _sweep()
 				if wait_for_presentation and _human_up_next():
 					await _delay(0.5 if any else 0.1)            # vegen loopt door terwijl de mens al kan kiezen
+				elif wait_for_presentation and brisk:
+					if any:
+						await _delay(0.45)                       # runout om weinig: niet op stemmen en de dealer wachten
 				elif wait_for_presentation:
 					# de dealer veegt de inzetten naar de pot; wat hiervoor al gewacht is, gaat van het uitpraten af
 					await _settle(0.45 if any else 0.1, maxf(0.35, 1.1 - rested))
@@ -308,16 +318,23 @@ func _flush_log() -> void:
 				if Runout.pending(hand.action_log, _log_idx - 1):
 					# niemand kan meer inzetten: eerst alle handen open, dan het bord kaart voor kaart
 					if not _hands_shown:
+						show_rate = Showdown.rate(stakes)
 						await _open_hands(_board_count(e["phase"]) - e["cards"].size())
-						await _runout_wait(Runout.OPEN_PAUSE)
-					await _wait_dealer()
-					await _runout_wait(Runout.breath(e["phase"]))
+						await _runout_wait(Runout.OPEN_PAUSE * Runout.soften(stakes))
+					if Runout.waits_for_dealer(stakes):
+						await _wait_dealer()
+					await _runout_wait(Runout.breath(e["phase"], stakes))
 					_runout_next = false
-				await _wait_dealer()
+				if not _hands_shown or Runout.waits_for_dealer(stakes):
+					await _wait_dealer()
 				board_dealt.emit(e["phase"], e["cards"])
 				log_line.emit("%s: %s" % [_street_name(e["phase"]), _board_text(e["phase"])])
 				if wait_for_presentation and _human_up_next():
 					await _delay(Pacing.human_board_pause(e["cards"].size()))
+				elif _hands_shown and wait_for_presentation and not Runout.waits_for_dealer(stakes):
+					# kleine pot: de kaarten volgen elkaar vlot op
+					# (versneld na een eigen fold: de kaarten blijven te volgen)
+					await _runout_wait(Runout.street_secs(e["cards"].size()) * Pacing.pause_factor(tempo) * maxf(1.0, ff_mult / Runout.FOLDED_MAX))
 				elif _hands_shown and wait_for_presentation:
 					await _runout_wait(Pacing.board_pause(e["cards"].size(), tempo))
 					if not _runout_next:
@@ -412,7 +429,7 @@ func _open_hands(n_board: int) -> void:
 	showdown.emit(hands)
 	for i in hands:
 		log_line.emit(LogText.shows(seat_name(i), i == human_seat, Card.list_to_str(hands[i]), names.get(i, "")))
-	await _delay(Showdown.duration(hands.size()) + 0.3)
+	await _delay((Showdown.duration(hands.size()) + 0.3) * show_rate)
 
 func _street_name(phase: int) -> String:
 	match phase:
@@ -448,10 +465,15 @@ func pot_display_total() -> int:
 		t += b
 	return t
 
+## Het belang van de hand zoals hij er nu voor staat (het model kan de uitbetaling al bij de stacks hebben geteld).
+func _stakes_now() -> float:
+	return Stakes.of(table.seats, big_blind, [human_seat] if human_controlled else [], hand.result["payouts"] if hand.is_over() else [])
+
 func _finish_hand() -> void:
 	var res: Dictionary = hand.result
+	stakes = _stakes_now()
 	if _hands_shown:
-		await _runout_wait(Runout.RIVER_HOLD)      # de handen lagen al open: de river even laten landen
+		await _runout_wait(Runout.RIVER_HOLD * Runout.soften(stakes))      # de handen lagen al open: de river even laten landen
 	else:
 		await _rest_bets()
 		_sweep()
@@ -496,9 +518,10 @@ func _finish_hand() -> void:
 		while busy.is_valid() and busy.call() and Time.get_ticks_msec() - t0 < cap:
 			await get_tree().process_frame
 		_set_ff(1.0)        # de pauze tot de volgende hand weer in het gewone tempo
-	await _delay(hand_pause)
-	# de pot gaat nog naar de winnaar(s) (TableView.presentation_busy): de volgende hand wacht daarop, met een bovengrens
-	await _settle(0.0, 3.0)
+	await _delay(Pacing.hand_gap(hand_pause, res.get("showdown", false), stakes, ff_payout))
+	# de pot gaat nog naar de winnaar(s) of de dealer is nog aan het woord: de volgende hand wacht daarop, met een bovengrens.
+	# Een "Thank you" van een speler mag over het delen heen klinken.
+	await _await_payout(3.0)
 	# grote pot of uitschakeling: de volgende hand begint pas als het moment voorbij is en de banner weg is
 	var t_rw := 0.0
 	while wait_for_presentation and reward_busy.is_valid() and reward_busy.call() and t_rw < REWARD_CAP:
@@ -506,6 +529,16 @@ func _finish_hand() -> void:
 		t_rw += get_process_delta_time()
 	tell_out()
 	while hold:
+		await get_tree().process_frame
+
+func _await_payout(cap: float) -> void:
+	if not wait_for_presentation:
+		return
+	if not payout_busy.is_valid():
+		await _settle(0.0, cap)
+		return
+	var t0 := Time.get_ticks_msec()
+	while (payout_busy.call() or (dealer_busy.is_valid() and dealer_busy.call())) and Time.get_ticks_msec() - t0 < cap * 1000.0:
 		await get_tree().process_frame
 
 func _stacks() -> Array:

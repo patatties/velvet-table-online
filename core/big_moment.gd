@@ -18,6 +18,9 @@ const BUST_WAIT := 1.6           # wie eruit ligt: zo lang balen en groeten voor
 const QUICK := 1.7               # na een eigen fold: een enkel kort shot
 const LEAVE := 3.2             # iemand staat op en verlaat de tafel
 const RETURN := 0.9            # camera terug
+const BRIEF_BELOW := 0.5       # onder dit belang (core/stakes.gd) krijgt een uitschakeling geen eigen shots ...
+const BRIEF_FIRST := 0.6       # eerst de winnende kaarten; de handen lagen meestal al open
+const BRIEF_LEAVE := 1.5       # ... maar staat hij vlot op en loopt weg terwijl de pot naar de winnaar gaat
 
 ## {"winner", "loser" (-1 = niemand), "won", "bb", "big", "size" 0..1, "busts": [stoelen]}.
 ## `invested`: wat elke stoel deze hand inzette; `stacks`: de stacks na de uitslag.
@@ -62,6 +65,10 @@ static func busts(result: Dictionary, seats: Array) -> Array:
 static func is_moment(m: Dictionary) -> bool:
 	return m["big"] or not m["busts"].is_empty()
 
+## Iemand ligt eruit in een pot waar het verder nergens om ging: kort houden.
+static func is_brief(m: Dictionary, stakes: float) -> bool:
+	return not m["big"] and not m["busts"].is_empty() and stakes < BRIEF_BELOW
+
 static func _mix(r: Array, size: float) -> float:
 	return lerpf(r[0], r[1], size)
 
@@ -74,9 +81,11 @@ static func loser_secs(own: bool, size: float) -> float:
 
 ## Schatting van het hele moment vanaf de uitslag (s): de LAN-host wacht zo lang, want hij ziet de clients niet.
 ## `own`: wint er een mens?
-static func estimate(m: Dictionary, own: bool) -> float:
+static func estimate(m: Dictionary, own: bool, stakes := 1.0) -> float:
 	if not is_moment(m):
 		return 0.0
+	if is_brief(m, stakes):
+		return BRIEF_FIRST + LEAVE / BRIEF_LEAVE
 	var t := 3.0 + RETURN           # uitbetalen en terug
 	if m["big"]:
 		t += 0.8 + chips_secs(own, m["size"])

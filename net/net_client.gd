@@ -111,7 +111,7 @@ func _set_status(s: String) -> void:
 		status_changed.emit(s)
 
 func _hello() -> void:
-	var msg := {"t": "hello", "proto": Protocol.PROTO, "game": Protocol.GAME_ID, "name": Protocol.clean_name(player_name)}
+	var msg := {"t": "hello", "proto": Protocol.PROTO, "game": Protocol.GAME_ID, "name": Protocol.clean_name(player_name), "pace": Protocol.PACE}
 	if token != "":
 		msg["token"] = token
 	if not appearance.is_empty():

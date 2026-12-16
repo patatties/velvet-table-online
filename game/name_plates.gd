@@ -303,18 +303,21 @@ func _process(delta: float) -> void:
 		var top := _top_for(pos.x, sz.x, vp_size)
 		pos.y = clampf(pos.y, top, vp_size.y - sz.y - 210.0)
 		pos = _beside_head(p, cam, pos, sz, vp_size)
+		var dock: Rect2 = _own_dock() if i == 0 and view.overview and not cine and not close else Rect2()
 		# een brede handnaam (pill) steekt voorbij het plaatje uit: de holder is zo breed als beide, het plaatje staat erin gecentreerd
 		var pill_w: float = (p["pill"] as Control).get_combined_minimum_size().x if p["pill"].visible else 0.0
 		var pad := maxf(0.0, (pill_w - sz.x) * 0.5)
 		(p["panel"] as Control).position = Vector2(pad, 0.0)
 		pos.x -= pad
+		if dock.size.x > 0.0:
+			pos = Vector2(dock.end.x + HAND_GAP, dock.position.y)      # bovenaanzicht: het eigen plaatje hoort naast het eigen kaartpaneel
 		holder.position = pos.round()
 		var docked := sp.x < 0.0 or sp.x > vp_size.x    # stoel buiten beeld: plaatje aan de rand
 		var head_s := Vector2.INF
 		if p.has("head") and not cam.is_position_behind(p["head"]):
 			head_s = cam.unproject_position(p["head"])
 			p["lead_s"] = cam.unproject_position((p["head"] as Vector3) - cam.global_basis.y * 0.30)      # schouder: het lijntje eindigt niet in het gezicht
-		vis.append([holder, Vector2(sz.x + 2.0 * pad, sz.y + (18.0 if p["pill"].visible else 0.0)), docked, p, head_s, p.get("tgt", Vector2.INF), i])
+		vis.append([holder, Vector2(sz.x + 2.0 * pad, sz.y + (18.0 if p["pill"].visible else 0.0)), docked, p, head_s, _last_spot(p, head_s if _calm > CAM_CALM else Vector2.INF), i])
 		var pill: Control = p["pill"]
 		if pill.visible:
 			var ps: Vector2 = pill.get_combined_minimum_size()
@@ -378,6 +381,9 @@ func _process(delta: float) -> void:
 	else:
 		_separate(vis, vp_size)
 	var over: bool = view.overview and not cine
+	var ct := cam.global_transform
+	_calm = _calm + delta if ct.origin.distance_to(_cam_last.origin) < 0.004 and ct.basis.z.distance_to(_cam_last.basis.z) < 0.002 else 0.0
+	_cam_last = ct
 	_avoid_frame += 1
 	if close:
 		_avoid_cache.clear()
@@ -420,6 +426,7 @@ func _process(delta: float) -> void:
 			pd.erase("sm")
 			pd.erase("xf")      # verborgen midden in een sprong: straks gewoon opnieuw beginnen
 			continue
+		pd["tgt_head"] = v[4]
 		pd["tgt"] = hd.position      # de plek die avoid() koos: overlapt nooit met de doelplek van een ander
 		_smooth_plate(hd, pd, delta)
 	_snap_overlaps(vis, _label_rects, _faces)
@@ -447,10 +454,17 @@ func _process(delta: float) -> void:
 			_leaders.append([near, le, float((v[3] as Dictionary)["fade"]) * float((v[3] as Dictionary).get("amul", 1.0))])
 	_leader_layer.queue_redraw()
 
+## Het eigen kaartpaneel van de HUD (leeg als het er niet is).
+func _own_dock() -> Rect2:
+	for n in get_tree().get_nodes_in_group("own_panel"):
+		if (n as Control).is_visible_in_tree():
+			return (n as Control).get_global_rect()
+	return Rect2()
+
 const HAND_GAP := 10.0
 
 ## All-in-runout van dichtbij: hoofden vallen deels buiten beeld, dus elk plaatje ligt tegen de open hand van zijn speler:
-## zijwaarts aan de buitenkant, bij wie boven zit erboven, het eigen plaatje rechts van de eigen kaarten. Ligt daar een
+## zijwaarts aan de buitenkant, bij wie boven zit erboven, het eigen plaatje links van de eigen kaarten (rechts staan de eigen fiches). Ligt daar een
 ## gezicht, dan aan de andere kant van de hand.
 func _by_hands(vis: Array, cam: Camera3D, vp_size: Vector2) -> void:
 	var taken: Array = []
@@ -471,7 +485,7 @@ func _by_hands(vis: Array, cam: Camera3D, vp_size: Vector2) -> void:
 		var below := Vector2(c.x - sz.x * 0.5, h.end.y + HAND_GAP)
 		var order: Array = [left, right, above, below] if c.x < mid.x else [right, left, above, below]
 		if v[6] == 0:
-			order = [right, left, above]
+			order = [left, right, above]
 		elif absf(c.x - mid.x) < (mid.y - c.y) * 1.6:
 			order = [above, below, left if c.x < mid.x else right]
 		var best: Vector2 = order[0]
@@ -491,8 +505,19 @@ func _by_hands(vis: Array, cam: Camera3D, vp_size: Vector2) -> void:
 		hd.position = best.round()
 		taken.append(Rect2(hd.position, sz))
 
-const HOLD_MIN := 0.6       # na een grote verplaatsing (> HOLD_JUMP) niet meteen weer van plek wisselen
+const HOLD_MIN := 1.2       # na een grote verplaatsing (> HOLD_JUMP) niet meteen weer van plek wisselen
 const HOLD_JUMP := 40.0
+const PATIENCE := 0.35      # en pas naar een andere plek als die zo lang beter blijft: wie even vooroverleunt jaagt niemand weg
+const PATIENCE_BODY := 3.0  # raakt de plek alleen een arm of schouder (geen gezicht, kaarten of fiches), dan langer: een inzet duurt zo'n 3 s
+const CAM_CALM := 0.25      # zo lang staat de camera al stil; draait hij, dan gaat een plaatje wel meteen goed staan
+var _calm := 0.0
+var _cam_last := Transform3D()
+
+## De vorige plek van een plaatje, meegeschoven met het hoofd van zijn speler.
+static func _last_spot(p: Dictionary, head: Vector2) -> Vector2:
+	var t: Vector2 = p.get("tgt", Vector2.INF)
+	var was: Vector2 = p.get("tgt_head", Vector2.INF)
+	return t if t == Vector2.INF or head == Vector2.INF or was == Vector2.INF else t + head - was
 
 ## Vasthoudtijd tegen heen-en-weer springen: kiest avoid() van beeld tot beeld afwisselend twee plekken (bv. omdat de
 ## volgorde van voorrang of een gezicht een paar pixels verschuift), dan blijft een plaatje na een grote verplaatsing
@@ -511,15 +536,29 @@ func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float, vp_s
 		pd["hold_t"] = float(pd.get("hold_t", HOLD_MIN)) + delta
 		var held = pd.get("hold_pos")
 		if held != null:
+			if _calm <= CAM_CALM:
+				pd["hold_head"] = v[4]      # nu beweegt de camera, niet de speler
+			var was: Vector2 = pd.get("hold_head", Vector2.INF)
+			if _calm > CAM_CALM and was != Vector2.INF and (v[4] as Vector2) != Vector2.INF:
+				held = (held as Vector2) + (v[4] as Vector2) - was      # de plek hoort bij de speler: hij beweegt met het hoofd mee
 			held = _in_view(held, v[1], vp_size)
 			var d: float = (held as Vector2).distance_to(t)
+			pd["want_t"] = float(pd.get("want_t", 0.0)) + delta if d > HOLD_JUMP else 0.0
 			if d > HOLD_JUMP:
-				if float(pd["hold_t"]) < HOLD_MIN and _free(Rect2(held, v[1]), _obstacles_for(v, obstacles, bodies), [], polys):
-					hd.position = held
+				var want_t := float(pd["want_t"])
+				if pd.get("hold_calm", false) and _calm > CAM_CALM and (want_t < PATIENCE or (want_t < PATIENCE_BODY and _free(Rect2(held, v[1]).grow(-KEEP_SLACK), obstacles, [], polys))):
+					hd.position = (held as Vector2).round()
+					pd["kept"] = true
+					continue
+				if float(pd["hold_t"]) < HOLD_MIN and _free(Rect2(held, v[1]).grow(-KEEP_SLACK), _obstacles_for(v, obstacles, bodies), [], polys):
+					hd.position = (held as Vector2).round()
 					pd["kept"] = true
 					continue
 				pd["hold_t"] = 0.0
+				pd["want_t"] = 0.0
 		pd["hold_pos"] = t
+		pd["hold_head"] = v[4]
+		pd["hold_calm"] = _calm > CAM_CALM      # een plek uit een camerabeweging is geen reden om te blijven staan
 	for a in vis.size():
 		var pa: Dictionary = vis[a][3]
 		var ha: Control = vis[a][0]
@@ -536,9 +575,11 @@ func hold_targets(vis: Array, obstacles: Array, polys: Array, delta: float, vp_s
 						(vis[k][0] as Control).position = pk["new_t"]
 						pk["kept"] = false
 						pk["hold_pos"] = pk["new_t"]
+						pk["hold_head"] = vis[k][4]
 						pk["hold_t"] = 0.0
 
 const HOP_DIST := 140.0    # verder dan dit is geen schuiven meer maar een sprong naar een andere plek
+const SLIDE_MAX := 600.0     # en nooit sneller dan dit (px/s op 1080p-hoogte): het oog kan het volgen
 const SLIDE_RATE := 9.0     # hoe snel een plaatje naar zijn nieuwe plek schuift (was 16: een kleine verplaatsing was dan al meer dan 12 px per beeld)
 const HOP_OUT := 0.07       # sprong: eerst zo lang uitfaden op de oude plek ...
 const HOP_IN := 0.14        # ... en dan zo lang infaden op de nieuwe plek
@@ -577,7 +618,8 @@ func _smooth_plate(hd: Control, pd: Dictionary, delta: float) -> void:
 		hd.position = (pd["sm"] as Vector2).round()
 		return
 	else:
-		pd["sm"] = (pd["sm"] as Vector2).lerp(tg, 1.0 - exp(-SLIDE_RATE * delta))
+		var sm: Vector2 = pd["sm"]
+		pd["sm"] = sm + (tg - sm).limit_length(minf(sm.distance_to(tg) * (1.0 - exp(-SLIDE_RATE * delta)), SLIDE_MAX * delta))
 	hd.position = (pd["sm"] as Vector2).round()
 
 ## Het zacht schuiven naar de doelplek mag plaatjes niet over elkaar laten glijden (twee plaatjes die van plek wisselen,
@@ -764,7 +806,7 @@ static func _place_one(v: Array, obstacles: Array, placed: Array, polys: Array, 
 	if prev != Vector2.INF and not v[2]:
 		prev = _in_view(prev, sz, vp_size)
 		keep = prev.distance_to(c.position) > 30.0 and not _free(Rect2(c.position, sz).grow(14.0), obstacles, placed, polys) \
-			and _free(Rect2(prev, sz), obstacles, placed, polys)
+			and _free(Rect2(prev, sz), [], placed) and _free(Rect2(prev, sz).grow(-KEEP_SLACK), obstacles, [], polys)
 		if keep and prev.distance_to(c.position) < KEEP_NEAR:
 			return prev
 	if _free(Rect2(c.position, sz), obstacles, placed, polys):
@@ -807,6 +849,7 @@ static func _place_one(v: Array, obstacles: Array, placed: Array, polys: Array, 
 		best = prev
 	return best
 
+const KEEP_SLACK := 8.0      # een plek die al in gebruik is mag zoveel px geraakt worden (de rechthoeken zijn ruim): wie even beweegt jaagt niemand weg
 const KEEP_NEAR := 120.0     # zo dicht bij zijn eigen plek blijft een uitgeweken plaatje gewoon staan (220: bleef seconden lang laag op een arm hangen)
 const KEEP_GAIN := 120.0     # verder weg: alleen verhuizen als het zoveel px dichterbij kan
 

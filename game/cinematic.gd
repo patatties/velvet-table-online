@@ -46,7 +46,7 @@ func _cooldown_ok() -> bool:
 
 ## Een close-up is er voor een all-in die ertoe doet: een kort stapeltje (3 big blinds) in een kleine pot krijgt alleen
 ## het bedrag in beeld (AllinMoment), anders legt een speler zonder fiches elke hand het spel stil.
-const SHOT_BET := 8       # big blinds ingezet, of ...
+const SHOT_BET := 10      # big blinds ingezet, of ...
 const SHOT_POT := 20      # ... big blinds in de pot
 
 static func worth_allin(bet: int, pot: int, big_blind: int) -> bool:

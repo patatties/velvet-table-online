@@ -107,3 +107,33 @@ func test_wie_terugkomt_ziet_alleen_het_open_deel() -> void:
 		assert_true(not flat.contains("hole"), "geen kaarten van anderen in de state")
 	_play(2, [1, 2], {}, true, probe)
 	assert_gt(checked[0], 2, "state tijdens de runout bekeken")
+
+## Host-tijd van de open handen tot de uitslag.
+func _runout_secs() -> float:
+	var from := -1.0
+	for e in _log:
+		if e[1]["t"] == "show" and from < 0.0:
+			from = e[0]
+		elif e[1]["t"] == "result":
+			return e[0] - from
+	return -1.0
+
+func test_kleine_runout_is_kort_en_een_oudere_client_houdt_het_oude_tempo() -> void:
+	_play(1, [1], {1: 30}, false)
+	assert_eq(_kinds(), ["show", "board", "board", "board", "show", "result"], "zelfde berichten in dezelfde volgorde")
+	var small := _runout_secs()
+	_play(1, [1], {}, true)
+	var big := _runout_secs()
+	assert_true(small > 3.0 and small < 7.0, "om 30 fiches: %.1f s" % small)
+	assert_gt(big, 11.0, "om alles: %.1f s" % big)
+	# een client tot en met v0.5.0 stuurt geen "pace": die speelt elke runout in het oude tempo af
+	var old := func(host, _msg): host.meta[0]["pace"] = 0
+	_play(1, [1], {1: 30}, false, old)
+	assert_gt(_runout_secs(), 11.0, "met een oudere client aan tafel: %.1f s" % _runout_secs())
+
+func test_hello_met_en_zonder_tempo() -> void:
+	var hello := {"t": "hello", "proto": Protocol.PROTO, "game": Protocol.GAME_ID, "name": "Joris"}
+	assert_true(not Protocol.validate(hello, false).is_empty(), "een oudere client zonder pace blijft welkom")
+	hello["pace"] = Protocol.PACE
+	assert_eq(Protocol.validate(hello, false).get("pace"), Protocol.PACE)
+	assert_eq(Protocol.PROTO, 3, "protocol ongewijzigd")
