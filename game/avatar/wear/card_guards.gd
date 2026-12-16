@@ -54,11 +54,16 @@ func _tick(i: int, delta: float) -> void:
 	var p: float = smoothstep(0.0, 1.0, g["p"])
 	var n: Node3D = g["node"]
 	n.visible = i == 0 or not is_instance_valid(d.get("actor")) or d["actor"].visible
+	var lift := _height(d)
+	var at := [p, lift, d["yaw"], d["root"].position]
+	if g.get("at", []) == at:            # ligt stil: de afstand tot de rand zoeken kost per stoel en per beeld te veel
+		return
+	g["at"] = at
 	var b := Basis(Vector3.UP, d["yaw"])
 	var seat: Vector3 = d["root"].position     # zelfde meting als de kaarten: naast het midden, afstand vanaf de rand
 	var a: Vector3 = view._seat_spot(seat, d["yaw"], [HOME.x, HOME.y])
 	var c: Vector3 = view._seat_spot(seat, d["yaw"], [ON.x, ON.y])
-	var y := Dims.TOP_Y + sin(p * PI) * 0.022 + p * _height(d)
+	var y := Dims.TOP_Y + sin(p * PI) * 0.022 + p * lift
 	n.transform = Transform3D(b, Vector3(lerpf(a.x, c.x, p), y, lerpf(a.z, c.z, p)))
 
 ## Liggen de kaarten van deze stoel dicht op tafel (of houdt de speler ze zelf vast)?

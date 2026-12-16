@@ -89,7 +89,6 @@ static func put(root: Node3D, w: Dictionary, old := {}) -> MeshInstance3D:
 	if made["mesh"] == null:
 		return hat
 	var mi := _instance(root, "Wear", made["mesh"])
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF      # hoofd en hand eronder werpen hem al; kostte aan een volle tafel 2-3 fps
 	mi.skin = skel.create_skin_from_rest_transforms()
 	skel.add_child(mi)
 	mi.skeleton = NodePath("..")
