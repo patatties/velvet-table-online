@@ -217,7 +217,7 @@ func _peek(i: int, hand, tries := 12) -> void:
 	if a.has_method("hands_busy") and a.hands_busy():
 		view.get_tree().create_timer(0.25 / maxf(view.spd(), 0.1)).timeout.connect(func(): _peek(i, hand, tries - 1))
 		return
-	if i == 0 and view.own_body != null and not view.own_body.hands_seen():
+	if i == 0 and not view.own_gesture():
 		return      # geen hand in beeld: de kaarten blijven liggen
 	idle.cancel(i, _t)
 	a.gesture_peek(_local(i, _own_cards_point(i)))
@@ -505,4 +505,6 @@ func on_emote(seat: int, e: int) -> void:
 ## Harkt de winnaar de pot zelf binnen (met beide handen), in plaats van dat de fiches naar de stapel vliegen? Ook een
 ## kleine pot: het reiken begint al tijdens het schuiven, dus het kost geen tijd.
 func wants_rake(i: int, amount: int) -> bool:
+	if i == 0 and not view.own_gesture():
+		return false
 	return actor(i) != null and gestures_on() and _visible(i) and amount > 0

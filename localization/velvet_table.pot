@@ -1680,7 +1680,7 @@ msgstr ""
 msgid "none"
 msgstr ""
 
-#: game/table_view.gd:1886
+#: game/table_view.gd:1893
 msgid "returned %s"
 msgstr ""
 
@@ -1692,7 +1692,7 @@ msgstr ""
 msgid "v%s installed. Restart to update."
 msgstr ""
 
-#: game/table_view.gd:1880
+#: game/table_view.gd:1887
 msgid "wins %s"
 msgstr ""
 

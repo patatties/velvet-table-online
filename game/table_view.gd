@@ -1326,10 +1326,11 @@ func _on_hand_started(hand) -> void:
 func _knock(seat: int) -> void:
 	Audio.event_at(ship, _seat_pos(1.0, seats[seat]["theta"], TOP_Y + 0.08), "knock")
 
-## Doet je eigen personage deze handeling met zijn handen? Niet als je ze toch niet ziet, en niet versneld (het gebaar
-## loopt in zijn eigen tempo en zou achterblijven bij het spel).
+## Doet je eigen personage deze handeling met zijn handen? Niet als je ze toch niet ziet, niet in het bovenaanzicht (hij
+## buigt dan met zijn hoofd over je kaarten en de uitslag), en niet versneld (het gebaar loopt in zijn eigen tempo en zou
+## achterblijven bij het spel).
 func own_gesture() -> bool:
-	return own_body != null and own_body.hands_seen() and spd() < 1.6
+	return own_body != null and not overview and own_body.hands_seen() and spd() < 1.6
 
 func _on_action(seat: int, entry: Dictionary) -> void:
 	_clock_token += 1
