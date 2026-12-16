@@ -13,6 +13,7 @@ const ChipStack = preload("chip_stack.gd")
 const CardArt = preload("card_art.gd")
 const Settings = preload("settings.gd")
 const Session = preload("session.gd")
+const Bankroll = preload("store/bankroll.gd")
 const Mats = preload("materials.gd")
 const HudText = preload("hud_text.gd")
 const SessionStats = preload("session_stats.gd")
@@ -652,6 +653,9 @@ func _build_end_panel() -> void:
 	end_info.visible = false
 	v.add_child(end_info)
 	var note := BankNote.new()
+	if ctrl.get("is_network") != true:
+		note.want = func() -> int: return Bankroll.fit(Session.start_stack, Session.STACKS)
+		note.usual = func() -> int: return Session.start_stack
 	v.add_child(note)
 	var b1 := Button.new()
 	end_again = b1
@@ -1463,6 +1467,7 @@ func _on_session_finished(summary: Dictionary) -> void:
 	_drain(true)
 	flow.state = MenuFlow.State.CLOSED
 	_apply_menu(MenuFlow.Out.NONE)
+	emote_panel.visible = false
 	_set_buttons_enabled(false)
 	_hand_on = false               # de host kan midden in een hand sluiten: geen voor-acties of "You folded" meer
 	_refresh_pre()

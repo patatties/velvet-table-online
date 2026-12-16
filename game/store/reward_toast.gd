@@ -11,7 +11,7 @@ const Mats = preload("res://game/materials.gd")
 const SHOW_AFTER := 0.9        # s na de uitslag: eerst de banner en de pot
 const SHOW_FOR := 4.0
 const MAX_LINES := 5
-const BOTTOM := 12.0           # onderrand: rechtsonder, boven niets: tussen twee handen is daar niemand (voor-actie en actieknoppen zijn weg)
+const BOTTOM := 50.0           # onderrand: rechtsonder, net boven "Click or press any key to skip" (hud.gd); tussen twee handen is daar verder niets
 const MARGIN := 12.0
 
 var root: Control

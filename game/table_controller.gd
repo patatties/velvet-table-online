@@ -44,6 +44,7 @@ signal human_decided(choice: Dictionary)
 signal appearance_changed(seat: int)
 signal mood_changed(seat: int, mood: int)
 signal emote_played(seat: int, emote: int, level: int)
+signal _left_table                                       # wordt nooit gegeven, zie _frame
 signal fast_forward_changed(mult: float)                # na een eigen fold: weergave versneld (1.0 = normaal)
 
 var table
@@ -179,11 +180,22 @@ func human_emote(e: int) -> void:
 func is_human(i: int) -> bool:
 	return human_controlled and i == human_seat
 
+## Een beeld verder. Is de tafel intussen verlaten (de scene is al uit de boom, maar nog niet vrijgegeven), dan gaat wat hier
+## wachtte niet meer verder: alle wachtlussen hieronder stoppen zo vanzelf.
+func _frame() -> void:
+	if is_inside_tree():
+		await get_tree().process_frame
+	if not is_inside_tree():
+		await _left_table
+
 func _delay(sec: float) -> void:
-	await get_tree().create_timer(sec / maxf(speed * ff_mult, 0.01)).timeout
+	if is_inside_tree():
+		await get_tree().create_timer(sec / maxf(speed * ff_mult, 0.01)).timeout
+	if not is_inside_tree():
+		await _left_table
 
 func _run() -> void:
-	await get_tree().process_frame
+	await _frame()
 	while is_inside_tree():
 		if max_hands > 0 and hands_played >= max_hands:
 			break
@@ -257,7 +269,7 @@ func _play_one_hand() -> void:
 		else:
 			turn_started.emit(i, false, 0.0)
 			while hold:
-				await get_tree().process_frame
+				await _frame()
 			# eerst beslissen (de toestand verandert niet terwijl de bot nadenkt), dan zo lang nadenken als bij die
 			# beslissing past: een check gaat snel, een grote inzet duurt langer
 			choice = bots[i].decide(hand, i)
@@ -266,7 +278,7 @@ func _play_one_hand() -> void:
 			await _delay(think_time(i, choice))
 			await _await_presentation()       # wat er nog te horen/zien is van de vorige handeling
 			while hold:
-				await get_tree().process_frame
+				await _frame()
 		turn_ended.emit(i)
 		if not hand.act(i, choice.get("action", "fold"), choice.get("amount", 0)):
 			GameLog.warn("ongeldige actie van %s: %s (%s)" % [seat_name(i), str(choice), hand.last_error])
@@ -352,7 +364,7 @@ func _await_presentation() -> void:
 	if not wait_for_presentation or not presentation_busy.is_valid() or ff_mult > 1.0:
 		return
 	while presentation_busy.call() and Time.get_ticks_msec() < until:
-		await get_tree().process_frame
+		await _frame()
 
 ## Het volgende bord komt pas als de dealer de vorige kaarten helemaal heeft genoemd (ook bij all-in runouts en na een
 ## eigen fold): liever even wachten dan dat beeld en tekst uit elkaar lopen. Veiligheidsgrens 15 s.
@@ -361,13 +373,13 @@ func _wait_dealer() -> void:
 		return
 	var t0 := Time.get_ticks_msec()
 	while dealer_busy.call() and not _runout_next and Time.get_ticks_msec() - t0 < 15000:
-		await get_tree().process_frame
+		await _frame()
 
 ## Wachten tijdens een all-in-runout: staat het spelmenu open, dan staat ook het bord stil; een klik gaat meteen door.
 func _runout_wait(sec: float) -> void:
 	var left := sec
 	while (left > 0.0 and not _runout_next) or hold:
-		await get_tree().process_frame
+		await _frame()
 		if not hold:
 			left -= get_process_delta_time() * speed * ff_mult
 
@@ -386,7 +398,7 @@ func _settle(min_sec: float, cap: float) -> void:
 		return      # versneld (na een eigen fold): niet op stemmen wachten, de oudste vallen vanzelf weg
 	var t0 := Time.get_ticks_msec()
 	while presentation_busy.call() and (Time.get_ticks_msec() - t0) < cap * 1000.0:
-		await get_tree().process_frame
+		await _frame()
 
 ## "X is out of chips and leaves the table": pas op het moment dat hij opstaat (RewardMoment). -1 = iedereen die nog open staat.
 func tell_out(seat := -1) -> void:
@@ -504,7 +516,7 @@ func _finish_hand() -> void:
 		var cap := 4000 if payout_busy.is_valid() else 1500
 		var t0 := Time.get_ticks_msec()
 		while busy.is_valid() and busy.call() and Time.get_ticks_msec() - t0 < cap:
-			await get_tree().process_frame
+			await _frame()
 		_set_ff(1.0)        # de pauze tot de volgende hand weer in het gewone tempo
 	await _delay(hand_pause)
 	# de pot gaat nog naar de winnaar(s) (TableView.presentation_busy): de volgende hand wacht daarop, met een bovengrens
@@ -512,11 +524,11 @@ func _finish_hand() -> void:
 	# grote pot of uitschakeling: de volgende hand begint pas als het moment voorbij is en de banner weg is
 	var t_rw := 0.0
 	while wait_for_presentation and reward_busy.is_valid() and reward_busy.call() and t_rw < REWARD_CAP:
-		await get_tree().process_frame
+		await _frame()
 		t_rw += get_process_delta_time()
 	tell_out()
 	while hold:
-		await get_tree().process_frame
+		await _frame()
 
 func _stacks() -> Array:
 	var out: Array = []
@@ -574,7 +586,7 @@ func _human_turn(i: int) -> Dictionary:
 func _turn_clock(i: int, token: int, secs: float) -> void:
 	var left := secs
 	while left > 0.0:
-		await get_tree().process_frame
+		await _frame()
 		if not _awaiting_human or token != _turn_token:
 			return
 		if not menu_pause:

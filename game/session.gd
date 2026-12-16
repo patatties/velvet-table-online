@@ -6,6 +6,7 @@ extends RefCounted
 ##   LAN: --host [--port P --bind IP --min-players K --table-name T] | --join ip:poort; --name spelersnaam
 
 static var num_bots := 3
+const STACKS := [500, 1000, 2000, 5000, 10000]      # keuzes voor de startstack
 static var start_stack := 1000
 static var tempo := 1.0          # 1.0 = normaal; kleiner = snellere bots
 static var test_mode := false

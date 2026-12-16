@@ -106,6 +106,11 @@ func broke(id := "") -> bool:
 	var c := _find(id)
 	return not c.is_empty() and c["chips"] == 0 and c["tables"].is_empty()
 
+## Koos de speler dit personage bewust (gemaakt, aangeklikt, aangepast, hernoemd of overgenomen uit avatar.cfg)? Nee: het is
+## het standaardpersonage waarmee iedereen begint; over LAN geeft de host zo iemand een look die nog niemand heeft.
+func chosen(id := "") -> bool:
+	return _find(id).get("picked", false)
+
 ## {hands, sessions, best}
 func stats(id := "") -> Dictionary:
 	var c := _find(id)
@@ -128,6 +133,7 @@ func create(app = null) -> String:
 		if _chars.size() >= MAX:
 			return false
 		var c := _new_char(AvatarStore.to_sections(app if app != null else _unused_preset()))
+		c["picked"] = true
 		_chars.append(c)
 		_active = c["id"]
 		made[0] = c["id"]
@@ -149,12 +155,13 @@ func select(id: String) -> bool:
 	if not has(id):
 		return false
 	AvatarStore.override = null
-	if id == _active:
+	if id == _active and chosen(id):
 		return true
 	return _change(func():
 		if not has(id):
 			return false
 		_active = id
+		_find(id)["picked"] = true
 		return true)
 
 func rename(id: String, new_name: String) -> bool:
@@ -165,6 +172,7 @@ func rename(id: String, new_name: String) -> bool:
 		if c.is_empty():
 			return false
 		c["look"]["avatar"]["name"] = App.clean_name(new_name)
+		c["picked"] = true
 		_apps.erase(id)
 		return true)
 
@@ -189,6 +197,7 @@ func set_look(app, id := "") -> bool:
 		if c.is_empty():
 			return false
 		c["look"] = AvatarStore.to_sections(app)
+		c["picked"] = true
 		_apps.erase(c["id"])
 		return true)
 	if path == "" and ok and id == "" and OS.get_environment("VT_AVATAR_FILE") != "":
@@ -334,7 +343,7 @@ func _save() -> bool:
 	c.set_value("roster", "active", _active)
 	c.set_value("roster", "order", ids())
 	for ch in _chars:
-		for k in ["chips", "tables", "hands", "sessions", "best"]:
+		for k in ["chips", "tables", "hands", "sessions", "best", "picked"]:
 			c.set_value(ch["id"], k, ch[k])
 		AvatarStore.write_sections(c, ch["look"], ch["id"] + "/")
 	c.set_value("end", "complete", true)
@@ -385,13 +394,14 @@ func _first() -> void:
 		if path != "":
 			GameLog.info("personage uit avatar.cfg overgenomen")
 	_chars = [_new_char(secs)]
+	_chars[0]["picked"] = cfg.has_section("avatar")
 	_active = _chars[0]["id"]
 	if path != "" and (counts() or Session.autoplay == 0):
 		_save()
 
 static func _new_char(secs: Dictionary) -> Dictionary:
 	return {"id": "c" + Crypto.new().generate_random_bytes(6).hex_encode(), "chips": START_CHIPS, "tables": [],
-		"hands": 0, "sessions": 0, "best": START_CHIPS, "look": secs}
+		"hands": 0, "sessions": 0, "best": START_CHIPS, "picked": false, "look": secs}
 
 ## Leest een personagebestand; null als het kapot of onvolledig is.
 static func _read(p: String) -> ConfigFile:
@@ -422,6 +432,9 @@ func _apply(c: ConfigFile) -> void:
 		for k in ["hands", "sessions", "best"]:
 			var v = c.get_value(id, k, 0)
 			ch[k] = maxi(v, 0) if typeof(v) == TYPE_INT else 0
+		# bestanden van voor dit veld: alles behalve een enkel, onaangeraakt standaardpersonage is gekozen
+		var pk = c.get_value(id, "picked", "")
+		ch["picked"] = pk if pk is bool else c.get_value("roster", "order").size() > 1 or ch["look"] != AvatarStore.to_sections(App.presets()[0])
 		var ts = c.get_value(id, "tables", [])
 		for t in (ts if ts is Array else []):
 			if t is Dictionary and typeof(t.get("sid")) == TYPE_STRING and typeof(t.get("pid")) == TYPE_INT \

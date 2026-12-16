@@ -9,6 +9,8 @@ const Session = preload("res://game/session.gd")
 const GameLog = preload("res://game/game_log.gd")
 const LanMenu = preload("res://scenes/lan_menu.gd")
 const NetSession = preload("res://net/net_session.gd")
+const Roster = preload("res://game/store/roster.gd")
+const Bankroll = preload("res://game/store/bankroll.gd")
 const AvatarScreen = preload("res://scenes/avatar_screen.gd")
 const StoreScreen = preload("res://scenes/store_screen.gd")
 const StorePages = preload("res://scenes/store_pages.gd")
@@ -23,7 +25,7 @@ const UpdatesPanel = preload("res://scenes/updates_panel.gd")
 const MenuCharacter = preload("res://scenes/menu_character.gd")
 const BankNote = preload("res://game/store/bank_note.gd")
 
-const STACKS := [500, 1000, 2000, 5000, 10000]
+const STACKS := Session.STACKS
 ## "Game speed" in weergavevolgorde (rustig, normaal, snel). Settings.tempo_index telt andersom (0 snel ... 2 rustig),
 ## zo blijft een bestaande settings.cfg geldig: weergave-index = 2 - tempo_index.
 static func tempo_names() -> Array:
@@ -329,6 +331,16 @@ func _build_setup() -> void:
 	upd.call()
 	var note := BankNote.new(func(): return STACKS[_stack_option.selected])
 	v.add_child(note)
+	# meer dan dit personage heeft: bij het openen (of na gratis fiches) een tafel voorstellen die past; zelf hoger kiezen mag
+	var fit := func():
+		if _setup_box.visible:
+			var i := STACKS.find(Bankroll.fit(STACKS[_stack_option.selected], STACKS))
+			if i >= 0 and i != _stack_option.selected:
+				_stack_option.select(i)
+				upd.call()
+			note.refresh()
+	_setup_box.visibility_changed.connect(fit)
+	Roster.current().changed.connect(fit)
 	_stack_option.item_selected.connect(func(_i): note.refresh())
 	var bx := HBoxContainer.new()
 	bx.add_theme_constant_override("separation", 14)

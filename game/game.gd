@@ -58,7 +58,7 @@ func _ready() -> void:
 	RewardToast.attach(self, ctrl, HandAwards.attach(ctrl))      # Laurels na elke hand + melding (P1)
 	Fade.fade_in(get_tree(), 1.1)
 	hud.menu_requested.connect(_to_menu)
-	hud.restart_requested.connect(func(): get_tree().reload_current_scene())
+	hud.restart_requested.connect(_play_again)
 	hud.camera_requested.connect(view.toggle_camera)
 	hud._on_log(tr("Press E for moods and emotes."))
 	hud.mood_requested.connect(ctrl.human_mood)
@@ -186,6 +186,12 @@ func _make_net_controller(net) -> void:
 ## Ook als het venster dichtgaat: verrekenen met wat er nu staat.
 func _exit_tree() -> void:
 	Bankroll.leave_table(ctrl)
+
+## Play Again: eerst verrekenen, dan een tafel die bij het saldo past.
+func _play_again() -> void:
+	Bankroll.leave_table(ctrl)
+	Session.start_stack = Bankroll.fit(Session.start_stack, Session.STACKS)
+	get_tree().reload_current_scene()
 
 func _to_menu() -> void:
 	Bankroll.leave_table(ctrl)

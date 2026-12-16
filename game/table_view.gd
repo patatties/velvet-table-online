@@ -852,6 +852,8 @@ func auto_overview(reason: String) -> void:
 		return
 	while cinema.holding():      # eerst het gezicht van wie all-in ging uitspelen
 		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 	if overview:
 		return
 	toggle_camera(true)
@@ -1491,7 +1493,8 @@ func _defer(seat: int, kind: String, fn: Callable, gesture: bool) -> void:
 	var d: Dictionary = seats[seat]
 	d["defer_" + kind] = fn
 	get_tree().create_timer(1.6 / maxf(spd(), 0.1)).timeout.connect(func():
-		if d.has("defer_" + kind) and d["defer_" + kind] == fn:
+		# is_inside_tree bindt deze functie aan de tafel: is die weg, dan vervalt hij vanzelf
+		if is_inside_tree() and d.has("defer_" + kind) and d["defer_" + kind] == fn:
 			d.erase("defer_" + kind)
 			fn.call())
 
@@ -1964,6 +1967,7 @@ func _rake(seat: int, share: Node3D, on_done := Callable(), at := Vector3.INF, r
 	var d: Dictionary = seats[seat]
 	var a = d["actor"]
 	var fired := [false]
+	var ref: WeakRef = weakref(share)          # de stapel kan al weg zijn: een lambda mag hem dan niet zelf vasthouden
 	var done := func():
 		if fired[0]:
 			return
@@ -1971,12 +1975,13 @@ func _rake(seat: int, share: Node3D, on_done := Callable(), at := Vector3.INF, r
 		if on_done.is_valid():
 			on_done.call()
 			return
-		if not is_instance_valid(share):
+		var pile: Node3D = ref.get_ref()
+		if pile == null:
 			return
 		Audio.play_at(ship, d["stack_pos"], "chip_stack", -6.0)
-		var t := _tween_on(share)
-		t.tween_property(share, "scale", Vector3(1, 0.2, 1), 0.15)
-		t.tween_callback(share.queue_free)
+		var t := _tween_on(pile)
+		t.tween_property(pile, "scale", Vector3(1, 0.2, 1), 0.15)
+		t.tween_callback(pile.queue_free)
 	if not is_instance_valid(a) or not is_instance_valid(share):
 		done.call()
 		return
@@ -1984,7 +1989,11 @@ func _rake(seat: int, share: Node3D, on_done := Callable(), at := Vector3.INF, r
 	var pile_at: Vector3 = share.position if at == Vector3.INF else at
 	a.gesture_collect(root.to_local(ship.to_global(pile_at)), root.to_local(ship.to_global(d["stack_pos"])))
 	_defer(seat, "rake_grab", func():
-		_hold(seat, share, "rake", "rake_end", done)
+		var pile: Node3D = ref.get_ref()
+		if pile == null:
+			done.call()
+			return
+		_hold(seat, pile, "rake", "rake_end", done)
 		# de fiches vertrekken al tijdens het harken (release_after >= 0), niet pas als de handen klaar zijn
 		if release_after >= 0.0:
 			get_tree().create_timer(release_after / maxf(spd(), 0.1)).timeout.connect(done), true)

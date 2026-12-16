@@ -19,6 +19,18 @@ static func seated() -> bool:
 static func buy_in(want: int) -> int:
 	return mini(want, Roster.current().chips()) if Roster.counts() else want
 
+## De startstack die bij de balans past. Wie net iets tekortkomt (minstens driekwart van `want`) schuift gewoon aan met alles;
+## wie minder heeft krijgt de grootste tafel waarvoor dat wel geldt (blinds en tegenstanders horen daarbij), of de kleinste.
+static func fit(want: int, choices: Array) -> int:
+	var have := buy_in(want)
+	if have * 4 >= want * 3 or have <= 0:
+		return want
+	var best: int = choices.min()
+	for c in choices:
+		if c * 3 <= have * 4:
+			best = maxi(best, c)
+	return mini(best, want)
+
 ## Nieuwe eigen tafel. Zat er nog iemand aan een vorige, dan wordt die eerst verrekend. 0 = blut, niet aangeschoven.
 static func sit(want: int) -> int:
 	leave()
