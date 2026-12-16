@@ -260,7 +260,7 @@ msgstr ""
 msgid "All-in"
 msgstr ""
 
-#: game/allin_caption.gd:31
+#: game/allin_caption.gd:32
 msgid "All-in %s"
 msgstr ""
 
