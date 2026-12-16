@@ -1218,19 +1218,22 @@ static func _top_for(x: float, w: float, vp_size: Vector2) -> float:
 const BAR_HALF := 128.0      # de potbalk is 241 breed
 const BAR_ASIDE := 60.0
 const ICONS_W := 142.0       # de drie iconknoppen rechtsboven
-const ICONS_ASIDE := 100.0
+const ICONS_ASIDE := 150.0
+const ASIDE_EASE := 40.0     # komt het hoofd lager, dan schuift het plaatje over zoveel px geleidelijk terug: geen sprong op de grens
 
 ## Zit iemand net naast de potbalk en is er boven zijn hoofd alleen náást die balk plek (breed beeld), dan schuift het plaatje
 ## een stukje opzij. Eronder zou het op zijn gezicht komen, en dan verhuisde het naar de tafel.
 static func _past_bar(pos: Vector2, sz: Vector2, vp_w: float, safe_x := INF) -> float:
 	var cx := vp_w * 0.5
 	var over := pos.x + sz.x - (safe_x - ICONS_W)
-	if pos.y < EDGE + 50.0 and over > 0.0 and over <= ICONS_ASIDE:
-		return pos.x - over
-	if pos.y >= EDGE + 58.0 or pos.x + sz.x <= cx - BAR_HALF or pos.x >= cx + BAR_HALF:
+	if over > 0.0 and over <= ICONS_ASIDE:
+		return pos.x - over * clampf((EDGE + 50.0 + ASIDE_EASE - pos.y) / ASIDE_EASE, 0.0, 1.0)
+	if pos.x + sz.x <= cx - BAR_HALF or pos.x >= cx + BAR_HALF:
 		return pos.x
 	var aside := cx - BAR_HALF - sz.x if pos.x + sz.x * 0.5 < cx else cx + BAR_HALF
-	return aside if absf(aside - pos.x) <= BAR_ASIDE else pos.x
+	if absf(aside - pos.x) > BAR_ASIDE:
+		return pos.x
+	return lerpf(pos.x, aside, clampf((EDGE + 58.0 + ASIDE_EASE - pos.y) / ASIDE_EASE, 0.0, 1.0))
 
 static func _top_at(x: float, w: float, vp_w: float, safe_x: float) -> float:
 	# pot (boven-midden) en iconknoppen (rechtsboven in het veilige HUD-vlak)

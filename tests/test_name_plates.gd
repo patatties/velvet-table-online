@@ -235,7 +235,13 @@ func test_naast_de_potbalk() -> void:
 	x = NamePlates._past_bar(Vector2(1290, 30), sz, 1720.0, 1500.0)
 	assert_eq(NamePlates._top_at(x, sz.x, 1720.0, 1500.0), NamePlates.EDGE + 6.0, "ook links naast de iconknoppen (%.0f)" % x)
 	assert_eq(NamePlates._past_bar(Vector2(800, 20), sz, 1720.0), 800.0, "midden onder de balk: niet opzij")
-	assert_eq(NamePlates._past_bar(Vector2(655, 90), sz, 1720.0), 655.0, "past hij eronder, dan blijft hij recht boven zijn hoofd")
+	assert_eq(NamePlates._past_bar(Vector2(655, 110), sz, 1720.0), 655.0, "past hij eronder, dan blijft hij recht boven zijn hoofd")
+	var last := NamePlates._past_bar(Vector2(1290, 20), sz, 1720.0, 1500.0)
+	for y in range(21, 130):
+		x = NamePlates._past_bar(Vector2(1290, y), sz, 1720.0, 1500.0)
+		assert_true(absf(x - last) < 4.0, "geleidelijk terug, geen sprong (%d)" % y)
+		last = x
+	assert_eq(last, 1290.0)
 
 ## Eenmaal naast het hoofd blijft een plaatje daar tot er boven ruim plek is: geen heen en weer op de grens.
 func test_naast_het_hoofd_met_marge() -> void:
