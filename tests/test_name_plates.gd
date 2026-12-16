@@ -127,3 +127,143 @@ func test_plaatje_blijft_bij_zijn_speler_als_lijven_alles_dichtzetten() -> void:
 	assert_true(c.position.distance_to(start) <= NamePlates.FAR, "plaatje blijft bij zijn speler (%s)" % str(c.position))
 	assert_true(not (faces[0] as Rect2).intersects(Rect2(c.position, sz)), "en niet over het gezicht")
 	c.free()
+
+## De snelle toets tegen de opgeblazen polygoon (_spot) keurt dezelfde plekken goed als polygonen snijden (_open).
+## Bovenaanzicht: is er bij zijn hoofd geen plek, dan op zijn eigen borst over de tafelrand, en niet naast een buurman.
+func test_plaatje_liever_over_de_tafelrand_dan_bij_een_buurman() -> void:
+	var vp := Vector2(1720, 720)
+	var heads := [Vector2(1070, 40), Vector2(1230, 80), Vector2(650, 40)]
+	var faces := [Rect2(840, 0, 110, 150), Rect2(1025, 0, 90, 95), Rect2(1185, 20, 90, 110)]
+	var rim := PackedVector2Array([Vector2(600, 160), Vector2(1200, 160), Vector2(1200, 600), Vector2(600, 600)])
+	var felt := PackedVector2Array([Vector2(640, 190), Vector2(1160, 190), Vector2(1160, 560), Vector2(640, 560)])
+	var sz := Vector2(104, 69)
+	var c := Control.new()
+	for f in [[], [felt]]:
+		c.position = Vector2(1018, 16)
+		NamePlates.avoid([[c, sz, false, {}, heads[0], Vector2.INF, 4]], faces, vp, [rim], heads, [], f)
+		assert_eq(NamePlates._zone_ok(c.position + sz * 0.5, heads[0], heads), not f.is_empty(), "plek %s" % c.position)
+	assert_true(not Rect2(c.position, sz).intersects(faces[1]), "niet over zijn gezicht")
+	c.free()
+
+func test_snelle_plektoets_is_gelijk_aan_polygonen_snijden() -> void:
+	var poly := PackedVector2Array()
+	for k in 32:
+		var t := TAU * k / 32.0
+		poly.append(Vector2(960 + cos(t) * 440, 520 + sin(t) * 190))
+	var sz := Vector2(150, 54)
+	var obstacles := [Rect2(300, 200, 120, 160), Rect2(1300, 700, 90, 90)]
+	var walls := NamePlates._walls(obstacles, [Rect2(500, 60, 150, 54)])
+	var hulls := NamePlates._hulls([poly], sz)
+	var cores := NamePlates._cores(hulls)
+	assert_eq(cores.size(), 3, "drie kernen binnen de ovaal")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var vrij := 0
+	var anders := 0
+	for i in 4000:
+		var p := Vector2(rng.randf_range(0, 1770), rng.randf_range(0, 1026))
+		var open := NamePlates._open(Rect2(p, sz), walls, [poly])
+		vrij += int(open)
+		if open != NamePlates._spot(p, sz, walls, hulls):
+			anders += 1
+		for c in cores:
+			if open and c.has_point(p):
+				anders += 1
+	assert_eq(anders, 0, "zelfde uitkomst op 4000 plekken")
+	assert_true(vrij > 500 and vrij < 3500, "de proef raakt vrije en bezette plekken (%d vrij)" % vrij)
+
+## Het plaatje hangt aan waar het hoofd meestal is: even leunen of knikken verplaatst het niet.
+func test_vaste_plek_volgt_geen_gebaren() -> void:
+	var p := {}
+	var upright := Vector3(0.0, 1.2, -0.1)
+	var who := RefCounted.new()
+	NamePlates.rest_head(p, upright, who, 0.0)
+	for k in 120:
+		NamePlates.rest_head(p, upright + Vector3(0.15, -0.12, -0.2), who, 1.0 / 60.0)      # 2 s ver voorover
+	var r: Vector3 = p["rest_l"]
+	assert_true(absf(r.y - upright.y) < 0.02 and r.distance_to(upright) < 0.08, "2 s vooroverleunen: %s" % str(r))
+	for k in 120:
+		NamePlates.rest_head(p, upright + Vector3(0, 0.1, 0), who, 1.0 / 60.0)
+	assert_gt(p["rest_l"].y, 1.28, "gaat hij rechtop zitten, dan gaat het plaatje wel omhoog")
+	var other := RefCounted.new()
+	assert_eq(NamePlates.rest_head(p, upright, other, 0.0), upright, "ander personage op de stoel: opnieuw")
+
+## Wisselt de camera van stand, dan zijn de plaatjes weg tot het beeld staat; een klein duwtje van de stoelcamera telt niet.
+func test_plaatjes_weg_tijdens_een_camerawissel() -> void:
+	var np = NamePlates.new()
+	var p := {"sm": Vector2(10, 10), "tgt": Vector2(10, 10), "amul": 1.0}
+	np.plates.append(p)
+	var cam := Transform3D()
+	assert_true(not np._flight([false, false, false], cam, 0.016), "begin: geen wissel")
+	np._cam_last = cam
+	cam.origin.x += 0.1
+	assert_true(not np._flight([false, false, false], cam, 0.016), "zelfde stand: bewegen mag")
+	assert_true(np._flight([true, false, false], cam, 0.016), "bovenaanzicht: weg")
+	for k in 10:
+		np._cam_last = cam
+		cam.origin.y += 0.05
+		assert_true(np._flight([true, false, false], cam, 0.016), "zolang de camera vliegt")
+	np._cam_last = cam
+	assert_true(not np._flight([true, false, false], cam, 0.016), "beeld staat: terug")
+	assert_true(not p.has("sm") and not p.has("tgt") and p["amul"] == 0.0, "op een nieuwe plek, met infaden")
+	np.free()
+
+## Een plaatje dat een paar pixels achter zijn doel aan schuift en daarbij een gezicht raakt, staat meteen goed zonder te knipperen.
+func test_kleine_correctie_knippert_niet() -> void:
+	var hd := Control.new()
+	var pd := {"amul": 1.0, "sm": Vector2(100, 100), "xf": 0.05}
+	hd.position = Vector2(100, 100)
+	NamePlates._snap(hd, pd, Vector2(106, 100))
+	assert_eq(hd.position, Vector2(106, 100))
+	assert_eq(pd["amul"], 1.0, "kleine correctie: blijft zichtbaar")
+	assert_true(not pd.has("xf"))
+	NamePlates._snap(hd, pd, Vector2(300, 100))
+	assert_eq(pd["amul"], 0.0, "echte verplaatsing: infaden")
+	hd.free()
+
+func test_lange_handnaam_op_twee_regels_in_het_bovenaanzicht() -> void:
+	assert_eq(NamePlates._pill_text("Flush in Clubs, King high", true), "Flush in Clubs,\nKing high")
+	assert_eq(NamePlates._pill_text("Flush in Clubs, King high", false), "Flush in Clubs, King high")
+	assert_eq(NamePlates._pill_text("Raise to 1,000", true), "Raise to 1,000")
+
+## Breed beeld: wie naast de potbalk zit houdt zijn plaatje boven zijn hoofd, naast de balk.
+func test_naast_de_potbalk() -> void:
+	var sz := Vector2(104, 51)
+	var x := NamePlates._past_bar(Vector2(655, 20), sz, 1720.0)
+	assert_true(x + sz.x <= 860.0 - 121.0, "links naast de balk (%.0f)" % x)
+	assert_eq(NamePlates._top_at(x, sz.x, 1720.0, 1500.0), NamePlates.EDGE + 6.0, "en dan mag hij bovenaan")
+	x = NamePlates._past_bar(Vector2(1290, 30), sz, 1720.0, 1500.0)
+	assert_eq(NamePlates._top_at(x, sz.x, 1720.0, 1500.0), NamePlates.EDGE + 6.0, "ook links naast de iconknoppen (%.0f)" % x)
+	assert_eq(NamePlates._past_bar(Vector2(800, 20), sz, 1720.0), 800.0, "midden onder de balk: niet opzij")
+	assert_eq(NamePlates._past_bar(Vector2(655, 110), sz, 1720.0), 655.0, "past hij eronder, dan blijft hij recht boven zijn hoofd")
+	var last := NamePlates._past_bar(Vector2(1290, 20), sz, 1720.0, 1500.0)
+	for y in range(21, 130):
+		x = NamePlates._past_bar(Vector2(1290, y), sz, 1720.0, 1500.0)
+		assert_true(absf(x - last) < 4.0, "geleidelijk terug, geen sprong (%d)" % y)
+		last = x
+	assert_eq(last, 1290.0)
+
+## Eenmaal naast het hoofd blijft een plaatje daar tot er boven ruim plek is: geen heen en weer op de grens.
+func test_naast_het_hoofd_met_marge() -> void:
+	var p := {}
+	var hs := Vector2(300, 160)
+	var r := 70.0
+	var sz := Vector2(104, 51)
+	var vp := Vector2(1280, 720)
+	var above := Vector2(248, hs.y - r * 1.3 - sz.y)
+	assert_eq(NamePlates._beside(p, hs, r, above + Vector2(0, -2), sz, vp), above + Vector2(0, -2), "boven past het")
+	var side: Vector2 = NamePlates._beside(p, hs, r, above + Vector2(0, 4), sz, vp)
+	assert_gt(side.x, hs.x + r * 1.15, "past het boven niet, dan ernaast, vrij van het gezicht")
+	assert_eq(NamePlates._beside(p, hs, r, above + Vector2(0, -2), sz, vp), side, "en daar blijft het op de grens")
+	assert_eq(NamePlates._beside(p, hs, r, above + Vector2(0, -r), sz, vp), above + Vector2(0, -r), "ruim plek: weer boven")
+
+## Het eigen haar mag het eigen plaatje raken, het eigen gezicht niet; bij een ander blijft het hele hoofd vrij.
+func test_eigen_haar_jaagt_het_plaatje_niet_weg() -> void:
+	var face := Rect2(400, 100, 115, 160)      # r = 50, hoofd op (457, 185)
+	var other := Rect2(700, 100, 115, 160)
+	var v := [null, Vector2(104, 51), false, {"face": face}]
+	var o: Array = NamePlates._with_own(v, [face, other])
+	assert_eq(o[1], other, "een ander: hele hoofd")
+	assert_true(not (o[0] as Rect2).intersects(Rect2(405, 60, 104, 69)), "het label tegen het haar mag")
+	assert_true((o[0] as Rect2).has_point(Vector2(457, 185)), "ogen blijven vrij")
+	assert_eq(NamePlates._with_own([null, Vector2.ONE, false, {}], [face]), [face])

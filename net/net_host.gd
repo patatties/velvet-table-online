@@ -16,6 +16,7 @@ const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
 const Runout = preload("res://core/runout.gd")
 const BigMoment = preload("res://core/big_moment.gd")
+const Stakes = preload("res://core/stakes.gd")
 
 signal log_line(text: String)
 signal lobby_changed
@@ -400,6 +401,7 @@ func _on_hello(p: int, msg: Dictionary) -> void:
 			table.seats[seat].stack = start_stack
 			expected_total += start_stack
 	var mm: Dictionary = meta[seat]
+	mm["pace"] = int(msg.get("pace", 0))
 	if msg.has("app"):
 		mm["app"] = msg["app"]
 		mm["given"] = false
@@ -609,8 +611,9 @@ func _flush_events() -> void:
 			_settle_left = Pacing.action_settle_estimate(t, tempo) * 0.6
 			lead += Pacing.human_next_pause(t)
 			if t in ["allin", "call"] and hand.seats[e["seat"]].all_in:
-				_wait += Runout.ALLIN_HOLD      # even stilte na een all-in
-				lead += Runout.ALLIN_HUMAN_HOLD
+				var soft := Runout.soften(_stakes())
+				_wait += Runout.ALLIN_HOLD * soft      # even stilte na een all-in
+				lead += Runout.ALLIN_HUMAN_HOLD * soft
 		elif t == "street" and Runout.pending(hand.action_log, _log_idx - 1):
 			_start_runout(_log_idx - 1)
 			return
@@ -641,6 +644,27 @@ var _runout: Array = []          # nog te versturen straten (action_log-regels);
 var _runout_show := {}           # het verstuurde "show"-bericht ({} = de handen zijn nog dicht)
 var _runout_board: Array = []    # bordkaarten die de clients al hebben
 
+## Belang van de lopende hand (core/stakes.gd), zoals de clients het zelf ook uitrekenen. Speelt er iemand mee met een versie
+## die geen korte runout kent, dan 1: het oude tempo.
+func _stakes() -> float:
+	if not _brisk():
+		return 1.0
+	var humans: Array = range(meta.size()).filter(func(i): return meta[i]["kind"] == "human")
+	return Stakes.of(table.seats, table.big_blind, humans, hand.result["payouts"] if hand.is_over() else [])
+
+func _brisk() -> bool:
+	return meta.all(func(m): return m["kind"] != "human" or not m["conn"] or int(m.get("pace", 0)) >= 1)
+
+## Pauze na de uitslag. Pasten alle mensen, dan korter: hun uitbetaling loopt versneld.
+func _gap(res: Dictionary) -> float:
+	if not _brisk():
+		return hand_pause
+	var sat_out := true
+	for i in meta.size():
+		if meta[i]["kind"] == "human" and meta[i]["conn"] and table.seats[i].in_hand and not table.seats[i].folded:
+			sat_out = false
+	return Pacing.hand_gap(hand_pause, res.get("showdown", false), _stakes(), sat_out) + (hand_pause / 3.0 if sat_out else 0.0)
+
 func _start_runout(idx: int) -> void:
 	_runout.clear()
 	for k in range(idx, hand.action_log.size()):
@@ -659,7 +683,8 @@ func _runout_step() -> void:
 	if _runout_show.is_empty():
 		_runout_show = _show_msg(_runout_board)
 		_to_all(_runout_show)
-		_wait = Protocol.PACE_SWEEP + Showdown.duration(_runout_show["hands"].size()) + 0.3 + Runout.OPEN_PAUSE + Runout.breath(_runout[0].get("phase", 2))
+		var s := _stakes()
+		_wait = Protocol.PACE_SWEEP + (Showdown.duration(_runout_show["hands"].size()) + 0.3) * Showdown.rate(s) + Runout.OPEN_PAUSE * Runout.soften(s) + Runout.breath(_runout[0].get("phase", 2), s)
 		return
 	var e: Dictionary = _runout.pop_front()
 	if e.is_empty():
@@ -671,8 +696,12 @@ func _runout_step() -> void:
 		return
 	_runout_board.append_array(e["cards"])
 	_to_all({"t": "board", "ph": e["phase"], "c": e["cards"].duplicate()})
-	_wait = Protocol.PACE_SWEEP + maxf(Pacing.board_settle_estimate(e["cards"].size(), tempo), Protocol.PACE_STREET)
-	_wait += Runout.RIVER_HOLD if _runout[0].is_empty() else Runout.breath(_runout[0]["phase"])
+	var st := _stakes()
+	if Runout.waits_for_dealer(st):
+		_wait = Protocol.PACE_SWEEP + maxf(Pacing.board_settle_estimate(e["cards"].size(), tempo), Protocol.PACE_STREET)
+	else:
+		_wait = (Runout.street_secs(e["cards"].size()) + Runout.NET_LAND) * Pacing.pause_factor(tempo)
+	_wait += Runout.RIVER_HOLD * Runout.soften(st) if _runout[0].is_empty() else Runout.breath(_runout[0]["phase"], st)
 
 ## Alle handen die de showdown halen, in showvolgorde (laatste agressor eerst, met de klok mee), met de handnaam bij
 ## `board` (het bord dat dan open ligt).
@@ -710,7 +739,7 @@ func _send_result() -> void:
 	if table.total_chips() != expected_total:
 		chip_violations += 1
 		push_error("NetHost: fiches kloppen niet: %d, verwacht %d" % [table.total_chips(), expected_total])
-	_wait += hand_pause + _moment_pause(res)
+	_wait += _gap(res) + _moment_pause(res)
 	_log("hand %d klaar: payouts=%s stacks=%s" % [hands_played, str(res["payouts"]), str(_stacks())])
 
 ## Een client speelt de uitslag pas af als zijn tafel zover is (river laten landen, kaarten omdraaien): zoveel later (s).
@@ -725,7 +754,7 @@ func _moment_pause(res: Dictionary) -> float:
 		put.append(s.total)
 	var m := BigMoment.read(res, put, _stacks(), table.big_blind)
 	var own: bool = m["winner"] >= 0 and meta[m["winner"]]["kind"] == "human"
-	return maxf(0.0, BigMoment.estimate(m, own) + MOMENT_SLACK - hand_pause) if BigMoment.is_moment(m) else 0.0
+	return maxf(0.0, BigMoment.estimate(m, own, _stakes()) + MOMENT_SLACK - _gap(res)) if BigMoment.is_moment(m) else 0.0
 
 func _remove_leavers() -> void:
 	var changed := false

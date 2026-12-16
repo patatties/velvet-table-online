@@ -46,7 +46,7 @@ func _cooldown_ok() -> bool:
 
 ## Een close-up is er voor een all-in die ertoe doet: een kort stapeltje (3 big blinds) in een kleine pot krijgt alleen
 ## het bedrag in beeld (AllinMoment), anders legt een speler zonder fiches elke hand het spel stil.
-const SHOT_BET := 8       # big blinds ingezet, of ...
+const SHOT_BET := 10      # big blinds ingezet, of ...
 const SHOT_POT := 20      # ... big blinds in de pot
 
 static func worth_allin(bet: int, pot: int, big_blind: int) -> bool:
@@ -91,12 +91,21 @@ func request_allin(seat: int) -> void:
 	var tgt := {"p": face.call()}
 	_focus = tgt["p"]
 	_blur = 0.0
-	_caption(seat, shift)
-	_lower_neighbour_hands(seat, d["stack_pos"])      # buren rechtop, handen uit beeld
 	_play("allin", func(w: float) -> Transform3D:
 		tgt["p"] = (tgt["p"] as Vector3).lerp(face.call(), 0.12)      # het gezicht blijft in het midden, ook als hij naar voren leunt
 		return AllinShot.aim(p0.lerp(p1, w) + (tgt["p"] - up) * 0.35, tgt["p"], shift, tan_h),
 		func(_w: float) -> Vector3: return tgt["p"], 3.6, seat)
+	# niet alles in het beeld van de actie zelf (samen 20 ms, een hapering): de tekst komt toch pas na 0,45 s op
+	_next_frames(seat, [_caption.bind(seat, shift),
+		_lower_neighbour_hands.bind(seat, d["stack_pos"])])      # buren rechtop, handen uit beeld
+
+## Voert de stappen uit in de volgende beelden, elk in een eigen beeld, zolang het all-in-shot van `seat` nog loopt.
+func _next_frames(seat: int, steps: Array) -> void:
+	for step: Callable in steps:
+		await get_tree().process_frame
+		if not active or returning or _kind != "allin" or shot_seat != seat:
+			return
+		step.call()
 
 var _cap: CanvasLayer
 ## Naam en bedrag onder in beeld tijdens het all-in-shot.
@@ -271,6 +280,17 @@ func _apply_dof() -> void:
 func warm_up(on: bool) -> void:
 	if active:
 		return
+	if _cap != null and is_instance_valid(_cap):
+		_cap.queue_free()
+	_cap = null
+	if on:
+		# de letters van naam en bedrag alvast in de letterkast: anders maakt de eerste all-in ze allemaal in een beeld
+		var names := ""
+		for i in view.seats.size():
+			names += view.ctrl.seat_name(i)
+		_cap = AllinCaption.new()
+		add_child(_cap)
+		_cap.warm(names)
 	if on and Graphics.dof_allowed and DisplayServer.get_name() != "headless":
 		_attr.dof_blur_far_enabled = true
 		_attr.dof_blur_near_enabled = true

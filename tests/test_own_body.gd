@@ -158,6 +158,42 @@ func test_wat_je_van_jezelf_ziet() -> void:
 	v.get_parent().remove_child(v)
 	v.free()
 
+## Een arm komt en gaat vloeiend, en is bij een shot of het bovenaanzicht meteen weg.
+func test_arm_vervaagt_in_plaats_van_aan_uit() -> void:
+	var t = T.new()
+	var a = t._actor(Catalog.index_of("bm05"), 3)
+	var v := View.new()
+	a.get_parent().add_child(v)
+	v.add_child(v.rig)
+	a.reparent(v)
+	v.seats = [{"root": v, "actor": a, "avatar": a}]
+	v.rig.position = v.SEAT_CAM_POS
+	var o := OwnBody.new()
+	v.add_child(o)
+	o.setup(v)
+	var arm := a.rig.skel.get_node("OwnArmR") as GeometryInstance3D
+	a.gw_r = 0.5
+	var last := 1.0
+	for k in 14:
+		o._show_arms(1.0 / 60.0)
+		assert_true(last - arm.transparency < 0.2 and arm.transparency <= last, "in kleine stapjes zichtbaar")
+		last = arm.transparency
+	assert_eq(arm.transparency, 0.0, "daarna helemaal dicht")
+	a.gw_r = 0.0
+	o._show_arms(1.0 / 60.0)
+	assert_true(arm.visible and arm.transparency > 0.0, "gaat ook vloeiend weg")
+	for k in 14:
+		o._show_arms(1.0 / 60.0)
+	assert_true(not arm.visible, "en is dan uit")
+	a.gw_r = 0.5
+	for k in 14:
+		o._show_arms(1.0 / 60.0)
+	v.cinema.active = true
+	o._show_arms(1.0 / 60.0)
+	assert_true(not arm.visible, "bij een shot meteen weg")
+	v.get_parent().remove_child(v)
+	v.free()
+
 ## Staat de stoelcamera ver achter de speler, dan loopt de bovenarm door tot onder de beeldrand; dichtbij verandert er niets.
 func test_arm_loopt_door_tot_onder_beeld() -> void:
 	var Fit = load("res://game/own_arm_fit.gd")

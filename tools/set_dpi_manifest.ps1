@@ -2,8 +2,9 @@
 .SYNOPSIS
   Zet in een geexporteerde Godot-exe een manifest met DPI-awareness PerMonitorV2 (Godot zet zelf alleen
   "system aware" op runtime). Vervangt de bestaande RT_MANIFEST (id 1, zelfde taal) en laat de rest staan.
+  Vlak na de export is de exe soms nog even vergrendeld (EndUpdateResource 110): dan een paar keer opnieuw.
 #>
-param([Parameter(Mandatory = $true)][string]$Exe)
+param([Parameter(Mandatory = $true)][string]$Exe, [int]$Tries = 6, [double]$WaitSecs = 10)
 $ErrorActionPreference = "Stop"
 Add-Type -TypeDefinition @"
 using System;
@@ -61,8 +62,19 @@ $manifest = @'
 </assembly>
 '@
 $exePath = (Resolve-Path $Exe).Path
-$langs = [ManifestTool]::Languages($exePath)
-if ($langs.Count -ne 1) { throw "verwacht precies een bestaand manifest, gevonden: $($langs.Count)" }
 $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($manifest)
-[ManifestTool]::Set($exePath, $langs[0], $bytes)
+$size = (Get-Item $exePath).Length
+for ($n = 1; ; $n++) {
+  try {
+    $langs = [ManifestTool]::Languages($exePath)
+    if ($langs.Count -ne 1) { throw "verwacht precies een bestaand manifest, gevonden: $($langs.Count)" }
+    [ManifestTool]::Set($exePath, $langs[0], $bytes)
+    break
+  } catch {
+    Write-Host "  DPI-manifest, poging $n van ${Tries}: $($_.Exception.Message)" -ForegroundColor Yellow
+    if ((Get-Item $exePath).Length -ne $size) { throw "de exe is half bijgewerkt; opnieuw exporteren" }
+    if ($n -ge $Tries) { throw "DPI-manifest niet gezet na $Tries pogingen" }
+    Start-Sleep -Milliseconds ([int]($WaitSecs * 1000))
+  }
+}
 Write-Host "DPI-manifest (PerMonitorV2) gezet in $(Split-Path $exePath -Leaf)"

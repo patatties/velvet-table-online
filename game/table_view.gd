@@ -38,6 +38,7 @@ const WinChips = preload("win_chips.gd")
 const RunoutView = preload("runout_view.gd")
 const AllinMoment = preload("allin_moment.gd")
 const BetRest = preload("bet_rest.gd")
+const Stakes = preload("res://core/stakes.gd")
 const Runout = preload("res://core/runout.gd")
 const OwnBody = preload("own_body.gd")
 const Winnings = preload("res://core/winnings.gd")
@@ -64,6 +65,8 @@ var BOARD_STEP: float:
 ## Plekken per stoel in stoelruimte: [x (rechts van de speler), afstand voorbij de middellijn van de rand]
 const CARD_SPOT := [0.026, 0.135]
 const STACK_SPOT := [0.17, 0.095]
+const OWN_STACK_SPOT := [0.23, 0.22]       # de eigen stapel iets verder op tafel: aan een kleine tafel staat hij anders achter het actiepaneel
+const OWN_STACK_WIDE := [0.245, 0.225]    # vanaf vier spelers (ruime tafel) ook iets verder opzij, naast het kaartpaneel op een breed scherm
 const BET_SPOT := [-0.03, 0.28]
 const BUTTON_SPOT := [-0.2, 0.21]
 ## Stoelcamera (standaard): op ooghoogte van de speler aan tafel (zitting 0,48 m, ogen ~1,2 m), iets achter de rand,
@@ -548,7 +551,7 @@ func _build_seats() -> void:
 		d["right"] = right
 		var p0: Vector3 = place[0]
 		d["card_pos"] = [_seat_spot(p0, yaw, [-CARD_SPOT[0], CARD_SPOT[1]]), _seat_spot(p0, yaw, CARD_SPOT)]
-		d["stack_pos"] = _seat_spot(p0, yaw, STACK_SPOT)
+		d["stack_pos"] = _seat_spot(p0, yaw, (OWN_STACK_SPOT if n <= 3 else OWN_STACK_WIDE) if i == 0 else STACK_SPOT)
 		d["bet_pos"] = _seat_spot(p0, yaw, BET_SPOT)
 		d["button_pos"] = _seat_spot(p0, yaw, BUTTON_SPOT)
 		var root := Node3D.new()
@@ -1438,7 +1441,7 @@ var _rest_until := 0.0         # tot dan (_t) blijven de inzetten op het vilt li
 
 ## Over `secs` ligt er een inzet op het vilt: vanaf dan hoort hij even te blijven liggen.
 func _landing(secs: float, all_in: bool) -> void:
-	_rest_until = maxf(_rest_until, _t + secs + (BetRest.REST_ALLIN if all_in else BetRest.REST) / maxf(spd(), 0.1))
+	_rest_until = maxf(_rest_until, _t + secs + (Stakes.secs(BetRest.REST, BetRest.REST_ALLIN, ctrl.stakes) if all_in else BetRest.REST) / maxf(spd(), 0.1))
 
 func _bet_landed(seat: int, entry: Dictionary, all_in: bool) -> void:
 	_landing(0.0, all_in)
@@ -1560,7 +1563,11 @@ func _drop_bet_motion(d: Dictionary) -> void:
 	if d.has("hold") and d["hold"]["node"] == d["bet"]:
 		d.erase("hold")
 	if int(d.get("wait", {}).get("bet", 0)) > 0:
-		d.erase("wait")       # de fiches gaan nu met het vegen mee naar de pot
+		if d.has("defer_fold_push"):
+			d["wait"]["bet"] = 0      # vlot gefold: de fiches gaan mee naar de pot, maar zijn kaarten liggen er nog
+			d["wait"]["stack"] = 0
+		else:
+			d.erase("wait")       # de fiches gaan nu met het vegen mee naar de pot
 		revealed.emit()
 
 func _on_swept() -> void:
@@ -1758,6 +1765,7 @@ func _on_showdown(hands: Dictionary) -> void:
 	auto_overview("showdown")
 	var board := _board_ints()
 	var k := 0
+	var show_rate: float = ctrl.show_rate if "show_rate" in ctrl else 1.0
 	# handnamen van alle handen samen: met kicker als twee handen anders dezelfde naam hebben
 	var hand_names: Dictionary = Runout.names(hands, board)
 	if board.size() < 5:
@@ -1769,7 +1777,7 @@ func _on_showdown(hands: Dictionary) -> void:
 		seats[i]["shown"] = true
 		if i != 0 and is_instance_valid(seats[i]["actor"]):
 			seats[i]["actor"].set_cards(null)      # handen van de kaarten af
-		var at := 0.2 + k * Showdown.STEP
+		var at: float = (0.2 + k * Showdown.STEP) * show_rate
 		for j in cards.size():
 			var c = cards[j]
 			# netwerk: kaarten van anderen zijn tot de showdown onbekend (-1); nu pas het echte gezicht
@@ -2139,9 +2147,9 @@ func seat_thetas(n: int) -> Array:
 	var arcs: Array = [0.0]
 	var gap := SeatCam.gap(n)
 	for j in range(1, k_r + 1):
-		arcs.append(half - gap * (k_r - j + 1) - (SeatCam.OUTER_EXTRA if k_r - j + 1 >= 3 else 0.0))
+		arcs.append(half - SeatCam.arc_of(k_r - j + 1, k_r, gap))
 	for j in range(1, k_l + 1):
-		arcs.append(half + gap * j + (SeatCam.OUTER_EXTRA if j >= 3 else 0.0))
+		arcs.append(half + SeatCam.arc_of(j, k_l, gap))
 	var out: Array = []
 	var k2 := 0
 	for sv in arcs:

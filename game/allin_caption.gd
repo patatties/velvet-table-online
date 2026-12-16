@@ -9,6 +9,7 @@ const GLOW := Vector2(620, 250)      # de gloed achter de tekst loopt naar alle 
 
 var _box: VBoxContainer
 var _all: Control
+var _fade: Tween
 
 ## `shift`: waar hij in beeld staat (-1..1); de tekst hoort onder hem.
 func show_text(who: String, amount: int, shift := 0.0) -> void:
@@ -51,9 +52,20 @@ func show_text(who: String, amount: int, shift := 0.0) -> void:
 	_all.add_child(glow)
 	_all.move_child(glow, 0)
 	_all.modulate.a = 0.0
-	create_tween().tween_property(_all, "modulate:a", 1.0, 0.35).set_delay(0.45)
+	_fade = create_tween()
+	_fade.tween_property(_all, "modulate:a", 1.0, 0.35).set_delay(0.45)
+
+## Tekent de tekst onzichtbaar zwak, om letters en gloed klaar te hebben (Cinematic.warm_up). `names`: alle namen aan tafel.
+func warm(names: String) -> void:
+	show_text(names, 1234567890)
+	_fade.kill()
+	_all.modulate.a = 0.004
+
+static var _glow_tex: GradientTexture2D      # een keer maken, dat kost een paar ms
 
 static func _glow() -> GradientTexture2D:
+	if _glow_tex != null:
+		return _glow_tex
 	var g := Gradient.new()
 	g.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CUBIC
 	g.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
@@ -65,6 +77,7 @@ static func _glow() -> GradientTexture2D:
 	t.fill_to = Vector2(1.0, 0.5)
 	t.width = 256
 	t.height = 256
+	_glow_tex = t
 	return t
 
 func fade_out() -> void:
