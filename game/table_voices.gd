@@ -5,6 +5,7 @@ extends Node
 ## uit losse woordgroepen samengesteld (Voice.number_keys) die zonder pauze na elkaar spelen.
 ## Instellingen: Settings.voice_mode (0 handelingen + praat, 1 alleen handelingen, 2 uit) en het stemvolume.
 
+const Later = preload("res://game/later.gd")
 const Voice = preload("voice.gd")
 const Audio = preload("audio.gd")
 const Settings = preload("settings.gd")
@@ -184,7 +185,7 @@ func say(seat: int, lines: Array, delay := 0.0, action := false) -> void:
 	if clean.is_empty():
 		return
 	if delay > 0.0:
-		get_tree().create_timer(delay / maxf(view.spd(), 0.1)).timeout.connect(func(): say(seat, clean, 0.0, action))
+		Later.run(self, delay / maxf(view.spd(), 0.1), func(): say(seat, clean, 0.0, action))
 		return
 	if anyone_talking() or not _waiting.is_empty() or not _dealer_queue.is_empty():
 		_enqueue(seat, clean, action)
@@ -279,7 +280,7 @@ func dealer_say(lines: Array, delay := 0.0, interrupt := false) -> void:
 		return
 	if delay > 0.0:
 		_pending += 1
-		get_tree().create_timer(delay / maxf(view.spd(), 0.1)).timeout.connect(func():
+		Later.run(self, delay / maxf(view.spd(), 0.1), func():
 			_pending -= 1
 			dealer_say(lines, 0.0, interrupt))
 		return

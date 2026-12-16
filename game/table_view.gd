@@ -2,6 +2,7 @@ extends Node3D
 ## 3D-presentatie van de tafel op het jachtdek: ovale pokertafel, 6 stoelen, kaarten, fiches, avatars, camera's en licht.
 ## Luistert naar de signalen van de TableController en animeert met Tweens.
 
+const Later = preload("res://game/later.gd")
 const CardNode = preload("card_node.gd")
 const Showdown = preload("res://core/showdown.gd")
 const Pacing = preload("res://core/pacing.gd")
@@ -1324,7 +1325,7 @@ func _on_hand_started(hand) -> void:
 	for i in n:
 		_refresh_seat(i)
 	# na het delen: de personages weten waar hun kaarten liggen (een hand erop leggen, zie AvatarActor.set_cards)
-	get_tree().create_timer((delay + 0.45) / maxf(spd(), 0.1)).timeout.connect(func():
+	Later.run(self, (delay + 0.45) / maxf(spd(), 0.1), func():
 		for i in n:
 			var d: Dictionary = seats[i]
 			if i == 0 or d["cards"].is_empty() or d["folded"] or not is_instance_valid(d["actor"]):
@@ -1375,7 +1376,7 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 		_defer(seat, "knock", func(): _act_seen(seat, wid), gesture)
 	if entry["t"] == "check" and not gesture:
 		_knock(seat)
-		get_tree().create_timer(0.2 / maxf(spd(), 0.1)).timeout.connect(func(): _knock(seat))
+		Later.run(self, 0.2 / maxf(spd(), 0.1), func(): _knock(seat))
 	if entry["t"] == "fold":
 		d["folded"] = true
 		var cards_away := func():
@@ -1385,7 +1386,7 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 				Audio.event_at(ship, d["cards"][0].position, "card_muck")
 			_muck(d["cards"])
 			# de kaarten liggen plat en schuiven weg (_muck)
-			get_tree().create_timer(0.3 / maxf(spd(), 0.1)).timeout.connect(func(): _act_seen(seat, wid))
+			Later.run(self, 0.3 / maxf(spd(), 0.1), func(): _act_seen(seat, wid))
 		_defer(seat, "fold_push", cards_away, gesture)
 	var bet_ev := "chip_call" if entry["t"] == "call" else ("chip_allin" if entry["t"] == "allin" else "chip_bet")
 	var bet: int = ctrl.disp_bet[seat]
@@ -1469,11 +1470,10 @@ func _defer(seat: int, kind: String, fn: Callable, gesture: bool) -> void:
 		return
 	var d: Dictionary = seats[seat]
 	d["defer_" + kind] = fn
-	get_tree().create_timer(1.6 / maxf(spd(), 0.1)).timeout.connect(func():
+	Later.run(self, 1.6 / maxf(spd(), 0.1), func():
 		if d.has("defer_" + kind) and d["defer_" + kind] == fn:
 			d.erase("defer_" + kind)
-			if fn.is_valid():      # van tafel gegaan: dan is er niets meer te doen
-				fn.call())
+			fn.call())
 
 
 ## Fiches in de hand: `node` volgt vanaf nu de hand(en) van het personage (mode "R": in de rechterhand, "RL": met
@@ -1485,7 +1485,7 @@ func _hold(seat: int, node: Node3D, mode: String, end_event: String, on_release:
 		_release_hold(seat)
 	var h := {"node": node, "mode": mode, "end": end_event, "fn": on_release}
 	d["hold"] = h
-	get_tree().create_timer(2.6 / maxf(spd(), 0.1)).timeout.connect(func():
+	Later.run(self, 2.6 / maxf(spd(), 0.1), func():
 		if d.get("hold") == h:
 			_release_hold(seat))
 
@@ -1706,7 +1706,7 @@ func _on_turn_started(seat: int, is_human: bool, secs: float) -> void:
 		# bots twijfelen af en toe even en spelen met hun fiches
 		var d: Dictionary = seats[seat]
 		if not is_human and is_bot_seat(seat) and director.gestures_on() and d["avatar"].visible and randf() < 0.3:
-			get_tree().create_timer(0.2 / maxf(spd(), 0.1)).timeout.connect(func():
+			Later.run(self, 0.2 / maxf(spd(), 0.1), func():
 				if _turn_seat == seat and is_instance_valid(d["actor"]) and not d["actor"].hands_busy():
 					d["actor"].gesture_fiddle(d["root"].to_local(ship.to_global(d["stack_pos"]))))
 
@@ -1924,9 +1924,9 @@ func _on_hand_finished(result: Dictionary) -> void:
 	for i in seats.size():
 		_refresh_seat(i)
 	if ctrl.human_controlled and won.size() > ctrl.human_seat and won[ctrl.human_seat] > 0:
-		get_tree().create_timer((wait + 0.3) / maxf(spd(), 0.1)).timeout.connect(func(): Audio.event("win"))
+		Later.run(self, (wait + 0.3) / maxf(spd(), 0.1), func(): Audio.event("win"))
 	# dealer schudt alvast voor de volgende hand (na het laatste schuifgebaar)
-	get_tree().create_timer(shuffle_at / maxf(spd(), 0.1)).timeout.connect(func():
+	Later.run(self, shuffle_at / maxf(spd(), 0.1), func():
 		if is_inside_tree():
 			Audio.event_at(ship, DECK_POS, "shuffle")
 			# het schudgebaar mag de volgende hand niet ophouden: alleen als het voor die tijd klaar is
@@ -1972,7 +1972,7 @@ func _rake(seat: int, share: Node3D, on_done := Callable(), at := Vector3.INF, r
 		_hold(seat, share, "rake", "rake_end", done)
 		# de fiches vertrekken al tijdens het harken (release_after >= 0), niet pas als de handen klaar zijn
 		if release_after >= 0.0:
-			get_tree().create_timer(release_after / maxf(spd(), 0.1)).timeout.connect(done), true)
+			Later.run(self, release_after / maxf(spd(), 0.1), done), true)
 func _cam_flags(_is_overview: bool) -> void:
 	own_body.refresh()
 	_refresh_seat(0)
@@ -2221,7 +2221,7 @@ func _muck(cards: Array) -> void:
 			c.position = p
 			c.rotation.y = lerp_angle(y0, y1, e), 0.0, 1.0, 0.45)
 	if moved and dealer != null:
-		get_tree().create_timer(0.6 / maxf(spd(), 0.1)).timeout.connect(func():
+		Later.run(self, 0.6 / maxf(spd(), 0.1), func():
 			if is_instance_valid(dealer):
 				dealer.muck())
 
@@ -2238,7 +2238,7 @@ func _watch_turn_clock(secs: float) -> void:
 			cues.append([secs - k, "time_tick"])
 	for c in cues:
 		var ev: String = c[1]
-		get_tree().create_timer(maxf(c[0], 0.01)).timeout.connect(func():
+		Later.run(self, maxf(c[0], 0.01), func():
 			if token == _clock_token and is_inside_tree():
 				Audio.event(ev))
 

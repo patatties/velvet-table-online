@@ -15,5 +15,8 @@ static func wait(node: Node, left: Callable, rate := 1.0) -> float:
 	var waited := 0.0
 	while node.is_inside_tree() and float(left.call()) > 0.0 and waited < CAP / maxf(rate, 0.01):
 		await node.get_tree().process_frame
+		# een statische coroutine hoort bij geen enkel object en loopt dus door als de tafel intussen weg is
+		if not is_instance_valid(node):
+			return waited
 		waited += node.get_process_delta_time()
 	return waited
