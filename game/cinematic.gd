@@ -61,32 +61,43 @@ func request_allin(seat: int) -> void:
 	for i in view.seats.size():
 		if i != seat:
 			others.append(head_of.call(view.seats[i].get("actor") if i != view.ctrl.human_seat else null, view.seats[i]["root"].position + Vector3(0, 1.2, 0)))
+			if i != view.ctrl.human_seat:
+				others.append(view.seats[i]["root"].position + Vector3(0, 1.2, 0) - (view.seats[i]["root"] as Node3D).transform.basis.z * 0.08)      # en waar hij zit zodra hij weer rechtop komt
 	if view.dealer != null and is_instance_valid(view.dealer.actor):
 		others.append(head_of.call(view.dealer.actor, view.ship.to_local(view.dealer.actor.global_position) + Vector3(0, 1.2, 0)))
-	var pts: Array = AllinShot.path(face.call(), -root.transform.basis.z, others)
+	var sz: Vector2 = view.get_viewport().get_visible_rect().size
+	var aspect := sz.x / maxf(sz.y, 1.0)
+	# hij zit nu nog over zijn fiches gebogen en komt zo rechtop: het kader is gekozen voor waar zijn hoofd dan is
+	var up: Vector3 = (face.call() as Vector3).lerp(root.position + Vector3(0, 1.23, 0) - root.transform.basis.z * 0.04, 0.75)
+	var pts: Array = AllinShot.path(up, -root.transform.basis.z, others, aspect)
 	var p0: Vector3 = pts[0]
 	var p1: Vector3 = pts[1]
-	GameLog.info("allin shot: stoel %d p0=%s p1=%s" % [seat, str(p0), str(p1)])
+	_allin_lens = pts[2]
+	var shift: float = pts[3]
+	var tan_h := tan(deg_to_rad(_allin_lens) * 0.5) * aspect
+	GameLog.info("allin shot: stoel %d p0=%s p1=%s lens=%.0f plek=%.2f" % [seat, str(p0), str(p1), _allin_lens, shift])
 	# kijkt op van zijn fiches, net naast de camera
 	if actor != null and is_instance_valid(actor) and actor.has_method("look_later"):
 		for k in 5:
 			actor.look_later(view.ship.to_global(p1 + Vector3(0, 0.02, 0)), 1.2, 0.3 + 0.6 * k, 3)
 	var tgt := {"p": face.call()}
-	_caption(seat)
+	_focus = tgt["p"]
+	_blur = 0.0
+	_caption(seat, shift)
 	_lower_neighbour_hands(seat, d["stack_pos"])      # buren rechtop, handen uit beeld
 	_play("allin", func(w: float) -> Transform3D:
 		tgt["p"] = (tgt["p"] as Vector3).lerp(face.call(), 0.12)      # het gezicht blijft in het midden, ook als hij naar voren leunt
-		return _look_at(p0.lerp(p1, w), tgt["p"] + Vector3(0, -0.07, 0)),
+		return AllinShot.aim(p0.lerp(p1, w) + (tgt["p"] - up) * 0.35, tgt["p"], shift, tan_h),
 		func(_w: float) -> Vector3: return tgt["p"], 3.6, seat)
 
 var _cap: CanvasLayer
 ## Naam en bedrag onder in beeld tijdens het all-in-shot.
-func _caption(seat: int) -> void:
+func _caption(seat: int, shift: float) -> void:
 	if _cap != null and is_instance_valid(_cap):
 		_cap.queue_free()
 	_cap = AllinCaption.new()
 	add_child(_cap)
-	_cap.show_text(view.ctrl.seat_name(seat), int(view.ctrl.disp_bet[seat]))
+	_cap.show_text(view.ctrl.seat_name(seat), int(view.ctrl.disp_bet[seat]), shift)
 
 ## Het all-in-shot is nog geen ALLIN_MIN bezig: het spel wacht met de volgende beurt (TableView.presentation_busy).
 func holding() -> bool:
@@ -195,8 +206,9 @@ func next_player(seat: int) -> void:
 	_next_up = true      # _process rondt af zodra het minimum om is
 
 ## Verticale beeldhoek van het shot bij 16:9: het all-in-shot is een portret, zodat de buren buiten beeld blijven.
+var _allin_lens := 40.0
 func lens() -> float:
-	return 40.0 if _kind == "allin" else 54.0
+	return _allin_lens if _kind == "allin" else 54.0
 
 func skip() -> void:
 	abort(true)
@@ -262,6 +274,7 @@ func warm_up(on: bool) -> void:
 
 var _shot_t := 0.0        # speltijd in dit shot (s); gelijk op met de beweging, ook als een frame lang duurt
 var _next_up := false
+var _blur := 0.0          # sterkte van de scherptediepte in het all-in-shot (0..1)
 func _process(dt: float) -> void:
 	_shot_t += dt
 	if _next_up and active and not returning and not holding():
@@ -273,6 +286,17 @@ func _process(dt: float) -> void:
 	if not active or view.camera.attributes == null:
 		return
 	var dist: float = view.camera.global_position.distance_to(view.ship.to_global(_focus))
+	if _kind == "allin":
+		# alleen hij is scherp: wie er toch nog aan de rand zit, dichterbij of verder weg, vervaagt
+		# de aanvlucht en de terugweg blijven scherp: het vervagen komt op als hij in beeld staat
+		_blur = move_toward(_blur, 1.0 if _shot_t > 0.5 / maxf(view.spd(), 0.1) and not returning else 0.0, dt * 2.5 * view.spd())
+		_attr.dof_blur_amount = maxf(0.11 * _blur, 0.001)
+		_attr.dof_blur_far_distance = dist + 0.22
+		_attr.dof_blur_far_transition = 0.7
+		_attr.dof_blur_near_distance = maxf(dist - 0.20, 0.1)
+		_attr.dof_blur_near_transition = 0.2
+		return
+	_attr.dof_blur_amount = 0.05
 	_attr.dof_blur_far_distance = dist * 1.12
 	_attr.dof_blur_far_transition = maxf(dist * 1.6, 2.0)
 	_attr.dof_blur_near_distance = maxf(dist * 0.55, 0.1)

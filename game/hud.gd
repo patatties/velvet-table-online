@@ -1528,14 +1528,16 @@ var _skip_hint: Label
 ## Verbergt de bediening tijdens een filmisch shot en toont een kleine "overslaan"-hint.
 func set_cinematic(on: bool) -> void:
 	if _skip_hint == null:
-		_skip_hint = UiTheme.label(tr("Click or press any key to skip"), 15, Color(1, 1, 1, 0.55))
+		_skip_hint = UiTheme.label(tr("Click or press any key to skip"), 15, Color(UiTheme.CREAM, 0.72))
 		_skip_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 		_skip_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		_skip_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
 		_skip_hint.position = Vector2(0, -22)
 		_skip_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_skip_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-		_skip_hint.add_theme_constant_override("shadow_offset_x", 1)
+		_skip_hint.add_theme_font_override("font", UiTheme.ui_font(450))
+		_skip_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.35))
+		_skip_hint.add_theme_constant_override("shadow_outline_size", 10)
+		_skip_hint.add_theme_constant_override("shadow_offset_x", 0)
 		_skip_hint.add_theme_constant_override("shadow_offset_y", 1)
 		add_child(_skip_hint)
 		_skip_hint.visible = false

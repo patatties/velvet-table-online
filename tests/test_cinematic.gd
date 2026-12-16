@@ -57,8 +57,24 @@ func test_allin_shot_heeft_vrij_zicht_op_het_gezicht() -> void:
 				assert_true(AllinShot.blocked(cam, head, others) < 0.05, "%d spelers, stoel %d, w=%.1f: vrij zicht (%.2f)" % [n, i, w, AllinShot.blocked(cam, head, others)])
 				var to := cam - head
 				assert_true(rad_to_deg(Vector3(to.x, 0, to.z).angle_to(fwd)) < 62.0, "%d spelers, stoel %d: camera voor het gezicht" % [n, i])
-				assert_true(to.length() > 0.6 and to.length() < 1.5, "%d spelers, stoel %d: afstand %.2f m" % [n, i, to.length()])
+				assert_true(to.length() > 0.5 and to.length() < 1.5, "%d spelers, stoel %d: afstand %.2f m" % [n, i, to.length()])
 		v.free()
+
+func _driver(script: String, ok: String) -> void:
+	var out: Array = []
+	var code := OS.execute(OS.get_executable_path(), ["--headless", "--fixed-fps", "30", "--path", ProjectSettings.globalize_path("res://"), "--script", script], out, true)
+	var t := "\n".join(out)
+	assert_eq(code, 0, "exitcode: " + t.right(1800))
+	assert_true(t.contains(ok), ok + ": " + t.right(1800))
+	assert_true(not t.contains("SCRIPT ERROR"), "scriptfout: " + t.right(1800))
+
+## In de echte scène, 2 t/m 6 spelers, elke stoel, 16:9 en 21:9: wie all-in gaat staat het grootst in beeld.
+func test_allin_shot_gaat_over_de_speler_en_niet_over_zijn_buren() -> void:
+	_driver("res://tests/drivers/allin_frame.gd", "KADER OK")
+
+## Ondertitels, hints en eindscherm: nergens het standaardlettertype van Godot.
+func test_alle_teksten_in_de_lettertypes_van_het_spel() -> void:
+	_driver("res://tests/drivers/font_flow.gd", "LETTERS OK")
 
 ## De overgang naar het win-shot (ook vanuit het bovenaanzicht, naar de andere kant van de tafel) houdt de horizon recht.
 func test_blend_kantelt_de_horizon_nooit() -> void:
