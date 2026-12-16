@@ -34,7 +34,9 @@ func lines(summary: Dictionary) -> String:
 	match summary.get("reason", ""):
 		"uitgeschakeld":
 			if not stacks.is_empty():
-				out.append(_t("You finished %s of %d") % [ordinal(place(stacks)), stacks.size()])
+				# LAN: de plek van toen hij uitviel, en zonder lege stoelen
+				var at: int = summary.get("place", 0)
+				out.append(_t("You finished %s of %d") % [ordinal(at if at > 0 else place(stacks)), maxi(summary.get("players", stacks.size()), at)])
 		"winnaar":
 			out.append(_t("The table is yours."))
 	out.append((_t("Hands played: %d") % int(summary.get("hands", 0))) + "   ·   " + (_t("Hands won: %d") % won_hands))

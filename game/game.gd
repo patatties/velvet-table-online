@@ -41,7 +41,9 @@ func _ready() -> void:
 		ctrl.payout_busy = func() -> bool: return view.win_chips != null and view.win_chips.busy()
 	if "bet_rest" in ctrl:
 		ctrl.bet_rest = view.bet_rest_left
-	if "reward_busy" in ctrl:
+	if ctrl.get("is_network") == true:
+		ctrl.reward_busy = view.reward.busy
+	elif "reward_busy" in ctrl:
 		ctrl.reward_busy = func() -> bool: return view.reward.busy() or (view.reward.was_moment and hud != null and hud.banner.visible)
 	hud = Hud.new()
 	hud.name = "Hud"

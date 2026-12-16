@@ -116,7 +116,8 @@ func local_send(data: PackedByteArray) -> void:
 
 ## Tafel sluiten: iedereen krijgt een duidelijke melding. De verbindingen blijven nog `linger` seconden
 ## open (tick blijft pollen), zodat het "closed"-bericht echt aankomt.
-func close(reason := "", linger := 0.4) -> void:
+## De clients hangen op zodra ze dit lezen (is_closing() wordt dan false); `linger` is het uiterste voor wie niet antwoordt.
+func close(reason := "", linger := 1.0) -> void:
 	if reason == "":
 		reason = tr("The host closed the table.")
 	if state == State.CLOSED:
@@ -135,6 +136,9 @@ func _finish_close() -> void:
 
 func is_closing() -> bool:
 	return state == State.CLOSED and _close_at >= 0.0
+
+func _remote_peers() -> bool:
+	return _pending.size() > 0 or _peer_seat.keys().any(func(p): return p != LOCAL_PEER)
 
 # ------------------------------------------------------------------ instellingen en start
 
@@ -228,7 +232,7 @@ func tick(delta: float) -> void:
 	clock += delta
 	if transport != null and (state != State.CLOSED or _close_at >= 0.0):
 		transport.poll(delta)
-	if _close_at >= 0.0 and clock >= _close_at:
+	if _close_at >= 0.0 and (clock >= _close_at or not _remote_peers()):
 		_finish_close()
 	while not _local_inbox.is_empty():
 		_on_message(LOCAL_PEER, Protocol.decode(_local_inbox.pop_front(), Protocol.MAX_FROM_CLIENT))
@@ -287,7 +291,8 @@ func _on_peer_disconnected(p: int) -> void:
 		m["conn"] = false
 		m["dc_at"] = clock
 		m["peer"] = 0
-		_info(tr("%s lost connection (%d s to return).") % [m["name"], int(reconnect_time)])
+		if not m["leaving"] and state != State.CLOSED:
+			_info(tr("%s lost connection (%d s to return).") % [m["name"], int(reconnect_time)])
 	_broadcast_lobby()
 
 func _on_message(p: int, raw: Dictionary) -> void:
@@ -401,6 +406,8 @@ func _on_bye(p: int) -> void:
 	var seat: int = _peer_seat[p]
 	if state == State.PLAYING:
 		meta[seat]["leaving"] = true
+		meta[seat]["told"] = true
+		_info(tr("%s left the table.") % meta[seat]["name"])      # nu, niet pas als de hand klaar is
 	_on_peer_disconnected(p)
 	_drop(p)
 
@@ -684,6 +691,9 @@ func _send_result() -> void:
 	_wait += hand_pause + _moment_pause(res)
 	_log("hand %d klaar: payouts=%s stacks=%s" % [hands_played, str(res["payouts"]), str(_stacks())])
 
+## Een client speelt de uitslag pas af als zijn tafel zover is (river laten landen, kaarten omdraaien): zoveel later (s).
+const MOMENT_SLACK := 1.5
+
 ## Extra pauze na een grote pot of een uitschakeling, zodat het moment aan de tafels van de spelers past.
 func _moment_pause(res: Dictionary) -> float:
 	if hand_pause < 2.0:
@@ -693,7 +703,7 @@ func _moment_pause(res: Dictionary) -> float:
 		put.append(s.total)
 	var m := BigMoment.read(res, put, _stacks(), table.big_blind)
 	var own: bool = m["winner"] >= 0 and meta[m["winner"]]["kind"] == "human"
-	return maxf(0.0, BigMoment.estimate(m, own) - hand_pause)
+	return maxf(0.0, BigMoment.estimate(m, own) + MOMENT_SLACK - hand_pause) if BigMoment.is_moment(m) else 0.0
 
 func _remove_leavers() -> void:
 	var changed := false
@@ -704,7 +714,8 @@ func _remove_leavers() -> void:
 				expected_total -= table.seats[i].stack      # de fiches gaan met de speler mee
 				table.seats[i].stack = 0
 				table.seats[i].name = ""
-			_info(tr("%s left the table.") % m["name"])
+			if not m.get("told", false):
+				_info(tr("%s left the table.") % m["name"])
 			meta[i] = _empty_meta()
 			changed = true
 	if changed:

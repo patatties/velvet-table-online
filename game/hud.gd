@@ -796,7 +796,8 @@ func _build_menu() -> void:
 	var ct := UiTheme.heading(tr("Leave table?"), 26, UiTheme.GOLD, 700)
 	ct.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cv.add_child(ct)
-	var msg := UiTheme.label(tr("The other players keep playing.") if ctrl.get("is_network") == true else tr("Your game ends and you go back to the main menu."), 15, UiTheme.CREAM)
+	var msg := UiTheme.label(leave_text(ctrl), 15, UiTheme.CREAM)
+	msg.name = "LeaveText"
 	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cv.add_child(msg)
 	var row := HBoxContainer.new()
@@ -821,6 +822,14 @@ func _build_menu() -> void:
 	cv.add_child(chint)
 	_intercept_close = not Session.test_mode and DisplayServer.get_name() != "headless"
 	call_deferred("_arm_close_intercept")
+
+## Wat vertrekken betekent. Wie de LAN-tafel host, neemt hem mee: dat moet hij weten voor hij gaat.
+static func leave_text(controller) -> String:
+	if controller.get("is_network") != true:
+		return TranslationServer.translate("Your game ends and you go back to the main menu.")
+	if controller.client.host_link != null:
+		return TranslationServer.translate("You are the host: the table closes for everyone.")
+	return TranslationServer.translate("The other players keep playing.")
 
 func _center_panel(pname: String) -> PanelContainer:
 	var p := PanelContainer.new()
@@ -1189,6 +1198,7 @@ func _update_pot() -> void:
 	my_bet_label.visible = mine > 0
 	my_bet_label.text = ChipStack.format_amount(mine)
 
+var _told_out := false
 func _on_hand_started(hand) -> void:
 	street_label.text = tr("PREFLOP")
 	turn_cap.clear()
@@ -1206,6 +1216,9 @@ func _on_hand_started(hand) -> void:
 	pre.new_hand()
 	var hs = hand.seats[ctrl.human_seat] if hand != null and hand.seats.size() > ctrl.human_seat else null
 	_me_in = hs != null and hs.in_hand and ctrl.human_controlled
+	if hs != null and not hs.in_hand and hs.stack == 0 and ctrl.get("is_network") == true and not _told_out:
+		_told_out = true
+		_show_note(tr("You are out of chips. Keep watching, or leave the table from the menu."), 8.0)
 	_hole = hs.hole.duplicate() if hs != null and hs.in_hand else []
 	_demo_pre()
 	_update_pot()
@@ -1213,6 +1226,10 @@ func _on_hand_started(hand) -> void:
 		c.modulate = Color.WHITE
 	_update_hint()
 	_show_own()
+	if hs != null and hs.in_hand and hs.folded:
+		mark_folded()                  # terug aan een LAN-tafel in een hand die je al had weggelegd
+	elif hs != null and hs.all_in:
+		_me_in = false
 	_refresh_pre()
 	_refresh_ff()
 

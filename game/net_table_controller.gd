@@ -48,6 +48,8 @@ var wait_for_presentation := false      # zie TableController: op stem en gebaar
 var dealer_busy := Callable()          # () -> bool: de dealer moet nog bordkaarten of een melding uitspreken
 var presentation_busy := Callable()
 var bet_rest := Callable()             # zie TableController
+var reward_busy := Callable()          # zie TableController
+const REWARD_WAIT := 4.0               # zo lang (s) houdt het moment na een grote pot de volgende hand hier hooguit op
 var _hands_shown := false              # all-in-runout: de handen liggen al open voordat het bord compleet is
 var _card_ms := 0                      # wanneer er voor het laatst iets open ging (adempauze tussen de straten)
 var log_tempo := false
@@ -181,6 +183,7 @@ func _handle(msg: Dictionary) -> void:
 		"state":
 			_apply_state(msg, true)
 		"hand":
+			await _await_reward()
 			_on_hand(msg)
 			await _delay(Protocol.PACE_HAND_START)
 		"act":
@@ -202,12 +205,13 @@ func _handle(msg: Dictionary) -> void:
 			invalid_action.emit(msg["reason"])
 			if table.current == 0 and human_controlled:
 				_awaiting = true
-				turn_started.emit(0, true, 10.0)
+				turn_started.emit(0, true, _turn_left())
 		"chat":
 			log_line.emit("%s: %s" % [msg["name"], msg["text"]])
 		"info":
 			log_line.emit(msg["text"])
 		"end":
+			await _await_reward()
 			_on_end(msg)
 
 # ------------------------------------------------------------------ berichten
@@ -215,6 +219,8 @@ func _handle(msg: Dictionary) -> void:
 func _apply_state(msg: Dictionary, emit_signals: bool) -> void:
 	_hands_shown = false
 	_shown_desc.clear()
+	_awaiting = false
+	_turn_seat = -1
 	table.apply(msg)
 	small_blind = table.small_blind
 	big_blind = table.big_blind
@@ -372,6 +378,19 @@ func _await_presentation() -> void:
 	while presentation_busy.call() and Time.get_ticks_msec() < until and client.queue.size() <= 2:
 		await get_tree().process_frame
 
+## De host schat hoe lang het moment na een grote pot duurt; loopt het hier nog (tragere pc, later begonnen), dan maakt het
+## zich af in plaats van midden in een shot te stoppen. Niet als de eigen beurt al wacht: daarvan loopt de klok.
+func _await_reward() -> void:
+	var t := 0.0
+	while _reward_holds() and t < REWARD_WAIT:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+
+func _reward_holds() -> bool:
+	if not wait_for_presentation or finished or not reward_busy.is_valid() or not reward_busy.call():
+		return false
+	return not client.queue.any(func(m): return m["t"] == "turn" and m["s"] == table.my_seat)
+
 ## Is het volgende bericht in de wachtrij de beurt van de eigen stoel?
 func my_turn_queued() -> bool:
 	if not human_controlled or client.queue.is_empty():
@@ -391,7 +410,13 @@ func _on_turn(msg: Dictionary) -> void:
 	_awaiting = mine and human_controlled
 	if _awaiting:
 		_busy_until = 0
-	turn_started.emit(i, mine and human_controlled, msg["ms"] / 1000.0 if msg["ms"] > 0 else 0.0)
+	# de host telt vanaf het moment dat hij de beurt stuurde: wat hier al voorbij is, gaat van de getoonde tijd af
+	_turn_end = int(msg.get("at", Time.get_ticks_msec())) + int(msg["ms"])
+	turn_started.emit(i, mine and human_controlled, _turn_left() if msg["ms"] > 0 else 0.0)
+
+var _turn_end := 0             # wanneer (ms) de host deze beurt afbreekt
+func _turn_left() -> float:
+	return maxf((_turn_end - Time.get_ticks_msec()) / 1000.0, 0.5)
 
 var _shown_desc := {}    # zitplaats (weergave-index) -> handnaam, lokaal vertaald
 
@@ -467,6 +492,7 @@ func _on_result(msg: Dictionary) -> void:
 		if refunds[i] > 0:
 			log_line.emit(LogText.returned(seat_name(i), i == human_seat, refunds[i]))
 	_out_seats = BigMoment.busts(res, table.seats)
+	_count_places()
 	if human_controlled:
 		tell_out(human_seat)
 	if not wait_for_presentation:
@@ -474,6 +500,19 @@ func _on_result(msg: Dictionary) -> void:
 	# na een eigen fold is de uitbetaling (TableView/WinChips, net gestart) ook versneld; daarna weer het gewone tempo
 	_set_ff(1.0)
 	GameLog.info("nethand %d klaar: stacks=%s afwijkingen=%d" % [hands_played, str(msg["stacks"]), table.desyncs])
+
+## Eindplaats van de eigen stoel: die staat vast zodra hij zijn laatste fiches kwijt is, ook als de tafel daarna nog uren
+## doorspeelt. Lege stoelen tellen niet mee als tegenstander.
+var _players := 0              # hoogste aantal spelers dat aan een hand meedeed, of eerder uitviel
+var _busted := 0
+var _place := 0
+func _count_places() -> void:
+	var left: int = table.seats.filter(func(s): return s.stack > 0).size()
+	var dealt: int = table.seats.filter(func(s): return s.in_hand).size()
+	_players = maxi(_players, dealt + _busted)
+	_busted += _out_seats.size()
+	if _out_seats.has(0):
+		_place = left + 1
 
 func _sweep() -> bool:
 	var any := false
@@ -496,7 +535,7 @@ func _on_end(msg: Dictionary) -> void:
 	if msg["reason"] == "winnaar":
 		reason = "winnaar" if table.seats[0].stack > 0 else "uitgeschakeld"
 	summary = {"hands": msg["hands"], "reason": reason, "stacks": stacks, "desyncs": table.desyncs,
-		"invalid": client.invalid_count, "ok": table.desyncs == 0 and client.invalid_count == 0, "network": true}
+		"place": _place, "players": _players, "invalid": client.invalid_count, "ok": table.desyncs == 0 and client.invalid_count == 0, "network": true}
 	GameLog.info("NETSESSIE KLAAR: %s" % JSON.stringify(summary))
 	session_finished.emit(summary)
 

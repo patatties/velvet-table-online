@@ -350,6 +350,7 @@ func _on_appearance_changed(i: int) -> void:
 	var look = ctrl.seat_appearance(i)
 	if look.key() == d.get("look_key", ""):
 		_refresh_staff()        # zelfde look, maar de stoel kan net bezet of leeg zijn geworden
+		_refresh_seat(i)        # of de speler is weggevallen of terug ("(offline)" bij de naam)
 		return
 	var old: Node3D = d["actor"]
 	var vis := old.visible
@@ -1262,8 +1263,14 @@ func _fly(t: Tween, card: Node3D, dest: Vector3, yaw: float, dur := 0.36, height
 
 func _on_hand_started(hand) -> void:
 	end_auto_overview()
-	_hand_allin = false
 	_clear_hand()
+	# halverwege aangeschoven of terug na een verbroken verbinding (LAN): wie al foldde heeft geen kaarten meer, en een
+	# all-in van voor die tijd telt mee voor de runout
+	_hand_allin = hand.seats.any(func(s): return s.in_hand and s.all_in)
+	for i in seats.size():
+		seats[i]["folded"] = hand.seats[i].in_hand and hand.seats[i].folded
+	if seats[0]["folded"]:
+		own_dealt = 2
 	if ctrl.get("big_blind") != null and int(ctrl.big_blind) > 0:
 		ChipStack.unit = int(ctrl.big_blind)     # stapelgrootte in verhouding tot de blinds
 	_turn_seat = -1
@@ -1282,7 +1289,7 @@ func _on_hand_started(hand) -> void:
 		for k in n:
 			var i: int = (hand.button + 1 + k) % n
 			var s = hand.seats[i]
-			if not s.in_hand:
+			if not s.in_hand or s.folded:
 				continue
 			var d: Dictionary = seats[i]
 			var card := _make_card(s.hole[r])

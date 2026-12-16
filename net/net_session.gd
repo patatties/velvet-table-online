@@ -116,14 +116,36 @@ func shutdown(reason := "") -> void:
 		current = null
 	if host != null:
 		host.close(reason)
-		_closing = 0.6        # nog even doorticken zodat het bericht aankomt
+		_closing = 1.2        # doorticken tot het bericht is aangekomen, zie _farewell()
 	elif client != null:
 		client.leave()
-		_closing = 0.2
+		_closing = 1.2
 	else:
 		_closing = 0.0
 
+## Het spel sluit (kruisje, Alt+F4) zonder langs het menu te gaan: toch afscheid nemen, anders wacht de host een minuut op
+## deze speler, of zoeken de spelers tevergeefs naar hun host.
+func _exit_tree() -> void:
+	if _closing >= 0.0 or (host == null and client == null):
+		return
+	shutdown()
+	for k in 120:
+		_tick(0.01)
+		if not _farewell():
+			break
+		OS.delay_msec(10)
+
+func _farewell() -> bool:
+	return host.is_closing() if host != null else (client != null and client.is_leaving())
+
 func _process(delta: float) -> void:
+	_tick(delta)
+	if _closing >= 0.0:
+		_closing -= delta
+		if _closing < 0.0 or not _farewell():
+			queue_free()
+
+func _tick(delta: float) -> void:
 	if host != null:
 		host.tick(delta)
 		if autostart_min > 0 and host.state == NetHost.State.LOBBY and host.human_count() >= autostart_min:
@@ -131,7 +153,3 @@ func _process(delta: float) -> void:
 			host.start_game()
 	if client != null:
 		client.tick(delta)
-	if _closing >= 0.0:
-		_closing -= delta
-		if _closing < 0.0:
-			queue_free()
