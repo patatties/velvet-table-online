@@ -249,7 +249,7 @@ func _show(box: Control) -> void:
 func _build_menu() -> void:
 	_menu_box = _menu_column()
 	_logo(_menu_box)
-	var sub := UiTheme.label(tr("Play-money poker. No real money."), 15, UiTheme.GOLD_SOFT)
+	var sub := UiTheme.label(tr("High-stakes atmosphere. Nothing to lose."), 15, UiTheme.GOLD_SOFT)
 	sub.add_theme_font_override("font", UiTheme.ui_font(500))
 	# op een smal donker pilletje: de 3D-achtergrond beweegt, dus schaduw alleen maakt de regel niet altijd leesbaar
 	var strip := PanelContainer.new()

@@ -852,6 +852,10 @@ msgstr ""
 msgid "High Card, %s"
 msgstr ""
 
+#: scenes/main.gd:252
+msgid "High-stakes atmosphere. Nothing to lose."
+msgstr ""
+
 #: scenes/lan_menu.gd:198, scenes/lan_menu.gd:284
 msgid "Host a Table"
 msgstr ""
@@ -1126,10 +1130,6 @@ msgstr ""
 
 #: scenes/main.gd:268
 msgid "Play with friends on your local network"
-msgstr ""
-
-#: scenes/main.gd:252
-msgid "Play-money poker. No real money."
 msgstr ""
 
 #: scenes/lan_menu.gd:188, scenes/main.gd:607
