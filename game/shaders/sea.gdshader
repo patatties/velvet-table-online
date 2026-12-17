@@ -15,6 +15,7 @@ uniform sampler2D detail_normal : hint_normal, repeat_enable, filter_linear_mipm
 uniform sampler2D foam_noise : repeat_enable, filter_linear_mipmap;
 uniform float flow_speed = 2.2;
 uniform float foam_amount = 1.0;
+uniform float whitecap = 0.5;            // witkoppen op open zee (meer bij wind/schemering)
 uniform vec3 foam_color : source_color = vec3(0.9, 0.9, 0.88);
 uniform float stern_z = -5.4;
 uniform float hull_x = 7.2;
@@ -123,6 +124,7 @@ void fragment() {
 	vec2 d3 = texture(detail_normal, fp * 1.9 + vec2(-TIME * 0.02, TIME * 0.015)).xy * 2.0 - 1.0;
 	n.xz += (d1 * 0.16 + d2 * 0.12 + d3 * 0.06) * detail_amount * nf;
 	// schuim en kielzog
+	float crest = clamp(h / 0.22 + 0.5, 0.0, 1.0);
 	float wk = wake_amount(wpos.xz) * foam_amount;
 	float foam = 0.0;
 	if (wk > 0.001) {
@@ -134,9 +136,13 @@ void fragment() {
 		n.xz *= 1.0 - 0.5 * clamp(wk, 0.0, 1.0);
 		n.xz += (vec2(f2, f1) - 0.5) * wk * 0.3;
 	}
+	// witkoppen op de golftoppen buiten het kielzog
+	float capn = texture(foam_noise, fp * 0.34 + vec2(TIME * 0.006, -TIME * 0.004)).r;
+	float cap = smoothstep(0.78, 1.0, crest * (0.55 + 0.8 * capn)) * whitecap * (1.0 - smoothstep(40.0, 500.0, dist) * 0.6);
+	cap *= 1.0 - foam;
+	foam = clamp(foam + cap * 0.75, 0.0, 1.0);
 	n = normalize(n);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
-	float crest = clamp(h / 0.22 + 0.5, 0.0, 1.0);
 	ALBEDO = mix(deep_color, foam_color, foam);
 	// ruwer naar de verte: de zon wordt een zachte, brede glinsterbaan in plaats van een harde vlek
 	ROUGHNESS = mix(base_rough + 0.2 * smoothstep(30.0, 900.0, dist), 0.7, foam);

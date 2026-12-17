@@ -9,6 +9,7 @@ const Pacing = preload("res://core/pacing.gd")
 const CardArt = preload("card_art.gd")
 const ChipStack = preload("chip_stack.gd")
 const Yacht = preload("yacht.gd")
+const Stages = preload("stages.gd")
 const Mats = preload("materials.gd")
 const MeshUtil = preload("mesh_util.gd")
 const Graphics = preload("graphics.gd")
@@ -143,15 +144,29 @@ func _tween_on(node: Node) -> Tween:
 
 # ------------------------------------------------------------------ opbouw
 
-func setup(controller) -> void:
-	ctrl = controller
-	process_priority = 50     # na de personages: fiches in de hand volgen de hand van dit frame
-	yacht = Yacht.new()
-	yacht.name = "Yacht"
+## Gekozen stage: in testmodus de CLI-stage (--stage), anders de onthouden keuze (Settings.last_stage).
+## Een lege of onbekende id valt terug op het jacht.
+static func chosen_stage() -> String:
+	if Session.stage_from_cli:
+		return Stages.resolve(Session.stage_id)
+	if not Session.test_mode and Session.stage_id != "yacht":
+		return Stages.resolve(Session.stage_id)
+	return Stages.resolve(Settings.last_stage)
+
+## De gekozen stage maken en aan de scene hangen (zelfde interface als yacht.gd).
+func _make_stage() -> void:
+	yacht = Stages.make(chosen_stage())
+	yacht.name = "Stage"
 	add_child(yacht)
 	yacht.build()
 	ship = yacht.ship
-	yacht.sway_on = Settings.ship_sway and not Session.no_sway
+	if yacht.get("can_sway") == true:
+		yacht.sway_on = Settings.ship_sway and not Session.no_sway
+
+func setup(controller) -> void:
+	ctrl = controller
+	process_priority = 50     # na de personages: fiches in de hand volgen de hand van dit frame
+	_make_stage()
 	yacht.tod_rate = 0.0 if Session.freeze_time else Settings.time_rate()
 	yacht.set_time(Session.time_override if Session.time_override >= 0.0 else Settings.start_time())
 	CardArt.ensure(self)
@@ -242,12 +257,7 @@ func _warm_up() -> void:
 
 ## Decor voor het hoofdmenu: jacht, tafel, lege stoelen, een paar fiches en kaarten. Geen spel, geen personages.
 func build_backdrop(quality: int) -> void:
-	yacht = Yacht.new()
-	yacht.name = "Yacht"
-	add_child(yacht)
-	yacht.build()
-	ship = yacht.ship
-	yacht.sway_on = Settings.ship_sway and not Session.no_sway
+	_make_stage()
 	yacht.tod_rate = 0.0
 	CardArt.ensure(self)
 	_build_table()

@@ -236,11 +236,11 @@ msgstr ""
 msgid "Aces"
 msgstr ""
 
-#: game/settings.gd:196
+#: game/settings.gd:201
 msgid "Actions and table talk"
 msgstr ""
 
-#: game/settings.gd:196
+#: game/settings.gd:201
 msgid "Actions only"
 msgstr ""
 
@@ -280,7 +280,7 @@ msgstr ""
 msgid "At the table"
 msgstr ""
 
-#: game/settings.gd:223
+#: game/settings.gd:228
 msgid "Auto (lower at high resolutions)"
 msgstr ""
 
@@ -336,7 +336,7 @@ msgstr ""
 msgid "Blinds %d/%d, starting stack %d"
 msgstr ""
 
-#: game/settings.gd:232
+#: game/settings.gd:237
 msgid "Blue hour"
 msgstr ""
 
@@ -344,7 +344,7 @@ msgstr ""
 msgid "Board"
 msgstr ""
 
-#: game/settings.gd:193
+#: game/settings.gd:198
 msgid "Bordeaux"
 msgstr ""
 
@@ -388,7 +388,7 @@ msgstr ""
 msgid "Call any was paused: calling takes all your chips (%s). Press Call to confirm."
 msgstr ""
 
-#: game/settings.gd:185
+#: game/settings.gd:190
 msgid "Calm"
 msgstr ""
 
@@ -420,7 +420,7 @@ msgstr ""
 msgid "Card deck"
 msgstr ""
 
-#: game/settings.gd:182
+#: game/settings.gd:187
 msgid "Cards and your turn"
 msgstr ""
 
@@ -596,7 +596,7 @@ msgstr ""
 msgid "Downloading v%s… %d%%"
 msgstr ""
 
-#: game/settings.gd:232
+#: game/settings.gd:237
 msgid "Early evening"
 msgstr ""
 
@@ -636,7 +636,7 @@ msgstr ""
 msgid "Everyone folded"
 msgstr ""
 
-#: game/settings.gd:182
+#: game/settings.gd:187
 msgid "Everything (cards, actions, winner)"
 msgstr ""
 
@@ -644,11 +644,11 @@ msgstr ""
 msgid "FLOP"
 msgstr ""
 
-#: game/settings.gd:228
+#: game/settings.gd:233
 msgid "FSR 1.0 (sharp, fastest)"
 msgstr ""
 
-#: game/settings.gd:228
+#: game/settings.gd:233
 msgid "FSR 2.2 (temporal)"
 msgstr ""
 
@@ -660,11 +660,11 @@ msgstr ""
 msgid "Fast animations"
 msgstr ""
 
-#: game/hud.gd:664, game/settings.gd:189
+#: game/hud.gd:664, game/settings.gd:194
 msgid "Fast-forward"
 msgstr ""
 
-#: game/settings.gd:230
+#: game/settings.gd:235
 msgid "Faster (about 10 min)"
 msgstr ""
 
@@ -720,7 +720,7 @@ msgstr ""
 msgid "Fold to any bet"
 msgstr ""
 
-#: game/settings.gd:185
+#: game/settings.gd:190
 msgid "Follow"
 msgstr ""
 
@@ -740,7 +740,7 @@ msgstr ""
 msgid "Frame rate limit"
 msgstr ""
 
-#: game/settings.gd:230
+#: game/settings.gd:235
 msgid "Frozen"
 msgstr ""
 
@@ -788,7 +788,7 @@ msgstr ""
 msgid "Glasses"
 msgstr ""
 
-#: game/settings.gd:232
+#: game/settings.gd:237
 msgid "Golden hour"
 msgstr ""
 
@@ -832,7 +832,7 @@ msgstr ""
 msgid "Hearts"
 msgstr ""
 
-#: game/settings.gd:220
+#: game/settings.gd:225
 msgid "High"
 msgstr ""
 
@@ -900,7 +900,7 @@ msgstr ""
 msgid "Later"
 msgstr ""
 
-#: game/settings.gd:193
+#: game/settings.gd:198
 msgid "Laurel Royale (green)"
 msgstr ""
 
@@ -924,7 +924,7 @@ msgstr ""
 msgid "Live card camera"
 msgstr ""
 
-#: game/settings.gd:220
+#: game/settings.gd:225
 msgid "Low"
 msgstr ""
 
@@ -944,7 +944,7 @@ msgstr ""
 msgid "Max"
 msgstr ""
 
-#: game/settings.gd:220
+#: game/settings.gd:225
 msgid "Medium"
 msgstr ""
 
@@ -1024,7 +1024,7 @@ msgstr ""
 msgid "Number of seats"
 msgstr ""
 
-#: game/game_settings_panel.gd:37, game/settings.gd:182, game/settings.gd:185
+#: game/game_settings_panel.gd:37, game/settings.gd:187, game/settings.gd:190
 msgid "Off"
 msgstr ""
 
@@ -1272,7 +1272,7 @@ msgstr ""
 msgid "Show or hide the table log (L)"
 msgstr ""
 
-#: game/name_plates.gd:191, game/table_view.gd:1193
+#: game/name_plates.gd:191, game/table_view.gd:1203
 msgid "Sitting out"
 msgstr ""
 
@@ -1284,7 +1284,7 @@ msgstr ""
 msgid "Sixes"
 msgstr ""
 
-#: game/hud.gd:647, game/settings.gd:189
+#: game/hud.gd:647, game/settings.gd:194
 msgid "Skip to next hand"
 msgstr ""
 
@@ -1292,7 +1292,7 @@ msgstr ""
 msgid "Skipping"
 msgstr ""
 
-#: game/settings.gd:230
+#: game/settings.gd:235
 msgid "Slow (about 45 min)"
 msgstr ""
 
@@ -1332,7 +1332,7 @@ msgstr ""
 msgid "Straight, %s high"
 msgstr ""
 
-#: game/settings.gd:232
+#: game/settings.gd:237
 msgid "Sunset"
 msgstr ""
 
@@ -1524,7 +1524,7 @@ msgstr ""
 msgid "Type an amount and press Enter"
 msgstr ""
 
-#: game/settings.gd:220
+#: game/settings.gd:225
 msgid "Ultra"
 msgstr ""
 
@@ -1592,7 +1592,7 @@ msgstr ""
 msgid "Waiting for the host to start the game..."
 msgstr ""
 
-#: game/settings.gd:189, game/avatar/avatar_appearance.gd:24
+#: game/settings.gd:194, game/avatar/avatar_appearance.gd:24
 msgid "Watch"
 msgstr ""
 
@@ -1748,7 +1748,7 @@ msgstr ""
 msgid "none"
 msgstr ""
 
-#: game/table_view.gd:1926
+#: game/table_view.gd:1936
 msgid "returned %s"
 msgstr ""
 
@@ -1760,7 +1760,7 @@ msgstr ""
 msgid "v%s is ready. Restart now, or it installs when you quit."
 msgstr ""
 
-#: game/table_view.gd:1920
+#: game/table_view.gd:1930
 msgid "wins %s"
 msgstr ""
 

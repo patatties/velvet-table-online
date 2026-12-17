@@ -48,6 +48,7 @@ func build(low_quality := false) -> void:
 	_build_stern()
 	_build_festoons()
 	_build_deck_hardware()
+	_build_extra_details()
 
 # ------------------------------------------------------------------ salon (glazen achterwand + interieur)
 
@@ -519,6 +520,112 @@ func _deck_chest(pos: Vector3, yaw: float) -> Node3D:
 	for sx in [-0.4, 0.4]:
 		P.mi(root, P.box(Vector3(0.12, 0.02, 0.03)), EM.chrome(), Vector3(sx, 0.4, 0.29))
 	return root
+
+# ------------------------------------------------------------------ extra leven en details (2027)
+
+func _build_extra_details() -> void:
+	var brass := EM.brass_polished()
+	var teak := EM.teak(1.4)
+	# 1. hangende glazen lantaarns onder de hardtoprand (warm licht langs de zijkanten)
+	var globe := MeshUtil.lathe(PackedVector2Array([Vector2(0, 0), Vector2(0.075, 0), Vector2(0.105, 0.05), Vector2(0.11, 0.12), Vector2(0.085, 0.19), Vector2(0.03, 0.22), Vector2(0, 0.225)]), 24)
+	for lx in [-4.3, -1.7, 1.7, 4.3]:
+		var root := Node3D.new()
+		root.position = Vector3(lx, 2.46, -1.55)
+		add_child(root)
+		P.mi(root, P.cyl(0.012, 0.72, 8), brass, Vector3(0, 0.62, 0))
+		P.mi(root, P.cyl(0.045, 0.025, 16), brass, Vector3(0, 0.27, 0))
+		P.mi(root, P.cyl(0.04, 0.02, 16), brass, Vector3(0, 0.0, 0))
+		P.mi(root, globe, EM.clear_glass(Color(0.95, 0.88, 0.72, 0.28)), Vector3(0, 0.01, 0), Vector3.ZERO, Vector3.ONE, false)
+		P.mi(root, P.cyl(0.014, 0.07, 8), EM.plain(Color(0.95, 0.92, 0.85), 0.5, 0.0, "wax"), Vector3(0, 0.045, 0), Vector3.ZERO, Vector3.ONE, false)
+		_flame(root, Vector3(0, 0.085, 0), 0.34, 3.4)
+	# 2. vlaggenlijn met kleine signaalvlaggen tussen twee stokken op de achtersteven
+	var pole_x := 2.8
+	var left_pole := Node3D.new()
+	left_pole.position = Vector3(-pole_x, 0.0, STERN_Z - 0.05)
+	left_pole.rotation_degrees.x = -14.0
+	add_child(left_pole)
+	P.mi(left_pole, P.cyl(0.05, 0.08, 16), EM.chrome(), Vector3(0, 0.04, 0))
+	P.mi(left_pole, P.cyl(0.018, 1.75, 12, 0.013), EM.mahogany(2.0), Vector3(0, 0.88, 0))
+	P.mi(left_pole, SphereMesh.new(), brass, Vector3(0, 1.77, 0), Vector3.ZERO, Vector3.ONE * 0.045)
+	var line_a := Vector3(-pole_x, 1.76, STERN_Z - 0.42)
+	var line_b := Vector3(pole_x, 1.78, STERN_Z - 0.42)
+	var pts := P.catenary(line_a, line_b, 0.22, 30)
+	P.mi(self, P.tube(pts, 0.005, 5), EM.linen(Color(0.86, 0.82, 0.74), 9.0), Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
+	var tri := ArrayMesh.new()
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-0.065, 0.0, 0), Vector3(0.065, 0.0, 0), Vector3(0.0, -0.17, 0)])
+	arr[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3(0, 0, 1), Vector3(0, 0, 1), Vector3(0, 0, 1)])
+	tri.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var cols := [Color(0.08, 0.17, 0.38), Color(0.9, 0.9, 0.86), Color(0.62, 0.09, 0.13), Color(0.85, 0.68, 0.3)]
+	for k in 12:
+		var t := (k + 0.5) / 12.0
+		var fi := t * (pts.size() - 1)
+		var i0 := int(fi)
+		var p: Vector3 = pts[i0].lerp(pts[mini(i0 + 1, pts.size() - 1)], fi - i0)
+		var flag := Node3D.new()
+		flag.position = p + Vector3(0, -0.005, 0)
+		add_child(flag)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = cols[k % cols.size()]
+		m.roughness = 0.85
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.backlight_enabled = true
+		m.backlight = cols[k % cols.size()] * 0.45
+		P.mi(flag, tri, m, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
+		sways.append([flag, flag.rotation, 1.3 + k * 0.7, 1.6])
+	# 3. trossen langs de reling (van kikker naar kikker, met wat doorhang)
+	var rope := EM.linen(Color(0.86, 0.82, 0.74), 9.0)
+	for sx in [-1.0, 1.0]:
+		var a := Vector3(sx * 6.72, 0.95, -4.4)
+		var b2 := Vector3(sx * 6.72, 0.95, 0.9)
+		P.mi(self, P.tube(P.catenary(a, b2, 0.16, 22), 0.014, 7, 30.0), rope)
+	# 4. extra windlichten en glaswerk op de loungetafels
+	_hurricane(self, Vector3(DECK_X - 1.95 + 0.14, 0.445, -2.2 - 0.42))
+	_hurricane(self, Vector3(-6.15 - 0.06, 0.553, -2.15 + 0.16))
+	var bc := Node3D.new()
+	bc.position = Vector3(-6.0, 0, 1.55)
+	add_child(bc)
+	_hurricane(bc, Vector3(0.0, 0.85, 0.22))
+	# 5. cocktailsalon-tafeltje voor de loungetafel aan stuurboord
+	var ct := Node3D.new()
+	ct.position = Vector3(5.55, 0, -0.75)
+	add_child(ct)
+	var tprof := PackedVector2Array([Vector2(0, 0), Vector2(0.2, 0), Vector2(0.2, 0.015), Vector2(0.03, 0.04), Vector2(0.025, 0.5), Vector2(0.0, 0.5)])
+	P.mi(ct, MeshUtil.lathe(tprof, 28), brass)
+	P.mi(ct, P.cyl(0.32, 0.03, 36), teak, Vector3(0, 0.515, 0))
+	_champagne(ct, Vector3(-0.08, 0.53, -0.05))
+	_glass(ct, "coupe", Vector3(0.13, 0.532, -0.08), Color(0.95, 0.85, 0.5, 0.55), 0.75)
+	_glass(ct, "coupe", Vector3(0.06, 0.532, 0.12), Color(0.95, 0.85, 0.5, 0.55), 0.6)
+	_hurricane(ct, Vector3(0.18, 0.53, 0.1))
+	P.place(ct, P.model("vintage_lighter"), Vector3(-0.15, 0.558, 0.15), 30.0)
+	# 6. koperen verrekijker-telescoop op statief bij de bakboordreling
+	var tel := Node3D.new()
+	tel.position = Vector3(-6.25, 0, 0.55)
+	tel.rotation_degrees.y = 70.0
+	add_child(tel)
+	var darkwood := EM.pbr("teak_veneer", Color(0.36, 0.29, 0.22), 1.8, 0.0, true, "tel_wood")
+	for k in 3:
+		var a := TAU * k / 3.0
+		P.mi(tel, P.cyl(0.012, 0.85, 8), darkwood, Vector3(cos(a) * 0.1, 0.4, sin(a) * 0.1), Vector3(sin(a) * 12.0, 0, -cos(a) * 12.0))
+	P.mi(tel, P.cyl(0.05, 0.08, 14), brass, Vector3(0, 0.78, 0))
+	P.mi(tel, P.cyl(0.035, 0.5, 16, 0.05), brass, Vector3(0, 0.98, 0.0), Vector3(62, 0, 0))
+	P.mi(tel, P.cyl(0.058, 0.22, 16, 0.07), brass, Vector3(0, 1.2, 0.3), Vector3(62, 0, 0))
+	# 7. opgerolde zonneluif (canvas) op de hardtoprand met lederen banden
+	var canvas := EM.linen(Color(0.88, 0.85, 0.78), 4.0)
+	P.mi(self, P.cyl(0.12, 11.6, 20), canvas, Vector3(0, ROOF_Y + 0.46, -1.78), Vector3(0, 0, 90))
+	for sx in [-4.4, -1.5, 1.5, 4.4]:
+		P.mi(self, P.cyl(0.128, 0.07, 20), EM.plain(Color(0.24, 0.15, 0.1), 0.7, 0.0, "strap"), Vector3(sx, ROOF_Y + 0.46, -1.78), Vector3(0, 0, 90))
+	# 8. vazen en bloemen erbij, en een plant bij de bakboordsalondeur
+	P.place(self, P.model("ceramic_vase_01"), Vector3(DECK_X - 1.95 + 0.2, 0.445, -2.2 - 0.05), 40.0, 0.85)
+	P.place(self, P.model("potted_plant_02"), Vector3(-4.35, 0, 3.85), 160.0, 1.1)
+	# 9. salon: warme hanglampen boven de bar (alleen emissief, geen extra schaduwlicht)
+	var zb := SALON_Z + 3.6
+	for k in 3:
+		var sx2 := -3.2 - k * 0.45
+		var shade := EM.emissive(Color(1.0, 0.8, 0.55), 2.4, "salon_globe")
+		P.mi(self, SphereMesh.new(), shade, Vector3(sx2, 2.05, zb - 1.0), Vector3.ZERO, Vector3.ONE * 0.16, false)
+		P.mi(self, P.cyl(0.006, 0.55, 6), EM.plain(Color(0.2, 0.16, 0.12), 0.4, 0.0, "lamp_base"), Vector3(sx2, 2.38, zb - 1.0))
 
 # ------------------------------------------------------------------ drankjes en tafeldingen
 

@@ -1,21 +1,36 @@
 extends Node3D
-## Omgevingsgeluid op het jachtdek in lagen: zee, golven tegen de romp, wind, tuigage en een lounge-laag (stereo), lantaarns
-## (ruimtelijk, alleen als ze branden), af en toe verre meeuwen en het kraken van het schip. De mix verandert met de tijd
-## van de dag (zon-hoogte van het jacht): overdag meer wind en meeuwen, bij schemer en nacht rustiger water, meer tuigage,
-## lantaarns en het gemurmel van de lounge. Alles op de bus "Omgeving" (de Ambience-slider).
+## Omgevingsgeluid per stage. Jacht: zee, golven tegen de romp, wind, tuigage en een lounge-laag (stereo), lantaarns
+## (ruimtelijk, alleen als ze branden), af en toe verre meeuwen en het kraken van het schip; de mix verandert met de
+## tijd van de dag. Binnenstages (penthouse, Monte Carlo-salon) hebben hun eigen laagmix (stadsdrukte / salonstemmen,
+## zachte lucht, lampen) zonder meeuwen of kraken. Alles op de bus "Omgeving" (de Ambience-slider).
 
 const Audio = preload("audio.gd")
 
 var yacht
-static var tension := 0.0         # 0..1 (Tension): zee, wind en lounge zakken weg, geen meeuwen of gekraak
+var _kind := "yacht"
+var _layers_for_kind := {}
+static var tension := 0.0         # 0..1 (Tension): sfeer zakt weg, geen meeuwen of gekraak
 const TENSE_DB := -26.0
-## Lagen: naam -> [volume overdag dB, volume bij nacht dB]; zie day_factor().
+## Lagen van het jacht: naam -> [volume overdag dB, volume bij nacht dB]; zie day_factor().
 const LAYERS := {
 	"amb_sea": [-7.0, -9.0],
 	"amb_hull": [-14.0, -11.0],
 	"amb_wind": [-17.0, -22.0],
 	"amb_rigging": [-21.0, -17.0],
 	"amb_lounge": [-30.0, -19.0],
+}
+## Eigen laagmix per binnenstage (eerste getal = vroege avond, tweede = laat op de avond).
+const KIND_LAYERS := {
+	"yacht": LAYERS,
+	"penthouse": {
+		"amb_lounge": [-25.0, -19.0],   # geroezemoes uit de lounge
+		"amb_wind": [-29.0, -25.0],     # stadslucht hoog boven de straat
+		"amb_hull": [-34.0, -30.0],     # verkeersgerommel in de diepte
+	},
+	"salon": {
+		"amb_lounge": [-23.0, -17.0],   # stemmen en spelers in de salon
+		"amb_wind": [-37.0, -33.0],     # avondlucht buiten de ramen
+	},
 }
 
 var _layers := {}   # naam -> AudioStreamPlayer
@@ -26,12 +41,19 @@ var _prev_roll := 0.0
 var _creak_cool := 0.0
 var _fade := 0.0
 
+static func layers_for(kind: String) -> Dictionary:
+	return KIND_LAYERS.get(kind, LAYERS)
+
 func setup(p_yacht) -> void:
 	yacht = p_yacht
+	_kind = str(yacht.get("ambience_kind")) if yacht.get("ambience_kind") != null else "yacht"
+	if not KIND_LAYERS.has(_kind):
+		_kind = "yacht"
+	_layers_for_kind = layers_for(_kind)
 	if Audio.silent():
 		set_process(false)
 		return
-	for n in LAYERS:
+	for n in _layers_for_kind:
 		_layers[n] = _loop(n)
 	for l in yacht.lanterns:
 		var p := AudioStreamPlayer3D.new()
@@ -55,17 +77,24 @@ func _loop(name: String) -> AudioStreamPlayer:
 		p.play(randf() * 20.0)
 	return p
 
+func _day() -> float:
+	if _kind == "yacht":
+		return day_factor(yacht.elev_deg)
+	if yacht.get("ambience_day") != null:
+		return clampf(float(yacht.ambience_day), 0.0, 1.0)
+	return 0.2
+
 func _process(delta: float) -> void:
 	if yacht == null:
 		return
 	# rustig infaden bij het begin
 	_fade = minf(1.0, _fade + delta / 3.0)
-	var day := day_factor(yacht.elev_deg)
+	var day := _day()
 	for n in _layers:
 		var p: AudioStreamPlayer = _layers[n]
-		p.volume_db = lerpf(-60.0, layer_db(n, day), sqrt(_fade)) + TENSE_DB * tension
-	# lantaarns: zacht geknisper zodra ze branden
-	var k := clampf((3.0 - yacht.elev_deg) / 10.0, 0.0, 1.0)
+		p.volume_db = lerpf(-60.0, layer_db(n, day, _kind), sqrt(_fade)) + TENSE_DB * tension
+	# lantaarns/kaarsen: zacht geknisper zodra ze branden (op het jacht bij schemer, binnen altijd)
+	var k := clampf((3.0 - yacht.elev_deg) / 10.0, 0.0, 1.0) if _kind == "yacht" else 1.0
 	for p in _lanterns:
 		if k > 0.05:
 			if not p.playing and p.stream != null:
@@ -75,6 +104,8 @@ func _process(delta: float) -> void:
 			p.stop()
 	if tension > 0.2:
 		return
+	if _kind != "yacht":
+		return          # geen meeuwen of scheepskraken in een penthouse of salon
 	# verre meeuwen (minder als het donker wordt)
 	_gull_t -= delta
 	if _gull_t <= 0.0:
@@ -101,7 +132,10 @@ func _process(delta: float) -> void:
 static func day_factor(elev_deg: float) -> float:
 	return clampf((elev_deg + 4.0) / 14.0, 0.0, 1.0)
 
-## Volume (dB) van een laag bij `day` (0 nacht .. 1 dag); vloeiend ertussen.
-static func layer_db(layer: String, day: float) -> float:
-	var l: Array = LAYERS[layer]
+## Volume (dB) van een laag bij `day` (0 nacht .. 1 dag); vloeiend ertussen. `kind` = stage-soort (standaard jacht).
+static func layer_db(layer: String, day: float, kind := "yacht") -> float:
+	var table := layers_for(kind)
+	if not table.has(layer):
+		table = LAYERS
+	var l: Array = table[layer]
 	return lerpf(float(l[1]), float(l[0]), day)
