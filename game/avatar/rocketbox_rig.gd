@@ -101,6 +101,8 @@ var floor_y := 0.0                # hoogte van de vloer t.o.v. de wortel
 var _shrug_mouth := 0.0
 var _shrug_lip := 0.0
 var leg_solver := Callable()      # neemt de benen over (opstaan en lopen, zie avatar_leave.gd)
+var seat_shift_x := 0.0           # gewicht verleggen: kleine heupverschuiving opzij (m), door AvatarActor
+var leg_tap := {"Left": 0.0, "Right": 0.0}   # tikken met de tenen (rad), per voet, door AvatarActor
 var _foot_lock := {}              # "Left"/"Right" -> vergrendelde enkelpositie (wortel-ruimte)
 var _finger_lift := {"L": [0.0, 0.0, 0.0, 0.0], "R": [0.0, 0.0, 0.0, 0.0]}   # wijsvinger..pink optillen (0..1)
 
@@ -272,6 +274,7 @@ func set_hips(y: float, z := 0.0) -> void:
 		# mocap: kleine heupverschuivingen (gewicht verplaatsen), maar de zitbeenderen blijven op de zitting
 		var d: Vector3 = mocap_hips * float(dims["thigh_len"])
 		pos += Vector3(clampf(d.x, -0.05, 0.05), clampf(d.y, -0.03, 0.02), clampf(d.z, -0.06, 0.05))
+		pos.x += clampf(seat_shift_x, -0.025, 0.025)
 		bones["Hips"].basis = mocap.get("Hips", Basis.IDENTITY)
 	else:
 		bones["Hips"].basis = Basis.IDENTITY
@@ -405,7 +408,9 @@ func _solve_legs_mocap() -> void:
 		var fwd: Vector3 = bf_w * Vector3(0, 0, -1)
 		fwd.y = 0.0
 		var yaw := atan2(-fwd.x, -fwd.z) if fwd.length() > 0.001 else 0.0
-		ft.basis = (nb.inverse() * Basis(Vector3.UP, yaw)).orthonormalized()
+		# voetstand plat; tikken met de tenen is een kleine knik om de voetbrede as
+		var toe: float = float(leg_tap.get(s, 0.0))
+		ft.basis = (nb.inverse() * (Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, toe))).orthonormalized()
 
 ## Ademhaling zit al in de rompbeweging van de actor; schalen van de borst zou hoofd en armen meeschalen.
 func set_chest_scale(_s: float) -> void:

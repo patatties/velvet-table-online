@@ -264,3 +264,23 @@ func test_idle_gebaren_zonder_fouten() -> void:
 	assert_true(a.shift_arms(), "armen verleggen")
 	assert_true(a.rest_kind != before, "andere rusthouding")
 	_cleanup(a)
+
+## Nieuw leven (leven-2027): handfriemel, voet-tik en knipper-teller werken zonder fouten.
+func test_leven_friemel_voet_en_knipper() -> void:
+	var a = _rb_actor(2)
+	assert_true(a._blink_next > 0.0 and "_blink_count" in a, "knipper-teller aanwezig")
+	var ok: bool = a.gesture_hand_fidget()
+	assert_true(ok, "handfriemel begint")
+	assert_true(a._g_tween != null and a._g_tween.is_valid(), "eigen tween voor de friemel")
+	for i in 35:
+		a._update(0.05)
+	assert_true(a.hand_r.is_finite() and a.hand_l.is_finite(), "handdoelen blijven geldig")
+	assert_true("leg_tap" in a.rig, "rig heeft voet-tik")
+	a._foot_next = a._t
+	var seen := false
+	for i in 60:
+		a._update(0.05)
+		if absf(float(a.rig.leg_tap["Left"])) + absf(float(a.rig.leg_tap["Right"])) > 0.0005:
+			seen = true
+	assert_true(seen, "voet tikt even")
+	_cleanup(a)
