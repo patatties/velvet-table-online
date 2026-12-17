@@ -32,6 +32,12 @@ var _folded: Array = []
 var _invested: Array = []
 var _turn := -1
 var _fast := false            # testmodus met hoge snelheid: geen gebaren (alles meteen)
+var _hand_end_t := -100.0     # tijdstip van de laatste handuitslag (VT-051: geen wegdraaien vlak erna)
+var _recap: Array = []        # openbare gebeurtenissen van deze hand (VT-140)
+var _recap_hand := 0
+var _recap_t0 := 0.0
+var last_recap: Dictionary = {}   # samenvatting van de laatste hand (openbaar; voor terugblik/log)
+var _emote_react_until := {}  # stoel -> tijdstip tot wanneer geen automatisch antwoord (VT-057)
 
 func setup(p_view) -> void:
 	view = p_view
@@ -59,6 +65,31 @@ func _bot(i: int) -> bool:
 
 func _visible(i: int) -> bool:
 	return view.seats[i]["avatar"].visible
+
+## Liggen de kaarten van stoel i echt op het vilt (zichtbaar en op hun plek)? Niet alleen logisch gedeeld:
+## anders kijkt een speler naar lege handen terwijl de kaarten nog onderweg zijn (VT-043).
+func _cards_landed(i: int) -> bool:
+	var d: Dictionary = view.seats[i]
+	if d["cards"].is_empty():
+		return false
+	for r in d["cards"].size():
+		var c = d["cards"][r]
+		if not is_instance_valid(c) or not c.visible:
+			return false
+		var dest: Vector3 = d["card_pos"][mini(r, d["card_pos"].size() - 1)]
+		if c.position.distance_to(dest) > 0.05:
+			return false
+	return true
+
+func _seat_name(i: int) -> String:
+	if i < 0 or i >= view.seats.size():
+		return "?"
+	if view.ctrl != null and view.ctrl.has_method("seat_name"):
+		return String(view.ctrl.seat_name(i))
+	return "seat%d" % i
+
+func _recap_add(seat: int, kind: String, target := -1) -> void:
+	_recap.append({"t": snappedf(_t - _recap_t0, 0.01), "seat": seat, "kind": kind, "target": target})
 
 # ------------------------------------------------------------------ kijken
 
@@ -184,13 +215,23 @@ func _read_tell(i: int, aggressive: bool):
 
 ## Testmodus: wat het leven aan tafel doet, in het log (TELL/IDLE), om na te gaan of het klopt.
 func _log(msg: String) -> void:
-	if view.ctrl.get("log_tempo") == true:
+	if view.ctrl != null and view.ctrl.get("log_tempo") == true:
 		GameLog.info(msg)
 
 # ------------------------------------------------------------------ spelgebeurtenissen
 
 func on_hand_started(hand) -> void:
 	var n: int = view.seats.size()
+	_recap_hand += 1
+	_recap_t0 = _t
+	_recap = []
+	_recap_add(-1, "hand_start")
+	for i in n:
+		var a0 = actor(i)
+		if a0 != null and a0.has_method("interrupt_idle"):
+			a0.interrupt_idle()          # lopende friemel-clip (haar/keel) stopt bij de nieuwe hand (VT-046)
+		if a0 != null and a0.has_method("set_folded"):
+			a0.set_folded(false)
 	var total := 0
 	var count := 0
 	for s in hand.seats:
@@ -203,7 +244,7 @@ func on_hand_started(hand) -> void:
 		_invested[i] = 0
 		var a = actor(i)
 		if a != null and "stack_local" in a:
-			# de eigen fiches: daar leggen de handen zich niet op (rusthouding schuift opzij)
+			# de eigen fiches: daar leggen de handen niet op (rusthouding schuift opzij)
 			a.stack_local = _local(i, view.ship.to_global(view.seats[i]["stack_pos"]))
 			_col_amt.erase(i)
 			update_stack(i)
@@ -215,7 +256,7 @@ func on_hand_started(hand) -> void:
 		var st: int = hand.seats[i].stack + hand.seats[i].bet
 		var ratio := st / maxf(avg, 1.0)
 		a.set_base_mood(Social.CONFIDENT if ratio > 1.45 else (Social.FOCUSED if ratio < 0.6 else Social.RELAXED))
-		# kaarten bekijken: bots kijken even na het delen
+		# kaarten bekijken: bots kijken even na het delen (en pas als de kaarten echt liggen, zie _peek)
 		if gestures_on() and hand.seats[i].in_hand and i != 0 and rng.randf() < 0.8:
 			var seat_i := i
 			var delay := 1.4 + rng.randf() * 2.8
@@ -223,18 +264,34 @@ func on_hand_started(hand) -> void:
 				_peek(seat_i, hand))
 
 ## Eigen kaarten bekijken. Is iemand net zijn blind of inzet aan het neerleggen, dan daarna (een afgebroken inzet liet
-## de fiches aan de hand hangen); duurt dat te lang of is het een andere hand geworden, dan niet.
+## de fiches aan de hand hangen); duurt dat te lang of is het een andere hand geworden, dan niet. Ook wachten tot de
+## kaarten op het vilt liggen (VT-043): nooit naar lege handen kijken.
 func _peek(i: int, hand, tries := 12) -> void:
 	var a = actor(i)
 	if a == null or tries <= 0 or view.ctrl.hand != hand or view.seats[i]["folded"] or view.seats[i]["cards"].is_empty():
 		return
-	if a.has_method("hands_busy") and a.hands_busy():
-		_later(0.25 / maxf(view.spd(), 0.1), func(): _peek(i, hand, tries - 1))
+	if (a.has_method("hands_busy") and a.hands_busy()) or not _cards_landed(i):
+		_later(0.2 / maxf(view.spd(), 0.1), func(): _peek(i, hand, tries - 1))
 		return
 	if i == 0 and not view.own_gesture():
 		return      # geen hand in beeld: de kaarten blijven liggen
 	idle.cancel(i, _t)
 	a.gesture_peek(_local(i, _own_cards_point(i)))
+	_recap_add(i, "peek")
+
+## Zichtbaar opnieuw kijken (VT-044): dezelfde afschermende kijkbeweging, voor de eigen stoel en voor anderen.
+## In LAN moet de host dit als openbaar "peek"-gebaar doorgeven; dat zit in net/** (buiten deze werkstroom).
+func request_peek(seat: int) -> void:
+	var a = actor(seat)
+	if a == null or not gestures_on() or not _visible(seat):
+		return
+	if view.seats[seat]["folded"] or view.seats[seat]["cards"].is_empty() or not _cards_landed(seat):
+		return
+	if a.has_method("hands_busy") and a.hands_busy():
+		return
+	idle.cancel(seat, _t)
+	a.gesture_peek(_local(seat, _own_cards_point(seat)))
+	_recap_add(seat, "peek")
 
 ## De stapel van stoel i is veranderd: geef iedereen die er met de handen bij kan de kolommen door (zijn eigen fiches en
 ## die van zijn buren), zodat rustende handen ernaast liggen (HandGuard.aside).
@@ -271,18 +328,30 @@ func _local(i: int, world_pos: Vector3) -> Vector3:
 func on_turn_started(seat: int, _is_human: bool) -> void:
 	_turn = seat
 	idle.cancel(seat, _t)
+	_recap_add(seat, "turn")
 	var a = actor(seat)
 	if a != null:
 		a.set_active(true)
+		if _bot(seat):
+			_pre_action_look(seat)
 		var tl = _read_tell(seat, false)
 		if tl != null:
 			a.set_calm(tl["calm"], 7.0)
 		if tl != null and tl["chip_stare"] > 0.0:
 			# tell: met een sterke hand stil en lang naar de eigen fiches kijken
 			a.look_at_point(_own_stack_point(seat), tl["chip_stare"], 2)
-		else:
-			a.look_at_point(_own_cards_point(seat) if rng.randf() < 0.55 else _pot_point(), 1.4)
 		glance_all(_seat_head(seat), 1.8, 0.42, seat, 1, 0.75)
+
+## Zelfde aanloop voor elke beslissing (VT-054): eerst de eigen kaarten, dan de pot, dan de inzetplek/tegenstander.
+## Onafhankelijk van de verborgen kaarten en van welke actie volgt (fold, call, raise beginnen hetzelfde).
+func _pre_action_look(seat: int) -> void:
+	var a = actor(seat)
+	if a == null:
+		return
+	a.look_at_point(_own_cards_point(seat), 0.55, 1)
+	a.look_later(_pot_point(), 0.65, 0.5, 1)
+	var bet: Vector3 = view.ship.to_global(view.seats[seat]["bet_pos"] + Vector3(0, 0.04, 0))
+	a.look_later(bet, 0.55, 1.05, 1)
 
 func on_turn_ended(seat: int) -> void:
 	if _turn == seat:
@@ -294,8 +363,11 @@ func on_turn_ended(seat: int) -> void:
 func on_action(seat: int, entry: Dictionary) -> void:
 	var a = actor(seat)
 	var kind: String = entry["t"]
+	_recap_add(seat, kind)
 	if kind == "fold":
 		_folded[seat] = true
+		if a != null and a.has_method("set_folded"):
+			a.set_folded(true)          # gefold: rustig blijven, geen grote gebaren meer (VT-047/060)
 	_invested[seat] += int(entry.get("amount", 0))
 	idle.cancel(seat, _t)
 	# stemmingen
@@ -345,12 +417,12 @@ func _after_tell(seat: int, tl: Dictionary, aggressive: bool) -> void:
 	if look == "away" and aggressive:
 		var side := 1.0 if rng.randf() < 0.5 else -1.0
 		_later(rng.randf_range(1.4, 2.0) / spd, func():
-			if is_instance_valid(a) and _turn != seat:
+			if is_instance_valid(a) and _turn != seat and not _folded[seat] and _t - _hand_end_t > 3.0:
 				a.look_out(side, rng.randf_range(2.0, 3.2)))
 	elif look == "stare":
 		_later(rng.randf_range(1.5, 2.1) / spd, func():
 			var nx := _next_after(seat)
-			if is_instance_valid(a) and _turn != seat and nx >= 0:
+			if is_instance_valid(a) and _turn != seat and nx >= 0 and _t - _hand_end_t > 2.5:
 				a.look_at_point(_seat_head(nx), rng.randf_range(1.4, 2.2), 2))
 	if aggressive and tl["sip"] > 0.0 and gestures_on() and rng.randf() < tl["sip"]:
 		_later(rng.randf_range(2.4, 3.4) / spd, func():
@@ -377,6 +449,13 @@ func _next_after(seat: int) -> int:
 
 func on_board(_phase: int, _cards: Array) -> void:
 	idle.hush(_t, 2.5)
+	_recap_add(-1, "board_%d" % _cards.size())
+	# gefolde spelers blijven rustig tijdens het openen van de kaarten (VT-047/060): geen hand naar keel/haar
+	for i in view.seats.size():
+		if _folded[i]:
+			var af = actor(i)
+			if af != null and af.has_method("hush_fidget"):
+				af.hush_fidget(2.5)
 	glance_all(_board_point(), 1.5, 0.78, -1, 1, 0.45)
 	# na nieuwe kaarten: sommigen kijken hun eigen kaarten nog eens na (nerveus vaker dan zelfverzekerd; met een tell
 	# vaker bij een zwakke of trekkende hand, nooit bij een sterke)
@@ -428,17 +507,33 @@ func _tick_idles() -> void:
 		return
 	var seat: int = pick["seat"]
 	var a2 = actor(seat)
+	var kind: String = pick["kind"]
+	# gefolde spelers: alleen kleine bewegingen (VT-060); vlak na de uitslag geen wegdraaien (VT-051)
+	if _folded[seat] and kind in ["view", "arms", "stack", "riffle"]:
+		idle.skipped(seat, _t)
+		return
+	if kind == "view" and _t - _hand_end_t < 3.5:
+		idle.skipped(seat, _t)
+		return
 	var ok2 := false
-	match pick["kind"]:
+	match kind:
 		"drink":
 			ok2 = a2.gesture_drink()
 		"stack", "riffle":
 			if a2.stack_local != null:
-				if pick["kind"] == "stack":
+				if kind == "stack":
 					a2.gesture_stack(a2.stack_local)
 				else:
 					a2.gesture_riffle(a2.stack_local)
 				ok2 = true
+		"count":
+			if a2.stack_local != null and a2.has_method("gesture_count"):
+				a2.gesture_count(a2.stack_local)
+				ok2 = true
+		"roll":
+			if a2.stack_local != null and a2.has_method("gesture_chip_roll"):
+				a2.gesture_chip_roll(a2.stack_local)
+				ok2 = a2._g_tween != null and a2._g_tween.is_valid()
 		"view":
 			a2.look_out(1.0 if rng.randf() < 0.5 else -1.0, rng.randf_range(2.0, 3.5))
 			ok2 = true
@@ -447,8 +542,8 @@ func _tick_idles() -> void:
 		"fingers":
 			ok2 = a2.gesture_hand_fidget() if a2.has_method("gesture_hand_fidget") else false
 	if ok2:
-		idle.started(seat, pick["kind"], _t)
-		_log("IDLE stoel %d %s (bezig: %d)" % [seat, pick["kind"], idle.active_count(_t)])
+		idle.started(seat, kind, _t)
+		_log("IDLE stoel %d %s (bezig: %d)" % [seat, kind, idle.active_count(_t)])
 	else:
 		idle.skipped(seat, _t)
 
@@ -474,7 +569,9 @@ func on_showdown(hands: Dictionary) -> void:
 		k += 1
 
 func on_hand_finished(result: Dictionary) -> void:
-	idle.hush(_t, 3.0)
+	_hand_end_t = _t
+	idle.hush(_t, 4.0)
+	_recap_add(-1, "hand_end")
 	var payouts: Array = Winnings.won(result)      # een teruggegeven inzet is geen winst
 	var big: int = view.ctrl.big_blind
 	var showdown: bool = result.get("showdown", false)
@@ -482,10 +579,42 @@ func on_hand_finished(result: Dictionary) -> void:
 	for i in payouts.size():
 		if payouts[i] > payouts[best]:
 			best = i
-	# de winnaar krijgt de blikken; de winnaar zelf kijkt naar de pot
-	if payouts.size() > 0 and payouts[best] > 0 and best < view.seats.size():
-		glance_all(_seat_head(best), rng.randf_range(1.6, 2.4), 0.8, best, 2, 0.7)
-		_look(best, _pot_point(), 1.5, 2)
+	var has_win: bool = payouts.size() > 0 and payouts[best] > 0 and best < view.seats.size()
+	# eerst de uitslag: iedereen kijkt naar de winnaar en de pot (VT-051), daarna pas eventueel rondkijken.
+	# Gefolde spelers blijven rustig (VT-047/060) en er draait niemand meteen weg langs de tafel.
+	for i in view.seats.size():
+		var ao = actor(i)
+		if ao != null:
+			if ao.has_method("hush_fidget"):
+				ao.hush_fidget(3.0)
+			if ao.has_method("look_free"):
+				ao.look_free()          # geplande showdown-blikken (eigen kaarten) niet over de uitslag heen
+	if has_win:
+		glance_all(_seat_head(best), rng.randf_range(1.8, 2.6), 0.92, best, 2, 0.45)
+		_look(best, _pot_point(), 1.6, 2)
+		if gestures_on() and _visible(best):
+			var wb = actor(best)
+			if wb != null:
+				# korte oogcontact-blik met een buur na het harken (menselijk slot, VT-056)
+				var nb: int = (best + 1) % view.seats.size()
+				for k in range(1, view.seats.size()):
+					var j: int = (best + k) % view.seats.size()
+					if _visible(j) and j != best:
+						nb = j
+						break
+				_later(rng.randf_range(1.1, 1.6), func():
+					if is_instance_valid(wb) and view.ctrl.hand == null:
+						wb.look_at_point(_seat_head(nb), 1.0, 1))
+		# verliezers kijken naar de winnaar (reactie op de winnaar, niet langs de tafel weg)
+		for i in view.seats.size():
+			if i == best or not _visible(i):
+				continue
+			var al = actor(i)
+			if al == null:
+				continue
+			_later(rng.randf_range(0.15, 0.7), func():
+				if is_instance_valid(al):
+					al.look_at_point(_seat_head(best), rng.randf_range(1.2, 1.8), 2))
 	for i in payouts.size():
 		var a = actor(i)
 		if a == null:
@@ -504,14 +633,30 @@ func on_hand_finished(result: Dictionary) -> void:
 		if a.has_method("set_calm"):
 			a.set_calm(0.0, 0.0)
 	# een grote pot: iemand applaudisseert of knikt
-	if payouts[best] >= big * 15 and gestures_on() and not view.reward.was_moment:
+	if has_win and payouts[best] >= big * 15 and gestures_on() and not view.reward.was_moment:
 		var cands: Array = []
 		for i in view.seats.size():
 			if i != best and _bot(i) and _visible(i) and actor(i) != null:
 				cands.append(i)
 		if not cands.is_empty() and rng.randf() < 0.55:
-			var who: int = cands[rng.randi() % cands.size()]
-			actor(who).play_emote(Social.APPLAUD if rng.randf() < 0.5 else Social.NOD)
+			var who2: int = cands[rng.randi() % cands.size()]
+			actor(who2).play_emote(Social.APPLAUD if rng.randf() < 0.5 else Social.NOD)
+	_finish_recap(best if has_win else -1, int(payouts[best]) if payouts.size() > 0 else 0)
+
+## Terugblik (VT-140): openbare gebeurtenissen van de hand (stoel, soort, ontvanger, tijd) in het log en
+## beschikbaar als `last_recap` voor een latere replayer. Alleen openbare acties; nooit verborgen kaarten.
+func _finish_recap(winner: int, won: int) -> void:
+	var parts: Array = []
+	for e in _recap:
+		var nm := _seat_name(int(e["seat"])) if int(e["seat"]) >= 0 else "tafel"
+		var s := "%s %s" % [nm, e["kind"]]
+		if int(e["target"]) >= 0:
+			s += " -> %s" % _seat_name(int(e["target"]))
+		parts.append("%.1fs %s" % [float(e["t"]), s])
+	var wname := _seat_name(winner) if winner >= 0 else "-"
+	last_recap = {"hand": _recap_hand, "winner": winner, "won": won, "events": _recap.duplicate(),
+		"text": " | ".join(parts)}
+	GameLog.info("TERUGBLIK hand %d winnaar=%s (%d): %s" % [_recap_hand, wname, won, last_recap["text"]])
 
 # ------------------------------------------------------------------ spelers (mens, LAN)
 
@@ -521,11 +666,41 @@ func on_mood(seat: int, m: int) -> void:
 		a.set_base_mood(m)
 		a.set_mood(m)
 
-func on_emote(seat: int, e: int) -> void:
+## Reactie met een herkenbare ontvanger (VT-057): standaard de winnaar/aan de beurt/volgende tegenstander,
+## of expliciet gekozen met `target`. De ontvanger (bot) knikt hooguit één keer terug, met een pauze.
+func on_emote(seat: int, e: int, target := -1) -> void:
+	if target < 0:
+		target = _default_emote_target(seat)
+	on_emote_to(seat, e, target)
+
+func on_emote_to(seat: int, e: int, target: int) -> void:
 	var a = actor(seat)
-	if a != null:
+	if a == null:
+		return
+	_recap_add(seat, "emote_%d" % e, target)
+	if target >= 0 and target < view.seats.size() and target != seat:
+		a.play_emote(e, _seat_head(target))
+		var r = actor(target)
+		if r != null and _bot(target) and _t >= float(_emote_react_until.get(target, -100.0)):
+			_emote_react_until[target] = _t + 4.0
+			_later(0.55, func():
+				if is_instance_valid(r):
+					r.play_emote(Social.NOD))
+	else:
 		a.play_emote(e)
-		glance_all(_seat_head(seat), 1.6, 0.6, seat)
+	glance_all(_seat_head(seat), 1.6, 0.6, seat)
+
+func _default_emote_target(seat: int) -> int:
+	if last_recap.get("winner", -1) >= 0 and int(last_recap["winner"]) != seat:
+		return int(last_recap["winner"])
+	if _turn >= 0 and _turn != seat:
+		return _turn
+	var n: int = view.seats.size()
+	for k in range(1, n):
+		var j := (seat + k) % n
+		if j != seat and _visible(j) and not _folded[j]:
+			return j
+	return -1
 
 ## Harkt de winnaar de pot zelf binnen (met beide handen), in plaats van dat de fiches naar de stapel vliegen? Ook een
 ## kleine pot: het reiken begint al tijdens het schuiven, dus het kost geen tijd.

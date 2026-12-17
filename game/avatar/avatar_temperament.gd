@@ -44,6 +44,30 @@ const PROFILES := [
 
 const NAMES := ["zelfverzekerd", "nerveus", "ontspannen"]
 
+## Eigen bewegingsprofiel per vast personage (VT-055): naast kleding en kapsel een herkenbare manier van
+## spelen. tempo = vermenigvuldiger op het gebaartempo; bet_align = eerst de eigen stapel uitlijnen voor
+## inzetten; fold = "quick"/"slow"/"still"; win = win-moment na het harken; idle = voorkeur voor kleine
+## chiptrucs/gebaren (zie avatar_idle.gd).
+const STYLE := {
+	"Victor": {"tempo": 0.92, "bet_align": false, "fold": "still", "win": "nod", "idle": ["stack", "riffle", "fingers"]},
+	"Malik": {"tempo": 1.06, "bet_align": false, "fold": "quick", "win": "smile", "idle": ["riffle", "fingers", "roll"]},
+	"Dolores": {"tempo": 1.0, "bet_align": false, "fold": "still", "win": "smile", "idle": ["stack", "count", "fingers"]},
+	"Kenji": {"tempo": 0.96, "bet_align": false, "fold": "still", "win": "nod", "idle": ["fingers", "drink", "riffle"]},
+	"Casper": {"tempo": 1.1, "bet_align": false, "fold": "quick", "win": "look", "idle": ["fingers", "riffle", "drink"]},
+	"Isa": {"tempo": 1.16, "bet_align": false, "fold": "quick", "win": "smile", "idle": ["fingers", "count", "riffle"]},
+	"Elena": {"tempo": 1.04, "bet_align": false, "fold": "quick", "win": "look", "idle": ["count", "riffle", "fingers"]},
+	"Charlotte": {"tempo": 1.0, "bet_align": false, "fold": "still", "win": "smile", "idle": ["drink", "fingers", "riffle"]},
+	"Bruno": {"tempo": 0.88, "bet_align": true, "fold": "slow", "win": "nod", "idle": ["stack", "count", "drink"]},
+	"Henri": {"tempo": 0.94, "bet_align": true, "fold": "slow", "win": "smile", "idle": ["stack", "riffle", "fingers"]},
+	"Yara": {"tempo": 0.86, "bet_align": false, "fold": "slow", "win": "smile", "idle": ["drink", "view", "roll"]},
+	"Marlène": {"tempo": 0.9, "bet_align": false, "fold": "slow", "win": "nod", "idle": ["drink", "fingers", "count"]},
+}
+
+static func style_for(person: String) -> Dictionary:
+	if STYLE.has(person):
+		return STYLE[person]
+	return {"tempo": 1.0, "bet_align": false, "fold": "still", "win": "nod", "idle": []}
+
 ## Vaste temperamenten voor de vaste personages (bots heten zoals hun preset), zodat Bruno altijd Bruno is.
 const BY_PERSON := {
 	"Victor": CONFIDENT, "Malik": CONFIDENT, "Dolores": CONFIDENT, "Kenji": CONFIDENT,

@@ -165,8 +165,11 @@ func gesture_deal(aims: Array) -> void:
 		tw.parallel().tween_property(self, "spine_yaw_add", yaw, d1)
 		tw.parallel().tween_property(self, "flex_r", 0.0, d1)
 		t += d1
-		var look := tgt + Vector3(0.0, 0.35, 0.0)
-		tw.tween_callback(func(): _ev("pitch"); _glance_local(look, 0.5))
+		# blik: de kaartbaan leidend (niet de verre doelstoel), zodat het hoofd niet ver opzij draait tijdens het
+		# delen (VT-050). De ogen gaan vooruit; het hoofd volgt beperkt. De blik blijft tot de kaart los is.
+		var look := Vector3(clampf(dk.x + (tgt.x - dk.x) * 0.15, -0.12, 0.12), dk.y + 0.12, dk.z - 0.08)
+		var look_secs := maxf(gap, 0.45) + 0.3
+		tw.tween_callback(func(): _ev("pitch"); _glance_local(look, look_secs))
 		tw.tween_property(self, "hand_r", flick, out)
 		tw.parallel().tween_property(self, "flex_r", -0.22, out * 0.6)
 		t += out

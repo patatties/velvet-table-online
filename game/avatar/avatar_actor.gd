@@ -130,6 +130,7 @@ var cards_local = null            # midden van de eigen kaarten op het vilt (ava
 var stack_cols: Array = []        # kolommen van die stapel: [[x, z, bovenkant], ...] (avatar-ruimte), zie HandGuard.aside
 var guard := HandGuard.new(self)
 var _must: Array = []             # gebeurtenissen die het lopende gebaar nog moet melden (zie finish_events)
+var _chip_side := "R"             # hand waaraan de losse fiche hangt (chip-truc/roll)
 var stack_local = null            # midden van de eigen fichesstapel (avatar-ruimte), zie AvatarDirector; null = onbekend
 var rest_kind := "rail"
 var fold_spot := Vector2(0.045, 1.0)   # gevouwen handen: afstand voorbij de middellijn van de rand (m), draai naar binnen (rad)
@@ -194,6 +195,13 @@ var last_gesture_speed := 1.0     # tempo van het laatst gestarte gebaar
 var _calm := 0.0                  # -1 onrustig .. 1 stil
 var _calm_goal := 0.0
 var _calm_until := 0.0
+# gedrag per personage (VT-055) en gefold/rustig (VT-047/060)
+var _person := ""
+var _style: Dictionary = {}
+var _folded := false
+var _quiet := 0.0                 # 0..1: minder grote bewegingen (gefolde speler, dicht bij de camera)
+var _hand_pref := "R"             # voorkeurshand voor kleine gebaren (VT-045)
+var _last_win_style := ""         # win-moment niet twee keer hetzelfde achter elkaar (VT-056)
 
 func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	avatar = p_avatar
@@ -208,7 +216,10 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	_foot_next = rng.randf_range(8.0, 26.0)
 	_breath_jit = rng.randf_range(0.9, 1.1)
 	_phase = rng.randf() * 10.0
-	_tempo_bias = rng.randf_range(0.88, 1.12)
+	_person = String(avatar.get_meta("person", ""))
+	_style = Temperament.style_for(_person)
+	_tempo_bias = rng.randf_range(0.88, 1.12) * float(_style.get("tempo", 1.0))
+	_hand_pref = "R" if rng.randf() < 0.62 else "L"
 	_back_bias = rng.randf_range(-0.1, 0.15)
 	_rest_width = rng.randf_range(-0.03, 0.03)
 	_rest_turn = rng.randf_range(-0.12, 0.15)
@@ -259,7 +270,28 @@ func set_temperament(t: int) -> void:
 	_tp = Temperament.profile(temper)
 	_tilt = float(_tp["tilt"]) * (1.0 if rng.randf() < 0.5 else -1.0)
 	if mocap != null:
-		mocap.fidget_scale = _tp["fidget"]
+		mocap.fidget_scale = float(_tp["fidget"]) * (1.9 if _folded else 1.0)
+
+## Gefold: de speler doet niet meer mee. Minder grote bewegingen (VT-060), alleen kleine blikken als friemel
+## (VT-047): de hand gaat niet hoog naar keel/haar tijdens het openen van de flop.
+func set_folded(on: bool) -> void:
+	_folded = on
+	_quiet = 1.0 if on else 0.0
+	if mocap != null:
+		mocap.set_allowed(["look"] if on else [])
+		mocap.fidget_scale = float(_tp["fidget"]) * (1.9 if on else 1.0)
+	if on:
+		hush_fidget(2.2)
+
+## Even geen nieuwe mocap-friemel (en een lopende grote clip stoppen): rond handstart, bordkaarten of winst.
+func hush_fidget(secs: float) -> void:
+	if mocap != null:
+		mocap.hush(secs)
+
+## Nieuwe hand: lopende friemel-clip onderbreken zodat de hand teruggaat naar de tafel (VT-046).
+func interrupt_idle() -> void:
+	if mocap != null:
+		mocap.interrupt()
 
 func temperament_name() -> String:
 	return Temperament.NAMES[temper]
@@ -602,6 +634,7 @@ var elbow_hold := 1.0                          # > 1: die richting al (en nog) b
 func _new_gesture(arms := "R") -> Tween:
 	finish_events()
 	guard.chips_ok = false
+	_remove_chip()
 	if _g_tween != null and _g_tween.is_valid():
 		_g_tween.kill()
 	if _glass_hold:
@@ -682,26 +715,32 @@ func _finish_to_rest(tw: Tween, dur := 0.4) -> void:
 	if mocap != null:
 		tw.tween_callback(func(): mocap.suspended = false)
 
-## Kaarten bekijken: rechterhand tilt de hoeken op, linkerhand schermt ze af. card_local = kaarten in avatar-ruimte.
+## Kaarten bekijken: rechterhand pakt de binnenhoek van het kaartpaar (duim en wijsvinger erop), tilt de hoek
+## op, de andere hand schermt af (VT-043). card_local = midden van de kaarten in avatar-ruimte.
 func gesture_peek(card_local: Vector3) -> void:
 	var c := Vector3(card_local.x, felt_y, card_local.z)
+	# binnenhoek van de rechterkaart, dicht bij de speler: daar ligt de vingertop op het contactpunt
+	var corner := c + Vector3(0.028, 0.0, 0.044)
+	var wr := corner + Vector3(0.032, 0.015, 0.16)
 	var tw := _new_gesture("RL")
 	_glance_local(c, 2.2)
-	tw.tween_property(self, "hand_r", c + Vector3(0.05, 0.02, 0.07), 0.45)
-	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.08, 0.05, 0.05), 0.5)
+	tw.tween_property(self, "hand_r", wr, 0.45)
+	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.085, 0.06, 0.13), 0.5)
 	tw.parallel().tween_property(self, "pron_l", 0.15, 0.5)
-	tw.parallel().tween_property(self, "flex_l", -0.25, 0.5)
+	tw.parallel().tween_property(self, "flex_l", -1.0, 0.5)
 	tw.parallel().tween_property(self, "lean_add", 0.12, 0.5)
-	tw.parallel().tween_property(self, "pron_r", 0.55, 0.45)
-	tw.tween_callback(func(): rig.set_hand_pose("L", "open"); _must = ["peek_drop"]; _ev("peek_lift"))
-	tw.tween_property(self, "hand_r", c + Vector3(0.06, 0.085, 0.1), 0.35)
-	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.07, 0.075, 0.035), 0.35)
-	tw.parallel().tween_property(self, "pron_r", 0.2, 0.35)
+	tw.parallel().tween_property(self, "pron_r", 0.9, 0.45)
+	tw.parallel().tween_property(self, "flex_r", -1.2, 0.45)
+	tw.tween_callback(func(): rig.set_hand_pose("L", "open"); rig.set_hand_pose("R", "grip"); _must = ["peek_drop"]; _ev("peek_lift"))
+	tw.tween_property(self, "hand_r", wr + Vector3(0.0, 0.02, -0.012), 0.35)
+	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.075, 0.07, 0.12), 0.35)
+	tw.parallel().tween_property(self, "pron_r", 0.85, 0.35)
+	tw.parallel().tween_property(self, "flex_r", -1.25, 0.35)
 	tw.parallel().tween_property(self, "head_nod", 0.12, 0.35)
 	tw.tween_interval(0.9)
 	tw.tween_callback(func(): _ev("peek_drop"))
-	tw.tween_property(self, "hand_r", c + Vector3(0.05, 0.02, 0.07), 0.3)
-	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.09, 0.03, 0.06), 0.3)
+	tw.tween_property(self, "hand_r", wr + Vector3(0.0, 0.012, 0.0), 0.3)
+	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.09, 0.03, 0.14), 0.3)
 	_finish_to_rest(tw, 0.45)
 
 ## Kleine vingerfriemel van een rustende hand: hand licht van tafel, vingers krullen/tikken even, dan terug.
@@ -713,7 +752,7 @@ func _set_fingers(side: String, v: float) -> void:
 func gesture_hand_fidget() -> bool:
 	if not seated or mocap == null or maxf(gw_r, gw_l) > 0.01 or _glass_hold or not _has_lift:
 		return false
-	var side := "R" if rng.randf() < 0.62 else "L"
+	var side := _hand_pref if rng.randf() < 0.72 else ("L" if _hand_pref == "R" else "R")
 	var hp := "hand_r" if side == "R" else "hand_l"
 	var pp := "pron_r" if side == "R" else "pron_l"
 	var base: Vector3 = _eff[side]
@@ -733,26 +772,53 @@ func gesture_hand_fidget() -> bool:
 	_finish_to_rest(tw, 0.35)
 	return true
 
-## Fold: kaarten naar de dealer schuiven en daarna achterover leunen.
+## Fold: kaarten naar de dealer schuiven en daarna achterover leunen. De officiële actie (fold_push) is voor
+## iedereen gelijk; de reactie erna hangt af van stemming en karakter (VT-131): ontspannen opent de vingers
+## losjes, geprikkeld trekt de hand kort terug, opgewekt knikt/glimlacht naar de buur, teleurgesteld zakt
+## langzaam weg. Zo vertelt dezelfde fold iets over de speler.
 func gesture_fold(card_local: Vector3) -> void:
 	var c := Vector3(card_local.x, felt_y, card_local.z)
 	var tw := _new_gesture()
 	_must = ["fold_push"]
 	_glance_local(c, 0.8)
-	tw.tween_property(self, "hand_r", c + Vector3(0.0, 0.02, 0.09), 0.35)
-	tw.parallel().tween_property(self, "lean_add", 0.08, 0.35)
+	var fs := String(_style.get("fold", "still"))
+	var push_dur := 0.35
+	# de officiële fold-actie (kaarten wegschuiven) duurt voor iedereen even lang; de stemming/het karakter zit
+	# in de uitloop erna, niet in het moment dat de kaarten de hand verlaten (VT-131)
+	tw.set_speed_scale(sqrt(_tempo()) * own_speed)
+	tw.tween_property(self, "hand_r", c + Vector3(0.0, 0.02, 0.09), push_dur)
+	tw.parallel().tween_property(self, "lean_add", 0.08, push_dur)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); _ev("fold_push"))
 	tw.tween_property(self, "hand_r", c + Vector3(0.0, 0.0, -0.02 if first_person else -0.22), 0.2 if first_person else 0.4).set_ease(Tween.EASE_OUT)
-	var back := 0.25 if first_person else 0.6
+	var back := 0.25 if first_person else (0.45 if fs == "quick" else (0.85 if fs == "slow" else 0.6))
 	tw.tween_interval(back / 6.0)
 	tw.tween_property(self, "lean_add", -0.1, back)
 	tw.parallel().tween_property(self, "hand_r", c + Vector3(0.02, 0.03, 0.14), back)
-	tw.parallel().tween_property(self, "smile_add", -0.1, back)
+	# stemming/karakter na het wegschuiven (zelfde moment, verschillende uitloop)
+	match mood:
+		Social.RELAXED:
+			tw.parallel().tween_property(self, "smile_add", 0.08, back)
+			tw.parallel().tween_property(self, "head_nod", 0.05, back)
+		Social.CONFIDENT:
+			tw.parallel().tween_property(self, "smile_add", 0.22, back)
+			tw.parallel().tween_property(self, "head_nod", -0.06, back)
+			if not first_person and avatar.is_inside_tree():
+				var side := 1.0 if rng.randf() < 0.5 else -1.0
+				look_later(avatar.to_global(Vector3(side * 0.55, 1.18, -0.35)), 1.0, back * 0.5, 1)
+		Social.IRRITATED:
+			tw.parallel().tween_property(self, "smile_add", -0.3, back * 0.6)
+			tw.parallel().tween_property(self, "head_shake", 0.12, back * 0.5)
+		Social.DISAPPOINTED:
+			tw.parallel().tween_property(self, "smile_add", -0.35, back)
+			tw.parallel().tween_property(self, "head_nod", 0.1, back)
+		_:
+			tw.parallel().tween_property(self, "smile_add", -0.1, back)
 	# na folden even ontspannen: schouders zakken, houding mag zo meteen een nieuwe rusthouding kiezen
 	_rest_next = minf(_rest_next, _t + rng.randf_range(0.6, 1.6))
 	_finish_to_rest(tw, 0.55)
 
 ## Inzetten: hand naar de stapel, fiches aftellen (duim laat ze klikken), naar voren schuiven.
+## Per personage: Bruno/Henri lijnen eerst de stapel uit (VT-055); Isa telt kort en precies.
 func gesture_bet(stack_local: Vector3, bet_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.07)
 	var b := Vector3(bet_local.x, felt_y, bet_local.z + 0.05)
@@ -763,11 +829,24 @@ func gesture_bet(stack_local: Vector3, bet_local: Vector3) -> void:
 	# tweede blik (naar de inzet) via de blikwachtrij, zodat hij netjes stopt als een nieuwe blik voorrang krijgt
 	if avatar.is_inside_tree():
 		look_later(avatar.to_global(b), 0.9, 0.45, 3)
-	tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.05, 0.0), 0.3)
+	if bool(_style.get("bet_align", false)) and not first_person:
+		# eerst de eigen stapel netjes uitlijnen: twee korte tikjes tegen de zijkant
+		tw.tween_callback(func(): rig.set_hand_pose("R", "cup"))
+		tw.tween_property(self, "hand_r", s + Vector3(0.065, 0.045, 0.0), 0.26)
+		tw.parallel().tween_property(self, "pron_r", 0.4, 0.26)
+		for k in 2:
+			tw.tween_property(self, "hand_r", s + Vector3(0.045, 0.035, 0.0), 0.1).set_ease(Tween.EASE_IN)
+			tw.tween_callback(func(): _ev("chip_fiddle"))
+			tw.tween_property(self, "hand_r", s + Vector3(0.065, 0.04, 0.0), 0.13)
+		tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.05, 0.0), 0.22)
+		tw.parallel().tween_property(self, "pron_r", 0.75, 0.22)
+	else:
+		tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.05, 0.0), 0.3)
+		tw.parallel().tween_property(self, "pron_r", 0.75, 0.3)
 	tw.parallel().tween_property(self, "lean_add", 0.07, 0.3)
-	tw.parallel().tween_property(self, "pron_r", 0.75, 0.3)
 	tw.parallel().tween_property(self, "head_nod", 0.1, 0.3)
-	for k in rng.randi_range(1, 2):
+	var n_fid := 1 if String(_style.get("fold", "")) == "quick" else rng.randi_range(1, 2)
+	for k in n_fid:
 		tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.018, 0.0), 0.1).set_ease(Tween.EASE_IN)
 		tw.tween_callback(func(): _ev("chip_fiddle"))
 		tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.04, 0.0), 0.12)
@@ -816,18 +895,31 @@ func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 	tw.tween_interval(0.6)
 	_finish_to_rest(tw, 0.6)
 
-## Check: twee keer met de knokkels op tafel kloppen.
+## Check: met de knokkels van de voorkeurshand twee keer duidelijk op een vrij stuk vilt tikken (VT-053).
+## Duidelijk anders dan fiches pakken (bij de stapel) of kaarten wegschuiven (bij de kaarten).
 func gesture_check() -> void:
-	var r := rest_target("R")
-	var tw := _new_gesture()
-	tw.tween_property(self, "hand_r", r + Vector3(-0.03, 0.055, -0.03), 0.18)
-	tw.parallel().tween_property(self, "pron_r", 0.6, 0.18)
-	tw.tween_property(self, "hand_r", r + Vector3(-0.03, 0.0, -0.03), 0.09).set_ease(Tween.EASE_IN)
+	var side := _hand_pref
+	var sg := -1.0 if side == "L" else 1.0
+	var x := sg * 0.11
+	var spot := Vector3(x, felt_y, -(rim_at(x) + 0.10))
+	var hp := "hand_r" if side == "R" else "hand_l"
+	var pp := "pron_r" if side == "R" else "pron_l"
+	var fp := "flex_r" if side == "R" else "flex_l"
+	var tw := _new_gesture(side)
+	_glance_local(spot, 1.0)
+	var over := spot + Vector3(0.0, 0.055, 0.14)
+	tw.tween_property(self, hp, over, 0.24)
+	tw.parallel().tween_property(self, pp, 0.55, 0.24)
+	tw.parallel().tween_property(self, fp, -1.15, 0.24)
+	tw.parallel().tween_property(self, "lean_add", 0.05, 0.24)
+	tw.tween_callback(func(): rig.set_hand_pose(side, "fist"))
+	tw.tween_property(self, hp, spot + Vector3(0.0, 0.012, 0.13), 0.10).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func(): _ev("knock"))
-	tw.tween_property(self, "hand_r", r + Vector3(-0.03, 0.05, -0.03), 0.12)
-	tw.tween_property(self, "hand_r", r + Vector3(-0.03, 0.0, -0.03), 0.09).set_ease(Tween.EASE_IN)
+	tw.tween_property(self, hp, over, 0.13)
+	tw.tween_property(self, hp, spot + Vector3(0.0, 0.012, 0.13), 0.10).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func(): _ev("knock"))
-	_finish_to_rest(tw, 0.3)
+	tw.tween_property(self, hp, over + Vector3(0.0, 0.02, 0.02), 0.16)
+	_finish_to_rest(tw, 0.32)
 
 ## Twijfelen: met een paar fiches van de eigen stapel spelen (optillen en laten vallen).
 func gesture_fiddle(stack_local: Vector3) -> void:
@@ -895,6 +987,49 @@ func gesture_riffle(stack_local: Vector3) -> void:
 	tw.tween_interval(0.1)
 	_finish_to_rest(tw, 0.45)
 
+## Fiches tellen (VT-134): met duim en wijsvinger één voor één de bovenste fiches van de eigen stapel
+## aantikken. Alleen een klein handgebaar; er verandert niets aan de stapel of het bedrag.
+func gesture_count(stack_local: Vector3) -> void:
+	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.06)
+	var side := _hand_pref
+	var hp := "hand_r" if side == "R" else "hand_l"
+	var pp := "pron_r" if side == "R" else "pron_l"
+	var sg := 1.0 if side == "R" else -1.0
+	var tw := _new_gesture(side)
+	guard.chips_ok = true
+	_glance_local(s, 2.0)
+	tw.tween_callback(func(): rig.set_hand_pose(side, "cup"))
+	tw.tween_property(self, hp, s + Vector3(sg * 0.035, 0.045, 0.0), 0.35)
+	tw.parallel().tween_property(self, pp, 0.55, 0.35)
+	tw.parallel().tween_property(self, "lean_add", 0.04, 0.35)
+	for k in 3:
+		tw.tween_property(self, hp, s + Vector3(sg * 0.035, 0.018, 0.0), 0.1).set_ease(Tween.EASE_IN)
+		tw.tween_callback(func(): _ev("chip_fiddle"))
+		tw.tween_property(self, hp, s + Vector3(sg * 0.04, 0.042, 0.0), 0.13)
+	tw.tween_interval(0.12)
+	_finish_to_rest(tw, 0.4)
+
+## Kleine chiptruc (VT-135): één fiche rolt over de vingers (als de chip-truc-emote, maar kort, aan de eigen
+## stapel, buiten de gouden ovaal). De stapel en het aantal fiches blijven gelijk.
+func gesture_chip_roll(stack_local: Vector3) -> void:
+	if maxf(gw_r, gw_l) > 0.01 or _glass_hold:
+		return
+	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.07)
+	var side := _hand_pref
+	var hp := "hand_r" if side == "R" else "hand_l"
+	var pp := "pron_r" if side == "R" else "pron_l"
+	var sg := 1.0 if side == "R" else -1.0
+	var tw := _new_gesture(side)
+	_chip_side = side
+	guard.chips_ok = true
+	_glance_local(s, 1.4)
+	tw.tween_property(self, hp, s + Vector3(sg * 0.02, 0.06, 0.0), 0.4)
+	tw.parallel().tween_property(self, pp, 0.85, 0.4)
+	tw.tween_callback(_start_chip)
+	tw.tween_interval(2.2)
+	tw.tween_callback(_remove_chip)
+	_finish_to_rest(tw, 0.4)
+
 ## Even naar het uitzicht kijken (opzij, naar de horizon), met de romp iets mee; de armen blijven waar ze zijn.
 ## side: -1 links, 1 rechts.
 func look_out(side: float, secs := 4.0) -> void:
@@ -952,8 +1087,38 @@ func gesture_collect(pile_local: Vector3, stack_local := Vector3.INF) -> void:
 	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); rig.set_hand_pose("L", "open"); _ev("rake_end"))
 	tw.tween_property(self, lead, e + Vector3(side * 0.13, 0.03, 0.03), 0.15)
 	tw.parallel().tween_property(self, follow, p.lerp(e, 0.5) + Vector3(-side * 0.12, 0.03, 0.03), 0.15)
+	# kort menselijk win-moment naast het harken (VT-056): knikje, glimlach, oogcontact met de buur of niets.
+	# Geen extra wachttijd: het loopt parallel met de laatste beweging van de handen.
+	var ws := _pick_win_style()
+	match ws:
+		"nod":
+			tw.parallel().tween_property(self, "head_nod", 0.14, 0.35)
+			tw.parallel().tween_property(self, "smile_add", 0.45, 0.35)
+		"smile":
+			tw.parallel().tween_property(self, "smile_add", 0.55, 0.35)
+		"look":
+			if not first_person and avatar.is_inside_tree():
+				var sg2 := 1.0 if rng.randf() < 0.5 else -1.0
+				look_later(avatar.to_global(Vector3(sg2 * 0.55, 1.18, -0.35)), 1.1, 0.25, 1)
+			tw.parallel().tween_property(self, "smile_add", 0.35, 0.35)
+		_:
+			tw.parallel().tween_property(self, "smile_add", 0.2, 0.35)
 	tw.tween_interval(0.15)
 	_finish_to_rest(tw, 0.45)
+
+## Win-moment kiezen: eigen karakter (Temperament.STYLE) met afwisseling, nooit twee keer hetzelfde achter elkaar.
+func _pick_win_style() -> String:
+	var pref := String(_style.get("win", ""))
+	var opts: Array = ["nod", "smile", "look", "none"]
+	if pref != "" and opts.has(pref):
+		opts.erase(pref)
+		opts.push_front(pref)
+	# de voorkeur iets vaker, maar varieer
+	var pick: String = opts[0] if rng.randf() < 0.45 else opts[rng.randi() % opts.size()]
+	if pick == _last_win_style:
+		pick = opts[(opts.find(pick) + 1) % opts.size()]
+	_last_win_style = pick
+	return pick
 
 ## Waar fiches in de hand zitten (wereldruimte): onder de vingers, aan de handpalmkant.
 func grip_point(side: String) -> Vector3:
@@ -983,7 +1148,7 @@ func gesture_lose() -> void:
 ## Een slokje uit het eigen glas op het bijzettafeltje: kijken, romp en schouder draaien mee, glas pakken, naar de
 ## mond, kantelen (hoofd iets achterover), terugzetten op precies dezelfde plek. false als er geen glas is of de
 ## handen bezig zijn.
-const TILT := 0.75
+const TILT := 0.9
 func gesture_drink() -> bool:
 	if not seated or mocap == null or maxf(gw_r, gw_l) > 0.01 or _glass_hold or not _find_glass():
 		return false
@@ -1028,11 +1193,18 @@ func gesture_drink() -> bool:
 	tw.parallel().tween_property(self, "spine_yaw_add", 0.0, 0.75)
 	tw.parallel().tween_property(self, "lean_add", 0.03, 0.75)
 	tw.tween_callback(func(): _glance_local(lips + Vector3(0, -0.04, -0.6), 1.6); _drink_aim = palm - lips; _drink_side = side)
+	# rand raakt de onderlip, dan kantelt het glas om dat contactpunt en volgt de kin mee (VT-058)
 	tw.tween_property(self, "_glass_tilt", TILT, 0.45)
-	tw.parallel().tween_property(self, "head_nod", -0.13, 0.45)
+	tw.parallel().tween_property(self, "head_nod", -0.17, 0.45)
 	tw.parallel().tween_property(self, hp, at_mouth + Vector3(0, (gh - grip_h) * (1.0 - cos(TILT)), -(gh - grip_h) * sin(TILT)), 0.45)
 	tw.parallel().tween_property(self, "_drink_aim", palm - lips + Vector3(0, (gh - grip_h) * (1.0 - cos(TILT)), -(gh - grip_h) * sin(TILT)), 0.45)
-	tw.tween_interval(0.55)
+	tw.tween_interval(0.35)
+	# kleine slikpauze: keel/kaak even mee, glas blijft aan de lip
+	tw.tween_property(self, "jaw_add", 0.06, 0.16)
+	tw.parallel().tween_property(self, "head_nod", -0.19, 0.16)
+	tw.tween_property(self, "jaw_add", 0.0, 0.22)
+	tw.parallel().tween_property(self, "head_nod", -0.17, 0.22)
+	tw.tween_interval(0.2)
 	tw.tween_property(self, "_glass_tilt", 0.0, 0.35)
 	tw.parallel().tween_property(self, "head_nod", 0.03, 0.4)
 	tw.tween_interval(0.25)
@@ -1124,12 +1296,22 @@ func _update_glass() -> void:
 
 # ------------------------------------------------------------------ emotes
 
-func play_emote(e: int) -> void:
+func play_emote(e: int, target_pos := Vector3.INF) -> void:
 	if not Social.emote_ok(e):
 		return
 	if _rest_saved != "" and e != Social.NOD and e != Social.SHAKE:
 		return       # handen laag vastgezet (win-shot): geen armgebaren (duim, applaus, ...)
+	# gerichte reactie (VT-057): ogen en bovenlichaam naar de ontvanger, daarna het gebaar
+	var has_tgt := target_pos != Vector3.INF and avatar != null and avatar.is_inside_tree()
+	if has_tgt:
+		look_at_point(target_pos, 1.8, 3)
+		if not first_person:
+			var dl: Vector3 = avatar.to_local(target_pos) - Vector3.ZERO
+			var yaw := clampf(atan2(-dl.x, -dl.z), -0.28, 0.28)
+			spine_yaw_add = yaw * 0.6
 	var tw := _new_gesture("RL" if e == Social.APPLAUD else ("" if e == Social.NOD or e == Social.SHAKE else "R"))
+	if has_tgt:
+		tw.tween_property(self, "spine_yaw_add", spine_yaw_add, 0.3)
 	match e:
 		Social.NOD:
 			tw.tween_property(self, "smile_add", 0.25, 0.2)
@@ -1186,7 +1368,7 @@ func _start_chip() -> void:
 	_chip.material_override = ChipStack._mats[1000]
 	_chip.scale = Vector3.ONE * 0.62
 	_chip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	rig.bone("RightHand").add_child(_chip)
+	rig.bone("RightHand" if _chip_side == "R" else "LeftHand").add_child(_chip)
 	_chip_t = 0.0
 
 func _remove_chip() -> void:
@@ -1206,7 +1388,8 @@ func _update_chip(dt: float) -> void:
 	var zk := lerpf(-0.034, 0.034, smoothstep(0.0, 1.0, dirn))
 	var hop := 0.006 * absf(sin(dirn * PI * 3.0))
 	var r := 0.03 * 0.62
-	_chip.position = Vector3(0.011 + r + hop, -0.083, zk)
+	var sg := 1.0 if _chip_side == "R" else -1.0
+	_chip.position = Vector3(sg * (0.011 + r + hop), -0.083, zk)
 	_chip.rotation = Vector3.ZERO
 	_chip.rotate_object_local(Vector3.UP, -zk / r)
 
@@ -1596,7 +1779,7 @@ func _update(dt: float) -> void:
 	# romp
 	var lean_base: float = (TABLE_LEAN.get(mocap.sex, 0.05) * (1.0 - _lean_back()) if mocap != null else SEAT_BASE_LEAN) if seated else 0.02
 	lean_base = lerpf(lean_base, 0.02, rise)
-	var sw: float = float(_tp["sway"]) * (1.0 - 0.4 * maxf(_calm, 0.0) + 0.35 * maxf(-_calm, 0.0))
+	var sw: float = float(_tp["sway"]) * (1.0 - 0.4 * maxf(_calm, 0.0) + 0.35 * maxf(-_calm, 0.0)) * (1.0 - 0.45 * _quiet)
 	var sway := (_n(0.07, 1) * 0.014 + _n(0.19, 2) * 0.006 + _n(0.47, 3) * 0.002) * sw
 	var gaze_yaw_body := 0.0
 	# kijken
@@ -1814,7 +1997,7 @@ func _update_calm(dt: float) -> void:
 	var goal := _calm_goal if _t < _calm_until else 0.0
 	_calm = move_toward(_calm, goal, dt * 0.8)
 	if mocap != null:
-		mocap.fidget_scale = float(_tp["fidget"]) * (1.0 + 0.9 * _calm if _calm > 0.0 else 1.0 + 0.45 * _calm)
+		mocap.fidget_scale = float(_tp["fidget"]) * (1.0 + 0.9 * _calm if _calm > 0.0 else 1.0 + 0.45 * _calm) * (1.9 if _folded else 1.0)
 
 ## Ademhaling: inademen gaat sneller dan uitademen (40/60), af en toe een diepe zucht. Geeft 0 (uit) .. 1 (in).
 func _update_breath(dt: float) -> float:
@@ -1840,7 +2023,7 @@ func _update_shift(dt: float) -> void:
 	if _t >= _shift_next:
 		var r: Array = _tp["shift"]
 		_shift_next = _t + rng.randf_range(r[0], r[1])
-		var a: float = _tp["shift_amp"]
+		var a: float = _tp["shift_amp"] * (1.0 - 0.5 * _quiet)
 		_shift_target = Vector2(rng.randf_range(-a, a), rng.randf_range(-a, a) * 0.8) if rng.randf() < 0.8 else Vector2.ZERO
 	var w := 2.2
 	_shift_vel += ((_shift_target - _shift) * w * w - _shift_vel * 2.0 * w) * dt

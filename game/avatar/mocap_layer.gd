@@ -45,6 +45,10 @@ var _tempo := 1.0
 var _tempo_target := 1.0
 var suspended := false              # tijdens een gebaar: geen nieuwe friemel-clips
 var fidget_scale := 1.0             # temperament: tijd tussen friemel-clips (nerveus korter, zelfverzekerd langer)
+var _last_fid := ""                 # vorige friemel-clip: niet meteen weer dezelfde (VT-048/049)
+var _hush_until := 0.0              # tot dan geen nieuwe friemel-clips (VT-046/047/060)
+var _allowed: Array = []            # leeg = alle; anders alleen deze clips (gefolde/rustige spelers)
+var max_fid_secs := 2.6             # lange clips (scratch, touchface) kort houden: de hand komt terug
 
 static func library() -> AnimationLibrary:
 	if not _lib_tried:
@@ -77,6 +81,12 @@ func setup(p_sex: String, seed_value: int) -> bool:
 	for f in FIDGETS:
 		if lib.has_animation(_c(f)):
 			_fidgets.append(f)
+	# eigen volgorde per persoon: niet iedereen kiest dezelfde friemel-clip als eerste (VT-049)
+	for k in range(_fidgets.size() - 1, 0, -1):
+		var j := rng.randi_range(0, k)
+		var tmp = _fidgets[k]
+		_fidgets[k] = _fidgets[j]
+		_fidgets[j] = tmp
 	tree = AnimationTree.new()
 	tree.name = "Tree"
 	tree.add_animation_library("", lib)
@@ -158,12 +168,12 @@ static func _ease_curve() -> Curve:
 	c.add_point(Vector2(1, 1), 0, 0)
 	return c
 
-## Kiest een clip die zo weinig mogelijk anderen nu spelen (en niet `avoid`).
+## Kiest een clip die zo weinig mogelijk anderen nu spelen (en niet `avoid` of de vorige).
 func _pick(list: Array, avoid: String) -> String:
 	var best: Array = []
 	var best_n := 999
 	for c in list:
-		if c == avoid:
+		if c == avoid or (c == _last_fid and list.size() > 1):
 			continue
 		var n: int = _in_use.get(_c(c), 0)
 		if n < best_n:
@@ -203,15 +213,38 @@ func restrict(bases: Array, fidgets: Array) -> void:
 		_use(_base, 1)
 		tree.set("parameters/base/transition_request", _base)
 
+## Alleen deze friemel-clips nog toestaan (leeg = alle), bv. voor een gefolde speler die rustig moet blijven.
+func set_allowed(list: Array) -> void:
+	_allowed = list.duplicate()
+	if _fid != "" and not _allowed.is_empty() and not _allowed.has(_fid):
+		stop_fidget()
+
+## Even geen nieuwe friemel-clips (en een grote lopende clip stoppen): rond een handstart, het openen van de
+## bordkaarten of een winst (VT-046/047/060).
+func hush(secs: float) -> void:
+	_hush_until = maxf(_hush_until, _t + secs)
+	if _fid != "" and _fid != "look":
+		stop_fidget()
+
+## Lopende friemel-clip onderbreken en even wachten (nieuwe hand: de hand gaat terug naar de tafel).
+func interrupt() -> void:
+	stop_fidget()
+	_next_fid = maxf(_next_fid, _t + rng.randf_range(2.5, 6.0))
+
 ## Start een friemel-clip (of een willekeurige als `which` leeg is). Geeft false als er al een loopt.
 func play_fidget(which := "") -> bool:
 	if _fid != "" or _fidgets.is_empty():
 		return false
-	var f: String = which if which != "" and _fidgets.has(which) else _pick(_fidgets, "")
+	var pool: Array = _allowed if not _allowed.is_empty() else _fidgets
+	pool = pool.filter(func(f): return _fidgets.has(f))
+	if pool.is_empty():
+		return false
+	var f: String = which if which != "" and pool.has(which) else _pick(pool, "")
 	_fid = f
+	_last_fid = f
 	_use(f, 1)
 	tree.set("parameters/fid_%s/request" % f, AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-	_fid_end = _t + library().get_animation(_c(f)).length / maxf(_tempo, 0.2) + 0.2
+	_fid_end = _t + minf(library().get_animation(_c(f)).length / maxf(_tempo, 0.2), max_fid_secs) + 0.2
 	return true
 
 ## Lopende friemel-clip zacht stoppen (bv. bij een gebaar).
@@ -232,8 +265,7 @@ func advance(dt: float) -> void:
 	tree.set("parameters/lean/blend_amount", smoothstep(0.0, 1.0, _lean))
 	tree.set("parameters/ts/scale", _tempo)
 	if _fid != "" and _t >= _fid_end:
-		_use(_fid, -1)
-		_fid = ""
+		stop_fidget()
 		_next_fid = _t + rng.randf_range(6.0, 16.0) * fidget_scale
 	if _t >= _next_base:
 		var nb := _pick(_bases, _base)
@@ -244,7 +276,7 @@ func advance(dt: float) -> void:
 			tree.set("parameters/base/transition_request", _base)
 		_next_base = _t + rng.randf_range(16.0, 34.0)
 	if _t >= _next_fid and _fid == "":
-		if not suspended:
+		if not suspended and _t >= _hush_until:
 			play_fidget()
 		_next_fid = _t + rng.randf_range(4.0, 9.0) * fidget_scale
 	tree.advance(dt)

@@ -10,6 +10,7 @@ const Actor = preload("res://game/avatar/avatar_actor.gd")
 const ProcBuilder = preload("res://game/avatar/procedural_avatar_builder.gd")
 const RbBuilder = preload("res://game/avatar/rocketbox_avatar_builder.gd")
 const Social = preload("res://game/avatar/avatar_social.gd")
+const NEEDS_TREE := true     # echte tweens (custom_step) werken pas als de wortel in de boom zit; zie run_tests.gd
 
 func _tree_root() -> Node:
 	return (Engine.get_main_loop() as SceneTree).root
@@ -362,3 +363,340 @@ func test_pols_natuurlijk_in_rust_en_gebaren() -> void:
 		_cleanup(a)
 	assert_true(max_bend <= 1.02, "pols buigt hooguit ~58 gr: %.0f gr (%s)" % [rad_to_deg(max_bend), where])
 	assert_true(max_tw <= 0.30, "geen twist in de pols (max %.0f gr, %s)" % [rad_to_deg(max_tw), where])
+
+# ------------------------------------------------------------------ review-gedrag (VT-043 t/m VT-060, VT-131/132/134/135/140)
+
+func _step_actor(a, secs: float, dt := 1.0 / 60.0) -> void:
+	var n := int(secs / dt)
+	for i in n:
+		for t in [a._w_tween, a._g_tween]:
+			if t != null and t.is_valid():
+				t.custom_step(dt)
+		a._update(dt)
+
+func _rim_actor(model := 2):
+	var dims = preload("res://game/table_dims.gd")
+	var a = _rb_actor(model)
+	var rim := PackedFloat32Array()
+	for k in 13:
+		rim.append(dims.SEAT_RIM)
+	a.set_rim(rim)
+	a.set_process(false)
+	return a
+
+## VT-043: de kijkbeweging raakt met de vingertoppen de binnenhoek van het kaartpaar (contactpunt) en tilt de
+## hoek op; de andere hand schermt af.
+func test_peek_raakt_kaarthoek() -> void:
+	var dims = preload("res://game/table_dims.gd")
+	var a = _rim_actor(2)
+	var cards := Vector3(0.0, dims.TOP_Y, -(dims.SEAT_RIM + 0.135))
+	var events: Array = []
+	a.gesture_event.connect(func(k): events.append(k))
+	a.gesture_peek(cards)
+	_step_actor(a, 0.95)
+	var hand: Transform3D = a.local_xf(a.rig.bone("RightHand"))
+	var fdir: Vector3 = -(hand.basis.y).normalized()
+	var tip: Vector3 = hand.origin + fdir * Actor.HAND_LEN
+	var corner := Vector3(cards.x + 0.028, dims.TOP_Y + 0.012, cards.z + 0.044)
+	var d := Vector2(tip.x - corner.x, tip.z - corner.z).length()
+	assert_true(d < 0.075, "vingertoppen bij de kaarthoek (%.3f m)" % d)
+	assert_true(absf(tip.y - corner.y) < 0.09, "vinger op kaarthoogte (%.3f m)" % absf(tip.y - corner.y))
+	assert_true(events.has("peek_lift"), "hoek gaat omhoog tijdens het kijken")
+	_step_actor(a, 1.6)
+	assert_true(events.has("peek_drop"), "hoek gaat terug omlaag")
+	_cleanup(a)
+
+## VT-053: check is twee duidelijke knokkeltikken op een vrij stuk vilt, niet bij de stapel of de kaarten.
+func test_check_twee_klops_op_vilt() -> void:
+	var dims = preload("res://game/table_dims.gd")
+	var a = _rim_actor(2)
+	var events: Array = []
+	a.gesture_event.connect(func(k): events.append(k))
+	a.gesture_check()
+	var min_z := 0.0
+	var min_y := 9.0
+	for i in 96:
+		for t in [a._w_tween, a._g_tween]:
+			if t != null and t.is_valid():
+				t.custom_step(1.0 / 60.0)
+		a._update(1.0 / 60.0)
+		for sd in ["Right", "Left"]:
+			var h: Transform3D = a.local_xf(a.rig.bone(sd + "Hand"))
+			var tip: Vector3 = h.origin - h.basis.y.normalized() * Actor.HAND_LEN
+			min_z = minf(min_z, tip.z)
+			min_y = minf(min_y, tip.y)
+	var knocks := events.filter(func(k): return k == "knock").size()
+	assert_eq(knocks, 2, "twee klops")
+	assert_true(-min_z > dims.SEAT_RIM + 0.05, "hand komt op het vilt (niet op de rand)")
+	assert_true(min_y <= dims.TOP_Y + 0.09, "hand zakt naar het vilt")
+	_cleanup(a)
+
+## VT-131: dezelfde fold met alleen een andere stemming: kaarten verlaten op hetzelfde moment de hand, de
+## uitloop leest anders (glimlach/knik/schudden).
+func test_fold_verschilt_per_stemming_zelfde_moment() -> void:
+	var dims = preload("res://game/table_dims.gd")
+	var cards := Vector3(0.0, dims.TOP_Y, -(dims.SEAT_RIM + 0.135))
+	var push_t := []
+	var tail := []
+	for m in [Social.RELAXED, Social.CONFIDENT, Social.IRRITATED]:
+		var a = _rim_actor(2)
+		a.set_mood(m)
+		var t_push := [-1.0]
+		a.gesture_event.connect(func(k):
+			if k == "fold_push" and t_push[0] < 0.0:
+				t_push[0] = a._t)
+		a.gesture_fold(cards)
+		_step_actor(a, 1.4)
+		push_t.append(t_push[0])
+		tail.append([snappedf(a.smile_add, 0.01), snappedf(a.head_shake, 0.01), snappedf(a.head_nod, 0.01)])
+		_cleanup(a)
+	assert_true(push_t[0] > 0.0 and push_t[1] > 0.0 and push_t[2] > 0.0, "fold_push gemeld")
+	assert_true(absf(push_t[0] - push_t[1]) < 0.05 and absf(push_t[0] - push_t[2]) < 0.05,
+		"zelfde moment dat de kaarten weggaan (%.2f/%.2f/%.2f)" % push_t)
+	assert_true(tail[0] != tail[1] and tail[1] != tail[2], "drie verschillende reacties: %s" % str(tail))
+
+## VT-056: win-moment varieert en herhaalt niet meteen hetzelfde.
+func test_win_moment_varieert() -> void:
+	var a = _rim_actor(2)
+	var seen := {}
+	var prev := ""
+	var repeats := 0
+	for i in 12:
+		var s: String = a._pick_win_style()
+		seen[s] = true
+		if s == prev:
+			repeats += 1
+		prev = s
+	assert_true(seen.size() >= 3, "meerdere win-momenten (%s)" % str(seen.keys()))
+	assert_eq(repeats, 0, "nooit twee keer achter elkaar hetzelfde")
+	_cleanup(a)
+
+## VT-045: geen twee stoelen tegelijk dezelfde idle-beweging, en niet meteen dezelfde opnieuw.
+func test_idle_geen_synchrone_zelfde_beweging() -> void:
+	var idle = Idle.new()
+	idle.setup(6, 21)
+	var t := 0.0
+	var starts := 0
+	var same_active := 0
+	var repeat := 0
+	var last := {}
+	var active := {}
+	while t < 600.0:
+		for s in active.keys():
+			if idle._until[s] <= t:
+				active.erase(s)
+		var p: Dictionary = idle.pick(t, [false, true, true, true, true, true], [0, 1, 2, 0, 1, 2])
+		if not p.is_empty():
+			var seat: int = p["seat"]
+			var kind: String = p["kind"]
+			for s in active:
+				if active[s] == kind:
+					same_active += 1
+			if last.get(seat, "") == kind:
+				repeat += 1
+			last[seat] = kind
+			active[seat] = kind
+			idle.started(seat, kind, t)
+			starts += 1
+		t += 0.1
+	assert_true(starts > 20, "er gebeurt iets (%d)" % starts)
+	assert_eq(same_active, 0, "geen twee stoelen tegelijk dezelfde beweging")
+	assert_eq(repeat, 0, "niet meteen dezelfde beweging opnieuw")
+
+## VT-046/047/060: friemel stopt bij handstart en bij fold; gefold alleen nog kleine blikken, minder beweging.
+func test_friemel_stopt_bij_handstart_en_fold() -> void:
+	var a = _rim_actor(2)
+	assert_true(a.mocap != null, "mocap actief")
+	assert_true(a.mocap.play_fidget("touchface"), "touchface begint")
+	assert_eq(a.mocap.current()["fidget"], "touchface")
+	a.interrupt_idle()
+	assert_eq(a.mocap.current()["fidget"], "", "handstart onderbreekt de friemel (VT-046)")
+	a.mocap.play_fidget("touchface")
+	a.set_folded(true)
+	assert_eq(a.mocap.current()["fidget"], "", "fold stopt de grote friemel (VT-047)")
+	var base_scale: float = a.mocap.fidget_scale
+	assert_true(base_scale > float(a._tp["fidget"]) * 1.5, "gefold: minder friemelen (VT-060)")
+	a._update(0.05)
+	assert_true(a.mocap.fidget_scale > float(a._tp["fidget"]) * 1.5, "blijft rustig na _update")
+	a.set_folded(false)
+	assert_true(a.mocap.fidget_scale < base_scale, "weer normaal na fold")
+	# niet meteen dezelfde clip achter elkaar (VT-048/049)
+	var seen := {}
+	for i in 8:
+		a.mocap._fid = ""
+		a.mocap.play_fidget()
+		seen[a.mocap.current()["fidget"]] = true
+		a.mocap._last_fid = a.mocap.current()["fidget"]
+	assert_true(seen.size() >= 3, "afwisselende friemel-clips (%s)" % str(seen.keys()))
+	_cleanup(a)
+
+## VT-050: de dealer kijkt tijdens het delen naar de kaartbaan (beperkte hoofddraai), niet ver opzij/omhoog.
+func test_dealer_blik_beperkt_tijdens_delen() -> void:
+	var DealerActor = preload("res://game/avatar/dealer_actor.gd")
+	var dims = preload("res://game/table_dims.gd")
+	var a = DealerActor.new()
+	_tree_root().add_child(a)
+	a.setup(RbBuilder.new().build(AvatarAppearance.preset_for_model(2)), true, 7)
+	var rim := PackedFloat32Array()
+	for k in 13:
+		rim.append(dims.SEAT_RIM)
+	a.set_rim(rim)
+	a.set_process(false)
+	var aims: Array = []
+	for k in 6:
+		aims.append([Vector3(-0.5 + k * 0.2, dims.TOP_Y, -(dims.SEAT_RIM + 0.135)), 0.3 + k * 0.16])
+	a.gesture_deal(aims)
+	var max_yaw := 0.0
+	var max_pitch := 0.0
+	for i in 240:
+		for t in [a._w_tween, a._g_tween]:
+			if t != null and t.is_valid():
+				t.custom_step(1.0 / 60.0)
+		a._update(1.0 / 60.0)
+		max_yaw = maxf(max_yaw, absf(a._head_yaw))
+		max_pitch = maxf(max_pitch, absf(a._head_pitch))
+	assert_true(max_yaw < 0.35, "dealer draait het hoofd beperkt tijdens delen (%.2f rad)" % max_yaw)
+	assert_true(max_pitch < 0.22, "dealer kijkt niet ver omhoog (%.2f rad)" % max_pitch)
+	_cleanup(a)
+
+## VT-055: eigen bewegingsprofiel per personage (Bruno lijnt eerst de stapel uit, Isa telt kort en precies).
+func test_personage_eigen_gebaarstijl() -> void:
+	var dims = preload("res://game/table_dims.gd")
+	var stack := Vector3(0.17, dims.TOP_Y, -(dims.SEAT_RIM + 0.095))
+	var bet := Vector3(-0.03, dims.TOP_Y, -(dims.SEAT_RIM + 0.28))
+	var counts := []
+	for model in [9, 2]:      # Bruno, Isa
+		var a = _rim_actor(model)
+		var ev: Array = []
+		a.gesture_event.connect(func(k): ev.append(k))
+		a.gesture_bet(stack, bet)
+		_step_actor(a, 0.9)
+		var before_grab := 0
+		for k in ev:
+			if k == "chips_grab":
+				break
+			if k == "chip_fiddle":
+				before_grab += 1
+		counts.append(before_grab)
+		_cleanup(a)
+	assert_true(counts[0] >= 2, "Bruno lijnt eerst de stapel uit (%d tikjes)" % counts[0])
+	assert_true(counts[1] <= 1, "Isa telt kort en precies (%d tikje)" % counts[1])
+	assert_true(counts[0] > counts[1], "verschillend gebaar voor dezelfde inzet")
+
+## VT-057: een gerichte reactie kijkt naar de ontvanger en draait het bovenlichaam mee.
+func test_emote_gericht_op_ontvanger() -> void:
+	var a = _rim_actor(2)
+	var tgt := Vector3(0.9, 1.2, -0.6)
+	a.play_emote(Social.NOD, tgt)
+	_step_actor(a, 0.4)
+	assert_eq(a.gaze_target(), tgt, "kijkt naar de ontvanger")
+	assert_true(absf(a.spine_yaw_add) > 0.02, "bovenlichaam draait mee (%.2f)" % a.spine_yaw_add)
+	_cleanup(a)
+
+## VT-058: het glas kantelt met de rand aan de lippen, de kin volgt en er is een slikpauze.
+func test_drink_rand_aan_lip_en_slik() -> void:
+	var seat := Node3D.new()
+	_tree_root().add_child(seat)
+	var side := Node3D.new()
+	side.name = "SeatSide"
+	side.position = Vector3(0.62, 0, 0.12)
+	seat.add_child(side)
+	var g := MeshInstance3D.new()
+	g.name = "Glass"
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.07, 0.12, 0.07)
+	g.mesh = bm
+	g.position = Vector3(0.02, 0.625, 0.0)
+	side.add_child(g)
+	var a := Actor.new()
+	seat.add_child(a)
+	a.setup(RbBuilder.new().build(AvatarAppearance.preset_for_model(4)), true, 7)
+	a.set_process(false)
+	var ok: bool = a.gesture_drink()
+	assert_true(ok, "drinkgebaar start")
+	var max_tilt := 0.0
+	var max_jaw := 0.0
+	var min_rim := 9.0
+	for i in 420:
+		for t in [a._w_tween, a._g_tween]:
+			if t != null and t.is_valid():
+				t.custom_step(1.0 / 60.0)
+		a._update(1.0 / 60.0)
+		max_tilt = maxf(max_tilt, a._glass_tilt)
+		max_jaw = maxf(max_jaw, a.jaw_add)
+		if a._glass_hold and a._glass_tilt > 0.5:
+			var eyes: Vector3 = a.local_xf(a.rig.head_holder).origin
+			var lips := Vector3(0.0, eyes.y - 0.075, eyes.z - 0.03)
+			var rim_w: Vector3 = g.global_transform * Vector3(0, 0.06, 0)
+			var rim_l: Vector3 = a.avatar.to_local(rim_w)
+			min_rim = minf(min_rim, rim_l.distance_to(lips))
+	assert_true(max_tilt > 0.7, "glas kantelt duidelijk (%.2f rad)" % max_tilt)
+	assert_true(max_jaw > 0.02, "slikpauze (kaak %.2f)" % max_jaw)
+	assert_true(min_rim < 0.07, "glasrand blijft bij de lippen (min %.3f m)" % min_rim)
+	assert_true(not a._glass_hold, "glas staat weer terug")
+	_tree_root().remove_child(seat)
+	seat.free()
+
+## VT-134/135: kleine chiptrucs (tellen, fiche rollen) veranderen niets aan stapel of bedrag.
+func test_chiptrucs_veranderen_niets() -> void:
+	var dims = preload("res://game/table_dims.gd")
+	var a = _rim_actor(2)
+	var stack := Vector3(0.17, dims.TOP_Y, -(dims.SEAT_RIM + 0.095))
+	a.stack_local = stack
+	var ev: Array = []
+	a.gesture_event.connect(func(k): ev.append(k))
+	for i in 20:
+		a.gesture_count(stack)
+		_step_actor(a, 0.5)
+		a.gesture_chip_roll(stack)
+		_step_actor(a, 0.5)
+		a._g_tween.kill()
+		a.gw_r = 0.0
+		a.gw_l = 0.0
+		a._remove_chip()
+	assert_true(not ev.has("chips_grab") and not ev.has("chips_release"), "geen fiches gepakt of verplaatst")
+	assert_true(a._chip == null, "losse fiche weg na de truc")
+	_cleanup(a)
+
+## VT-132: gezicht en rust hangen niet af van verborgen kaarten; dezelfde openbare acties + seed geven
+## hetzelfde waarneembare gedrag, ook met andere kaarten op het vilt.
+func test_geen_onbedoeld_kaartlek_in_gezicht_en_rust() -> void:
+	var dims = preload("res://game/table_dims.gd")
+	var res := []
+	for hole in [[0, 1], [50, 51]]:
+		var a = _rim_actor(2)
+		a.set_meta("test_hole", hole)
+		a.set_base_mood(Social.RELAXED)
+		a.set_mood(Social.RELAXED)
+		a.gesture_check()
+		_step_actor(a, 2.0)
+		res.append([snappedf(a._p["smile"], 0.02), a.rest_kind, a._blink_count])
+		_cleanup(a)
+	assert_eq(res[0], res[1], "zelfde openbare actie + seed: zelfde gezicht/rust, los van de kaarten")
+
+## VT-140: de terugblik bevat openbare gebeurtenissen met stoel, soort en tijd, en geen kaartwaarden.
+func test_terugblik_openbaar() -> void:
+	var Director = preload("res://game/avatar/avatar_director.gd")
+	var d = Director.new()
+	var fv := FakeView.new()
+	fv.seats = [{"avatar": null}, {"avatar": null}, {"avatar": null}]
+	d.view = fv
+	d._recap_hand = 3
+	d._recap = [
+		{"t": 0.0, "seat": -1, "kind": "hand_start", "target": -1},
+		{"t": 4.2, "seat": 1, "kind": "raise", "target": -1},
+		{"t": 5.0, "seat": 2, "kind": "fold", "target": -1},
+		{"t": 6.1, "seat": 0, "kind": "emote_0", "target": 1},
+	]
+	d._finish_recap(1, 120)
+	var r: Dictionary = d.last_recap
+	assert_eq(r["hand"], 3)
+	assert_eq(r["winner"], 1)
+	assert_eq(r["events"].size(), 4)
+	var txt: String = r["text"]
+	assert_true(txt.contains("raise") and txt.contains("fold") and txt.contains("emote_0 -> seat1"), "openbare gebeurtenissen in de tekst: %s" % txt)
+	assert_true(not txt.contains("Ace") and not txt.contains("hole"), "geen kaartwaarden in de terugblik")
+
+class FakeView:
+	var seats: Array = []
+	var ctrl = null
