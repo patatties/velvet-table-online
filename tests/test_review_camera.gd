@@ -37,6 +37,8 @@ func test_attn_points_en_fit_back() -> void:
 	var heads := [Vector3(-1.4, 1.35, 0.2), Vector3(1.4, 1.35, 0.2)]
 	var b := SeatCam.fit_back(heads, eye, back, 1.0)
 	assert_true(b > 0.0 and b <= SeatCam.FIT_MAX, "schuift terug binnen de grens (%.2f)" % b)
+	var b2 := SeatCam.fit_back(heads, eye, back, 1.0, 0.92)
+	assert_true(b2 <= b, "ruimere rand (0,92) schuift niet verder terug dan 0,86")
 
 func test_vlag_en_reddingsboeien_vrij_van_hoofden() -> void:
 	assert_true(YachtDressing.FLAG_X >= 5.0, "vlaggenmast in de vrije strook rechts")

@@ -2125,10 +2125,13 @@ func _fit_back(dolly: float) -> float:
 	if not is_equal_approx(aspect, _fit.x) and seats.size() > 1:
 		var dir := (SEAT_CAM_POS - SEAT_CAM_TARGET).normalized()
 		var heads: Array = []
+		# bij 2/3 spelers zitten de tegenstanders ver tegenover de speler: het oude, ruime beeld blijft (eigen stapel
+		# vrij van het kaartpaneel); vanaf 4 spelers ook de uiterste schouders/achterover-punten meenemen (VT-084)
+		var wide := seats.size() >= 4
 		for i in range(1, seats.size()):
-			for p in attn_points(seats[i]["root"].transform).slice(0, 8):
+			for p in attn_points(seats[i]["root"].transform).slice(0, 8 if wide else 3):
 				heads.append(p[0])
-		_fit = Vector2(aspect, SeatCam.fit_back(heads, SEAT_CAM_POS + dir * dolly, dir, tan(deg_to_rad(fov_for_aspect(SeatCam.lens(seats.size()))) * 0.5) * aspect))
+		_fit = Vector2(aspect, SeatCam.fit_back(heads, SEAT_CAM_POS + dir * dolly, dir, tan(deg_to_rad(fov_for_aspect(SeatCam.lens(seats.size()))) * 0.5) * aspect, SeatCam.FIT_EDGE if wide else 0.92))
 	return _fit.y
 
 ## Beeldhoek van de camera nu: in het overzicht zie overview_frame, in de stoel SeatCam.lens, in een shot de standaard.

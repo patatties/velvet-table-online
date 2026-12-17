@@ -1312,7 +1312,7 @@ msgstr ""
 msgid "Show or hide the table log (L)"
 msgstr ""
 
-#: game/name_plates.gd:191, game/table_view.gd:1222
+#: game/name_plates.gd:191, game/table_view.gd:1236
 msgid "Sitting out"
 msgstr ""
 
@@ -1812,7 +1812,7 @@ msgstr ""
 msgid "none"
 msgstr ""
 
-#: game/table_view.gd:1965
+#: game/table_view.gd:1979
 msgid "returned %s"
 msgstr ""
 
@@ -1824,7 +1824,7 @@ msgstr ""
 msgid "v%s is ready. Restart now, or it installs when you quit."
 msgstr ""
 
-#: game/table_view.gd:1959
+#: game/table_view.gd:1973
 msgid "wins %s"
 msgstr ""
 

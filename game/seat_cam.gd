@@ -38,13 +38,13 @@ const FIT_MAX := 1.45            # nooit verder dan dit naar achteren (m)
 
 ## Kleinste extra terugschuif (m) langs `back_dir` waarbij alle `heads` binnen beeld vallen. `eye`: camera zonder die
 ## schuif, `tan_h`: tangens van de halve horizontale beeldhoek.
-static func fit_back(heads: Array, eye: Vector3, back_dir: Vector3, tan_h: float) -> float:
+static func fit_back(heads: Array, eye: Vector3, back_dir: Vector3, tan_h: float, edge := FIT_EDGE) -> float:
 	var right := Vector3.UP.cross(back_dir).normalized()
 	var back := 0.0
 	for h: Vector3 in heads:
 		var d := eye - h
-		# |zijwaarts| <= FIT_EDGE * tan_h * (diepte + back)
-		back = maxf(back, absf(d.dot(right)) / maxf(FIT_EDGE * tan_h, 0.01) - d.dot(back_dir))
+		# |zijwaarts| <= edge * tan_h * (diepte + back)
+		back = maxf(back, absf(d.dot(right)) / maxf(edge * tan_h, 0.01) - d.dot(back_dir))
 	return minf(back, FIT_MAX)
 
 ## Bij meer spelers staat de camera iets verder weg: de bordkaarten groeien mee, zodat ze even goed te lezen blijven.

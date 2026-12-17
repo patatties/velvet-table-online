@@ -49,6 +49,8 @@ func _initialize() -> void:
 					var tf: Transform3D = view.seats[i]["root"].transform
 					var pts: Array = view.attn_points(tf)
 					for k in range(mini(8, pts.size())):
+						if k >= 3 and view.seats.size() < 4:
+							continue      # bij 2/3 spelers telt het hoofd (tegenstanders zitten ver tegenover); schouders vanaf 4
 						var wp: Vector3 = view.ship.to_global(pts[k][0])
 						_expect(not cam.is_position_behind(wp), "%s: stoel %d punt %d niet achter de camera" % [tag, i, k])
 						var sp := cam.unproject_position(wp)
