@@ -42,6 +42,7 @@ func _draw() -> void:
 	var f := fraction()
 	if f < 0.0:
 		var pulse := 0.5 + 0.5 * sin(_t * 3.4)
+		draw_polyline(pts, Color(UiTheme.GOLD_BRIGHT, 0.10 + 0.10 * pulse), width + 6.0, true)
 		draw_polyline(pts, Color(UiTheme.GOLD_BRIGHT, 0.45 + 0.55 * pulse), width, true)
 		return
 	draw_polyline(pts, Color(0, 0, 0, 0.45), width + 1.0, true)
@@ -51,6 +52,7 @@ func _draw() -> void:
 		col.a = 0.75 + 0.25 * sin(_t * 10.0)
 	var part := _partial(pts, f)
 	if part.size() >= 2:
+		draw_polyline(part, Color(col.r, col.g, col.b, col.a * 0.18), width + 6.0, true)
 		draw_polyline(part, col, width, true)
 
 ## Omtrek van een afgeronde rechthoek, beginnend boven-midden, met de klok mee, gesloten.

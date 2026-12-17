@@ -75,8 +75,8 @@ func _column() -> VBoxContainer:
 	add_child(v)
 	return v
 
-func _title(parent: Control, text: String, size := 56) -> Label:
-	var t := UiTheme.label(text, size, UiTheme.GOLD)
+func _title(parent: Control, text: String, size := 44) -> Label:
+	var t := UiTheme.heading(text, size, UiTheme.GOLD, 700)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(t)
 	return t
@@ -84,28 +84,39 @@ func _title(parent: Control, text: String, size := 56) -> Label:
 func _btn(parent: Control, text: String, cb: Callable, w := 340) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(w, 54)
-	b.add_theme_font_size_override("font_size", 24)
+	b.custom_minimum_size = Vector2(w, 52)
+	b.add_theme_font_size_override("font_size", 21)
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
 
-func _row(parent: Control, caption: String, cap_w := 240) -> HBoxContainer:
+func _row(parent: Control, caption: String, cap_w := 210) -> HBoxContainer:
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 16)
-	var l := UiTheme.label(caption, 22)
+	h.add_theme_constant_override("separation", 14)
+	var l := UiTheme.label(caption, 17, UiTheme.CREAM)
 	l.custom_minimum_size.x = cap_w
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(l)
 	parent.add_child(h)
 	return h
 
 func _panel(parent: Control) -> VBoxContainer:
 	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiTheme.glass_panel(0.94, 18))
 	parent.add_child(panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 16)
+	v.add_theme_constant_override("separation", 14)
 	panel.add_child(v)
 	return v
+
+func _rule(parent: Control) -> void:
+	var line := HSeparator.new()
+	parent.add_child(line)
+
+func _overline(text: String) -> Label:
+	var l := UiTheme.overline(text, 13, UiTheme.GOLD_SOFT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
 
 func _buttons(parent: Control) -> HBoxContainer:
 	var bx := HBoxContainer.new()
@@ -167,7 +178,8 @@ static func push_recent(list: Array, address: String, table_name := "") -> Array
 
 func _build_home() -> void:
 	_home = _column()
-	_title(_home, tr("Play on LAN"))
+	_home.add_child(_overline(tr("Local network")))
+	_title(_home, tr("Play on LAN"), 42)
 	var v := _panel(_home)
 	var r := _row(v, tr("Your name"))
 	_name_edit = LineEdit.new()
@@ -175,34 +187,46 @@ func _build_home() -> void:
 	_name_edit.text = Session.player_name if Session.player_name != "" else Settings.player_name
 	_name_edit.placeholder_text = tr("Player")
 	_name_edit.custom_minimum_size.x = 300
+	_name_edit.add_theme_font_size_override("font_size", 18)
 	_name_edit.text_changed.connect(func(_t): Settings.player_name = Protocol.clean_text(_name_edit.text, Protocol.MAX_NAME))
 	_name_edit.focus_exited.connect(func(): Settings.save_settings())
 	r.add_child(_name_edit)
-	_btn(v, tr("Host a Table"), func(): _show(_host_box)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_btn(v, tr("Find Tables"), _open_browse).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(actions)
+	var host_btn := _btn(actions, tr("Host a Table"), func(): _show(_host_box), 240)
+	UiTheme.primary_button(host_btn)
+	var find_btn := _btn(actions, tr("Find Tables"), _open_browse, 240)
+	UiTheme.ghost_button(find_btn)
+	_rule(v)
 	var r2 := _row(v, tr("Connect to IP"))
 	_ip_edit = LineEdit.new()
 	_ip_edit.placeholder_text = "192.168.1.20:%d" % Protocol.DEFAULT_PORT
 	_ip_edit.text = Settings.last_address
-	_ip_edit.custom_minimum_size.x = 300
+	_ip_edit.custom_minimum_size.x = 260
+	_ip_edit.add_theme_font_size_override("font_size", 18)
 	_ip_edit.text_submitted.connect(func(_t): _join_ip())
 	r2.add_child(_ip_edit)
-	_btn(r2, tr("Connect"), _join_ip, 170)
+	var join_btn := _btn(r2, tr("Connect"), _join_ip, 150)
+	UiTheme.ghost_button(join_btn)
 	_recent_row = _row(v, tr("Recent tables"))
 	_recent_opt = OptionButton.new()
-	_recent_opt.custom_minimum_size.x = 300
-	_recent_opt.item_selected.connect(func(i): _ip_edit.text = str(_recents[i]["address"]) if i >= 0 and i < _recents.size() else "")
+	_recent_opt.custom_minimum_size.x = 280
 	_recent_row.add_child(_recent_opt)
-	_btn(_recent_row, tr("Connect"), _join_recent, 170)
+	_recent_opt.item_selected.connect(func(i): _ip_edit.text = str(_recents[i]["address"]) if i >= 0 and i < _recents.size() else "")
+	var recent_btn := _btn(_recent_row, tr("Connect"), _join_recent, 150)
+	UiTheme.ghost_button(recent_btn)
 	_recents = load_recents()
 	_refresh_recents()
-	_status = UiTheme.label("", 18, UiTheme.CREAM)
+	_status = UiTheme.label("", 16, UiTheme.TEXT_DIM)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.custom_minimum_size.x = 640
+	_status.custom_minimum_size.x = 600
 	_home.add_child(_status)
 	var bx := _buttons(_home)
-	_btn(bx, tr("Back"), func(): back.emit(), 220)
+	var back_btn := _btn(bx, tr("Back"), func(): back.emit(), 220)
+	UiTheme.ghost_button(back_btn)
 
 func show_home(message := "") -> void:
 	_status.text = message
@@ -256,19 +280,20 @@ func _join(addr: String, table_name := "") -> void:
 
 func _build_host() -> void:
 	_host_box = _column()
-	_title(_host_box, tr("Host a Table"))
+	_host_box.add_child(_overline(tr("Local network")))
+	_title(_host_box, tr("Host a Table"), 42)
 	var v := _panel(_host_box)
 	var r1 := _row(v, tr("Table name"))
 	_table_name = LineEdit.new()
 	_table_name.max_length = 40
-	_table_name.custom_minimum_size.x = 300
+	_table_name.custom_minimum_size.x = 280
 	r1.add_child(_table_name)
 	var r2 := _row(v, tr("Number of seats"))
 	_max_opt = OptionButton.new()
 	for k in range(2, Protocol.MAX_SEATS + 1):
 		_max_opt.add_item(str(k))
 	_max_opt.select(Protocol.MAX_SEATS - 2)
-	_max_opt.custom_minimum_size.x = 300
+	_max_opt.custom_minimum_size.x = 280
 	r2.add_child(_max_opt)
 	var r3 := _row(v, tr("Starting stack"))
 	_stack_opt = _stack_option(r3)
@@ -288,13 +313,13 @@ func _build_host() -> void:
 	_skill_opt = _skill_option(r5, clampi(Settings.last_level, 0, 2))
 	var r6 := _row(v, tr("Blinds increase"))
 	_blinds_opt = _blinds_option(r6, 0)
-	_host_info = UiTheme.label(tr("Other players find the table via 'Find Tables' or connect to your IP address."), 15, UiTheme.GOLD_DIM)
+	_host_info = UiTheme.label(tr("Other players find the table via 'Find Tables' or connect to your IP address."), 14, UiTheme.GOLD_SOFT)
 	_host_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_host_info.custom_minimum_size.x = 560
 	v.add_child(_host_info)
 	var bx := _buttons(_host_box)
-	_btn(bx, tr("Back"), func(): _show(_home), 220)
-	_btn(bx, tr("Open Table"), _host_open, 220)
+	UiTheme.ghost_button(_btn(bx, tr("Back"), func(): _show(_home), 220))
+	UiTheme.primary_button(_btn(bx, tr("Open Table"), _host_open, 220))
 	_host_box.visibility_changed.connect(func():
 		if _host_box.visible and _table_name.text == "":
 			_table_name.text = tr("%s's Table") % Protocol.clean_name(_name_edit.text))
@@ -308,7 +333,7 @@ func _stack_option(parent: Control) -> OptionButton:
 		Session.start_stack = keep
 		o.add_item(tr("%d  (blinds %d/%d)") % [s, b.x, b.y])
 	o.select(1)
-	o.custom_minimum_size.x = 300
+	o.custom_minimum_size.x = 280
 	parent.add_child(o)
 	return o
 
@@ -354,7 +379,8 @@ func _host_open() -> void:
 
 func _build_browse() -> void:
 	_browse_box = _column()
-	_title(_browse_box, tr("Tables on the Network"))
+	_browse_box.add_child(_overline(tr("Local network")))
+	_title(_browse_box, tr("Tables on the Network"), 42)
 	var v := _panel(_browse_box)
 	_list = ItemList.new()
 	_list.custom_minimum_size = Vector2(640, 260)
@@ -365,8 +391,8 @@ func _build_browse() -> void:
 	_browse_status.custom_minimum_size.x = 640
 	v.add_child(_browse_status)
 	var bx := _buttons(_browse_box)
-	_btn(bx, tr("Back"), func(): _show(_home), 220)
-	_btn(bx, tr("Join"), _join_selected, 220)
+	UiTheme.ghost_button(_btn(bx, tr("Back"), func(): _show(_home), 220))
+	UiTheme.primary_button(_btn(bx, tr("Join"), _join_selected, 220))
 
 func _open_browse() -> void:
 	_show(_browse_box)
@@ -405,7 +431,8 @@ func _join_selected() -> void:
 
 func _build_lobby() -> void:
 	_lobby_box = _column()
-	_lobby_title = _title(_lobby_box, tr("Waiting Room"))
+	_lobby_box.add_child(_overline(tr("Local network")))
+	_lobby_title = _title(_lobby_box, tr("Waiting Room"), 42)
 	var v := _panel(_lobby_box)
 	_lobby_addr = UiTheme.label("", 16, UiTheme.GOLD_DIM)
 	v.add_child(_lobby_addr)
@@ -441,8 +468,9 @@ func _build_lobby() -> void:
 	_lobby_status.custom_minimum_size.x = 560
 	v.add_child(_lobby_status)
 	var bx := _buttons(_lobby_box)
-	_btn(bx, tr("Leave"), _leave_lobby, 220)
+	UiTheme.ghost_button(_btn(bx, tr("Leave"), _leave_lobby, 220))
 	_start_btn = _btn(bx, tr("Start"), _start_game, 220)
+	UiTheme.primary_button(_start_btn)
 
 func open_lobby() -> void:
 	_show(_lobby_box)

@@ -530,10 +530,10 @@ func _by_hands(vis: Array, cam: Camera3D, vp_size: Vector2) -> void:
 		hd.position = best.round()
 		taken.append(Rect2(hd.position, sz))
 
-const HOLD_MIN := 1.2       # na een grote verplaatsing (> HOLD_JUMP) niet meteen weer van plek wisselen
+const HOLD_MIN := 1.5       # na een grote verplaatsing (> HOLD_JUMP) niet meteen weer van plek wisselen
 const HOLD_JUMP := 40.0
 const PATIENCE := 0.35      # en pas naar een andere plek als die zo lang beter blijft: wie even vooroverleunt jaagt niemand weg
-const PATIENCE_BODY := 3.0  # raakt de plek alleen een arm of schouder (geen gezicht, kaarten of fiches), dan langer: een inzet duurt zo'n 3 s
+const PATIENCE_BODY := 4.5  # raakt de plek alleen een arm of schouder (geen gezicht, kaarten of fiches), dan langer: wie vooroverleunt jaagt niemand weg
 const PATIENCE_OVER := 1.2  # bovenaanzicht: gezichten zijn daar klein, rust gaat voor
 const SNAP_FADE := 24.0
 const CAM_CALM := 0.25      # zo lang staat de camera al stil; draait hij, dan gaat een plaatje wel meteen goed staan

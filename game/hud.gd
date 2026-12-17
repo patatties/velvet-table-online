@@ -90,6 +90,8 @@ var banner_title: Label
 var banner_sub: Label
 var banner_extra: Label
 var _banner_tw: Tween
+var banner_burst: TextureRect
+var _burst_tw: Tween
 var preview: HBoxContainer
 var _preview_cards: Array = []
 var _human_turn := false
@@ -200,7 +202,7 @@ func _layout_safe() -> void:
 	safe.offset_right = r.size.x * 0.5
 
 func _panel_style(alpha := 0.84) -> StyleBoxFlat:
-	return UiTheme.glow_box(Color(UiTheme.PANEL, alpha), Color(UiTheme.GOLD_DIM, 0.8), Color(0, 0, 0, 0.4), 10, 1, 9, 12)
+	return UiTheme.glow_box(Color(0.016, 0.038, 0.031, alpha), Color(UiTheme.GOLD_DIM, 0.58), Color(0, 0, 0, 0.45), 14, 1, 14, 12)
 
 func _caption(text: String, col := UiTheme.GOLD_DIM) -> Label:
 	var l := UiTheme.label(text, MIN_LABEL, col)
@@ -219,12 +221,13 @@ func _build_top() -> void:
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.position.y = 8
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := _panel_style(0.68)
-	sb.content_margin_left = 18
-	sb.content_margin_right = 18
-	sb.content_margin_top = 0
-	sb.content_margin_bottom = 2
-	sb.set_corner_radius_all(22)
+	var sb := _panel_style(0.66)
+	sb.content_margin_left = 20
+	sb.content_margin_right = 20
+	sb.content_margin_top = 1
+	sb.content_margin_bottom = 3
+	sb.set_corner_radius_all(24)
+	sb.border_color = Color(UiTheme.GOLD_DIM, 0.7)
 	panel.add_theme_stylebox_override("panel", sb)
 	safe.add_child(panel)
 	# één regel, laag en breed: zo blijft het hoofd van de speler tegenover vrij
@@ -235,15 +238,15 @@ func _build_top() -> void:
 	var cap := _caption(tr("POT"))
 	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(cap)
-	pot_label = UiTheme.heading("0", 34, UiTheme.GOLD_BRIGHT, 700)
+	pot_label = UiTheme.heading("0", 36, UiTheme.GOLD_BRIGHT, 700)
 	pot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pot_label.custom_minimum_size.x = 56
 	pot_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
 	pot_label.add_theme_constant_override("shadow_offset_y", 2)
 	h.add_child(pot_label)
 	var sep := VSeparator.new()
-	sep.add_theme_stylebox_override("separator", UiTheme.box(Color(UiTheme.GOLD_DIM, 0.6), Color(UiTheme.GOLD_DIM, 0.6), 0, 0, 0))
-	sep.custom_minimum_size = Vector2(1, 24)
+	sep.add_theme_stylebox_override("separator", UiTheme.box(Color(UiTheme.GOLD_DIM, 0.45), Color(UiTheme.GOLD_DIM, 0.45), 0, 0, 0))
+	sep.custom_minimum_size = Vector2(1, 28)
 	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(sep)
 	var info := VBoxContainer.new()
@@ -251,10 +254,10 @@ func _build_top() -> void:
 	info.alignment = BoxContainer.ALIGNMENT_CENTER
 	info.custom_minimum_size.x = 92
 	h.add_child(info)
-	street_label = UiTheme.label("", 13, UiTheme.GOLD)
-	street_label.add_theme_font_override("font", Mats.ui(600))
+	street_label = UiTheme.label("", 12, UiTheme.GOLD)
+	street_label.add_theme_font_override("font", Mats.ui(700))
 	info.add_child(street_label)
-	turn_label = UiTheme.label("", 13, Color(UiTheme.CREAM, 0.9))
+	turn_label = UiTheme.label("", 13, Color(UiTheme.CREAM, 0.88))
 	info.add_child(turn_label)
 
 ## Camera, gebaren en menu: kleine halfdoorzichtige iconknoppen rechtsboven in het veilige vlak.
@@ -288,8 +291,12 @@ func _build_log() -> void:
 	safe.add_child(col)
 	log_panel = PanelContainer.new()
 	log_panel.add_to_group("plate_avoid")
-	var sb := UiTheme.glow_box(Color(UiTheme.PANEL, PANEL_ALPHA), Color(UiTheme.GOLD_DIM, 0.45), Color(0, 0, 0, 0.3), 8, 1, 9, 10)
-	sb.content_margin_top = 4
+	var sb := UiTheme.glow_box(Color(0.016, 0.038, 0.031, 0.90), Color(UiTheme.GOLD_DIM, 0.45), Color(0, 0, 0, 0.38), 12, 1, 13, 11)
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 7
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.border_width_left = 2
 	log_panel.add_theme_stylebox_override("panel", sb)
 	col.add_child(log_panel)
 	var v := VBoxContainer.new()
@@ -316,8 +323,8 @@ func _build_log() -> void:
 	last_action.custom_minimum_size = Vector2(290, 0)
 	last_action.add_theme_font_override("normal_font", Mats.ui(600))
 	last_action.add_theme_font_override("bold_font", Mats.ui(700))
-	last_action.add_theme_font_size_override("normal_font_size", 18)
-	last_action.add_theme_font_size_override("bold_font_size", 18)
+	last_action.add_theme_font_size_override("normal_font_size", 19)
+	last_action.add_theme_font_size_override("bold_font_size", 19)
 	last_action.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	last_action.visible = false
 	v.add_child(last_action)
@@ -360,11 +367,14 @@ func _build_me() -> void:
 	me_panel.position.y = -10
 	me_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := _panel_style(PANEL_ALPHA)
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 6
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
-	sb.set_corner_radius_all(12)
+	sb.content_margin_top = 7
+	sb.content_margin_bottom = 5
+	sb.content_margin_left = 13
+	sb.content_margin_right = 13
+	sb.set_corner_radius_all(15)
+	sb.border_color = Color(UiTheme.GOLD_DIM, 0.62)
+	sb.shadow_color = Color(0, 0, 0, 0.5)
+	sb.shadow_size = 16
 	me_panel.add_theme_stylebox_override("panel", sb)
 	safe.add_child(me_panel)
 	var v := VBoxContainer.new()
@@ -389,13 +399,13 @@ func _build_me() -> void:
 		preview.add_child(tr)
 		_preview_cards.append(tr)
 	hint_label = UiTheme.label("", 14, UiTheme.CREAM)
-	hint_label.custom_minimum_size.y = 20
+	hint_label.custom_minimum_size.y = 18
 	hint_label.add_theme_font_override("font", Mats.ui(500))
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint_label)
 	draw_label = UiTheme.label("", MIN_LABEL, UiTheme.GOLD)
 	draw_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	draw_label.custom_minimum_size.y = 18      # altijd ruimte voor de draw-regel: het paneel heeft een vaste hoogte
+	draw_label.custom_minimum_size.y = 16      # altijd ruimte voor de draw-regel: het paneel heeft een vaste hoogte
 	v.add_child(draw_label)
 	var st := HBoxContainer.new()
 	st.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -414,8 +424,8 @@ func _build_me() -> void:
 	my_bet_label.visible = false
 	st.add_child(my_bet_label)
 	me_ring = TurnRing.new()
-	me_ring.radius = 12.0
-	me_ring.width = 3.0
+	me_ring.radius = 15.0
+	me_ring.width = 3.2
 	safe.add_child(me_ring)      # naast het paneel (niet erin): de ring ligt precies op de rand, zie _process
 	if Settings.card_camera and DisplayServer.get_name() != "headless":
 		_card_cam_on = true
@@ -450,10 +460,15 @@ func _build_actions() -> void:
 	action_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	action_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	action_panel.position = Vector2(-12, -12)
-	action_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA))
+	var asb := _panel_style(PANEL_ALPHA)
+	asb.content_margin_top = 5
+	asb.content_margin_bottom = 5
+	asb.content_margin_left = 12
+	asb.content_margin_right = 12
+	action_panel.add_theme_stylebox_override("panel", asb)
 	safe.add_child(action_panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
+	v.add_theme_constant_override("separation", 7)
 	action_panel.add_child(v)
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 6)
@@ -498,7 +513,10 @@ func _build_actions() -> void:
 		b.tooltip_text = p[2]
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_font_size_override("font_size", 13)
-		b.custom_minimum_size = Vector2(54, 30)
+		b.custom_minimum_size = Vector2(56, 28)
+		b.add_theme_stylebox_override("normal", UiTheme.box(Color(UiTheme.BUTTON, 0.9), Color(UiTheme.GOLD_DIM, 0.45), 1, 8, 8))
+		b.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.16), 6, 1, 8, 8))
+		b.add_theme_stylebox_override("pressed", UiTheme.box(UiTheme.EMERALD, UiTheme.GOLD, 1, 8, 8))
 		var frac: float = p[1]
 		b.pressed.connect(func(): _preset(frac))
 		row2.add_child(b)
@@ -520,7 +538,7 @@ func _build_actions() -> void:
 func _money_button(caption: String, tip: String, parent: Control, cb: Callable) -> Button:
 	var b := Button.new()
 	b.tooltip_text = tip
-	b.custom_minimum_size = Vector2(112, 52)
+	b.custom_minimum_size = Vector2(114, 52)
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(cb)
 	parent.add_child(b)
@@ -530,12 +548,12 @@ func _money_button(caption: String, tip: String, parent: Control, cb: Callable) 
 	v.add_theme_constant_override("separation", -5)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
-	var cap := UiTheme.label(caption, 15, UiTheme.CREAM)
-	cap.add_theme_font_override("font", Mats.ui(500))
+	var cap := UiTheme.label(caption, 13, UiTheme.CREAM)
+	cap.add_theme_font_override("font", Mats.ui(600))
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(cap)
-	var amt := UiTheme.heading("", 21, UiTheme.GOLD_BRIGHT, 700)
+	var amt := UiTheme.heading("", 22, UiTheme.GOLD_BRIGHT, 700)
 	amt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	amt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	amt.visible = false
@@ -548,7 +566,7 @@ func _set_money(b: Button, caption: String, amount: String) -> void:
 	var cap: Label = b.get_meta("cap")
 	var amt: Label = b.get_meta("amt")
 	cap.text = caption
-	cap.add_theme_font_size_override("font_size", 13 if amount != "" else 17)
+	cap.add_theme_font_size_override("font_size", 12 if amount != "" else 16)
 	amt.text = amount
 	amt.visible = amount != ""
 	b.text = ""
@@ -577,12 +595,12 @@ func _build_pre_actions() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	v.add_child(row)
-	var sel := UiTheme.glow_box(Color(UiTheme.EMERALD, 0.97), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.25), 6, 2, 7, 12)
+	var sel := UiTheme.glow_box(Color(UiTheme.EMERALD, 0.97), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.25), 8, 2, 9, 12)
 	for m in [PreAction.CHECK_FOLD, PreAction.CHECK, PreAction.CALL_ANY, PreAction.FOLD_ANY]:
 		var b := Button.new()
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(104, 40)
+		b.custom_minimum_size = Vector2(106, 38)
 		b.add_theme_font_size_override("font_size", 14)
 		b.add_theme_stylebox_override("pressed", sel)
 		b.add_theme_stylebox_override("hover_pressed", sel)
@@ -810,7 +828,7 @@ func _build_menu() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
 	btn_resume = _menu_button(tr("Resume"), v, func(): _apply_menu(flow.choose_resume()))
-	UiTheme.tint_button(btn_resume, UiTheme.EMERALD, UiTheme.EMERALD_HOVER, UiTheme.GOLD)
+	UiTheme.primary_button(btn_resume)
 	btn_settings = _menu_button(tr("Settings"), v, func(): _apply_menu(flow.choose_settings()))
 	btn_leave_menu = _menu_button(tr("Leave table"), v, func(): _apply_menu(flow.choose_leave()))
 	UiTheme.tint_button(btn_leave_menu, UiTheme.NEUTRAL, UiTheme.NEUTRAL_HOVER, Color(0.46, 0.48, 0.46))
@@ -846,7 +864,7 @@ func _build_menu() -> void:
 	btn_keep.text = tr("Keep playing")
 	btn_keep.custom_minimum_size = Vector2(150, 42)
 	btn_keep.pressed.connect(func(): _apply_menu(flow.confirm(false)))
-	UiTheme.tint_button(btn_keep, UiTheme.EMERALD, UiTheme.EMERALD_HOVER, UiTheme.GOLD)
+	UiTheme.primary_button(btn_keep)
 	row.add_child(btn_keep)
 	btn_leave_go = Button.new()
 	btn_leave_go.text = tr("Leave table")
@@ -959,33 +977,62 @@ func _build_banner() -> void:
 	banner = PanelContainer.new()
 	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	banner.theme = root.theme
-	var sb := UiTheme.glow_box(Color(UiTheme.PANEL, 0.93), UiTheme.GOLD, Color(1.0, 0.78, 0.35, 0.18), 16, 1, 10, 22)
-	sb.content_margin_top = 1
-	sb.content_margin_bottom = 3
-	sb.content_margin_left = 22
-	sb.content_margin_right = 22
-	sb.set_corner_radius_all(22)
+	var sb := UiTheme.glow_box(Color(0.016, 0.038, 0.031, 0.94), UiTheme.GOLD, Color(1.0, 0.80, 0.40, 0.22), 22, 1, 12, 22)
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 7
+	sb.content_margin_left = 30
+	sb.content_margin_right = 30
+	sb.border_width_top = 2
+	sb.set_corner_radius_all(24)
 	banner.add_theme_stylebox_override("panel", sb)
+	# zachte gouden lichtvlek achter de banner die heel even oplaait als een uitslag verschijnt
+	banner_burst = TextureRect.new()
+	banner_burst.name = "BannerBurst"
+	banner_burst.texture = _burst_tex()
+	banner_burst.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	banner_burst.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner_burst.visible = false
+	root.add_child(banner_burst)
 	root.add_child(banner)
 	# twee regels: wie wint (en hoeveel), daaronder de handnaam groot en sierlijk
 	var h := VBoxContainer.new()
 	h.add_theme_constant_override("separation", -4)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	banner.add_child(h)
-	banner_title = UiTheme.heading("", 26, UiTheme.GOLD_BRIGHT, 700)
+	banner_title = UiTheme.heading("", 29, UiTheme.GOLD_BRIGHT, 700)
 	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.add_child(banner_title)
 	banner_sub = UiTheme.heading("", 22, UiTheme.CREAM, 600)
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.add_child(banner_sub)
 	# zijpot-regel(s) onder de hoofdpot: kleiner en rustiger
-	banner_extra = UiTheme.heading("", 17, Color(UiTheme.CREAM, 0.85), 500)
+	banner_extra = UiTheme.heading("", 16, Color(UiTheme.CREAM, 0.82), 500)
 	banner_extra.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_extra.visible = false
 	h.add_child(banner_extra)
 	banner.visible = false
 	banner.add_to_group("plate_avoid")      # naamplaatjes (en hun handnaam) niet onder de uitslag-banner
 	banner.set_meta("plate_margin", 70.0)    # de handnaam onder een plaatje is breder dan het plaatje zelf
+
+static var _burst_texture: GradientTexture2D
+
+## Gouden radial glow voor het win-moment (een keer gemaakt).
+static func _burst_tex() -> GradientTexture2D:
+	if _burst_texture != null:
+		return _burst_texture
+	var g := Gradient.new()
+	g.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CUBIC
+	g.offsets = PackedFloat32Array([0.0, 0.35, 0.7, 1.0])
+	g.colors = PackedColorArray([Color(1.0, 0.84, 0.48, 0.42), Color(1.0, 0.76, 0.36, 0.26), Color(0.95, 0.68, 0.30, 0.08), Color(0.9, 0.6, 0.25, 0.0)])
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 256
+	t.height = 128
+	_burst_texture = t
+	return t
 
 ## Korte uitleg voor wie voor het eerst aan tafel zit: één keer, tijdens de eerste eigen beurt, weg te klikken.
 func _build_tips() -> void:
@@ -1096,6 +1143,23 @@ func show_banner(title: String, sub: String, secs := 3.0, extra := "") -> void:
 	banner.reset_size()
 	banner.size = banner.get_combined_minimum_size()
 	banner.position.x = round((root.size.x - banner.size.x) * 0.5)
+	banner.pivot_offset = banner.size * 0.5
+	banner.scale = Vector2(0.955, 0.955)
+	if banner_burst != null:
+		var bs := Vector2(maxf(banner.size.x * 1.9, 620.0), maxf(banner.size.y * 3.2, 230.0))
+		banner_burst.size = bs
+		banner_burst.position = banner.position + banner.size * 0.5 - bs * 0.5
+		banner_burst.pivot_offset = bs * 0.5
+		banner_burst.scale = Vector2(0.72, 0.72)
+		banner_burst.modulate = Color(1, 1, 1, 0)
+		banner_burst.visible = true
+		if _burst_tw != null:
+			_burst_tw.kill()
+		_burst_tw = create_tween()
+		_burst_tw.tween_property(banner_burst, "modulate:a", 0.9, 0.12)
+		_burst_tw.parallel().tween_property(banner_burst, "scale", Vector2(1.22, 1.22), 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_burst_tw.tween_property(banner_burst, "modulate:a", 0.0, 0.5).set_trans(Tween.TRANS_SINE)
+		_burst_tw.tween_callback(func(): banner_burst.visible = false)
 	_banner_a = 0.0
 	_banner_hop = 1.0
 	banner.modulate.a = 0.0
@@ -1108,6 +1172,7 @@ func show_banner(title: String, sub: String, secs := 3.0, extra := "") -> void:
 	_banner_tw.tween_property(pot_panel, "modulate:a", 0.0, SWAP / speed)
 	_banner_tw.tween_property(self, "_banner_a", 1.0, 0.3 / speed).set_trans(Tween.TRANS_SINE)
 	_banner_tw.parallel().tween_property(self, "_banner_slide", 0.0, 0.45 / speed).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_banner_tw.parallel().tween_property(banner, "scale", Vector2.ONE, 0.42 / speed).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_banner_tw.tween_interval(secs / speed)
 	_banner_tw.tween_property(self, "_banner_a", 0.0, 0.4 / speed)
 	_banner_tw.tween_callback(func(): banner.visible = false)
@@ -1252,17 +1317,27 @@ func _fit_me_panel(dt: float) -> void:
 		var n3 := c as Node3D
 		if n3 == null or not n3.visible or not n3.is_inside_tree() or cam.is_position_behind(n3.global_position):
 			continue
-		var sp := cam.unproject_position(n3.global_position)
-		var r := sp.distance_to(cam.unproject_position(n3.global_position + cam.global_basis.x * 0.045))
-		board_bottom = maxf(board_bottom, sp.y + r * 1.6)
+		# de echte onderrand: de vier hoeken van de kaart op het vilt (niet een schatting vanaf het hart), ook als hij
+		# schuin ligt of groter is geschaald voor weinig spelers
+		var gt := n3.global_transform
+		# de schaal van de kaart zit al in global_transform; de halve maat is de vaste kaartmaat (63 x 88 mm)
+		for dx in [-0.0315, 0.0315]:
+			for dz in [-0.044, 0.044]:
+				var sp := cam.unproject_position(gt * Vector3(dx, 0.0, dz))
+				board_bottom = maxf(board_bottom, sp.y)
 	me_panel.pivot_offset = Vector2(me_panel.size.x * 0.5, me_panel.size.y)
-	var s := 1.0
-	if board_bottom > 0.0 and me_panel.size.y > 1.0:
-		var f := get_tree().root.get_final_transform()
-		var k := f.get_scale().y
-		var end_phys := (f * Vector2(0.0, me_panel.get_global_rect().end.y)).y
-		s = clampf((end_phys - (board_bottom + 6.0)) / (me_panel.size.y * k), 0.62, 1.0)
+	var f := get_tree().root.get_final_transform()
+	var k := f.get_scale().y
+	var end_phys := (f * Vector2(0.0, me_panel.get_global_rect().end.y)).y
+	var s := panel_fit_scale(board_bottom * k, end_phys, me_panel.size.y * k)
 	me_panel.scale = Vector2(s, s)
+
+## Schaal voor het kaartpaneel (1 = vol): vanaf de onderrand omhoog tot 10 px onder de bordkaarten.
+## Alle maten in dezelfde eenheid (logische of fysieke pixels): bordonderkant, paneelonderkant en paneelhoogte.
+static func panel_fit_scale(board_bottom: float, end_y: float, panel_h: float) -> float:
+	if board_bottom <= 0.0 or panel_h <= 1.0:
+		return 1.0
+	return clampf((end_y - (board_bottom + 10.0)) / panel_h, 0.58, 1.0)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
@@ -1536,6 +1611,8 @@ func _enable_turn(_seat: int) -> void:
 
 func _update_turn_label() -> void:
 	turn_label.text = turn_cap.text(func(s: int): return ctrl.seat_name(s))
+	# jouw beurt: licht goud, anders rustig crème
+	turn_label.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if turn_cap.human else Color(UiTheme.CREAM, 0.88))
 
 func _on_turn_ended(seat: int) -> void:
 	turn_cap.ended(seat)      # wie gehandeld heeft staat niet langer als "aan de beurt"
