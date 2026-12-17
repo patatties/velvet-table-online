@@ -62,8 +62,15 @@ func _visible(i: int) -> bool:
 
 # ------------------------------------------------------------------ kijken
 
+## Kijkpunt van een speler: de ogen van die speler zelf (hoofd beweegt mee met leunen en draaien),
+## anders een vaste hoogte op ooghoogte van iemand die zit.
 func _seat_head(i: int) -> Vector3:
-	return view.seats[i]["root"].to_global(Vector3(0, 1.38, 0))
+	var a = actor(i)
+	if a != null and "rig" in a and a.rig != null:
+		var hh = a.rig.get("head_holder")
+		if hh is Node3D and is_instance_valid(hh) and hh.is_inside_tree():
+			return hh.global_position + Vector3(0, 0.02, 0)
+	return view.seats[i]["root"].to_global(Vector3(0, 1.22, 0))
 
 func _pot_point() -> Vector3:
 	return view.ship.to_global(view.POT_POS + Vector3(0, 0.05, 0))
@@ -88,7 +95,7 @@ func _look(i: int, pos: Vector3, secs: float, prio := 1, delay := 0.0) -> void:
 		a.look_at_point(pos, secs, prio)
 
 ## Iedereen (met kans `chance`) kijkt naar `pos`, elk met een eigen reactietijd (niet als een zwerm tegelijk).
-func glance_all(pos: Vector3, secs: float, chance := 1.0, except := -1, prio := 1, react := 0.35) -> void:
+func glance_all(pos: Vector3, secs: float, chance := 1.0, except := -1, prio := 1, react := 0.55) -> void:
 	for i in view.seats.size():
 		if i == except or not _visible(i):
 			continue
@@ -105,25 +112,25 @@ func tick(delta: float) -> void:
 		if a == null or not _visible(i):
 			_next_glance[i] = _t + 1.0
 			continue
-		_next_glance[i] = _t + rng.randf_range(1.6, 4.5) * (a.glance_scale() if a.has_method("glance_scale") else 1.0)
+		_next_glance[i] = _t + rng.randf_range(2.0, 5.5) * (a.glance_scale() if a.has_method("glance_scale") else 1.0)
 		var r := rng.randf()
 		var n: int = view.seats.size()
 		var in_hand: bool = not _folded[i] and view.seats[i]["cards"].size() > 0
 		# rondkijken (prioriteit 0): het meest naar wie aan de beurt is, verder pot, bord, de anderen, eigen spul
-		if r < 0.3 and _turn >= 0 and _turn != i:
-			a.look_at_point(_seat_head(_turn), rng.randf_range(1.0, 2.2), 0)
-		elif r < 0.45:
-			a.look_at_point(_pot_point(), rng.randf_range(0.8, 1.8), 0)
-		elif r < 0.57 and not view.board_cards.is_empty():
-			a.look_at_point(_board_point(), rng.randf_range(0.8, 1.6), 0)
-		elif r < 0.76:
+		if r < 0.24 and _turn >= 0 and _turn != i:
+			a.look_at_point(_seat_head(_turn), rng.randf_range(1.2, 2.6), 0)
+		elif r < 0.42:
+			a.look_at_point(_pot_point(), rng.randf_range(1.0, 2.0), 0)
+		elif r < 0.56 and not view.board_cards.is_empty():
+			a.look_at_point(_board_point(), rng.randf_range(1.0, 2.0), 0)
+		elif r < 0.67:
 			var j: int = (i + 1 + rng.randi() % maxi(n - 1, 1)) % n
 			if _visible(j):
-				a.look_at_point(_seat_head(j), rng.randf_range(0.7, 1.6), 0)
-		elif r < 0.85 and in_hand:
-			a.look_at_point(_own_cards_point(i), rng.randf_range(0.6, 1.3), 0)
-		elif r < 0.92:
-			a.look_at_point(_own_stack_point(i), rng.randf_range(0.6, 1.2), 0)
+				a.look_at_point(_seat_head(j), rng.randf_range(0.9, 1.8), 0)
+		elif r < 0.78 and in_hand:
+			a.look_at_point(_own_cards_point(i), rng.randf_range(0.8, 1.5), 0)
+		elif r < 0.87:
+			a.look_at_point(_own_stack_point(i), rng.randf_range(0.8, 1.4), 0)
 		# anders: rustblik
 
 # ------------------------------------------------------------------ tells
@@ -275,7 +282,7 @@ func on_turn_started(seat: int, _is_human: bool) -> void:
 			a.look_at_point(_own_stack_point(seat), tl["chip_stare"], 2)
 		else:
 			a.look_at_point(_own_cards_point(seat) if rng.randf() < 0.55 else _pot_point(), 1.4)
-	glance_all(_seat_head(seat), 1.8, 0.65, seat)
+	glance_all(_seat_head(seat), 1.8, 0.5, seat)
 
 func on_turn_ended(seat: int) -> void:
 	if _turn == seat:
@@ -344,7 +351,7 @@ func _after_tell(seat: int, tl: Dictionary, aggressive: bool) -> void:
 		_later(rng.randf_range(1.5, 2.1) / spd, func():
 			var nx := _next_after(seat)
 			if is_instance_valid(a) and _turn != seat and nx >= 0:
-				a.look_at_point(_seat_head(nx), rng.randf_range(2.2, 3.4), 2))
+				a.look_at_point(_seat_head(nx), rng.randf_range(1.4, 2.2), 2))
 	if aggressive and tl["sip"] > 0.0 and gestures_on() and rng.randf() < tl["sip"]:
 		_later(rng.randf_range(2.4, 3.4) / spd, func():
 			if is_instance_valid(a) and not _busy(seat) and idle.active_count(_t) < Idle.MAX_ACTIVE and a.gesture_drink():
@@ -424,7 +431,7 @@ func _tick_idles() -> void:
 					a2.gesture_riffle(a2.stack_local)
 				ok2 = true
 		"view":
-			a2.look_out(1.0 if rng.randf() < 0.5 else -1.0, rng.randf_range(3.0, 5.0))
+			a2.look_out(1.0 if rng.randf() < 0.5 else -1.0, rng.randf_range(2.0, 3.5))
 			ok2 = true
 		"arms":
 			ok2 = a2.shift_arms()

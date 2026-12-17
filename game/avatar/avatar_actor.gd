@@ -171,7 +171,7 @@ var _drink_side := "R"
 var _drink_corr := Vector3.ZERO   # bijsturing van het handdoel (lichaamsmaten verschillen, IK is niet exact)
 # blik (zie look_at_point): prioriteit, uitgestelde blikken, hoofd volgt de ogen met een veer en een korte vertraging
 var _gaze_prio := 0
-var _gaze_body := 0.28            # hoeveel de romp meedraait met het hoofd
+var _gaze_body := 0.34            # hoeveel de romp meedraait met het hoofd
 var _gaze_queue: Array = []       # [[tijdstip, wereldpunt, seconden, prio], ...]
 var _head_hold := 0.0             # tot dit tijdstip blijft het hoofd staan (de ogen springen eerst)
 var _gaze_switch := false         # er is net een nieuw blikdoel
@@ -524,8 +524,8 @@ func set_base_mood(m: int) -> void:
 
 ## Ergens naar kijken, `secs` lang. prio: 0 rondkijken, 1 spelgebeurtenis (standaard), 2 winnaar/showdown,
 ## 3 eigen gebaar (kijken waar de hand heen gaat). Een lagere prioriteit onderbreekt een lopende hogere blik niet.
-## body: hoeveel de romp meedraait (0,28 normaal; uitzicht verder).
-func look_at_point(world_pos: Vector3, secs := 1.6, prio := 1, body := 0.28) -> void:
+## body: hoeveel de romp meedraait (0,34 normaal; uitzicht verder).
+func look_at_point(world_pos: Vector3, secs := 1.6, prio := 1, body := 0.34) -> void:
 	if _gaze_on and _t < _gaze_until and prio < _gaze_prio:
 		return
 	# een grote blikwissel (zie _update): ogen springen eerst, het hoofd volgt iets later, vaak met een knipper
@@ -845,7 +845,8 @@ func gesture_riffle(stack_local: Vector3) -> void:
 func look_out(side: float, secs := 4.0) -> void:
 	if not is_inside_tree():
 		return
-	var p: Vector3 = global_transform * Vector3(side * 6.0, 1.35 + rng.randf_range(-0.1, 0.15), rng.randf_range(0.5, 2.5))
+	# schuin vooruit naar het uitzicht, op ooghoogte: geen blik over de schouder pal opzij
+	var p: Vector3 = global_transform * Vector3(side * 2.2, 1.12 + rng.randf_range(-0.03, 0.08), -2.4)
 	look_at_point(p, secs, 1, 0.5)
 
 ## Armen verleggen: een andere rusthouding (handen gevouwen, op de rand, op de kaarten, losjes zoals de mocap).
@@ -1517,14 +1518,15 @@ func _update(dt: float) -> void:
 		var dl: Vector3 = sp.inverse() * (_to_root(tgt) - eye_pos)
 		var yaw := atan2(-dl.x, -dl.z)
 		var pitch := atan2(dl.y, Vector2(dl.x, dl.z).length())
-		yaw = clampf(yaw, -1.05, 1.05)
-		pitch = clampf(pitch, -0.6, 0.42)
+		yaw = clampf(yaw, -0.95, 0.95)
+		pitch = clampf(pitch, -0.6, 0.32)
 		var wgt := 1.0 if _gaze_on else 0.55
 		want_yaw = yaw * wgt
 		want_pitch = pitch * wgt
-		# kleine blikwissels doen vooral de ogen; grote het hoofd (en de romp)
-		var share := _head_share * smoothstep(0.04, 0.3, absf(want_yaw)) + 0.15
-		head_w = Vector2(want_yaw * minf(share, 0.9), want_pitch * 0.72)
+		# kleine blikwissels doen vooral de ogen; grote het hoofd (en de romp). Het hoofd neemt
+		# hooguit ~80% van de draai; de ogen houden altijd een deel.
+		var share := _head_share * 0.82 * smoothstep(0.04, 0.34, absf(want_yaw)) + 0.10
+		head_w = Vector2(want_yaw * minf(share, 0.8), want_pitch * 0.66)
 		omega = 6.0 / sqrt(float(_tp.get("sacc", 1.0)))
 	else:
 		omega = 4.0
@@ -1541,10 +1543,13 @@ func _update(dt: float) -> void:
 	# kritisch gedempte veer
 	var acc := (_head_goal - Vector2(_head_yaw, _head_pitch)) * omega * omega - _head_vel * 2.0 * omega
 	_head_vel += acc * dt
+	# een mens draait zijn hoofd niet in een flits 180 graden: snelheid begrensd (rad/s)
+	if _head_vel.length() > 3.2:
+		_head_vel = _head_vel.normalized() * 3.2
 	_head_yaw += _head_vel.x * dt
 	_head_pitch += _head_vel.y * dt
-	_head_yaw = clampf(_head_yaw, -0.95, 0.95)
-	_head_pitch = clampf(_head_pitch, -0.5, 0.35)
+	_head_yaw = clampf(_head_yaw, -0.72, 0.72)
+	_head_pitch = clampf(_head_pitch, -0.48, 0.22)
 	_update_calm(dt)
 	_eye_yaw = lerpf(_eye_yaw, clampf(want_yaw - _head_yaw, -0.5, 0.5), ke)
 	_eye_pitch = lerpf(_eye_pitch, clampf(want_pitch - _head_pitch, -0.35, 0.3), ke)
