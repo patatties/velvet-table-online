@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Pakt de exports in tot de release-assets: windows-zip, linux-tar.gz, (macOS: dmg en zip als ze in <Root>\macos staan), twofly.json en checksums.txt. Stap van build.ps1.
+  Pakt de exports in tot de release-assets: windows-zip, linux-tar.gz, twofly.json en checksums.txt. Stap van build.ps1.
 .DESCRIPTION
   Vlak na de export kan de exe even vergrendeld zijn (waarschijnlijk de virusscanner). De zip wordt daarom een paar keer
   opnieuw geprobeerd en daarna gecontroleerd. Lukt het niet, dan stopt het script met exitcode 1 en is er geen checksums.txt.
@@ -23,10 +23,6 @@ $linExe = Join-Path $linDir "Velvet Table.x86_64"
 $relDir = Join-Path $Root "release"
 $winZip = Join-Path $relDir "VelvetTable-$Version-windows-x64.zip"
 $linTgz = Join-Path $relDir "VelvetTable-$Version-linux-x64.tar.gz"
-$macDmg = Join-Path $relDir "VelvetTable-$Version-macos-universal.dmg"
-$macZip = Join-Path $relDir "VelvetTable-$Version-macos-universal.zip"
-$macSrcDmg = Join-Path (Join-Path $Root "macos") (Split-Path $macDmg -Leaf)
-$macSrcZip = Join-Path (Join-Path $Root "macos") (Split-Path $macZip -Leaf)
 $twofly = Join-Path $relDir "twofly.json"
 $sums = Join-Path $relDir "checksums.txt"
 
@@ -46,7 +42,7 @@ function Test-Zip($zip, $exe) {
 
 foreach ($f in @($winExe, $linExe)) { if (-not (Test-Path $f)) { Fail "export ontbreekt: $f" } }
 New-Item -ItemType Directory -Force $relDir | Out-Null
-foreach ($f in @($winZip, $linTgz, $macDmg, $macZip, $twofly, $sums)) { if (Test-Path $f) { Remove-Item $f -Force } }
+foreach ($f in @($winZip, $linTgz, $twofly, $sums)) { if (Test-Path $f) { Remove-Item $f -Force } }
 
 # --- windows-zip
 $ok = $false
@@ -79,15 +75,9 @@ if ($LASTEXITCODE -ne 0) { Fail "tar mislukt" }
 $ErrorActionPreference = "Stop"
 Copy-Item (Join-Path $proj "twofly.json") $twofly
 
-# --- macOS-assets (komen uit de GitHub Actions-workflow .github\workflows\macos-dmg.yml): alleen als ze klaarstaan
-$macAssets = @()
-foreach ($p in @(@{ src = $macSrcDmg; dst = $macDmg }, @{ src = $macSrcZip; dst = $macZip })) {
-  if (Test-Path $p.src) { Copy-Item $p.src $p.dst -Force; $macAssets += $p.dst }
-}
-
 # --- checksums.txt: alleen als elk asset er echt is
 $lines = @()
-foreach ($f in (@($winZip, $linTgz) + $macAssets + @($twofly))) {
+foreach ($f in @($winZip, $linTgz, $twofly)) {
   if (-not (Test-Path $f) -or (Get-Item $f).Length -eq 0) { Fail "asset ontbreekt of is leeg: $f" }
   if ((Get-Item $f).Length -ge 2GB) { Fail "$f is 2 GiB of groter (GitHub-limiet)" }
   $h = (Get-FileHash $f -Algorithm SHA256).Hash
@@ -100,7 +90,7 @@ foreach ($f in (@($winZip, $linTgz) + $macAssets + @($twofly))) {
 #     af, dan vinden uitgebrachte versies geen updates meer: liever hier stoppen.
 $text = [IO.File]::ReadAllText($sums)
 if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { Fail "versie '$Version' heeft niet de vorm X.Y.Z" }
-$want = @("VelvetTable-$Version-windows-x64.zip", "VelvetTable-$Version-linux-x64.tar.gz") + @($macAssets | ForEach-Object { Split-Path $_ -Leaf }) + @("twofly.json")
+$want = @("VelvetTable-$Version-windows-x64.zip", "VelvetTable-$Version-linux-x64.tar.gz", "twofly.json")
 $got = @()
 foreach ($l in $text.TrimEnd("`n").Split("`n")) {
   if ($l -cnotmatch '^[0-9a-f]{64}  (\S+)$') { Fail "checksums.txt: regel heeft niet de vorm '<sha256>  <bestand>': $l" }

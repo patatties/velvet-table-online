@@ -31,8 +31,8 @@ func test_test_mode_uses_temp_dir_not_documents() -> void:
 	assert_true(not _norm(d).contains("my games"), "niet de echte spelersmap")
 	assert_true(not _norm(Paths.logs_dir()).contains("my games"))
 	Session.test_mode = false
-	if OS.get_name() == "Windows" or OS.get_name() == "macOS":
-		assert_true(_norm(Paths.base_dir()).ends_with("my games/velvet table"), "gewoon spelen: Documenten/My Games/Velvet Table")
+	if OS.get_name() == "Windows":
+		assert_true(_norm(Paths.base_dir()).ends_with("my games/velvet table"), "gewoon spelen: Documenten\\My Games\\Velvet Table")
 	assert_eq(Paths.real_dir(), Paths.base_dir())
 	Session.test_mode = was_test
 	Paths.override_dir = was_dir
