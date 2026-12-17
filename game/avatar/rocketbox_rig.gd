@@ -67,6 +67,12 @@ const POSES := {
 	"soft": {"c": [[0.12, 0.2, 0.12], [0.14, 0.22, 0.13], [0.17, 0.24, 0.14], [0.2, 0.26, 0.15]], "sp": -0.03, "t": 0.12},
 	# rand van een hoed tussen duim en vingers
 	"pinch": {"c": [[0.85, 0.5, 0.2], [0.9, 0.55, 0.2], [1.05, 0.75, 0.35], [1.2, 0.9, 0.45]], "sp": 0.0, "t": 0.75},
+	# rustvarianten (review VT-069): niet iedereen haakt de vingers even diep om de rand. Flink wat verschil in
+	# kromming per vinger, een losse pink, de duim opzij of juist mee; de hand ligt in alle gevallen ontspannen.
+	"rest_flat": {"c": [[0.14, 0.18, 0.08], [0.16, 0.2, 0.09], [0.18, 0.22, 0.1], [0.22, 0.24, 0.1]], "sp": 0.1, "t": 0.18},
+	"rest_loose": {"c": [[0.24, 0.34, 0.18], [0.28, 0.38, 0.2], [0.33, 0.42, 0.22], [0.52, 0.58, 0.28]], "sp": 0.09, "t": 0.24},
+	"rest_curl": {"c": [[0.42, 0.56, 0.3], [0.46, 0.6, 0.32], [0.5, 0.64, 0.34], [0.56, 0.68, 0.36]], "sp": 0.04, "t": 0.38},
+	"rest_pinky": {"c": [[0.28, 0.4, 0.2], [0.32, 0.44, 0.22], [0.36, 0.48, 0.24], [0.18, 0.24, 0.12]], "sp": 0.12, "t": 0.16},
 }
 const SPREAD_DIR := [1.0, 0.15, -0.55, -1.25]   # per vinger: richting en sterkte van de spreiding
 
@@ -113,6 +119,17 @@ var _foot_lock := {}              # "Left"/"Right" -> vergrendelde enkelpositie 
 var curl_open := {"L": 0.0, "R": 0.0}      # 0..1: vingers zoveel rechter dan de houding (HandGuard, rustende hand op het blad)
 var curl_rest := {}               # zijde -> per vinger (wijsvinger..pink) 3 hoeken: zoveel krommer is de rusthand al dan die van Rocketbox, en 3: de kromming zelf
 var _finger_lift := {"L": [0.0, 0.0, 0.0, 0.0], "R": [0.0, 0.0, 0.0, 0.0]}   # wijsvinger..pink optillen (0..1)
+# correcties op de mesh (zie de shaders): elleboogvolume bij buigen en het na-ijlen van een paardenstaart
+var body: MeshInstance3D = null
+var head_mesh: MeshInstance3D = null
+var _elbow_rest := {"L": Vector3.ZERO, "R": Vector3.ZERO}   # rustruimte van de Body-mesh (Z omhoog)
+var _elbow_radius := 0.0
+var _hair_tail := false
+var _sway := Vector3.ZERO
+var _sway_vel := Vector3.ZERO
+var _head_pos_prev := Vector3.ZERO
+var _head_vel_prev := Vector3.ZERO
+var _head_prev_ok := false
 
 ## Bouwt de rig voor een skelet dat ergens onder `p_root` hangt. `p_face` = mesh met de gezichtsblendshapes (mag null).
 static func create(p_root: Node3D, p_skel: Skeleton3D, p_face: MeshInstance3D):
@@ -255,6 +272,12 @@ func _setup(p_root: Node3D, p_skel: Skeleton3D, p_face: MeshInstance3D) -> void:
 				bn = bn.substr(us + 1)
 			_bs[bn] = i
 	_sg.resize(n)
+	for s in ["L", "R"]:
+		var bi := _bi("Bip01 %s Forearm" % s)
+		if bi >= 0:
+			var g := skel.get_bone_global_rest(bi)
+			# mesh-ruimte is Z-omhoog (skelet: x, y, z -> mesh: x, -z, y)
+			_elbow_rest[s] = Vector3(g.origin.x, -g.origin.z, g.origin.y)
 	set_stance(true)
 
 ## Proxy-naam -> botnaam (voor de ouderpositie).
@@ -479,10 +502,10 @@ func set_lids(open: float) -> void:
 	_apply_lids()
 
 func _apply_lids() -> void:
-	var blink := clampf((0.86 - _lid_open) / 0.86, 0.0, 1.0)
-	# oogleden volgen de blik omlaag een beetje
-	blink += (1.0 - blink) * clampf(-_eye_pitch * 0.9, 0.0, 0.3)
-	var wide := clampf((_lid_open - 0.88) / 0.12, 0.0, 1.0) * 0.6
+	var blink := clampf((0.90 - _lid_open) / 0.90, 0.0, 1.0)
+	# review VT-081: oogleden volgen een blik omlaag maar weinig, anders verdwijnt de iris in de schaduw
+	blink += (1.0 - blink) * clampf(-_eye_pitch * 0.40, 0.0, 0.12)
+	var wide := clampf((_lid_open - 0.92) / 0.08, 0.0, 1.0) * 0.6
 	_set_bs("EyeBlinkLeft", blink)
 	_set_bs("EyeBlinkRight", blink)
 	_set_bs("EyeWideLeft", wide)
@@ -632,6 +655,49 @@ func sync(dt := 1.0 / 60.0) -> void:
 		else:
 			pos = skel.get_bone_pose_position(i)
 		_sg[i] = pgt * Transform3D(Basis(q).scaled(skel.get_bone_pose_scale(i)), pos)
+	_update_correctives(dt)
+
+## Elleboogvolume en haar-beweging: kleine correcties op de mesh via de shaders (zie rocketbox_common en
+## rocketbox_hair). De elleboog bolt bij het buigen aan de buitenkant op (volume blijft, geen harde knik); het
+## laatste stuk haar achter het hoofd ijlt na met een gedempte veer.
+func _update_correctives(dt: float) -> void:
+	if body != null and _elbow_radius > 0.0:
+		for s in ["L", "R"]:
+			var pre := "Left" if s == "L" else "Right"
+			var ux := proxy_xf(bones[pre + "UpperArm"])
+			var lx := proxy_xf(bones[pre + "LowerArm"])
+			var hx := proxy_xf(bones[pre + "Hand"])
+			var up := lx.origin - ux.origin
+			var fo := hx.origin - lx.origin
+			var b := 0.0
+			if up.length() > 0.001 and fo.length() > 0.001:
+				b = clampf(acos(clampf(up.normalized().dot(fo.normalized()), -1.0, 1.0)) / 1.5708, 0.0, 1.0)
+			var outer := (ux.origin - lx.origin).normalized() + (hx.origin - lx.origin).normalized()
+			if outer.length() < 0.05:
+				outer = Vector3(0, 0, 1)
+			outer = outer.normalized()
+			var bi := _bi("Bip01 %s Forearm" % s)
+			var g0: Basis = _map[bi]["g0"] if bi >= 0 and _map.has(bi) else Basis.IDENTITY
+			var rel := lx.basis.orthonormalized() * g0.inverse()
+			var d_root := rel.inverse() * outer
+			var d_mesh := Vector3(-d_root.x, d_root.z, d_root.y)
+			body.set_instance_shader_parameter("elbow_%s_dir" % s.to_lower(), d_mesh * (0.024 * b))
+	if head_mesh != null and _hair_tail:
+		var hx := proxy_xf(bones["Head"])
+		if _head_prev_ok and dt > 0.0001:
+			var vel := (hx.origin - _head_pos_prev) / dt
+			var acc := ((vel - _head_vel_prev) / dt).limit_length(12.0)
+			var drive := -acc * 0.5
+			_sway_vel += (-_sway * 90.0 - _sway_vel * 10.0 + drive * 90.0) * dt
+			_sway = (_sway + _sway_vel * dt).limit_length(0.05)
+			_head_vel_prev = vel
+		_head_pos_prev = hx.origin
+		_head_prev_ok = true
+		var bih := _bi("Bip01 Head")
+		var g0h: Basis = _map[bih]["g0"] if bih >= 0 and _map.has(bih) else Basis.IDENTITY
+		var relh := hx.basis.orthonormalized() * g0h.inverse()
+		var d_root := relh.inverse() * _sway
+		head_mesh.set_instance_shader_parameter("hair_sway", Vector3(-d_root.x, d_root.z, d_root.y))
 
 ## Wereldpositie (wortel-ruimte) van een bot na de laatste sync (voor tests).
 func bone_root_pos(bone_name: String) -> Vector3:

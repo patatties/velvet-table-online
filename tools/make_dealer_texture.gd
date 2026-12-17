@@ -202,16 +202,18 @@ func _shade(p: Vector3, n: Vector3, c: Color, l: float, bl: float, ix := 0, iy :
 	# romp / gilet
 	var front := y > 0.0 or (absf(y) < 0.015 and n.y > 0.0)
 	var w := 1.0
-	w *= 1.0 - smoothstep(1.418, 1.430, z)          # boven de schouders: overhemd/kraag
+	# review VT-074: de bovenrand van het gilet liep in scherpe punten de schouder in. Zachte, bredere overgang
+	# over de schouder en een bredere armsgatrand, zodat de rand op de schouder rond doorloopt.
+	w *= 1.0 - smoothstep(1.468, 1.515, z)          # boven de schouders: overhemd/kraag (gilet loopt over de schouder)
 	var vneck := 0.0
 	if front and z > 1.165:
 		vneck = clampf((z - 1.165) * 0.335, 0.0, 0.084)
-		w *= smoothstep(vneck - 0.0018, vneck + 0.0018, x + 0.007)
+		w *= smoothstep(vneck - 0.004, vneck + 0.004, x + 0.007)
 	var outer := 0.176
-	if z > 1.22:
-		var top := 0.148 if front else 0.132
-		outer = lerpf(0.176, top, smoothstep(1.22, 1.36, z))
-	w *= 1.0 - smoothstep(outer - 0.0018, outer + 0.0018, x)
+	if z > 1.20:
+		var top := 0.162 if front else 0.150
+		outer = lerpf(0.176, top, smoothstep(1.20, 1.34, z))
+	w *= 1.0 - smoothstep(outer - 0.006, outer + 0.006, x)
 	var white := _shirt_torso(sx, x, y, z, l, bl, grain)
 	var black := _black_fold(l, bl + grain * 0.016, 0.0)
 	# satijnen biezen op het gilet: langs de V-hals, het armsgat, de voorbies en de zoom

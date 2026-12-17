@@ -54,6 +54,7 @@ func build(app) -> Node3D:
 		mi.lod_bias = 0.6 if lite else 1.0
 	var rig = RbRig.create(root, skel, head)
 	rig.cloth_mats.append(body_mat)
+	_setup_anatomy(rig, body, head, body_mat, mats, e["id"])
 	root.set_meta("rig", rig)
 	root.set_meta("person", str(app.name))
 	root.set_meta("model_id", e["id"])
@@ -64,11 +65,58 @@ func build(app) -> Node3D:
 	sync.rig = rig
 	root.add_child(sync)
 	rig.set_stance(true)
-	rig.set_lids(0.82)
+	rig.set_lids(0.90)
 	rig.set_brows(0.0, 0.0)
 	rig.set_mouth(0.15, 0.0, 0.0)
 	rig.sync()
 	return root
+
+## Anatomie-correcties op de mesh (review VT-063/066/067/075/078/079): elleboogvolume, hoofd/hals-volume voor
+## handcontact en het na-ijlen van een paardenstaart. Alles via shader-uniforms; de maten komen uit de mesh zelf,
+## zodat elk model (kale kop, kort haar, krullen, paardenstaart) de juiste ruimte krijgt.
+static func _setup_anatomy(rig, body: MeshInstance3D, head: MeshInstance3D, body_mat: ShaderMaterial, mats: Dictionary, id: String) -> void:
+	rig.body = body
+	rig.head_mesh = head
+	rig._elbow_radius = 0.085
+	body_mat.set_shader_parameter("elbow_l_pos", rig._elbow_rest["L"])
+	body_mat.set_shader_parameter("elbow_r_pos", rig._elbow_rest["R"])
+	body_mat.set_shader_parameter("elbow_radius", rig._elbow_radius)
+	# hoofd + haar als ellipsoide in wortel-ruimte (mesh: x, y, z -> wortel: -x, z, y)
+	var mn := Vector3(9, 9, 9)
+	var mx := Vector3(-9, -9, -9)
+	var hair_verts: PackedVector3Array = PackedVector3Array()
+	for s in head.mesh.get_surface_count():
+		var arr: Array = head.mesh.surface_get_arrays(s)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		if s == 1:
+			hair_verts = v
+		for p in v:
+			var q := Vector3(-p.x, p.z, p.y)
+			mn = mn.min(q)
+			mx = mx.max(q)
+	var c := (mn + mx) * 0.5
+	# head_holder hangt onder de Head-proxy; zijn rustpositie in wortel-ruimte is de proxy-rust van Head + offset
+	var head_rest: Vector3 = rig.proxy_xf(rig.bones["Head"]).origin + rig.bones["Head"].basis * rig.head_holder.position
+	rig.dims["head_c_off"] = c - head_rest
+	rig.dims["head_r"] = (mx - mn) * 0.5
+	# paardenstaart: haar achter het hoofd dat onder de kruin hangt (anders geen na-ijlen)
+	if hair_verts.size() > 0:
+		var n := 0
+		var zmin := 9.0
+		var zmax := -9.0
+		for p in hair_verts:
+			if p.y > 0.08 and p.z < 1.56:
+				n += 1
+				zmin = minf(zmin, p.z)
+				zmax = maxf(zmax, p.z)
+		if n > 20:
+			rig._hair_tail = true
+			for m in [mats["hair"], mats["hair"].next_pass]:
+				if m != null:
+					m.set_shader_parameter("hair_tail_top", zmax + 0.02)
+					m.set_shader_parameter("hair_tail_bot", zmin)
+					m.set_shader_parameter("hair_back_y", 0.05)
+					m.set_shader_parameter("hair_break", 1.0 if id == "fp02" else 0.0)
 
 static func _scene(idx: int) -> PackedScene:
 	var id: String = Catalog.entry(idx)["id"]
@@ -94,6 +142,9 @@ static func _materials(idx: int, lite: bool) -> Dictionary:
 	body.set_shader_parameter("normal_tex", _tex(dir, "body_normal"))
 	body.set_shader_parameter("spec_tex", _tex(dir, "body_spec"))
 	body.set_shader_parameter("skin_sss", 0.5)          # gelijk aan het hoofd
+	# review VT-076: bij dit model zitten de ingebakken plooien op de schouder te sterk in de normal map
+	if e["id"] == "bm02":
+		body.set_shader_parameter("normal_depth", 0.55)
 	var sm: Array = SkinMatch.DATA.get(e["id"], [])
 	if not sm.is_empty():
 		body.set_shader_parameter("face_skin", sm[0])

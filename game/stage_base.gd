@@ -33,7 +33,7 @@ var seat_light: SpotLight3D
 var dressing
 var _seat_target: Node3D
 var _seat_k := 0.0
-var seat_energy := 2.8
+var seat_energy := 0.95
 
 var tod := 0.0
 var tod_rate := 0.0
@@ -168,8 +168,8 @@ func _place_seat_light() -> void:
 	var p := ship.to_local(_seat_target.global_position)
 	var out := Vector3(p.x, 0.0, p.z)
 	out = out.normalized() if out.length() > 0.01 else Vector3(0, 0, 1)
-	var chest := Vector3(p.x, 1.0, p.z) - out * 0.12
-	var from := chest - out * 0.95 + Vector3(0, 1.15, 0)
+	var chest := Vector3(p.x, 1.05, p.z) - out * 0.10
+	var from := chest + out * 0.75 + Vector3(0, 1.25, 0)       # randlicht van achteren/boven (review VT-080)
 	seat_light.transform = Transform3D(Basis.looking_at(chest - from, Vector3.UP), from)
 
 func _update_seat_light(delta: float) -> void:

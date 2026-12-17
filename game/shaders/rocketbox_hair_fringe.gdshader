@@ -11,6 +11,24 @@ uniform float spec = 0.07;      // laag: anders spiegelen de haarkaarten de luch
 uniform float albedo_gain = 1.0;
 uniform vec3 dye : source_color = vec3(1.0);   // haarkleur voor grijze haartexturen (character creator)
 instance uniform float gone = 0.0;  // 0 = gewoon, 1 = weg (AvatarLeave: van tafel weglopen)
+uniform float hair_tail_top = 0.0;
+uniform float hair_tail_bot = 0.0;
+uniform float hair_back_y = 0.0;
+uniform float hair_break = 0.0;
+instance uniform vec3 hair_sway = vec3(0.0);
+
+void vertex() {
+	if (hair_tail_top > 0.0) {
+		float w = (1.0 - smoothstep(hair_tail_bot, hair_tail_top, VERTEX.z)) * smoothstep(hair_back_y, hair_back_y + 0.07, VERTEX.y);
+		VERTEX += hair_sway * w;
+	}
+	if (hair_break > 0.0) {
+		float n = sin(VERTEX.x * 41.0 + VERTEX.y * 27.0) * sin(VERTEX.z * 33.0 + VERTEX.y * 47.0);
+		float n2 = sin(VERTEX.x * 79.0 - VERTEX.y * 61.0 + VERTEX.z * 57.0);
+		VERTEX += NORMAL * ((n * 0.0085 + n2 * 0.0035) * hair_break);
+		VERTEX.z += n2 * 0.0035 * hair_break;
+	}
+}
 
 void fragment() {
 	vec4 c = texture(albedo_tex, UV);

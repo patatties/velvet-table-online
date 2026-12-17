@@ -34,8 +34,9 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 
 ## Extra kinlift: de mocap-basishouding (iemand die aan tafel zit) kijkt met het hoofd omlaag naar de tafel; een
 ## dealer houdt zijn kin hoger en kijkt de spelers aan. De lift komt bovenop het hoofddraaien van de blik.
-const HEAD_LIFT := 0.20
-const NECK_LIFT := 0.08
+## Review VT-065: niet te ver omhoog (de kin wees te fors schuin omhoog); de ogen en het hoofd doen de rest.
+const HEAD_LIFT := 0.10
+const NECK_LIFT := 0.03
 
 ## Vlinderdas: klein zwart satijnen strikje op de kraag. Hangt aan de nekpunt (volgt de romp als de dealer beweegt),
 ## zodat hij niet in de textuur verstopt zit achter de hals van het hoofd.
@@ -274,14 +275,23 @@ func gesture_push(pot: Vector3, toward: Vector3, dur := 0.5) -> void:
 	tw.parallel().tween_property(self, "hand_l", behind - rs * 0.07 + Vector3(0, 0.03, 0), 0.18)
 	tw.parallel().tween_property(self, "lean_add", 0.12, 0.18)
 	tw.tween_callback(func(): _ev("push"))
+	# review VT-071: zodra de laatste fiche de handen verlaat gaan de vingers open en zakken de handpalmen
+	# naar het vilt (geen kom rond een lege bal); de duw bepaalt de baan van de fiches.
+	var opened := [false]
 	tw.tween_method(func(w: float):
+		if w >= 0.42 and not opened[0]:
+			opened[0] = true
+			rig.set_hand_pose("R", "open"); rig.set_hand_pose("L", "open")
 		var s := push_reach(w * dist)
-		hand_r = behind + rs * 0.07 + dir * s + Vector3(0, 0.012 + 0.018 * (1.0 - w), 0)
-		hand_l = behind - rs * 0.07 + dir * s + Vector3(0, 0.012 + 0.018 * (1.0 - w), 0), 0.0, 1.0, dur)
+		var lift := 0.010 + 0.014 * (1.0 - w)
+		hand_r = behind + rs * 0.07 + dir * s + Vector3(0, lift, 0)
+		hand_l = behind - rs * 0.07 + dir * s + Vector3(0, lift, 0), 0.0, 1.0, dur)
 	tw.parallel().tween_property(self, "lean_add", 0.24, dur)
 	tw.parallel().tween_property(self, "smile_add", 0.25, dur)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); rig.set_hand_pose("L", "open"))
-	tw.tween_interval(0.25)
+	tw.tween_property(self, "hand_r", Vector3(hand_r.x, felt_y - 0.022, hand_r.z), 0.20)
+	tw.parallel().tween_property(self, "hand_l", Vector3(hand_l.x, felt_y - 0.022, hand_l.z), 0.20)
+	tw.tween_interval(0.14)
 	_finish_to_rest(tw, 0.5)
 
 ## Hoe ver de handen meegaan als de pot `s` m geschoven is: eerst gelijk op, dan blijven ze zacht achter.
