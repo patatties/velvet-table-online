@@ -95,7 +95,7 @@ func _look(i: int, pos: Vector3, secs: float, prio := 1, delay := 0.0) -> void:
 		a.look_at_point(pos, secs, prio)
 
 ## Iedereen (met kans `chance`) kijkt naar `pos`, elk met een eigen reactietijd (niet als een zwerm tegelijk).
-func glance_all(pos: Vector3, secs: float, chance := 1.0, except := -1, prio := 1, react := 0.55) -> void:
+func glance_all(pos: Vector3, secs: float, chance := 1.0, except := -1, prio := 1, react := 0.7) -> void:
 	for i in view.seats.size():
 		if i == except or not _visible(i):
 			continue
@@ -282,7 +282,7 @@ func on_turn_started(seat: int, _is_human: bool) -> void:
 			a.look_at_point(_own_stack_point(seat), tl["chip_stare"], 2)
 		else:
 			a.look_at_point(_own_cards_point(seat) if rng.randf() < 0.55 else _pot_point(), 1.4)
-	glance_all(_seat_head(seat), 1.8, 0.5, seat)
+		glance_all(_seat_head(seat), 1.8, 0.42, seat, 1, 0.75)
 
 func on_turn_ended(seat: int) -> void:
 	if _turn == seat:
@@ -311,9 +311,9 @@ func on_action(seat: int, entry: Dictionary) -> void:
 	elif kind == "fold" and a != null and _bot(seat) and _invested[seat] >= big * 6:
 		a.set_temp_mood(Social.DISAPPOINTED, 5.0)
 	# wie inzet, krijgt de blikken (prioriteit boven rondkijken)
-	glance_all(view.ship.to_global(view.seats[seat]["bet_pos"]), 1.0, 0.45 if not aggressive else 0.75, seat)
+	glance_all(view.ship.to_global(view.seats[seat]["bet_pos"]), 1.0, 0.40 if not aggressive else 0.62, seat)
 	if aggressive:
-		glance_all(_seat_head(seat), 1.4, 0.4, seat, 1, 0.9)
+		glance_all(_seat_head(seat), 1.4, 0.32, seat, 1, 0.9)
 	# tells na de beslissing (niet bij blinds of fold)
 	var tl = null
 	if a != null and not kind.begins_with("post_") and kind != "fold":
@@ -357,18 +357,27 @@ func _after_tell(seat: int, tl: Dictionary, aggressive: bool) -> void:
 			if is_instance_valid(a) and not _busy(seat) and idle.active_count(_t) < Idle.MAX_ACTIVE and a.gesture_drink():
 				idle.started(seat, "drink", _t))
 
-## De eerstvolgende speler na `seat` die nog meedoet (-1 als er geen is).
+## De eerstvolgende speler na `seat` die nog meedoet (-1 als er geen is). Soms de vorige: niet iedereen
+## draait tegelijk dezelfde kant op (dat oogt als een zwerm).
 func _next_after(seat: int) -> int:
 	var n: int = view.seats.size()
+	var cands: Array = []
 	for k in range(1, n):
 		var j := (seat + k) % n
 		if not _folded[j] and view.seats[j]["cards"].size() > 0 and _visible(j):
-			return j
-	return -1
+			cands.append(j)
+	if cands.is_empty():
+		return -1
+	if cands.size() > 1 and rng.randf() < 0.55:
+		# bij voorkeur een andere bot dan de mens (niet iedereen staart naar stoel 0)
+		var others: Array = cands.filter(func(j): return j != 0)
+		var pool: Array = others if others.size() > 1 else cands
+		return pool[rng.randi() % pool.size()]
+	return cands[0]
 
 func on_board(_phase: int, _cards: Array) -> void:
 	idle.hush(_t, 2.5)
-	glance_all(_board_point(), 1.5, 0.85, -1, 1, 0.3)
+	glance_all(_board_point(), 1.5, 0.78, -1, 1, 0.45)
 	# na nieuwe kaarten: sommigen kijken hun eigen kaarten nog eens na (nerveus vaker dan zelfverzekerd; met een tell
 	# vaker bij een zwakke of trekkende hand, nooit bij een sterke)
 	if not gestures_on():
@@ -435,6 +444,8 @@ func _tick_idles() -> void:
 			ok2 = true
 		"arms":
 			ok2 = a2.shift_arms()
+		"fingers":
+			ok2 = a2.gesture_hand_fidget() if a2.has_method("gesture_hand_fidget") else false
 	if ok2:
 		idle.started(seat, pick["kind"], _t)
 		_log("IDLE stoel %d %s (bezig: %d)" % [seat, pick["kind"], idle.active_count(_t)])

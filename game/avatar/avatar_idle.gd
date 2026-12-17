@@ -5,15 +5,15 @@ extends RefCounted
 ## Puur rekenwerk (geen nodes); AvatarDirector zegt wie in aanmerking komt en laat de AvatarActor het gebaar maken.
 
 const MAX_ACTIVE := 2
-const KINDS := ["drink", "stack", "riffle", "view", "arms"]
+const KINDS := ["drink", "stack", "riffle", "view", "arms", "fingers"]
 ## Geschatte duur per soort (seconden): zo lang telt iemand als bezig.
-const DUR := {"drink": 6.5, "stack": 4.0, "riffle": 3.6, "view": 5.0, "arms": 2.0}
+const DUR := {"drink": 6.5, "stack": 4.0, "riffle": 3.6, "view": 5.0, "arms": 2.0, "fingers": 2.6}
 ## Voorkeur per temperament (zelfverzekerd, nerveus, ontspannen), in de volgorde van KINDS: de zelfverzekerde stapelt
 ## netjes, de nerveuze schudt fiches en verlegt vaak zijn armen, de ontspannene drinkt en kijkt naar het uitzicht.
 const WEIGHTS := [
-	[1.0, 3.0, 1.2, 1.2, 1.0],
-	[1.2, 1.0, 3.0, 0.8, 2.0],
-	[3.0, 0.8, 0.8, 3.0, 1.2],
+	[1.0, 3.0, 1.2, 1.2, 1.0, 0.8],
+	[1.2, 1.0, 3.0, 0.8, 2.0, 2.6],
+	[3.0, 0.8, 0.8, 3.0, 1.2, 1.4],
 ]
 
 var rng := RandomNumberGenerator.new()
@@ -30,8 +30,8 @@ func setup(n: int, seed_value := 0) -> void:
 	_next.clear()
 	for i in n:
 		_until.append(-1.0)
-		_next.append(rng.randf_range(5.0, 24.0))
-	_gap_next = rng.randf_range(2.0, 5.0)
+		_next.append(rng.randf_range(4.0, 16.0))
+	_gap_next = rng.randf_range(2.8, 6.0)
 
 func active_count(t: float) -> int:
 	var c := 0
@@ -73,8 +73,8 @@ func pick(t: float, eligible: Array, tempers: Array) -> Dictionary:
 func started(seat: int, kind: String, t: float) -> void:
 	var d: float = DUR.get(kind, 4.0)
 	_until[seat] = t + d
-	_next[seat] = t + d + rng.randf_range(12.0, 30.0)
-	_gap_next = t + rng.randf_range(3.5, 8.0)
+	_next[seat] = t + d + rng.randf_range(9.0, 22.0)
+	_gap_next = t + rng.randf_range(2.8, 6.5)
 
 ## Kon niet (geen glas, handen bezig): deze stoel later nog eens.
 func skipped(seat: int, t: float) -> void:
