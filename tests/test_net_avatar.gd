@@ -151,6 +151,10 @@ func test_stemming_en_emote_rate_limit_en_validatie() -> void:
 	host.clock += 1.5
 	host._on_message(1, {"t": "emote", "e": 4})
 	assert_eq(social.size(), 2, "na de wachttijd weer toegestaan")
+	# niveau (beheersing) gaat mee, begrensd op 1-3
+	host.clock += 1.5
+	host._on_message(1, {"t": "emote", "e": 4, "lv": 9})
+	assert_eq(social.pop_back(), {"t": "emote", "s": 0, "e": 4, "lv": 3})
 	# ongeldige waarden worden nooit doorgestuurd
 	host.clock += 5.0
 	host._on_message(1, {"t": "mood", "m": 9})

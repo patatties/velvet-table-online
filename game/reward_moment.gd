@@ -265,6 +265,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		skip()
 		get_viewport().set_input_as_handled()
 
+## Tafel verlaten midden in een moment: alles wat nog wacht stopt.
+func _exit_tree() -> void:
+	_gen += 1
+
 func _process(dt: float) -> void:
 	_clock += dt
 	_shot_t += dt * view.spd()

@@ -9,9 +9,9 @@ const NetClient = preload("net_client.gd")
 const Enet = preload("enet_transport.gd")
 const GameLog = preload("res://game/game_log.gd")
 const BuildInfo = preload("res://game/build_info.gd")
-const Paths = preload("res://game/paths.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const Settings = preload("res://game/settings.gd")
+const Bankroll = preload("res://game/store/bankroll.gd")
 
 signal changed
 
@@ -83,7 +83,7 @@ static func host_table(tree: SceneTree, cfg: Dictionary) -> String:
 ## Het gekozen personage in wire-vorm; {} als de speler er nooit een koos: dan geeft de host hem er een die nog niemand
 ## heeft, in plaats van iedereen dezelfde standaard.
 static func own_look(path := "") -> Dictionary:
-	if path == "" and AvatarStore.override == null and not FileAccess.file_exists(Paths.avatar_file()):
+	if path == "" and AvatarStore.override == null and not load("res://game/store/roster.gd").current().chosen():
 		return {}
 	return AvatarStore.load_current(path).to_wire()
 
@@ -108,6 +108,8 @@ static func join_table(tree: SceneTree, address: String, player_name: String, au
 
 func _wire_client(c) -> void:
 	client = c
+	c.buy = Bankroll.offer()
+	Bankroll.watch(c)
 	c.status_changed.connect(func(st):
 		GameLog.info("net: status " + st)
 		changed.emit())

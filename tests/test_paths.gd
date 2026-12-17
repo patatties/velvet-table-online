@@ -9,14 +9,23 @@ func _norm(p: String) -> String:
 
 func test_override_wins_and_subdirs_follow() -> void:
 	var was := Paths.override_dir
+	# een testrun mag VT_AVATAR_FILE en VT_PROFILE_FILE zetten; die gaan voor op de map
+	var env := {}
+	for k in ["VT_AVATAR_FILE", "VT_PROFILE_FILE"]:
+		env[k] = OS.get_environment(k)
+		OS.set_environment(k, "")
 	var tmp := OS.get_temp_dir().path_join("vt_paths_test_%d" % OS.get_process_id()).replace("\\", "/")
 	Paths.override_dir = tmp
 	assert_eq(Paths.base_dir(), tmp)
 	assert_eq(Paths.config_file(), tmp + "/config/settings.cfg")
 	assert_eq(Paths.avatar_file(), tmp + "/config/avatar.cfg")
+	assert_eq(Paths.profile_file(), tmp + "/saves/profile.cfg")
 	assert_eq(Paths.logs_dir(), tmp + "/logs")
 	assert_true(DirAccess.dir_exists_absolute(tmp + "/logs"), "logs-map wordt in de override gemaakt")
 	Paths.override_dir = was
+	for k in env:
+		OS.set_environment(k, env[k])
+	DirAccess.remove_absolute(tmp + "/saves")
 	DirAccess.remove_absolute(tmp + "/logs")
 	DirAccess.remove_absolute(tmp + "/config")
 	DirAccess.remove_absolute(tmp)

@@ -60,5 +60,25 @@ static func config_file() -> String:
 static func logs_dir() -> String:
 	return sub_dir("logs")
 
+## Testmodus: omgevingsvariabele VT_AVATAR_FILE wijst een ander bestand aan, zodat een test het eigen personage van de speler
+## niet overschrijft.
 static func avatar_file() -> String:
+	var t := OS.get_environment("VT_AVATAR_FILE")
+	if t != "":
+		return t
 	return sub_dir("config").path_join("avatar.cfg")
+
+## Laurels, bezit en oefening (game/store/profile.gd). VT_PROFILE_FILE: ander bestand, zodat een test het echte profiel niet aanraakt.
+static func profile_file() -> String:
+	var t := OS.get_environment("VT_PROFILE_FILE")
+	if t != "":
+		return t
+	return sub_dir("saves").path_join("profile.cfg")
+
+## Personages met hun fichebalans (game/store/roster.gd). VT_ROSTER_FILE: ander bestand, zodat een test de echte balansen niet
+## aanraakt. Alleen VT_AVATAR_FILE gezet (hulpjes die een los personage klaarzetten): "" = alleen dat personage, niets bewaren.
+static func roster_file() -> String:
+	var t := OS.get_environment("VT_ROSTER_FILE")
+	if t != "" or OS.get_environment("VT_AVATAR_FILE") != "":
+		return t
+	return sub_dir("saves").path_join("characters.cfg")

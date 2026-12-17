@@ -14,10 +14,13 @@ static func collect() -> Dictionary:
 	var found := {}
 	var re_tr := RegEx.create_from_string("(?:\\btr|\\b_t|TranslationServer\\.translate)\\(\"((?:[^\"\\\\]|\\\\.)*)\"")
 	var re_desc := RegEx.create_from_string("\"desc\": \"((?:[^\"\\\\]|\\\\.)*)\"")
+	# namen van items en emotes staan in lijsten met "name"
+	var re_name := RegEx.create_from_string("\"name\": \"((?:[^\"\\\\]|\\\\.)*)\"")
 	for path in _scripts("res://"):
+		var named: bool = path.begins_with("res://game/store/items_") or path.begins_with("res://game/avatar/emotes/") or path.ends_with("/avatar_social.gd")
 		var lines := FileAccess.get_file_as_string(path).split("\n")
 		for n in lines.size():
-			for re in [re_tr, re_desc]:
+			for re in ([re_tr, re_desc, re_name] if named else [re_tr, re_desc]):
 				for m in re.search_all(lines[n]):
 					var id: String = m.get_string(1)
 					if not found.has(id):

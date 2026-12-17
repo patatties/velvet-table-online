@@ -51,14 +51,18 @@ const SEAT_KINDS := ["empty", "human", "bot"]
 ##   "int" | "bool" | "str:N" | "ints:N" (array van ints, max N) | "strs:N" (array van strings <= 40)
 ##   "list:N:sub" (array van max N dicts volgens SUB[sub]) | "dict:sub"
 ##   "app" = personage (AvatarAppearance, wire-vorm): alleen bekende sleutels, ints in bereik, naam <= 20; een ongeldig
+##   "mc" = gezicht uit de character creator (alleen getallen; CreatorCatalog.clean controleert versie en bereik). Oudere
+##   "ex" = accessoires per plek (wire-nummers uit ItemCatalog, volgorde SLOTS); onbekend nummer of verkeerde plek -> 0. Oudere
+##   versies kennen die velden niet en tonen het Rocketbox-personage "md". Een ongeldig
 ##   personage laat het veld weg (het bericht blijft geldig). Moeten minstens "n" (naam) bevatten.
 ##   Een "?" vooraan betekent optioneel.
 const FROM_CLIENT := {
-	"hello": {"proto": "int", "game": "str:20", "name": "str:40", "token": "?str:64", "app": "?app", "pace": "?int"},   # pace: zie PACE; een oude host laat het veld vallen
+	"hello": {"proto": "int", "game": "str:20", "name": "str:40", "token": "?str:64", "app": "?app", "buy": "?int", "pace": "?int"},
+	# buy: fiches die de speler heeft; de host geeft hooguit de startstack. pace: zie PACE. Een oude host laat beide velden vallen.
 	"action": {"seq": "int", "a": "str:8", "n": "?int"},
 	"chat": {"text": "str:400"},
 	"mood": {"m": "int"},
-	"emote": {"e": "int"},
+	"emote": {"e": "int", "lv": "?int"},       # lv: beheersing 1-3 (ontbreekt = 1)
 	"bye": {},
 }
 
@@ -80,7 +84,7 @@ const FROM_HOST := {
 	"nack": {"seq": "int", "reason": "str:120"},
 	"chat": {"s": "int", "name": "str:40", "text": "str:400"},
 	"mood": {"s": "int", "m": "int"},
-	"emote": {"s": "int", "e": "int"},
+	"emote": {"s": "int", "e": "int", "lv": "?int"},
 	"info": {"text": "str:200"},
 	"end": {"reason": "str:40", "hands": "int", "stacks": "ints:6"},
 	"closed": {"reason": "str:200"},
@@ -94,7 +98,7 @@ const SUB := {
 	"legal": {"to_call": "int", "call_amount": "int", "can_check": "bool", "can_call": "bool", "can_raise": "bool",
 		"kind": "str:6", "min_raise_to": "int", "max_raise_to": "int"},
 	"app": {"n": "?str:20", "md": "?int", "fr": "?int", "bd": "?int", "sk": "?int", "hs": "?int", "hc": "?int", "fh": "?int", "of": "?int",
-		"oc": "?int", "ac": "?int", "ey": "?int", "fs": "?int", "vc": "?int"},
+		"oc": "?int", "ac": "?int", "ey": "?int", "fs": "?int", "vc": "?int", "mc": "?ints:64", "ex": "?ints:16"},
 	"beacon": {"game": "str:20", "proto": "int", "name": "str:40", "players": "int", "max": "int", "sb": "int",
 		"bb": "int", "ver": "str:40", "port": "int", "started": "bool"},
 }

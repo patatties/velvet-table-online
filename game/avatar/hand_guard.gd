@@ -7,6 +7,7 @@ extends RefCounted
 ##   turn()     idem voor de draaiing: nooit in een beeld omklappen.
 ##   clear()    vingers uit het vilt en de rand: de hand kantelt iets op, en komt zo nodig omhoog.
 ##   elbow()    onderarm uit de leren rand: de elleboog draait zover naar buiten en omhoog als de rand vraagt.
+##   raise_elbow()  onderarm over de rand, niet erdoor: de elleboog komt omhoog (alleen `fine`).
 ##   aside()    een hand die niets met de fiches doet ligt ernaast, niet erin; rustende handen niet door elkaar.
 ## Zuinig (zie tests/drivers/hands_cost.gd): wat niet beweegt wordt hergebruikt (STILL_*), een hand die nergens bij in de
 ## buurt is slaat de punten over, en buiten beeld wordt nog maar een op de OFF_EVERY beelden gerekend.
@@ -23,6 +24,10 @@ const FRONT := 0.04            # zo ver voor de rand gaat een hand omhoog of oml
 const RAIL_HI := Dims.RAIL_Y + Dims.RAIL_R + SKIN      # hoger dan dit raakt niets de tafel
 const TILT_MAX := 0.5
 const LIFT_MAX := 0.08
+const THICK_MAX := 0.009       # dikte van een vingerwortel bovenop SKIN
+const DROP_MAX := 0.02         # `fine`: zoveel zakt een rustende hand die nog boven het blad zweeft
+const AIR := 0.0015
+const OPEN_MAX := 0.75         # `fine`: zoveel strekken rustende vingers die anders de hand omhoog zouden duwen
 const STILL_P := 0.001         # minder bewogen dan dit (m, rad): vorige uitkomst geldt nog
 const STILL_DOT := 0.999998    # idem als inproduct van de draaiingen (~0,004 rad)
 const SLOW_P := 0.003          # langzame beweging: een op de zes beelden rekenen is genoeg
@@ -32,11 +37,15 @@ const OFF_R := 1.1             # straal rond een personage die buiten beeld moet
 const PALM_REACH := 0.1        # tot hier (m van de pols) is het de hand, verder zijn het de vingers
 
 var a                          # AvatarActor
+var fine := false              # MetaHuman-lichaam: de handpalm rondom meten (de opnames draaien die hand verder) en vingers elk beeld
 var chips_ok := false          # dit gebaar pakt fiches: de hand mag bij de stapel
 var tempo := 1.0               # speltempo (dealer): grens voor de handsnelheid loopt mee
+var raise := {"L": 0.0, "R": 0.0}          # `fine`: elleboog omhoog (0-1) zolang de onderarm anders door de rand gaat
 var park := {"R": 0.0, "L": 0.0}
 var _idx := {}                 # kant -> botindexen van duim en vingers (3 per vinger), dan de hand
 var _pts := {"R": PackedVector3Array(), "L": PackedVector3Array()} # kant -> punten van de hand in handruimte (vorig beeld): vingers, dan handpalm
+var _thick := {}               # kant -> per vingerpunt: zoveel dikker dan SKIN (m), alleen `fine`
+var _skin_of := {}             # kant -> huidpunten, alleen tijdens het meten
 var _palm := {}                # kant -> huidpunten van de handpalm in handruimte (vast)
 var _fin := {}                 # kant -> handstand na clear(), vorig beeld
 var _fin_n := 0
@@ -123,6 +132,9 @@ func _begin(dt: float) -> void:
 	else:
 		var every := 16 if _off else (4 if maxf(a.gw_r, a.gw_l) > 0.02 else 8)
 		var m := _n % every
+		if fine and not _off and (a._rest_w < 0.99 or maxf(a.gw_r, a.gw_l) > 0.02):
+			_read_fingers("L" if m == 0 else "R")      # en hieronder de andere kant
+			m = every / 2 if m != 0 else 0
 		if m == 0:
 			_read_fingers("R")
 		elif m == every / 2:
@@ -161,6 +173,8 @@ func _read_fingers(s: String) -> void:
 			changed = true
 	_fin_n += 1
 	if not _palm.has(s) and _fin_n > 6:
+		if fine:
+			_measure_fingers(s, inv, l)
 		_palm[s] = PackedVector3Array(_palm_points(s, inv))
 		changed = true
 	if not changed:
@@ -203,42 +217,156 @@ func _palm_points(s: String, inv: Transform3D) -> Array:
 	# [richting, hiel van de hand (pols, manchet) of de voorkant]
 	var dirs := [[down, true], [down + ax * 0.8, true], [down - ax * 0.8, true], [ax, true], [-ax, true],
 		[down, false], [ax, false], [-ax, false]]
+	if fine:          # rondom, in drie banden: pols, hiel, voorkant
+		dirs = []
+		for k in 12:
+			var d := down.rotated(Vector3.UP, TAU * k / 12.0)
+			dirs.append_array([[d, 0], [d, 1], [d, 2]])
 	var best: Array = []
 	for d in dirs:
 		best.append([-9.0, Vector3.ZERO])
-	for mi in a.avatar.find_children("*", "MeshInstance3D", true, false):
-		if mi.skin == null or mi.mesh == null or not (mi.visible or mi.has_meta("own_body")):
-			continue
-		var bind := {}       # bindnummer -> huid naar handruimte, alleen voor de handpalm
-		for b in mi.skin.get_bind_count():
-			var nm := String(mi.skin.get_bind_name(b))
-			var bi: int = skel.find_bone(nm) if nm != "" else mi.skin.get_bind_bone(b)
-			var up := bi
-			while up >= 0 and up != hb:
-				up = skel.get_bone_parent(up)
-			if up == hb and (bi == hb or not _idx[s].has(bi)):
-				bind[b] = inv * a.rig._sg[bi] * mi.skin.get_bind_pose(b)
-		if bind.is_empty():
-			continue
-		for sf in mi.mesh.get_surface_count():
-			var ar: Array = mi.mesh.surface_get_arrays(sf)
-			if ar[Mesh.ARRAY_BONES] == null:
+	if fine:
+		for e in _hand_skin(s, inv):
+			if e[0] != hb and _idx[s].has(e[0]):
 				continue
-			var vs: PackedVector3Array = ar[Mesh.ARRAY_VERTEX]
-			var per: int = ar[Mesh.ARRAY_BONES].size() / vs.size()
-			for n in vs.size():
-				for q in per:
-					if ar[Mesh.ARRAY_WEIGHTS][n * per + q] > 0.34 and bind.has(ar[Mesh.ARRAY_BONES][n * per + q]):
-						var p: Vector3 = bind[ar[Mesh.ARRAY_BONES][n * per + q]] * vs[n]
-						for k in dirs.size():
-							var h: float = p.dot(dirs[k][0])
-							if h > best[k][0] and (p.y > -0.045) == dirs[k][1]:
-								best[k] = [h, p]
+			for p in e[1]:
+				var band := 0 if p.y > 0.0 else (1 if p.y > -0.045 else 2)
+				for k in range(band, dirs.size(), 3):
+					var h: float = p.dot(dirs[k][0])
+					if h > best[k][0]:
+						best[k] = [h, p]
+		_skin_of.erase(s)
+	else:
+		for mi in a.avatar.find_children("*", "MeshInstance3D", true, false):
+			if mi.skin == null or mi.mesh == null or not (mi.visible or mi.has_meta("own_body")):
+				continue
+			var bind := {}       # bindnummer -> huid naar handruimte, alleen voor de handpalm
+			for b in mi.skin.get_bind_count():
+				var nm := String(mi.skin.get_bind_name(b))
+				var bi: int = skel.find_bone(nm) if nm != "" else mi.skin.get_bind_bone(b)
+				var up := bi
+				while up >= 0 and up != hb:
+					up = skel.get_bone_parent(up)
+				if up == hb and (bi == hb or not _idx[s].has(bi)):
+					bind[b] = inv * a.rig._sg[bi] * mi.skin.get_bind_pose(b)
+			if bind.is_empty():
+				continue
+			for sf in mi.mesh.get_surface_count():
+				var ar: Array = mi.mesh.surface_get_arrays(sf)
+				if ar[Mesh.ARRAY_BONES] == null:
+					continue
+				var vs: PackedVector3Array = ar[Mesh.ARRAY_VERTEX]
+				var per: int = ar[Mesh.ARRAY_BONES].size() / vs.size()
+				for n in vs.size():
+					for q in per:
+						if ar[Mesh.ARRAY_WEIGHTS][n * per + q] > 0.34 and bind.has(ar[Mesh.ARRAY_BONES][n * per + q]):
+							var p: Vector3 = bind[ar[Mesh.ARRAY_BONES][n * per + q]] * vs[n]
+							for k in dirs.size():
+								var h: float = p.dot(dirs[k][0])
+								if h > best[k][0] and (p.y > -0.045) == dirs[k][1]:
+									best[k] = [h, p]
 	var out: Array = []
 	for k in dirs.size():
 		if best[k][0] > -9.0:
 			out.append(best[k][1] - (dirs[k][0] as Vector3).normalized() * SKIN)
 	return out
+
+## Dikte van de vingers bij elk gewricht uit het huidnet: de vingerwortels van een MetaHuman zijn veel dikker dan SKIN.
+func _measure_fingers(s: String, inv: Transform3D, pts: PackedVector3Array) -> void:
+	var ix: PackedInt32Array = _idx[s]
+	var ax: Vector3 = (a.hand_basis(s, Vector3.FORWARD, Vector3.DOWN).inverse() * Vector3.DOWN).cross(Vector3.UP)
+	var most := PackedFloat32Array()
+	most.resize(19)
+	for e in _hand_skin(s, inv):
+		var at: int = ix.find(e[0])
+		if at < 0 or at >= 15:
+			continue
+		var f := at / 3
+		var first: int = 0 if f == 0 else f * 4 - 1
+		var last := first + (2 if f == 0 else 3)
+		for p in e[1]:
+			var near := first
+			for k in range(first + 1, last + 1):
+				if p.distance_squared_to(pts[k]) < p.distance_squared_to(pts[near]):
+					near = k
+			var dir := (pts[near + 1] - pts[near]) if near < last else (pts[near] - pts[near - 1])
+			var r: Vector3 = p - pts[near]
+			r -= dir * minf(r.dot(dir) / dir.length_squared(), 1.0)
+			if f == 0 or r.dot(dir.cross(ax)) < -0.3 * r.length() * dir.length():      # de kant waarmee een vinger ligt
+				most[near] = maxf(most[near], r.length() - SKIN)
+	for i in 19:
+		most[i] = minf(most[i], THICK_MAX)
+	_thick[s] = most
+
+## Huidpunten van een hand in handruimte, per bot: [[bot, punten], ...]. Welke punten van het net bij de hand horen is
+## voor elke bouwvorm gelijk en wordt maar een keer uitgezocht (alle gewichten nalopen kost ~50 ms).
+static var _skin_ix := {}
+func _hand_skin(s: String, inv: Transform3D) -> Array:
+	if _skin_of.has(s):
+		return _skin_of[s]
+	var skel: Skeleton3D = a.rig.skel
+	var hb: int = a.rig._bi("Bip01 %s Hand" % s)
+	var out := {}
+	for mi in a.avatar.find_children("*", "MeshInstance3D", true, false):
+		if mi.skin == null or mi.mesh == null or not (mi.visible or mi.has_meta("own_body")) or mi.name == "Head":
+			continue
+		for sf in mi.mesh.get_surface_count():
+			var key := "%s %s %d %d %s" % [a.avatar.get_meta("frame", ""), mi.name, sf, mi.mesh.surface_get_array_len(sf), s]
+			if _skin_ix.has(key) and _skin_ix[key].is_empty():
+				continue
+			var ar: Array = mi.mesh.surface_get_arrays(sf)
+			if not _skin_ix.has(key):
+				_skin_ix[key] = _find_hand(mi, ar, hb)
+			var vs: PackedVector3Array = ar[Mesh.ARRAY_VERTEX]
+			for b in _skin_ix[key]:
+				var nm := String(mi.skin.get_bind_name(b))
+				var bi: int = skel.find_bone(nm) if nm != "" else mi.skin.get_bind_bone(b)
+				var xf: Transform3D = inv * a.rig._sg[bi] * mi.skin.get_bind_pose(b)
+				if not out.has(bi):
+					out[bi] = PackedVector3Array()
+				var l: PackedVector3Array = out[bi]
+				for n in _skin_ix[key][b]:
+					l.append(xf * vs[n])
+				out[bi] = l
+	_skin_of[s] = out.keys().map(func(k): return [k, out[k]])
+	return _skin_of[s]
+
+## Bindnummer -> punten van dit net die vooral aan dat bot van de hand hangen.
+func _find_hand(mi: MeshInstance3D, ar: Array, hb: int) -> Dictionary:
+	var out := {}
+	if ar[Mesh.ARRAY_BONES] == null:
+		return out
+	var skel: Skeleton3D = a.rig.skel
+	var mine := {}
+	for b in mi.skin.get_bind_count():
+		var nm := String(mi.skin.get_bind_name(b))
+		var up: int = skel.find_bone(nm) if nm != "" else mi.skin.get_bind_bone(b)
+		while up >= 0 and up != hb:
+			up = skel.get_bone_parent(up)
+		if up == hb:
+			mine[b] = true
+	if mine.is_empty():
+		return out
+	var bo: PackedInt32Array = ar[Mesh.ARRAY_BONES]
+	var we: PackedFloat32Array = ar[Mesh.ARRAY_WEIGHTS]
+	var count: int = ar[Mesh.ARRAY_VERTEX].size()
+	var per := bo.size() / count
+	for n in count:
+		for q in per:
+			if we[n * per + q] > 0.3 and mine.has(bo[n * per + q]):
+				if not out.has(bo[n * per + q]):
+					out[bo[n * per + q]] = PackedInt32Array()
+				out[bo[n * per + q]].append(n)
+	return out
+
+## Punten van een hand t.o.v. de pols in avatar-richtingen; een dik gewricht telt zoveel lager.
+func _rel(side: String, b: Basis) -> PackedVector3Array:
+	var rel: PackedVector3Array = Transform3D(b, Vector3.ZERO) * (_pts[side] as PackedVector3Array)
+	if _thick.has(side) and rel.size() >= 19:
+		var t: PackedFloat32Array = _thick[side]
+		for i in 19:
+			rel[i].y -= t[i]
+	return rel
 
 ## Rustende handen die door elkaar steken rustig uit elkaar laten schuiven (en weer naar elkaar toe als het kan).
 func _update_sep(dt: float) -> void:
@@ -528,9 +656,11 @@ func _clear(side: String, p: Vector3, b: Basis, dt: float) -> Array:
 	var at_table := -p.z + rad > front - 0.05        # kan een vinger bij de tafel? (marge: de rand loopt rond)
 	if (not at_table or p.y - rad > RAIL_HI) and fix[0] == 0.0 and fix[1] == 0.0 and fix[2] == 0.0:
 		return [p, b]
+	if fine and not _off:
+		_open(side, p, b, rim, dt)
 	# de rand bij deze hand als rechte lijn: scheelt een opzoeking per punt
 	var slope: float = (a.rim_at(p.x + 0.1) - a.rim_at(p.x - 0.1)) * 5.0
-	var rel: PackedVector3Array = Transform3D(b, Vector3.ZERO) * (_pts[side] as PackedVector3Array)
+	var rel := _rel(side, b)
 	# hand lager dan het blad: vingers niet van onderen in de rand steken, dan ligt de hand iets dichter bij het lichaam
 	var low := 1.0 - smoothstep(0.72, 0.80, p.y)
 	var back := 0.0
@@ -551,6 +681,7 @@ func _clear(side: String, p: Vector3, b: Basis, dt: float) -> Array:
 	var tilt := 0.0
 	# eerst de hand zelf (palm, knokkels) omhoog, dan pas de vingers optillen: anders wijzen die van de tafel weg
 	var lift := 0.0
+	var top := LIFT_MAX * (1.6 if fine else 1.0)
 	var u0 := -p.z - rim                               # afstand voorbij de middellijn van de rand, bij de pols
 	if f.length() > 0.2:
 		f = f.normalized()
@@ -563,7 +694,7 @@ func _clear(side: String, p: Vector3, b: Basis, dt: float) -> Array:
 				lift = maxf(lift, _depth(u, p.y + r.y))
 			else:
 				fingers.append(r)
-		lift = minf(lift, LIFT_MAX)
+		lift = minf(lift, top)
 		p.y += lift * k
 		for r in fingers:
 			if p.y + r.y < RAIL_HI:
@@ -572,15 +703,70 @@ func _clear(side: String, p: Vector3, b: Basis, dt: float) -> Array:
 		if tilt > 0.0:
 			_tilt = Basis(f.cross(Vector3.UP).normalized(), tilt)
 			b = _tilt * b
-			rel = Transform3D(b, Vector3.ZERO) * (_pts[side] as PackedVector3Array)
+			rel = _rel(side, b)
 	var more := 0.0
+	var rest: bool = fine and not _off and not (side == "R" and a.rest_kind == "fold") and a._rest_w > 0.95 and maxf(a.gw_r, a.gw_l) < 0.01 and lift <= 0.0 and tilt <= 0.0 and fix[1] <= 0.0
+	if rest:
+		# deze hand is rondom gemeten: laat hem echt op het blad rusten
+		more = -DROP_MAX
+		for r in rel:
+			var u := u0 - r.z - slope * r.x
+			if u > -Dims.RAIL_R:
+				more = maxf(more, _depth(u, p.y + r.y) + AIR)
 	for r in (rel if lift > 0.0 or tilt > 0.0 else PackedVector3Array()):        # anders raakt er niets
 		if p.y + r.y < RAIL_HI:
 			var u := u0 - r.z - slope * r.x
 			if u > -Dims.RAIL_R:
 				more = maxf(more, _depth(u, p.y + r.y))
-	p.y += _ease(side, 2, minf(lift + more, LIFT_MAX) * k, 1.0, 0.4, dt) - lift * k
+	p.y += _ease(side, 2, minf(lift + more, top) * k, 2.0 if fine else 1.0, 0.4, dt) - lift * k
 	return [p, b]
+
+## Onderarm van elleboog `e` naar pols `w` niet door de leren rand: past `raise` aan voor het volgende beeld.
+func raise_elbow(side: String, e: Vector3, w: Vector3, dt: float) -> void:
+	var now: float = raise[side]
+	if not a.seated or (_off and now == 0.0):
+		return
+	var deep := -1.0
+	if maxf(e.y, w.y) > Dims.TABLE_UNDER:
+		for k in 7:
+			var p := e.lerp(w, k * 0.14)
+			if p.y > Dims.TABLE_UNDER - 0.1:
+				var h: float = a.table_surface(p.x, -p.z)
+				if h >= 0.0:
+					deep = maxf(deep, h + 0.034 - p.y)
+	if deep > 0.0:
+		now += minf(deep * 160.0, 12.0) * dt
+	elif deep < -0.03:
+		now -= 0.8 * dt
+	raise[side] = clampf(now, 0.0, 1.0)
+
+## Rustende vingers strekken of krommen rustig tot ze even hoog liggen als de handpalm: anders staat de hand als een klauw
+## op zijn vingertoppen. Tijdens een gebaar geldt de houding van het gebaar.
+func _open(side: String, p: Vector3, b: Basis, rim: float, dt: float) -> void:
+	var now: float = a.rig.curl_open[side]
+	var want := 0.0
+	if maxf(a.gw_r, a.gw_l) < 0.01 and a._rest_w > 0.5 and p.y > Dims.TOP_Y - 0.02:
+		var rel := _rel(side, b)
+		var palm := -1.0
+		var tips := -1.0
+		for i in rel.size():
+			var u: float = -p.z - rim - rel[i].z
+			if u < -Dims.RAIL_R * 0.5:
+				continue
+			var d := _depth(u, p.y + rel[i].y)
+			if i < 3 or (i < 19 and (i - 3) % 4 == 0):
+				continue                       # duim en knokkels
+			if i < 19:
+				tips = maxf(tips, d)
+			else:
+				palm = maxf(palm, d)
+		if tips <= -1.0 or palm <= -1.0:
+			return
+		var diff := tips - palm
+		want = now if absf(diff) < 0.004 else clampf(now + diff * 12.0, 0.0, OPEN_MAX)
+	if want != now:
+		a.rig.curl_open[side] = move_toward(now, want, (1.2 if want > now else 2.0) * dt)
+		_busy = true
 
 ## Hoe diep een punt op hoogte `y` in de tafel zit (m, omhoog te verhelpen), `u` m voorbij de middellijn van de rand.
 ## Loopt vanaf de voorkant van de rand geleidelijk op.

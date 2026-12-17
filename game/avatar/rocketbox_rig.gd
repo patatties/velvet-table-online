@@ -10,7 +10,7 @@ extends RefCounted
 ## De proxy-gewrichten liggen op exact dezelfde plek als de botten, dus IK-doelen (handen op de tafelrand, fiches)
 ## kloppen ook voor het echte skelet. Botten die de actor niet kent (vingers, gezicht) krijgen eigen houdingen.
 
-const HAND_POSES := ["relaxed", "open", "fist_thumb", "rest", "flat", "cup", "fist", "grip", "rake"]
+const HAND_POSES := ["relaxed", "open", "fist_thumb", "rest", "flat", "cup", "fist", "grip", "rake", "point", "soft", "pinch"]
 const SEAT_TOP := 0.48            # hoogte van de zitting van de stoelen aan tafel (zie table_dims.gd)
 const SEAT_PELVIS := 0.09         # bekkengewricht boven de zitting
 const FOOT_FORWARD := 0.36        # voeten zoveel voor de heupen (zittend)
@@ -61,6 +61,12 @@ const POSES := {
 	"grip": {"c": [[0.7, 0.8, 0.4], [0.75, 0.85, 0.42], [0.9, 0.95, 0.5], [1.0, 1.0, 0.55]], "sp": 0.0, "t": 0.5},
 	# harken: vingers licht gebogen en gespreid
 	"rake": {"c": [[0.3, 0.3, 0.12], [0.3, 0.3, 0.12], [0.34, 0.34, 0.14], [0.38, 0.36, 0.16]], "sp": 0.1, "t": 0.1},
+	# wijzen (ook: vinger op de lippen): wijsvinger recht, de rest in de hand
+	"point": {"c": [[0.06, 0.1, 0.06], [1.35, 1.5, 0.9], [1.4, 1.5, 0.9], [1.45, 1.5, 0.9]], "sp": 0.0, "t": 0.6},
+	# vingers bij elkaar, licht gebogen: hand voor het gezicht, tikje aan het voorhoofd, hand op de borst
+	"soft": {"c": [[0.12, 0.2, 0.12], [0.14, 0.22, 0.13], [0.17, 0.24, 0.14], [0.2, 0.26, 0.15]], "sp": -0.03, "t": 0.12},
+	# rand van een hoed tussen duim en vingers
+	"pinch": {"c": [[0.85, 0.5, 0.2], [0.9, 0.55, 0.2], [1.05, 0.75, 0.35], [1.2, 0.9, 0.45]], "sp": 0.0, "t": 0.75},
 }
 const SPREAD_DIR := [1.0, 0.15, -0.55, -1.25]   # per vinger: richting en sterkte van de spreiding
 
@@ -104,6 +110,8 @@ var leg_solver := Callable()      # neemt de benen over (opstaan en lopen, zie a
 var seat_shift_x := 0.0           # gewicht verleggen: kleine heupverschuiving opzij (m), door AvatarActor
 var leg_tap := {"Left": 0.0, "Right": 0.0}   # tikken met de tenen (rad), per voet, door AvatarActor
 var _foot_lock := {}              # "Left"/"Right" -> vergrendelde enkelpositie (wortel-ruimte)
+var curl_open := {"L": 0.0, "R": 0.0}      # 0..1: vingers zoveel rechter dan de houding (HandGuard, rustende hand op het blad)
+var curl_rest := {}               # zijde -> per vinger (wijsvinger..pink) 3 hoeken: zoveel krommer is de rusthand al dan die van Rocketbox, en 3: de kromming zelf
 var _finger_lift := {"L": [0.0, 0.0, 0.0, 0.0], "R": [0.0, 0.0, 0.0, 0.0]}   # wijsvinger..pink optillen (0..1)
 
 ## Bouwt de rig voor een skelet dat ergens onder `p_root` hangt. `p_face` = mesh met de gezichtsblendshapes (mag null).
@@ -111,6 +119,23 @@ static func create(p_root: Node3D, p_skel: Skeleton3D, p_face: MeshInstance3D):
 	var r = load("res://game/avatar/rocketbox_rig.gd").new()
 	r._setup(p_root, p_skel, p_face)
 	return r
+
+## Oogbollen zoveel (m) naar achteren bij gesloten ogen: de hoornvliesbolling van een MetaHuman-oog prikt anders door het
+## ooglid als het oog niet recht vooruit staat (UE lost dat op met correctives). Nul bij Rocketbox.
+var _eye_tuck := Vector3.ZERO
+
+func set_eye_tuck(m: float) -> void:
+	var hb := _bi("Bip01 Head")
+	var g := skel.get_bone_rest(hb)
+	var p := skel.get_bone_parent(hb)
+	while p >= 0:
+		g = skel.get_bone_rest(p) * g
+		p = skel.get_bone_parent(p)
+	# skelet kijkt naar +Z
+	_eye_tuck = g.basis.orthonormalized().inverse() * Vector3(0, 0, -m)
+
+## Extra gezichtsmeshes die dezelfde blendshapes volgen (MetaHuman: wenkbrauwen, wimpers). Leeg bij Rocketbox.
+var face_followers: Array = []
 
 func _setup(p_root: Node3D, p_skel: Skeleton3D, p_face: MeshInstance3D) -> void:
 	root = p_root
@@ -239,8 +264,13 @@ static func PROXIES_BONE(proxy: String) -> String:
 			return pr[1]
 	return ""
 
+## Botindex op Rocketbox-naam ("Bip01 L Hand"). Andere skeletten (MetaHumanRig) vertalen de naam in _bn().
 func _bi(n: String) -> int:
-	return skel.find_bone(n)
+	return skel.find_bone(_bn(n))
+
+## Rocketbox-botnaam -> botnaam in dit skelet. Rocketbox zelf: ongewijzigd.
+func _bn(n: String) -> String:
+	return n
 
 static func _desc(kids: Array, i: int, out: Array) -> void:
 	out.append(i)
@@ -457,6 +487,11 @@ func _apply_lids() -> void:
 	_set_bs("EyeBlinkRight", blink)
 	_set_bs("EyeWideLeft", wide)
 	_set_bs("EyeWideRight", wide)
+	if _eye_tuck != Vector3.ZERO:
+		for en in ["Bip01 LEye", "Bip01 REye"]:
+			var ei := _bi(en)
+			if ei >= 0:
+				skel.set_bone_pose_position(ei, skel.get_bone_rest(ei).origin + _eye_tuck * blink)
 
 ## inner: -1 fronsen .. +1 verdrietig (binnenkant omhoog); raise: -1 laag .. 1 hoog.
 func set_brows(inner: float, raise: float) -> void:
@@ -575,6 +610,9 @@ func sync(dt := 1.0 / 60.0) -> void:
 				var ang := 0.0
 				for j in int(m["seg"]) + 1:
 					ang += cur[(f - 1) * 3 + j]
+				if not curl_rest.is_empty():
+					var cr: Array = curl_rest[side][f - 1]
+					ang = lerpf(ang - float(cr[m["seg"]]), -float(cr[3 + m["seg"]]), curl_open[side])
 				ang -= float(_finger_lift[side][f - 1]) * 0.6
 				basis = basis * Basis(Vector3.RIGHT, cur[12] * SPREAD_DIR[f - 1]) * Basis(Vector3.BACK, sg * ang)
 		elif m.has("shrug"):
