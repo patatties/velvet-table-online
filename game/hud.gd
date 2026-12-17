@@ -1219,7 +1219,10 @@ func _update_card_cam() -> void:
 	if not card_view.visible or view.seats.is_empty():
 		return
 	var d: Dictionary = view.seats[0]
-	if d["cards"].size() < 2:
+	if _folded or d["cards"].size() < 2:
+		# geen eigen kaarten meer (weggelegd of ingeleverd): paneel verbergen, anders wijst de camera
+		# naar de plek waar de kaarten lagen of naar de gedimde hand/arm van de eigen stoel
+		card_view.visible = false
 		return
 	var p0: Vector3 = d["card_pos"][0]
 	var p1: Vector3 = d["card_pos"][1]
@@ -1251,13 +1254,16 @@ func _set_preview(cards: Array) -> void:
 			if _hole == cards:
 				_set_preview(cards))
 	var ok: bool = want and atlas != null
-	if _card_cam_on:
+	if _card_cam_on and not _folded:
 		card_view.visible = want
 		preview.visible = false
 		if not want:
 			return
 		preview.modulate = Color(1, 1, 1, 1)
 		return
+	if _card_cam_on:
+		# weggelegd: de live kaartcamera wijst naar lege plek; toon de gedimde 2D-kaarten zoals zonder camera
+		card_view.visible = false
 	preview.visible = ok
 	if not ok:
 		return
@@ -1267,8 +1273,11 @@ func _set_preview(cards: Array) -> void:
 		var cell := CardArt.cell_for(cards[k])
 		at.region = Rect2(cell.x * CardArt.CW, cell.y * CardArt.CH, CardArt.CW, CardArt.CH)
 		_preview_cards[k].texture = at
-	preview.modulate = Color(1, 1, 1, 0)
-	create_tween().tween_property(preview, "modulate:a", 1.0, 0.4)
+	if _folded:
+		preview.modulate = FOLD_DIM
+	else:
+		preview.modulate = Color(1, 1, 1, 0)
+		create_tween().tween_property(preview, "modulate:a", 1.0, 0.4)
 
 func _update_hint() -> void:
 	if not _own_shown or _folded or _hole.size() < 2 or _hole[0] < 0:
@@ -1505,6 +1514,7 @@ const FOLD_DIM := Color(0.42, 0.42, 0.42, 0.55)
 func mark_folded() -> void:
 	_folded = true
 	_me_in = false
+	_set_preview(_hole)
 	for c in _preview_cards:
 		c.modulate = FOLD_DIM
 	_update_hint()
