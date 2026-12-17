@@ -36,10 +36,9 @@ static func test_dir() -> String:
 	return t.replace("\\", "/").path_join("VelvetTable-test")
 
 static func real_dir() -> String:
-	if OS.get_name() == "Windows":
-		var docs := OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
-		if docs != "":
-			return docs.path_join("My Games").path_join(GAME_TITLE)
+	var docs := OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+	if docs != "":
+		return docs.path_join("My Games").path_join(GAME_TITLE)
 	return ProjectSettings.globalize_path("user://")
 
 static func base_dir() -> String:

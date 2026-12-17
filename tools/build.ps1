@@ -1,6 +1,8 @@
 <#
 .SYNOPSIS
   Bouwt Velvet Table: tests, build_info.json, export Windows + Linux, release-assets en checksums.
+  macOS (.dmg + zip, universeel) komt uit de workflow .github\workflows\macos-dmg.yml (GitHub Actions, macos-14): de
+  bestanden daarvan in <OutRoot>\<versie>\macos zetten en daarna pack_release.ps1 opnieuw draaien neemt ze mee.
 .DESCRIPTION
   Uitvoer: <OutRoot>\<versie>\windows, \linux (ruwe exports) en \release (de assets voor GitHub):
     VelvetTable-<versie>-windows-x64.zip, VelvetTable-<versie>-linux-x64.tar.gz, checksums.txt, twofly.json
