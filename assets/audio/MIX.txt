@@ -1,0 +1,22 @@
+Velvet Table - mix (geluid 2027)
+
+De geluidsbestanden zelf zijn kort en pieknormaal (-1 dBFS) gemaakt (tools/make_audio.gd). Hoe hard ze
+klinken staat in game/audio.gd: EVENTS (db per gebeurtenis), DUCK/MIN_GAP (wijken en doseren als er een stem
+klinkt) en de laagjes bij "win"/"win_glow". Uitgangspunt: stemmen (bus "Stemmen", spraak ca. -21,5 dBFS RMS)
+staan voorop; fiches en kaarten zijn aanwezig maar niet scherp; omgeving is subtiel. Busstanden uit Settings:
+muziek 0,45, effecten 0,8, omgeving 0,6, stemmen 0,9.
+
+Kort samengevat:
+- friemel-tik (chip_fiddle): -13 dB (was -9), max 1 keer per 2,4 s, tijdens een stem 1 keer per 6 s, en -9 dB
+  extra demping onder een stem (met 0,8 s na-klank).
+- klop (knock): -8 dB (was -6), max 1 per 0,3 s (geen dubbele klop meer per check), -5 dB onder een stem.
+- inzetten (chip_bet/chip_call): -5 dB; schuiven (chip_sweep) -11 dB; harken (chip_collect) -8 dB;
+  fiches die landen (chips_land) -2,5 dB; all-in schuif -6 dB (was -2); all-in-sting -11 dB (was -9).
+- kaarten: deal -11, flip -8, muck -13, shuffle -6,5 dB.
+- omgeving: bus zakt 2,5 dB onder een stem (Amplify-effect op "Omgeving", vloeiend).
+- winst: "win" = ui_win (-12) + zacht akkoord win_glow (-6) + belletje ui_turn (-21, +0,18 s) + fiches_land
+  (-7, +0,28 s); "win_glow" (grote pot) = win_glow (-7) + chips_land (-5) + ui_turn (-18, +0,12 s) +
+  ui_win (-17, +0,25 s). Alles onder de stem, korte delays.
+- varianten van fiches/kaarten/klop wisselen elkaar af: nooit twee keer achter elkaar dezelfde opname.
+
+Zie ook work/notes/geluid_2027.md (niet in dit pakket) voor de metingen en de redenen.

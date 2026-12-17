@@ -239,12 +239,14 @@ func test_dealer_kapt_niets_af() -> void:
 	p.free()
 	tv.free()
 
-## Fiches en stings wijken voor de stem.
+## Fiches, tikjes en stings wijken voor de stem; het winstmoment en de beurt-cue blijven vol.
 func test_fiches_wijken_voor_stem() -> void:
+	Audio.reset_audio_state()
 	Audio.speech_active = func() -> bool: return true
-	assert_true(Audio._duck("chip_fiddle") <= -6.0, "fichetik zachter tijdens spraak")
+	assert_true(Audio._duck("chip_fiddle") <= -9.0, "fichetik zachter tijdens spraak")
+	assert_true(Audio._duck("knock") < 0.0, "klop wijkt tijdens spraak")
 	assert_true(Audio._duck("allin_sting") <= -9.0 and Audio._duck("chip_allin") <= -9.0, "all-in-sting en chip_push wijken")
-	assert_eq(Audio._duck("knock"), 0.0, "andere geluiden blijven")
+	assert_eq(Audio._duck("win"), 0.0, "winst blijft vol")
 	Audio.speech_active = func() -> bool: return false
 	assert_eq(Audio._duck("chip_fiddle"), 0.0, "stil: geen demping")
 	Audio.speech_active = Callable()
