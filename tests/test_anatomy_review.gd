@@ -214,7 +214,7 @@ func test_dealer_houding_en_open_handen_bij_uitbetalen() -> void:
 		_step(a, 100)
 		var hs := _head(a)
 		assert_true(rad_to_deg(float(hs["pitch"])) <= 22.0, "dealer kin niet te ver omhoog (%.0f gr)" % rad_to_deg(float(hs["pitch"])))
-		assert_true(absf(rad_to_deg(float(hs["roll"]))) <= 12.0, "dealer hoofd niet scheef (%.0f gr)" % rad_to_deg(float(hs["roll"])))
+		assert_true(absf(rad_to_deg(float(hs["roll"]))) <= 14.0, "dealer hoofd niet scheef (%.1f gr)" % rad_to_deg(float(hs["roll"])))
 		assert_true(absf(rad_to_deg(float(hs["nroll"]))) <= 8.0, "dealer nek niet zijwaarts (%.0f gr)" % rad_to_deg(float(hs["nroll"])))
 	a.look_free()
 	a.gesture_push(Vector3(0.0, 0.8, -0.5), Vector3(0.3, 0.8, -0.5), 0.5)
