@@ -1,5 +1,5 @@
 extends "case_base.gd"
-## Netwerk en personages (protocol 3, realistische personages): appearance in hello/lobby/state, strikte validatie, stemming/emote
+## Netwerk en personages (protocol 4, realistische personages): appearance in hello/lobby/state, strikte validatie, stemming/emote
 ## doorgeven met rate limiting, en de spiegel.
 
 const Protocol = preload("res://net/protocol.gd")
@@ -13,8 +13,9 @@ const NetSession = preload("res://net/net_session.gd")
 const Paths = preload("res://game/paths.gd")
 const LanMenu = preload("res://scenes/lan_menu.gd")
 
-func test_protocol_versie_3() -> void:
-	assert_eq(Protocol.PROTO, 3)
+func test_protocol_versie_4() -> void:
+	assert_eq(Protocol.PROTO, 4)
+	assert_eq(Protocol.PACE, 2, "snelle LAN-runout")
 
 func test_hello_met_personage_wordt_gevalideerd() -> void:
 	var look: Dictionary = AvatarAppearance.presets()[3].to_wire()

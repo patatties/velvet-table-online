@@ -46,6 +46,8 @@ var hand_pause := 3.0
 var speed := 1.0
 var tempo: int = Pacing.Speed.NORMAL   # "Game speed" van de host: denktijd van bots en pauzes (de host bepaalt het tempo)
 var max_hands := 0
+var bot_level := 1             # tafelniveau van de bots: 0 Relaxed, 1 Normal, 2 Sharp
+var blind_every := 0           # oplopende blinds: elke zoveel handen x2 (0 = uit)
 var rng_seed := -1
 var version := ""
 var record := false            # tests: bewaar per hand alle gatkaarten in history
@@ -143,7 +145,7 @@ func _remote_peers() -> bool:
 
 # ------------------------------------------------------------------ instellingen en start
 
-func set_settings(p_stack: int, p_bots: int) -> void:
+func set_settings(p_stack: int, p_bots: int, p_level := -1, p_blind_every := -1) -> void:
 	if state != State.LOBBY:
 		return
 	start_stack = maxi(100, p_stack)
@@ -151,6 +153,10 @@ func set_settings(p_stack: int, p_bots: int) -> void:
 	big_blind = bb
 	small_blind = maxi(5, bb / 2)
 	num_bots = clampi(p_bots, 0, max_players - human_count())
+	if p_level >= 0:
+		bot_level = clampi(p_level, 0, 2)
+	if p_blind_every >= 0:
+		blind_every = clampi(p_blind_every, 0, 100)
 	_broadcast_lobby()
 
 func human_count() -> int:
@@ -193,7 +199,7 @@ func start_game() -> bool:
 			m["conn"] = true
 			var r := RandomNumberGenerator.new()
 			r.seed = (rng_seed * 31 + i) if rng_seed >= 0 else randi()
-			bots[i] = Bot.new(bots.size() % 3, r, person)
+			bots[i] = Bot.new(bots.size() % 3, r, person, bot_level)
 		var occupied: bool = m["kind"] != "empty"
 		table.add_seat(m["name"], start_stack if occupied else 0)
 	expected_total = table.total_chips()
@@ -203,7 +209,7 @@ func start_game() -> bool:
 	for p in _peer_seat:
 		_send(p, _state_for(_peer_seat[p]))
 	_broadcast_lobby()
-	_log("spel gestart: %d spelers, blinds %d/%d, stack %d" % [table.players_with_chips(), small_blind, big_blind, start_stack])
+	_log("spel gestart: %d spelers, blinds %d/%d, stack %d, niveau %d, blinds elke %d handen" % [table.players_with_chips(), small_blind, big_blind, start_stack, bot_level, blind_every])
 	return true
 
 ## Wie geen personage koos, krijgt er een dat nog niemand aan tafel heeft (ook geen bot of de dealer).
@@ -562,6 +568,8 @@ func _start_hand() -> void:
 	if table.players_with_chips() < 2:
 		_end("winnaar")
 		return
+	if blind_every > 0 and hands_played > 0 and hands_played % blind_every == 0:
+		_raise_blinds()
 	hand = table.begin_hand()
 	if hand == null:
 		_end("winnaar")
@@ -586,13 +594,23 @@ func _start_hand() -> void:
 	_wait = Protocol.PACE_HAND_START
 	_flush_events()
 
+## Oplopende blinds: verdubbel de blinds (toernooistijl). De clients krijgen de nieuwe blinds mee in het hand-bericht.
+func _raise_blinds() -> void:
+	small_blind *= 2
+	big_blind *= 2
+	if table != null:
+		table.small_blind = small_blind
+		table.big_blind = big_blind
+	_info(tr("Blinds up: %d/%d.") % [small_blind, big_blind])
+	_broadcast_lobby()
+
 ## Het start-bericht van een hand voor één stoel: alleen de eigen gatkaarten.
 func _hand_msg(seat: int, in_hand: Array, names: Array) -> Dictionary:
 	var hole: Array = []
 	if seat >= 0 and seat < table.seats.size() and table.seats[seat].in_hand:
 		hole = table.seats[seat].hole.duplicate()
 	return {"t": "hand", "no": hands_played, "button": hand.button, "stacks": hand.start_stacks.duplicate(),
-		"in_hand": in_hand, "names": names, "hole": hole}
+		"in_hand": in_hand, "names": names, "hole": hole, "sb": small_blind, "bb": big_blind}
 
 func _flush_events() -> void:
 	var w0 := _wait
@@ -680,11 +698,14 @@ func _start_runout(idx: int) -> void:
 	_settle_left = 0.0
 
 func _runout_step() -> void:
+	var fast := _fast_runout()
 	if _runout_show.is_empty():
 		_runout_show = _show_msg(_runout_board)
 		_to_all(_runout_show)
 		var s := _stakes()
 		_wait = Protocol.PACE_SWEEP + (Showdown.duration(_runout_show["hands"].size()) + 0.3) * Showdown.rate(s) + Runout.OPEN_PAUSE * Runout.soften(s) + Runout.breath(_runout[0].get("phase", 2), s)
+		if fast:
+			_wait = Protocol.net_runout(_wait)
 		return
 	var e: Dictionary = _runout.pop_front()
 	if e.is_empty():
@@ -702,6 +723,12 @@ func _runout_step() -> void:
 	else:
 		_wait = (Runout.street_secs(e["cards"].size()) + Runout.NET_LAND) * Pacing.pause_factor(tempo)
 	_wait += Runout.RIVER_HOLD * Runout.soften(st) if _runout[0].is_empty() else Runout.breath(_runout[0]["phase"], st)
+	if fast:
+		_wait = Protocol.net_runout(_wait)
+
+## Speelt iedereen aan tafel het snelle LAN-runouttempo (protocol 4, pace >= PACE)?
+func _fast_runout() -> bool:
+	return _brisk() and meta.all(func(m): return m["kind"] != "human" or not m["conn"] or int(m.get("pace", 0)) >= Protocol.PACE)
 
 ## Alle handen die de showdown halen, in showvolgorde (laatste agressor eerst, met de klok mee), met de handnaam bij
 ## `board` (het bord dat dan open ligt).
@@ -859,7 +886,8 @@ func lobby_msg() -> Dictionary:
 		var st: int = _public_stack(i) if table != null else start_stack
 		players.append({"seat": i, "name": m["name"], "kind": m["kind"], "conn": m["conn"], "stack": st}.merged(_app_field(i)))
 	return {"t": "lobby", "name": table_name, "max": max_players, "sb": small_blind, "bb": big_blind,
-		"stack": start_stack, "bots": num_bots, "started": state != State.LOBBY, "players": players}
+		"stack": start_stack, "bots": num_bots, "started": state != State.LOBBY, "players": players,
+		"level": bot_level, "blind_every": blind_every}
 
 func _broadcast_lobby() -> void:
 	_to_all(lobby_msg())

@@ -18,6 +18,10 @@ const BetRest = preload("bet_rest.gd")
 const AllinMoment = preload("allin_moment.gd")
 const BigMoment = preload("res://core/big_moment.gd")
 const Stakes = preload("res://core/stakes.gd")
+const Fade = preload("res://game/fade.gd")
+const SceneSwitch = preload("res://game/scene_switch.gd")
+const NetSession = preload("res://net/net_session.gd")
+const Session = preload("res://game/session.gd")
 
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)
@@ -274,6 +278,8 @@ func tell_out(seat := -1) -> void:
 func _on_hand(msg: Dictionary) -> void:
 	tell_out()
 	table.apply(msg)
+	small_blind = table.small_blind
+	big_blind = table.big_blind
 	hand = table
 	hands_played = table.hand_no
 	_awaiting = false
@@ -338,7 +344,7 @@ func _on_board(msg: Dictionary) -> void:
 		await _settle(Protocol.PACE_SWEEP if any else 0.1, 1.2)
 	else:
 		await _delay(Protocol.PACE_SWEEP)
-	if wait_for_presentation and dealer_busy.is_valid() and (not _hands_shown or Runout.waits_for_dealer(stakes)):
+	if wait_for_presentation and dealer_busy.is_valid() and not _hands_shown:
 		var t0 := Time.get_ticks_msec()
 		while dealer_busy.call() and Time.get_ticks_msec() - t0 < 15000:
 			await get_tree().process_frame
@@ -348,7 +354,8 @@ func _on_board(msg: Dictionary) -> void:
 	var n := 3 if msg["ph"] == 2 else (4 if msg["ph"] == 3 else 5)
 	log_line.emit("%s: %s" % [["", "", tr("Flop"), tr("Turn"), tr("River")][clampi(msg["ph"], 0, 4)], Card.list_to_str(table.board.slice(0, n))])
 	if wait_for_presentation:
-		await _settle(Pacing.board_pause(msg["c"].size(), tempo), 0.0)
+		var bp := Pacing.board_pause(msg["c"].size(), tempo)
+		await _settle(Protocol.net_runout(bp) if _hands_shown else bp, 0.0)
 		_busy_until = 0 if my_turn_queued() else Time.get_ticks_msec() + int(Pacing.settle_cap(true, tempo) * 1000.0)
 	else:
 		await _delay(Protocol.PACE_FLOP if msg["c"].size() == 3 else Protocol.PACE_STREET)
@@ -365,11 +372,13 @@ func _breathe(phase: int) -> void:
 		await _delay(Protocol.PACE_SWEEP)
 		return
 	var slow := Runout.waits_for_dealer(stakes)
-	if slow and dealer_busy.is_valid():
+	if slow and dealer_busy.is_valid() and not _hands_shown:
 		var t0 := Time.get_ticks_msec()
 		while dealer_busy.call() and Time.get_ticks_msec() - t0 < 15000:
 			await get_tree().process_frame
 	var gap := ((1.4 if slow else 0.6) + Runout.breath(phase, stakes)) / maxf(speed * ff_mult, 0.01)
+	if _hands_shown:
+		gap = Protocol.net_runout(gap)      # snel LAN-runouttempo (protocol 4): de host stuurt de kaarten ook zo
 	while (Time.get_ticks_msec() - _card_ms) / 1000.0 < gap:
 		await get_tree().process_frame
 
@@ -467,10 +476,11 @@ func _on_show(msg: Dictionary) -> void:
 	showdown.emit(hands)
 	for l in lines:
 		log_line.emit(l)      # na het signaal, zoals TableController: de HUD toont elke regel als die hand open ligt
-	await _delay((Showdown.duration(hands.size()) + 0.3) * show_rate)
+	var sd := (Showdown.duration(hands.size()) + 0.3) * show_rate
+	await _delay(Protocol.net_runout(sd) if _hands_shown else sd)
 	_card_ms = Time.get_ticks_msec()
 	if _hands_shown:
-		await _delay(Runout.OPEN_PAUSE * Runout.soften(stakes))
+		await _delay(Protocol.net_runout(Runout.OPEN_PAUSE * Runout.soften(stakes)))
 
 func _stakes_now() -> float:
 	return Stakes.of(table.seats, big_blind, range(table.seats.size()).filter(func(i): return i < table.kinds.size() and table.kinds[i] == "human"))
@@ -483,7 +493,7 @@ func _on_result(msg: Dictionary) -> void:
 			for i in _shown_desc:
 				holes[i] = table.seats[i].hole
 			_shown_desc = Runout.names(holes, table.board)
-		await _delay(Runout.RIVER_HOLD * Runout.soften(stakes))      # de river even laten landen
+		await _delay(Protocol.net_runout(Runout.RIVER_HOLD * Runout.soften(stakes)) if _hands_shown else Runout.RIVER_HOLD * Runout.soften(stakes))      # de river even laten landen
 	else:
 		await _rest_bets()
 	_sweep()
@@ -567,6 +577,31 @@ func _on_end(msg: Dictionary) -> void:
 	GameLog.info("NETSESSIE KLAAR: %s" % JSON.stringify(summary))
 	session_finished.emit(summary)
 
+## Als de host de tafel sluit: de melding staat even in beeld (eindscherm), daarna vanzelf terug naar het menu.
+const MENU_RETURN_DELAY := 4.0
+var menu_return_delay := MENU_RETURN_DELAY
+var return_hook := Callable()          # tests: vervangt de scènewissel
+var _menu_return_scheduled := false
+
+func _schedule_menu_return() -> void:
+	if _menu_return_scheduled or not is_inside_tree() or get_tree() == null:
+		return
+	if Session.autoplay > 0:
+		return
+	_menu_return_scheduled = true
+	var t := get_tree().create_timer(menu_return_delay, true, false, true)
+	t.timeout.connect(_return_to_menu)
+
+func _return_to_menu() -> void:
+	if not is_inside_tree():
+		return
+	if return_hook.is_valid():
+		return_hook.call()
+		return
+	if NetSession.current != null:
+		NetSession.current.shutdown()
+	Fade.out_then(get_tree(), SceneSwitch.go.bind(get_tree(), SceneSwitch.MENU), 0.4)
+
 func _on_closed(reason: String) -> void:
 	if finished:
 		return
@@ -576,6 +611,7 @@ func _on_closed(reason: String) -> void:
 	GameLog.warn("nettafel gestopt: " + reason)
 	log_line.emit(reason)
 	session_finished.emit(summary)
+	_schedule_menu_return()
 
 func _describe(e: Dictionary) -> String:
 	var s: int = e["seat"]

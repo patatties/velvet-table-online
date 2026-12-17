@@ -62,6 +62,25 @@ func test_host_sluit_midden_in_een_hand_geen_vooracties_meer() -> void:
 	assert_true(not h.pre_panel.visible and not h.ff_panel.visible, "paneel met voor-acties weg")
 	s["root"].free()
 
+## Als de host de tafel verlaat: duidelijke melding, en daarna automatisch terug naar het menu (geen eeuwig eindscherm).
+func test_host_weg_keert_vanzelf_terug_naar_menu() -> void:
+	var Session = preload("res://game/session.gd")
+	var s := _scene(_state(1, [0, 5, 10], [0, 5, 10], []))
+	var c = s["ctrl"]
+	var old_autoplay: int = Session.autoplay
+	Session.autoplay = 0
+	c.menu_return_delay = 99.0          # test: niet echt wachten
+	var called := [false]
+	c.return_hook = func(): called[0] = true
+	c._on_closed("The host left the table.")
+	assert_eq(c.summary.get("reason"), "gesloten")
+	assert_eq(c.summary.get("message"), "The host left the table.", "melding dat de host weg is")
+	assert_true(c._menu_return_scheduled, "terugkeer naar het menu gepland")
+	c._return_to_menu()
+	assert_true(called[0], "menu-terugkeer aangeroepen")
+	Session.autoplay = old_autoplay
+	s["root"].free()
+
 func test_handen_tellen_vanaf_je_komst() -> void:
 	var st := _state(7, [0, 5, 10], [0, 5, 10], [])
 	st["seats"][0]["in_hand"] = false          # net aangeschoven, hand 7 loopt al

@@ -124,20 +124,21 @@ func test_kleine_runout_is_kort_en_een_oudere_client_houdt_het_oude_tempo() -> v
 	var small := _runout_secs()
 	_play(1, [1], {}, true)
 	var big := _runout_secs()
-	assert_true(small > 3.0 and small < 8.0, "om 30 fiches: %.1f s" % small)
-	assert_gt(big, 11.0, "om alles: %.1f s" % big)
+	assert_true(small > 3.0 and small < 6.5, "om 30 fiches: %.1f s" % small)
+	assert_true(big > 8.0 and big < 12.5, "om alles: %.1f s" % big)
 	_play(1, [], {0: 30}, true)
 	var mine := _runout_secs()
-	assert_true(mine > small and mine < 11.0, "om 30 fiches, maar een mens kan eruit: %.1f s (bot eruit %.1f, groot %.1f)" % [mine, small, big])
+	assert_true(mine > small and mine < big, "om 30 fiches, maar een mens kan eruit: %.1f s (bot eruit %.1f, groot %.1f)" % [mine, small, big])
 	print("  runout-tempo LAN: klein %.1f s, mens kan eruit %.1f s, groot %.1f s" % [small, mine, big])
-	# een client tot en met v0.5.0 stuurt geen "pace": die speelt elke runout in het oude tempo af
-	var old := func(host, _msg): host.meta[0]["pace"] = 0
+	# een client met pace < 2 (proto 4, bv. een oude bouw in een test): die krijgt het oude tempo
+	var old := func(host, _msg): host.meta[0]["pace"] = 1
 	_play(1, [1], {1: 30}, false, old)
-	assert_gt(_runout_secs(), 11.0, "met een oudere client aan tafel: %.1f s" % _runout_secs())
+	var old_small := _runout_secs()
+	assert_gt(old_small, small * 1.35, "met een oudere client aan tafel: %.1f s (nieuw %.1f s)" % [old_small, small])
 
 func test_hello_met_en_zonder_tempo() -> void:
 	var hello := {"t": "hello", "proto": Protocol.PROTO, "game": Protocol.GAME_ID, "name": "Joris"}
 	assert_true(not Protocol.validate(hello, false).is_empty(), "een oudere client zonder pace blijft welkom")
 	hello["pace"] = Protocol.PACE
 	assert_eq(Protocol.validate(hello, false).get("pace"), Protocol.PACE)
-	assert_eq(Protocol.PROTO, 3, "protocol ongewijzigd")
+	assert_eq(Protocol.PROTO, 4, "protocol 4: tafelniveau en oplopende blinds")

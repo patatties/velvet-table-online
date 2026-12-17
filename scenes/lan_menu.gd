@@ -10,10 +10,14 @@ const Session = preload("res://game/session.gd")
 const Protocol = preload("res://net/protocol.gd")
 const NetSession = preload("res://net/net_session.gd")
 const Enet = preload("res://net/enet_transport.gd")
+const Paths = preload("res://game/paths.gd")
 
 signal back
 
 const STACKS := [500, 1000, 2000, 5000, 10000]
+## Keuzes voor oplopende blinds (aantal handen per niveau; 0 = uit).
+const BLIND_EVERY := [0, 5, 8, 12]
+const RECENT_MAX := 5
 
 var _home: Control
 var _host_box: Control
@@ -39,6 +43,13 @@ var _lobby_status: Label
 var _lobby_stack: OptionButton
 var _lobby_bots: HSlider
 var _lobby_bots_label: Label
+var _lobby_skill: OptionButton
+var _lobby_blinds: OptionButton
+var _skill_opt: OptionButton
+var _blinds_opt: OptionButton
+var _recent_row: Control
+var _recent_opt: OptionButton
+var _recents: Array = []
 var _start_btn: Button
 var _host_controls: Control
 var _switching := false
@@ -116,6 +127,42 @@ func _player_name() -> String:
 	Settings.save_settings()
 	return n
 
+# ------------------------------------------------------------------ laatst bezochte tafels (lokaal, per speler)
+
+static func recents_file() -> String:
+	return Paths.config_file().get_base_dir().path_join("lan_recent.cfg")
+
+## Lijst met {address, name}, nieuwste eerst. Leeg bij ontbrekend of kapot bestand.
+static func load_recents() -> Array:
+	var out: Array = []
+	var cfg := ConfigFile.new()
+	if cfg.load(recents_file()) != OK:
+		return out
+	for i in RECENT_MAX:
+		var a := str(cfg.get_value("recent", "a%d" % i, ""))
+		if a == "" or Protocol.parse_address(a).is_empty():
+			continue
+		out.append({"address": a, "name": str(cfg.get_value("recent", "n%d" % i, "")).left(40)})
+	return out
+
+static func save_recents(list: Array) -> void:
+	var cfg := ConfigFile.new()
+	for i in mini(list.size(), RECENT_MAX):
+		cfg.set_value("recent", "a%d" % i, str(list[i].get("address", "")))
+		cfg.set_value("recent", "n%d" % i, str(list[i].get("name", "")))
+	cfg.save(recents_file())
+
+## Zet een adres vooraan in de lijst (dedupe op adres, hooguit RECENT_MAX). Geeft de nieuwe lijst terug.
+static func push_recent(list: Array, address: String, table_name := "") -> Array:
+	var addr := address.strip_edges()
+	if Protocol.parse_address(addr).is_empty():
+		return list.duplicate()
+	var out: Array = [{"address": addr, "name": table_name.left(40)}]
+	for e in list:
+		if e is Dictionary and str(e.get("address", "")) != addr:
+			out.append({"address": str(e.get("address", "")), "name": str(e.get("name", "")).left(40)})
+	return out.slice(0, RECENT_MAX)
+
 # ------------------------------------------------------------------ startscherm
 
 func _build_home() -> void:
@@ -141,6 +188,14 @@ func _build_home() -> void:
 	_ip_edit.text_submitted.connect(func(_t): _join_ip())
 	r2.add_child(_ip_edit)
 	_btn(r2, tr("Connect"), _join_ip, 170)
+	_recent_row = _row(v, tr("Recent tables"))
+	_recent_opt = OptionButton.new()
+	_recent_opt.custom_minimum_size.x = 300
+	_recent_opt.item_selected.connect(func(i): _ip_edit.text = str(_recents[i]["address"]) if i >= 0 and i < _recents.size() else "")
+	_recent_row.add_child(_recent_opt)
+	_btn(_recent_row, tr("Connect"), _join_recent, 170)
+	_recents = load_recents()
+	_refresh_recents()
 	_status = UiTheme.label("", 18, UiTheme.CREAM)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -159,13 +214,42 @@ func _join_ip() -> void:
 		_status.text = tr("Enter an IP address, optionally with a port (e.g. 192.168.1.20:%d).") % Protocol.DEFAULT_PORT
 		return
 	Settings.last_address = addr
+	_remember_host(addr)
 	_join(addr)
 
-func _join(addr: String) -> void:
+func _join_recent() -> void:
+	var i := _recent_opt.selected
+	if i < 0 or i >= _recents.size():
+		_status.text = tr("Select a recent table first.")
+		return
+	var addr: String = _recents[i]["address"]
+	_ip_edit.text = addr
+	Settings.last_address = addr
+	_join(addr)
+
+func _refresh_recents() -> void:
+	_recent_row.visible = not _recents.is_empty()
+	_recent_opt.clear()
+	for e in _recents:
+		var label := str(e["address"])
+		if str(e.get("name", "")) != "":
+			label = "%s  (%s)" % [label, e["name"]]
+		_recent_opt.add_item(label)
+	if not _recents.is_empty() and _recent_opt.selected < 0:
+		_recent_opt.select(0)
+
+func _remember_host(addr: String, table_name := "") -> void:
+	_recents = push_recent(_recents, addr, table_name)
+	save_recents(_recents)
+	_refresh_recents()
+
+func _join(addr: String, table_name := "") -> void:
 	var err := NetSession.join_table(get_tree(), addr, _player_name())
 	if err != "":
 		_status.text = err
 		return
+	if table_name != "":
+		_remember_host(addr, table_name)
 	open_lobby()
 
 # ------------------------------------------------------------------ hosten
@@ -200,6 +284,10 @@ func _build_host() -> void:
 	_bots_label = UiTheme.label("0", 22, UiTheme.GOLD)
 	r4.add_child(_bots_label)
 	_bots_slider.value_changed.connect(func(x): _bots_label.text = str(int(x)))
+	var r5 := _row(v, tr("Bot skill"))
+	_skill_opt = _skill_option(r5, clampi(Settings.last_level, 0, 2))
+	var r6 := _row(v, tr("Blinds increase"))
+	_blinds_opt = _blinds_option(r6, 0)
 	_host_info = UiTheme.label(tr("Other players find the table via 'Find Tables' or connect to your IP address."), 15, UiTheme.GOLD_DIM)
 	_host_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_host_info.custom_minimum_size.x = 560
@@ -224,9 +312,38 @@ func _stack_option(parent: Control) -> OptionButton:
 	parent.add_child(o)
 	return o
 
+func _skill_option(parent: Control, selected := 1) -> OptionButton:
+	var o := OptionButton.new()
+	for n in [tr("Relaxed"), tr("Normal"), tr("Sharp")]:
+		o.add_item(n)
+	o.select(clampi(selected, 0, 2))
+	o.custom_minimum_size.x = 300
+	o.tooltip_text = tr("How tough the other players play: Relaxed makes few bluffs and pays little attention, Sharp bluffs and pressures more")
+	parent.add_child(o)
+	return o
+
+func _blinds_option(parent: Control, selected := 0) -> OptionButton:
+	var o := OptionButton.new()
+	o.add_item(tr("Off"))
+	for v in BLIND_EVERY:
+		if v > 0:
+			o.add_item(tr("Every %d hands") % v)
+	o.select(clampi(selected, 0, BLIND_EVERY.size() - 1))
+	o.custom_minimum_size.x = 300
+	o.tooltip_text = tr("Tournament style: the blinds double after every level")
+	parent.add_child(o)
+	return o
+
+func _blind_every_name(hands: int) -> String:
+	return tr("Off") if hands <= 0 else tr("Every %d hands") % hands
+
+func _level_name(level: int) -> String:
+	return [tr("Relaxed"), tr("Normal"), tr("Sharp")][clampi(level, 0, 2)]
+
 func _host_open() -> void:
 	var cfg := {"name": _table_name.text, "max_players": _max_opt.selected + 2, "stack": STACKS[_stack_opt.selected],
-		"bots": int(_bots_slider.value), "player_name": _player_name(), "port": Session.net_port, "bind": Session.net_bind}
+		"bots": int(_bots_slider.value), "level": _skill_opt.selected, "blind_every": BLIND_EVERY[_blinds_opt.selected],
+		"player_name": _player_name(), "port": Session.net_port, "bind": Session.net_bind}
 	var err := NetSession.host_table(get_tree(), cfg)
 	if err != "":
 		show_home(err)
@@ -282,7 +399,7 @@ func _join_selected() -> void:
 	if not l["compatible"]:
 		_browse_status.text = tr("This table runs a different version of Velvet Table (protocol %d, you %d). Update to join.") % [l["proto"], Protocol.PROTO]
 		return
-	_join(l["id"])
+	_join(l["id"], str(l.get("name", "")))
 
 # ------------------------------------------------------------------ wachtkamer
 
@@ -313,6 +430,12 @@ func _build_lobby() -> void:
 	r2.add_child(_lobby_bots_label)
 	_lobby_bots.drag_ended.connect(func(_c): _push_settings())
 	_lobby_bots.value_changed.connect(func(x): _lobby_bots_label.text = str(int(x)))
+	var r3 := _row(_host_controls, tr("Bot skill"))
+	_lobby_skill = _skill_option(r3, 1)
+	_lobby_skill.item_selected.connect(func(_i): _push_settings())
+	var r4 := _row(_host_controls, tr("Blinds increase"))
+	_lobby_blinds = _blinds_option(r4, 0)
+	_lobby_blinds.item_selected.connect(func(_i): _push_settings())
 	_lobby_status = UiTheme.label("", 18, UiTheme.CREAM)
 	_lobby_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_lobby_status.custom_minimum_size.x = 560
@@ -333,12 +456,14 @@ func open_lobby() -> void:
 		_lobby_stack.select(maxi(0, STACKS.find(net.host.start_stack)))
 		_lobby_bots.value = net.host.num_bots
 		_lobby_bots_label.text = str(net.host.num_bots)
-	_refresh_lobby()
+		_lobby_skill.select(clampi(net.host.bot_level, 0, 2))
+		_lobby_blinds.select(maxi(0, BLIND_EVERY.find(net.host.blind_every)))
+		_refresh_lobby()
 
 func _push_settings() -> void:
 	var net = NetSession.current
 	if net != null and net.is_host():
-		net.host.set_settings(STACKS[_lobby_stack.selected], int(_lobby_bots.value))
+		net.host.set_settings(STACKS[_lobby_stack.selected], int(_lobby_bots.value), _lobby_skill.selected, BLIND_EVERY[_lobby_blinds.selected])
 
 ## Hoeveel bots er bij de start bij komen, volgens het lobby-bericht: op de vrije stoelen, hooguit wat de host instelde.
 static func bots_to_come(lob: Dictionary) -> int:
@@ -366,7 +491,14 @@ func _refresh_lobby() -> void:
 		_start_btn.disabled = not net.host.can_start()
 		_lobby_bots.max_value = maxi(0, net.host.max_players - net.host.human_count())
 	else:
-		_lobby_addr.text = tr("Blinds %d/%d, starting stack %d") % [lob.get("sb", 0), lob.get("bb", 0), lob.get("stack", 0)] if not lob.is_empty() else ""
+		_lobby_addr.text = ""
+		if not lob.is_empty():
+			var line := tr("Blinds %d/%d, starting stack %d") % [lob.get("sb", 0), lob.get("bb", 0), lob.get("stack", 0)]
+			if lob.has("level"):
+				line += tr("\nBot skill: %s") % _level_name(int(lob["level"]))
+			if int(lob.get("blind_every", 0)) > 0:
+				line += tr("\nBlinds increase: %s") % _blind_every_name(int(lob["blind_every"]))
+			_lobby_addr.text = line
 	var lines: PackedStringArray = []
 	for p in lob.get("players", []):
 		var tag := ""
