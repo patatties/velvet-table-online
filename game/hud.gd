@@ -69,6 +69,13 @@ var ff_panel: PanelContainer       # na een eigen fold: "Fast-forward" en "Skip 
 var ff_label: Label
 var btn_skip: Button
 var me_panel: PanelContainer
+var tips_panel: PanelContainer
+var card_view: SubViewportContainer
+var card_sub: SubViewport
+var card_cam: Camera3D
+var _card_cam_on := false
+var _tips_t := 0.0
+var _tips_shown := false
 var me_ring: Control
 var hint_label: Label
 var draw_label: Label
@@ -145,6 +152,7 @@ func setup(controller) -> void:
 	_build_note()
 	_build_menu()
 	_build_banner()
+	_build_tips()
 	if ctrl.get("is_network") == true:
 		_build_chat()
 	_layout_safe()
@@ -152,6 +160,8 @@ func setup(controller) -> void:
 		view.pot_stack.show_label = false      # één pot: de HUD toont hem, niet ook nog een label boven de fiches
 	if view != null and view.get("lift_human_cards") != null:
 		view.lift_human_cards = not Settings.card_preview   # kaarten groot in de HUD: in 3D blijven ze op het vilt liggen
+	if view != null and view.get("open_own_3d") != null:
+		view.open_own_3d = _card_cam_on
 	ctrl.hand_started.connect(_on_hand_started)
 	ctrl.action_taken.connect(_on_action)
 	ctrl.bets_swept.connect(_update_pot)
@@ -168,6 +178,10 @@ func setup(controller) -> void:
 		view.win_chips.stack_bloom.connect(func(seat: int, s: float):
 			if seat == ctrl.human_seat:
 				_bloom_stack(s))
+	if ctrl.has_signal("emote_played"):
+		ctrl.emote_played.connect(func(seat: int, e: int):
+			if seat == ctrl.human_seat and view != null and view.own_body != null and not view.own_body.hands_seen():
+				_show_note(tr("You: %s") % AvatarSocial.emote_names()[clampi(e, 0, AvatarSocial.emote_names().size() - 1)], 2.0))
 	ctrl.log_line.connect(_on_log)
 	if _follows():
 		view.revealed.connect(_on_revealed)
@@ -403,6 +417,28 @@ func _build_me() -> void:
 	me_ring.radius = 12.0
 	me_ring.width = 3.0
 	safe.add_child(me_ring)      # naast het paneel (niet erin): de ring ligt precies op de rand, zie _process
+	if Settings.card_camera and DisplayServer.get_name() != "headless":
+		_card_cam_on = true
+		card_view = SubViewportContainer.new()
+		card_view.name = "CardCam"
+		card_view.stretch = true
+		card_view.custom_minimum_size = Vector2(170, 112)
+		card_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_view.visible = false
+		card_sub = SubViewport.new()
+		card_sub.size = Vector2i(340, 224)
+		card_sub.transparent_bg = false
+		card_sub.own_world_3d = false
+		card_sub.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+		card_view.add_child(card_sub)
+		card_cam = Camera3D.new()
+		card_cam.fov = 34.0
+		card_cam.near = 0.05
+		card_cam.far = 60.0
+		card_sub.add_child(card_cam)
+		card_cam.current = true
+		v.add_child(card_view)
+		v.move_child(card_view, preview.get_index() + 1)
 	_set_preview([])
 
 ## Actieknoppen rechtsonder, alleen zichtbaar als je aan de beurt bent.
@@ -951,6 +987,72 @@ func _build_banner() -> void:
 	banner.add_to_group("plate_avoid")      # naamplaatjes (en hun handnaam) niet onder de uitslag-banner
 	banner.set_meta("plate_margin", 70.0)    # de handnaam onder een plaatje is breder dan het plaatje zelf
 
+## Korte uitleg voor wie voor het eerst aan tafel zit: één keer, tijdens de eerste eigen beurt, weg te klikken.
+func _build_tips() -> void:
+	var holder := CenterContainer.new()
+	holder.name = "TipsHolder"
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.anchor_right = 1.0
+	holder.offset_top = 64.0
+	holder.offset_bottom = 330.0
+	safe.add_child(holder)
+	tips_panel = PanelContainer.new()
+	tips_panel.name = "TipsPanel"
+	tips_panel.add_to_group("plate_avoid")
+	tips_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var sb := UiTheme.box(Color(UiTheme.PANEL, 0.94), UiTheme.GOLD_DIM, 1, 12, 16)
+	sb.shadow_color = Color(0, 0, 0, 0.35)
+	sb.shadow_size = 12
+	tips_panel.add_theme_stylebox_override("panel", sb)
+	holder.add_child(tips_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	v.custom_minimum_size.x = 520
+	tips_panel.add_child(v)
+	var title := UiTheme.heading(tr("New at the table?"), 22, UiTheme.GOLD_BRIGHT, 700)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	var lines := [
+		tr("Your two cards and your stack are in the panel at the bottom. When it is your turn, a gold ring and the timer run around it."),
+		tr("The buttons at the lower right are Fold, Check or Call and Raise (shortcuts: F, K, R, A). The slider sets the amount; the mouse wheel moves one big blind per click."),
+		tr("Esc opens the table menu. Tab or C switches the camera. G opens the moods and gestures wheel."),
+	]
+	for t in lines:
+		var l := UiTheme.label("\u2022  " + t, 15, UiTheme.CREAM)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = 520
+		v.add_child(l)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	var b := Button.new()
+	b.text = tr("Got it")
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(140, 34)
+	b.add_theme_font_size_override("font_size", 15)
+	UiTheme.tint_button(b, UiTheme.EMERALD, UiTheme.EMERALD_HOVER, UiTheme.GOLD)
+	b.pressed.connect(func(): _hide_tips())
+	row.add_child(b)
+	tips_panel.visible = false
+
+func _maybe_show_tips() -> void:
+	if _tips_shown or tips_panel == null or Session.test_mode:
+		return
+	if not Settings.show_tips or Settings.tips_seen:
+		return
+	_tips_shown = true
+	tips_panel.visible = true
+	tips_panel.modulate.a = 0.0
+	_tips_t = 16.0
+
+func _hide_tips(mark := true) -> void:
+	if tips_panel == null or not tips_panel.visible:
+		return
+	tips_panel.visible = false
+	if mark and not Session.test_mode and not Settings.tips_seen:
+		Settings.tips_seen = true
+		Settings.save_settings()
+
 const BANNER_Y := 8.0
 const SWAP := 0.18           # potbalk en banner wisselen na elkaar, nooit twee teksten door elkaar (s)
 var _banner_low := false     # in het bovenaanzicht staat hij boven het kaartpaneel: bovenin zitten daar de overburen
@@ -1044,6 +1146,37 @@ func _hold_banner_for_payout(secs: float) -> void:
 		await get_tree().process_frame
 
 ## Eigen kaarten in de HUD (instelling "Own cards in the HUD", standaard aan).
+func _update_card_cam() -> void:
+	if card_sub == null or view == null or not view.is_inside_tree():
+		return
+	if card_sub.world_3d == null:
+		card_sub.world_3d = view.get_viewport().find_world_3d()
+	if not card_view.visible or view.seats.is_empty():
+		return
+	var d: Dictionary = view.seats[0]
+	if d["cards"].size() < 2:
+		return
+	var p0: Vector3 = d["card_pos"][0]
+	var p1: Vector3 = d["card_pos"][1]
+	var c0 = d["cards"][0]
+	var c1 = d["cards"][1]
+	if is_instance_valid(c0) and c0 is Node3D:
+		p0 = view.ship.to_local((c0 as Node3D).global_position)
+	if is_instance_valid(c1) and c1 is Node3D:
+		p1 = view.ship.to_local((c1 as Node3D).global_position)
+	var mid: Vector3 = (p0 + p1) * 0.5
+	var r: Node3D = d["root"]
+	var out_dir: Vector3 = r.position - Vector3.ZERO
+	out_dir.y = 0.0
+	if out_dir.length() < 0.01:
+		out_dir = Vector3(0, 0, 1)
+	out_dir = out_dir.normalized()
+	var cam_pos: Vector3 = mid + out_dir * 0.05 + Vector3(0, 0.22, 0)
+	var a: Vector3 = view.ship.to_global(cam_pos)
+	var b: Vector3 = view.ship.to_global(mid + Vector3(0, 0.0, 0))
+	card_cam.global_position = a
+	card_cam.look_at(b, Vector3.UP)
+
 func _set_preview(cards: Array) -> void:
 	var atlas = CardArt.material().get_shader_parameter("atlas")
 	var want: bool = Settings.card_preview and cards.size() >= 2 and cards[0] >= 0
@@ -1053,6 +1186,13 @@ func _set_preview(cards: Array) -> void:
 			if _hole == cards:
 				_set_preview(cards))
 	var ok: bool = want and atlas != null
+	if _card_cam_on:
+		card_view.visible = want
+		preview.visible = false
+		if not want:
+			return
+		preview.modulate = Color(1, 1, 1, 1)
+		return
 	preview.visible = ok
 	if not ok:
 		return
@@ -1081,6 +1221,12 @@ func _process(dt: float) -> void:
 		_drain()
 	_fit_me_panel(dt)
 	_place_banner(dt)
+	_update_card_cam()
+	if tips_panel != null and tips_panel.visible:
+		tips_panel.modulate.a = minf(1.0, tips_panel.modulate.a + dt * 3.5)
+		_tips_t -= dt
+		if _tips_t <= 0.0:
+			_hide_tips()
 	if me_ring.visible:
 		var s := me_panel.scale.x
 		me_ring.position = me_panel.position + Vector2(me_panel.size.x * (1.0 - s) * 0.5, me_panel.size.y * (1.0 - s)) - Vector2(3, 3)
@@ -1128,6 +1274,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if event.keycode == KEY_ESCAPE:
 			_apply_menu(flow.escape(_session_over()))
 			get_viewport().set_input_as_handled()
+		return
+	if tips_panel != null and tips_panel.visible and event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_SPACE]:
+		_hide_tips()
+		get_viewport().set_input_as_handled()
 		return
 	match event.keycode:
 		KEY_TAB, KEY_C: camera_requested.emit()
@@ -1337,6 +1487,7 @@ func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
 		_set_buttons_enabled(false)
 		return
 	_human_turn = true
+	_maybe_show_tips()
 	me_ring.start(seconds)
 	_lg = ctrl.hand.legal_actions(seat)
 	var my_stack: int = ctrl.hand.seats[seat].stack

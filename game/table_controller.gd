@@ -49,6 +49,7 @@ var bots := {}                 # stoel -> Bot
 var human_seat := 0            # de stoel van de speler (altijd stoel 0)
 var human_controlled := true   # false bij autoplay: de menselijke stoel wordt door een bot gespeeld
 var num_bots := 3
+var bot_level := 1             # tafelniveau van de bots (BotProfiles.level_profile)
 var opponents: Array = []      # namen die het menu al liet zien (Lineup); leeg = zelf schudden
 var start_stack := 1000
 var small_blind := 5
@@ -123,9 +124,9 @@ func setup() -> void:
 		names = Lineup.seat_names(opponents, names, names.size())      # wie het menu liet zien, zit er ook echt
 	for i in num_bots:
 		var s: int = table.add_seat(names[i], start_stack)
-		bots[s] = Bot.new(i % 3, _bot_rng(i), names[i])
+		bots[s] = Bot.new(i % 3, _bot_rng(i), names[i], bot_level)
 	if not human_controlled:
-		bots[0] = Bot.new(0, _bot_rng(99))
+		bots[0] = Bot.new(0, _bot_rng(99), "", bot_level)
 	appearances = [me]
 	for i in range(1, table.seats.size()):
 		var pr = AvatarAppearance.preset_by_name(table.seats[i].name)

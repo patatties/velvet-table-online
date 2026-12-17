@@ -37,6 +37,7 @@ var _settings_box: Control
 var _bots_label: Label
 var _bots_slider: HSlider
 var _stack_option: OptionButton
+var _skill_option: OptionButton
 var _lan: Control
 var _avatar: Control
 
@@ -239,14 +240,15 @@ func _build_setup() -> void:
 	_bots_slider.min_value = 1
 	_bots_slider.max_value = 5
 	_bots_slider.step = 1
-	_bots_slider.value = Session.num_bots
+	var start_bots: int = Session.num_bots if Session.test_mode else clampi(Settings.last_bots, 1, 5)
+	_bots_slider.value = start_bots
 	_bots_slider.custom_minimum_size = Vector2(260, 28)
 	_bots_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	r1.add_child(_bots_slider)
-	_bots_label = UiTheme.label(str(Session.num_bots), 22, UiTheme.GOLD)
+	_bots_label = UiTheme.label(str(start_bots), 22, UiTheme.GOLD)
 	_bots_label.custom_minimum_size.x = 30
 	r1.add_child(_bots_label)
-	_opponents = OpponentsRow.new(Session.num_bots)
+	_opponents = OpponentsRow.new(start_bots)
 	_opponents.names = Session.opponents.duplicate()
 	_bots_slider.value_changed.connect(func(v2):
 		_bots_label.text = str(int(v2))
@@ -258,9 +260,19 @@ func _build_setup() -> void:
 	_stack_option = OptionButton.new()
 	for s in STACKS:
 		_stack_option.add_item(str(s))
-	_stack_option.select(maxi(0, STACKS.find(Session.start_stack)) if STACKS.has(Session.start_stack) else 1)
+	var want_stack: int = Session.start_stack if Session.test_mode else Settings.last_stack
+	_stack_option.select(maxi(0, STACKS.find(want_stack)) if STACKS.has(want_stack) else 1)
 	_stack_option.custom_minimum_size.x = 260
 	r2.add_child(_stack_option)
+	var r4 := _row(v, tr("Bot skill"))
+	_skill_option = OptionButton.new()
+	for n in [tr("Relaxed"), tr("Normal"), tr("Sharp")]:
+		_skill_option.add_item(n)
+	var want_level: int = Session.bot_level if Session.test_mode else Settings.last_level
+	_skill_option.select(clampi(want_level, 0, 2))
+	_skill_option.custom_minimum_size.x = 260
+	_skill_option.tooltip_text = tr("How tough the other players play: Relaxed makes few bluffs and pays little attention, Sharp bluffs and pressures more")
+	r4.add_child(_skill_option)
 	var r3 := _row(v, tr("Game speed"))
 	var tempo := OptionButton.new()
 	for n in tempo_names():
@@ -292,7 +304,13 @@ func _build_setup() -> void:
 func _start_game() -> void:
 	Session.num_bots = int(_bots_slider.value)
 	Session.start_stack = STACKS[_stack_option.selected]
+	Session.bot_level = _skill_option.selected
 	Session.opponents = _opponents.names.duplicate()
+	if not Session.test_mode:
+		Settings.last_bots = Session.num_bots
+		Settings.last_stack = Session.start_stack
+		Settings.last_level = Session.bot_level
+		Settings.save_settings()
 	Session.arrive = true
 	var tree := get_tree()
 	Fade.out_then(tree, SceneSwitch.go.bind(tree, SceneSwitch.TABLE))
@@ -350,6 +368,11 @@ func _build_settings() -> void:
 	_check(v2, tr("Fast animations"), Settings.fast_anim, func(on): Settings.fast_anim = on)
 	_check(v2, tr("Camera reacts to all-in"), Settings.camera_shake, func(on): Settings.camera_shake = on)
 	_check(v2, tr("Own cards in the HUD"), Settings.card_preview, func(on): Settings.card_preview = on)
+	_check(v2, tr("Live card camera"), Settings.card_camera, func(on): Settings.card_camera = on)
+	_check(v2, tr("Tips for new players"), Settings.show_tips, func(on):
+		Settings.show_tips = on
+		if on:
+			Settings.tips_seen = false)
 	_option(v2, tr("Card deck"), Settings.card_deck_names(), Settings.card_deck, func(i):
 		Settings.card_deck = i
 		CardArt.apply_deck())

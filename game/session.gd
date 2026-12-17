@@ -7,6 +7,7 @@ extends RefCounted
 
 static var num_bots := 3
 static var start_stack := 1000
+static var bot_level := 1              # tafelniveau van de bots: 0 gezellig, 1 normaal, 2 scherp
 static var tempo := 1.0          # 1.0 = normaal; kleiner = snellere bots
 static var test_mode := false
 static var windowed := false
@@ -88,6 +89,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--fast": fast = true
 			"--autoplay": autoplay = _int_arg(args, i); i += 1
 			"--bots": num_bots = clampi(_int_arg(args, i), 1, 5); i += 1
+			"--bot-level": bot_level = clampi(_int_arg(args, i), 0, 2); i += 1
 			"--stack": start_stack = maxi(_int_arg(args, i), 100); i += 1
 			"--seed": rng_seed = _int_arg(args, i); i += 1
 			"--screenshot": screenshot_path = args[i + 1] if i + 1 < args.size() else ""; i += 1
