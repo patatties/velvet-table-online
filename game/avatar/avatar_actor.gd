@@ -199,7 +199,8 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	add_child(avatar)
 	rig = avatar.get_meta("rig")
 	rng.seed = seed_value if seed_value != 0 else randi()
-	_noise.seed = rng.randi() & 0x7FFFFFFF
+	# eigen ruis-seed zonder de bestaande rng-reeks te verstoren (idle-fase en tempo blijven zoals voorheen)
+	_noise.seed = (int(rng.seed) * 2654435761 + 17) & 0x7FFFFFFF
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_noise.frequency = 1.0
 	_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
@@ -1545,7 +1546,7 @@ func _update(dt: float) -> void:
 		rig.mocap_hips = _pose["_hips"]
 		if not leaving:
 			# gewicht verleggen op de stoel: de heupen schuiven een fractie mee (benen blijven op de vloer)
-			rig.seat_shift_x = clampf(_shift.x * 0.3 + _n(0.055, 8) * 0.012, -0.022, 0.022)
+			rig.seat_shift_x = clampf(_shift.x * 0.16 + _n(0.055, 8) * 0.007, -0.012, 0.012)
 			rig.set_hips(rig.dims["hips_seated"], SEAT_HIPS_Z)
 	if leaving:
 		AvatarLeave.pose(self)
@@ -1666,8 +1667,8 @@ func _update(dt: float) -> void:
 	var spine_pitch: float = lean_base + _p["lean"] + float(_tp["lean"]) + lean_add + _reach_lean - 0.014 * b01 * bamp
 	if recline > 0.0:
 		spine_pitch = lerpf(spine_pitch, RECLINE, recline * (1.0 - smoothstep(0.0, 0.6, maxf(gw_r, gw_l))))
-	var spine_roll: float = _shift.x + _n(0.06, 6) * 0.008 * sw + sin(tt * 0.5) * 0.003 * sw + roll_add
-	var spine_yaw: float = gaze_yaw_body + spine_yaw_add + sway * 0.4 + _shift.y + _n(0.045, 7) * 0.006 * sw + 0.1 * (_reach_r - _reach_l)
+	var spine_roll: float = _shift.x + _n(0.06, 6) * 0.004 * sw + sin(tt * 0.5) * 0.003 * sw + roll_add
+	var spine_yaw: float = gaze_yaw_body + spine_yaw_add + sway * 0.4 + _shift.y + _n(0.045, 7) * 0.005 * sw + 0.1 * (_reach_r - _reach_l)
 	rig.set_spine(-spine_pitch, spine_roll, spine_yaw)
 	# schouders: gaan mee omhoog bij het inademen, naar voren bij het reiken
 	for s in ["Left", "Right"]:
