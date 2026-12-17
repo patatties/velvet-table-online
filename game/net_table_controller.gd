@@ -23,6 +23,8 @@ const SceneSwitch = preload("res://game/scene_switch.gd")
 const NetSession = preload("res://net/net_session.gd")
 const Session = preload("res://game/session.gd")
 
+const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
+const Profile = preload("res://game/store/profile.gd")
 signal hand_started(hand)
 signal action_taken(seat: int, entry: Dictionary)
 signal bets_swept
@@ -36,7 +38,8 @@ signal log_line(text: String)
 signal invalid_action(message: String)
 signal appearance_changed(seat: int)
 signal mood_changed(seat: int, mood: int)
-signal emote_played(seat: int, emote: int)
+signal emote_played(seat: int, emote: int, level: int)
+signal _left_table                                       # wordt nooit gegeven, zie _frame
 signal fast_forward_changed(mult: float)        # zie TableController: na een eigen fold de weergave versnellen
 
 var is_network := true
@@ -148,14 +151,26 @@ func _on_social(msg: Dictionary) -> void:
 	if msg["t"] == "mood":
 		mood_changed.emit(i, msg["m"])
 	else:
-		emote_played.emit(i, msg["e"])
+		if i == human_seat:
+			_unechoed = -1
+		emote_played.emit(i, msg["e"], AvatarSocial.clean_level(msg.get("lv", 1)))
 
 ## Stemming/emote van de eigen speler: naar de host; die stuurt het terug naar iedereen (ook naar ons).
 func human_mood(m: int) -> void:
 	client.send_mood(m)
 
 func human_emote(e: int) -> void:
-	client.send_emote(e)
+	var level: int = Profile.current().emote_level(e)      # 0 = onbekend of niet van de speler
+	if level > 0 and client.send_emote(e, level):
+		Profile.current().count_emote(e)
+		# een oudere host kent de nieuwe nummers niet en stuurt niets terug: dan zien we hem in elk geval zelf
+		_unechoed = e
+		await get_tree().create_timer(1.2).timeout
+		if _unechoed == e and is_inside_tree():
+			_unechoed = -1
+			emote_played.emit(human_seat, e, level)
+
+var _unechoed := -1
 
 func is_human(i: int) -> bool:
 	return human_controlled and i == human_seat
@@ -166,24 +181,35 @@ func pot_display_total() -> int:
 		t += b
 	return t
 
+## Een beeld verder. Is de tafel intussen verlaten (de scene is al uit de boom, maar nog niet vrijgegeven), dan gaat wat hier
+## wachtte niet meer verder: alle wachtlussen hieronder stoppen zo vanzelf.
+func _frame() -> void:
+	if is_inside_tree():
+		await get_tree().process_frame
+	if not is_inside_tree():
+		await _left_table
+
 func _delay(sec: float) -> void:
 	# loopt de presentatie achter (veel berichten in de wachtrij), dan inhalen
-	await get_tree().create_timer(sec / maxf(_rate(), 0.01)).timeout
+	if is_inside_tree():
+		await get_tree().create_timer(sec / maxf(_rate(), 0.01)).timeout
+	if not is_inside_tree():
+		await _left_table
 
 ## Afspeeltempo: speed, versneld na een eigen fold, en inhalen als er veel berichten wachten.
 func _rate() -> float:
 	return speed * ff_mult * (8.0 if client.queue.size() > 6 else 1.0)
 
 func _run() -> void:
-	await get_tree().process_frame
+	await _frame()
 	if hand != null:
 		_show_running()
 	while is_inside_tree() and not finished:
 		if client.queue.is_empty():
-			await get_tree().process_frame
+			await _frame()
 			continue
 		while hold:
-			await get_tree().process_frame
+			await _frame()
 		var msg: Dictionary = client.queue.pop_front()
 		await _handle(msg)
 
@@ -347,7 +373,7 @@ func _on_board(msg: Dictionary) -> void:
 	if wait_for_presentation and dealer_busy.is_valid() and not _hands_shown:
 		var t0 := Time.get_ticks_msec()
 		while dealer_busy.call() and Time.get_ticks_msec() - t0 < 15000:
-			await get_tree().process_frame
+			await _frame()
 	table.apply(msg)
 	_card_ms = Time.get_ticks_msec()
 	board_dealt.emit(msg["ph"], msg["c"])
@@ -375,12 +401,12 @@ func _breathe(phase: int) -> void:
 	if slow and dealer_busy.is_valid() and not _hands_shown:
 		var t0 := Time.get_ticks_msec()
 		while dealer_busy.call() and Time.get_ticks_msec() - t0 < 15000:
-			await get_tree().process_frame
+			await _frame()
 	var gap := ((1.4 if slow else 0.6) + Runout.breath(phase, stakes)) / maxf(speed * ff_mult, 0.01)
 	if _hands_shown:
 		gap = Protocol.net_runout(gap)      # snel LAN-runouttempo (protocol 4): de host stuurt de kaarten ook zo
 	while (Time.get_ticks_msec() - _card_ms) / 1000.0 < gap:
-		await get_tree().process_frame
+		await _frame()
 
 ## Minstens `min_sec` wachten en daarna tot stem en gebaar klaar zijn (hooguit `cap` s). Loopt de presentatie achter op
 ## de host (berichten in de wachtrij), dan niet extra wachten: de host bepaalt het tempo.
@@ -398,7 +424,7 @@ func _settle(min_sec: float, cap: float) -> void:
 				return
 			if not presentation_busy.call() or el - min_t >= cap:
 				return
-		await get_tree().process_frame
+		await _frame()
 
 ## Vóór de volgende handeling: wachten tot stem en gebaar van de vorige klaar zijn (hooguit tot _busy_until), maar niet
 ## als er al veel berichten wachten (de host bepaalt het tempo) of als de weergave versneld is.
@@ -408,14 +434,14 @@ func _await_presentation() -> void:
 	if not wait_for_presentation or not presentation_busy.is_valid() or ff_mult > 1.0:
 		return
 	while presentation_busy.call() and Time.get_ticks_msec() < until and client.queue.size() <= 2:
-		await get_tree().process_frame
+		await _frame()
 
 ## De host schat hoe lang het moment na een grote pot duurt; loopt het hier nog (tragere pc, later begonnen), dan maakt het
 ## zich af in plaats van midden in een shot te stoppen. Niet als de eigen beurt al wacht: daarvan loopt de klok.
 func _await_reward() -> void:
 	var t := 0.0
 	while _reward_holds() and t < REWARD_WAIT:
-		await get_tree().process_frame
+		await _frame()
 		t += get_process_delta_time()
 
 func _reward_holds() -> bool:

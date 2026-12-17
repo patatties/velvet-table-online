@@ -13,11 +13,15 @@ const Evaluator = preload("res://core/hand_evaluator.gd")
 const Card = preload("res://core/card.gd")
 const GameLog = preload("game_log.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
+const BotWear = preload("res://game/avatar/wear/bot_wear.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
+const Profile = preload("res://game/store/profile.gd")
 const Lineup = preload("res://game/lineup.gd")
 const Pacing = preload("res://core/pacing.gd")
 const Showdown = preload("res://core/showdown.gd")
+const MetaHumanCatalog = preload("res://game/avatar/metahuman_catalog.gd")
+const Session = preload("res://game/session.gd")
 const Winnings = preload("res://core/winnings.gd")
 const Runout = preload("res://core/runout.gd")
 const BetRest = preload("bet_rest.gd")
@@ -40,7 +44,8 @@ signal invalid_action(message: String)
 signal human_decided(choice: Dictionary)
 signal appearance_changed(seat: int)
 signal mood_changed(seat: int, mood: int)
-signal emote_played(seat: int, emote: int)
+signal emote_played(seat: int, emote: int, level: int)
+signal _left_table                                       # wordt nooit gegeven, zie _frame
 signal fast_forward_changed(mult: float)                # na een eigen fold: weergave versneld (1.0 = normaal)
 
 var table
@@ -52,6 +57,7 @@ var num_bots := 3
 var bot_level := 1             # tafelniveau van de bots (BotProfiles.level_profile)
 var opponents: Array = []      # namen die het menu al liet zien (Lineup); leeg = zelf schudden
 var start_stack := 1000
+var human_stack := -1          # fiches van de speler (Bankroll.sit); -1 = gelijk aan start_stack
 var small_blind := 5
 var big_blind := 10
 var tempo: int = Pacing.Speed.NORMAL   # "Game speed" (Settings.tempo_index): denktijd van bots en pauzes
@@ -116,22 +122,25 @@ func setup() -> void:
 		rng = CryptoRng.new()
 		_ui_rng.randomize()
 	table = PokerTable.new(rng, small_blind, big_blind)
-	table.add_seat(tr("You"), start_stack)
+	table.add_seat(tr("You"), human_stack if human_stack >= 0 else start_stack)
 	var me = AvatarStore.load_current()
 	var names := AvatarAppearance.bot_names([me.model])     # niet de look van de mens en niet die van de dealer
 	# gezaaid: dezelfde seed geeft dezelfde tegenstanders (hun speelstijl hoort bij hun naam), en zo verschillend mogelijk
 	names = BotProfiles.cast(names, _bot_rng(77))
 	if not opponents.is_empty():
 		names = Lineup.seat_names(opponents, names, names.size())      # wie het menu liet zien, zit er ook echt
+	MetaHumanCatalog.seat_name_first(names, Session.metahuman_seat - 1, Session.metahuman_id)
 	for i in num_bots:
 		var s: int = table.add_seat(names[i], start_stack)
 		bots[s] = Bot.new(i % 3, _bot_rng(i), names[i], bot_level)
 	if not human_controlled:
 		bots[0] = Bot.new(0, _bot_rng(99), "", bot_level)
+	var look_rng := RandomNumberGenerator.new()      # eigen toeval: het denktempo van de bots blijft bij dezelfde seed gelijk
+	look_rng.seed = hash(_ui_rng.seed)
 	appearances = [me]
 	for i in range(1, table.seats.size()):
 		var pr = AvatarAppearance.preset_by_name(table.seats[i].name)
-		appearances.append(pr if pr != null else AvatarAppearance.presets()[i % AvatarAppearance.presets().size()])
+		appearances.append(BotWear.dress(pr, look_rng) if pr != null else AvatarAppearance.presets()[i % AvatarAppearance.presets().size()])
 	expected_total = table.total_chips()
 	disp_stack = []
 	disp_bet = []
@@ -163,22 +172,35 @@ func human_mood(m: int) -> void:
 		mood_changed.emit(human_seat, m)
 
 func human_emote(e: int) -> void:
-	if not AvatarSocial.emote_ok(e):
+	var level: int = Profile.current().emote_level(e)      # 0 = onbekend of niet van de speler
+	if level == 0:
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - _last_social < 0.8:
 		return
 	_last_social = now
-	emote_played.emit(human_seat, e)
+	emote_played.emit(human_seat, e, level)
+	Profile.current().count_emote(e)
 
 func is_human(i: int) -> bool:
 	return human_controlled and i == human_seat
 
+## Een beeld verder. Is de tafel intussen verlaten (de scene is al uit de boom, maar nog niet vrijgegeven), dan gaat wat hier
+## wachtte niet meer verder: alle wachtlussen hieronder stoppen zo vanzelf.
+func _frame() -> void:
+	if is_inside_tree():
+		await get_tree().process_frame
+	if not is_inside_tree():
+		await _left_table
+
 func _delay(sec: float) -> void:
-	await get_tree().create_timer(sec / maxf(speed * ff_mult, 0.01)).timeout
+	if is_inside_tree():
+		await get_tree().create_timer(sec / maxf(speed * ff_mult, 0.01)).timeout
+	if not is_inside_tree():
+		await _left_table
 
 func _run() -> void:
-	await get_tree().process_frame
+	await _frame()
 	while is_inside_tree():
 		if max_hands > 0 and hands_played >= max_hands:
 			break
@@ -257,7 +279,7 @@ func _play_one_hand() -> void:
 		else:
 			turn_started.emit(i, false, 0.0)
 			while hold:
-				await get_tree().process_frame
+				await _frame()
 			# eerst beslissen (de toestand verandert niet terwijl de bot nadenkt), dan zo lang nadenken als bij die
 			# beslissing past: een check gaat snel, een grote inzet duurt langer
 			choice = bots[i].decide(hand, i)
@@ -266,7 +288,7 @@ func _play_one_hand() -> void:
 			await _delay(think_time(i, choice))
 			await _await_presentation()       # wat er nog te horen/zien is van de vorige handeling
 			while hold:
-				await get_tree().process_frame
+				await _frame()
 		turn_ended.emit(i)
 		if not hand.act(i, choice.get("action", "fold"), choice.get("amount", 0)):
 			GameLog.warn("ongeldige actie van %s: %s (%s)" % [seat_name(i), str(choice), hand.last_error])
@@ -402,7 +424,7 @@ func _await_presentation() -> void:
 	if not wait_for_presentation or not presentation_busy.is_valid() or ff_mult > 1.0:
 		return
 	while presentation_busy.call() and Time.get_ticks_msec() < until:
-		await get_tree().process_frame
+		await _frame()
 
 ## Het volgende bord komt pas als de dealer de vorige kaarten helemaal heeft genoemd (ook bij all-in runouts en na een
 ## eigen fold): liever even wachten dan dat beeld en tekst uit elkaar lopen. Veiligheidsgrens 15 s.
@@ -411,13 +433,13 @@ func _wait_dealer() -> void:
 		return
 	var t0 := Time.get_ticks_msec()
 	while dealer_busy.call() and not _runout_next and Time.get_ticks_msec() - t0 < 15000:
-		await get_tree().process_frame
+		await _frame()
 
 ## Wachten tijdens een all-in-runout: staat het spelmenu open, dan staat ook het bord stil; een klik gaat meteen door.
 func _runout_wait(sec: float) -> void:
 	var left := sec
 	while (left > 0.0 and not _runout_next) or hold:
-		await get_tree().process_frame
+		await _frame()
 		if not hold:
 			left -= get_process_delta_time() * speed * ff_mult
 
@@ -436,7 +458,7 @@ func _settle(min_sec: float, cap: float) -> void:
 		return      # versneld (na een eigen fold): niet op stemmen wachten, de oudste vallen vanzelf weg
 	var t0 := Time.get_ticks_msec()
 	while presentation_busy.call() and (Time.get_ticks_msec() - t0) < cap * 1000.0:
-		await get_tree().process_frame
+		await _frame()
 
 ## "X is out of chips and leaves the table": pas op het moment dat hij opstaat (RewardMoment). -1 = iedereen die nog open staat.
 func tell_out(seat := -1) -> void:
@@ -559,7 +581,7 @@ func _finish_hand() -> void:
 		var cap := 4000 if payout_busy.is_valid() else 1500
 		var t0 := Time.get_ticks_msec()
 		while busy.is_valid() and busy.call() and Time.get_ticks_msec() - t0 < cap:
-			await get_tree().process_frame
+			await _frame()
 		_set_ff(1.0)        # de pauze tot de volgende hand weer in het gewone tempo
 	await _delay(Pacing.hand_gap(hand_pause, res.get("showdown", false), stakes, ff_payout))
 	# de pot gaat nog naar de winnaar(s) of de dealer is nog aan het woord: de volgende hand wacht daarop, met een bovengrens.
@@ -568,11 +590,11 @@ func _finish_hand() -> void:
 	# grote pot of uitschakeling: de volgende hand begint pas als het moment voorbij is en de banner weg is
 	var t_rw := 0.0
 	while wait_for_presentation and reward_busy.is_valid() and reward_busy.call() and t_rw < REWARD_CAP:
-		await get_tree().process_frame
+		await _frame()
 		t_rw += get_process_delta_time()
 	tell_out()
 	while hold:
-		await get_tree().process_frame
+		await _frame()
 
 func _await_payout(cap: float) -> void:
 	if not wait_for_presentation:
@@ -582,7 +604,7 @@ func _await_payout(cap: float) -> void:
 		return
 	var t0 := Time.get_ticks_msec()
 	while (payout_busy.call() or (dealer_busy.is_valid() and dealer_busy.call())) and Time.get_ticks_msec() - t0 < cap * 1000.0:
-		await get_tree().process_frame
+		await _frame()
 
 func _stacks() -> Array:
 	var out: Array = []
@@ -640,7 +662,7 @@ func _human_turn(i: int) -> Dictionary:
 func _turn_clock(i: int, token: int, secs: float) -> void:
 	var left := secs
 	while left > 0.0:
-		await get_tree().process_frame
+		await _frame()
 		if not _awaiting_human or token != _turn_token:
 			return
 		if not menu_pause:

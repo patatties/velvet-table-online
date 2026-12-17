@@ -6,6 +6,7 @@ extends RefCounted
 ##   LAN: --host [--port P --bind IP --min-players K --table-name T] | --join ip:poort; --name spelersnaam
 
 static var num_bots := 3
+const STACKS := [500, 1000, 2000, 5000, 10000]      # keuzes voor de startstack
 static var start_stack := 1000
 static var bot_level := 1              # tafelniveau van de bots: 0 gezellig, 1 normaal, 2 scherp
 static var tempo := 1.0          # 1.0 = normaal; kleiner = snellere bots
@@ -71,6 +72,14 @@ static var voice_test := false    # --voice-test: stemmen ook headless "afspelen
 static var turn_time := 0.0          # --turn-time SEC: beurttijd van de mens (testmodus; 0 = standaard 30 s). In --hud-demo speelt de mens dan niet vanzelf
 static var spot_demo := -2          # --spot N: testmodus, spot vast op stoel N bij het screenshot (-1 = spot uit), om te vergelijken
 static var shot_turn := ""        # --shot-turn human|other: screenshot alleen als de mens / een ander aan de beurt is
+# MetaHuman-proef: --metahuman-seat N geeft stoel N een MetaHuman (als de assets er zijn, anders Rocketbox);
+# --metahuman ID kiest welke (standaard de eerste beschikbare, zie metahuman_catalog.gd)
+static var metahuman_seat := -1
+static var creator_bots := 0         # --creator-bots N: testmodus, de eerste N bots krijgen een willekeurig gemaakt gezicht (screenshots, FPS)
+static var metahuman_id := ""
+# --metahuman-body RBID: MetaHuman-hoofd op dat Rocketbox-lichaam (pak); "mh" = het eigen MetaHuman-lichaam met outfit.
+# Standaard: het lichaam uit metahuman_catalog.gd ("body").
+static var metahuman_body := ""
 static var shot_at := ""           # --shot-at deal|board|sweep|push[:sec[:n]]: screenshot sec s na de n-de keer dat dit gebeurt (dealergebaren)
 static var dealer_id := ""         # --dealer bf01|bm04|...: testmodus, vast personage als dealer (screenshots)
 
@@ -129,6 +138,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--frame": frame_mode = _str_arg(args, i); i += 1
 			"--avatar": avatar_name = _str_arg(args, i); i += 1
 			"--emote": emote_demo = _str_arg(args, i); i += 1
+			"--creator-bots": creator_bots = int(_str_arg(args, i)); i += 1
 			"--rest": rest_demo = _str_arg(args, i); i += 1
 			"--gesture": gesture_demo = _str_arg(args, i); i += 1
 			"--win-demo": win_demo = _str_arg(args, i); i += 1
@@ -138,6 +148,9 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--arrival": arrive = true
 			"--hud-demo": hud_demo = true
 			"--shot-turn": shot_turn = _str_arg(args, i); i += 1
+			"--metahuman-seat": metahuman_seat = _int_arg(args, i); i += 1
+			"--metahuman": metahuman_id = _str_arg(args, i); i += 1
+			"--metahuman-body": metahuman_body = _str_arg(args, i); i += 1
 			"--shot-at": shot_at = _str_arg(args, i); i += 1
 			"--dealer": dealer_id = _str_arg(args, i); i += 1
 			"--turn-time": turn_time = clampf(float(_str_arg(args, i)), 0.0, 600.0); i += 1

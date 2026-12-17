@@ -175,7 +175,7 @@ func test_aan_tafel_spreken_zonder_fouten() -> void:
 	# volledige game headless met --voice-test: de stemmen "spelen" naar de dummy-driver en worden gelogd
 	var out: Array = []
 	var code := OS.execute(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--",
-		"--test", "--windowed", "--mute", "--no-input-capture", "--autoplay", "3", "--fast", "--seed", "42", "--bots", "4",
+		"--test", "--windowed", "--mute", "--no-input-capture", "--autoplay", "9", "--fast", "--seed", "42", "--bots", "4",        # 9: in 3 handen komen maar twee borden, en op 25x valt een melding soms weg
 		"--maxtime", "90", "--voice-test"], out, true)
 	var text := "\n".join(out)
 	assert_eq(code, 0, "exitcode")

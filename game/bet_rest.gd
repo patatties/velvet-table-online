@@ -18,5 +18,7 @@ static func wait(node: Node, left: Callable, rate := 1.0) -> float:
 		# een statische coroutine hoort bij geen enkel object en loopt dus door als de tafel intussen weg is
 		if not is_instance_valid(node):
 			return waited
+		if not node.is_inside_tree():
+			break
 		waited += node.get_process_delta_time()
 	return waited

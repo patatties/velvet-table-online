@@ -12,7 +12,7 @@ func take() -> Array:
 	return out
 
 func _log_error(function: String, file: String, line: int, code: String, rationale: String, _notify: bool, type: int, _trace: Array) -> void:
-	if type != ERROR_TYPE_SCRIPT:
+	if type != ERROR_TYPE_SCRIPT and not code.begins_with("Lambda capture") and not rationale.begins_with("Lambda capture"):
 		return
 	_lock.lock()
 	_found.append("%s (%s, %s:%d)" % [rationale if rationale != "" else code, function, file, line])

@@ -20,7 +20,10 @@ const SeatCam = preload("seat_cam.gd")
 const RewardMoment = preload("reward_moment.gd")
 const Tension = preload("tension.gd")
 const AvatarActor = preload("res://game/avatar/avatar_actor.gd")
-const AvatarBuilder = preload("res://game/avatar/rocketbox_avatar_builder.gd")
+const AvatarBuilder = preload("res://game/avatar/creator_avatar_builder.gd")      # gemaakt gezicht, anders Rocketbox
+const CreatorCatalog = preload("res://game/avatar/creator_catalog.gd")
+const MetaHumanBuilder = preload("res://game/avatar/metahuman_avatar_builder.gd")
+const MetaHumanCatalog = preload("res://game/avatar/metahuman_catalog.gd")
 const AvatarDirector = preload("res://game/avatar/avatar_director.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Audio = preload("audio.gd")
@@ -44,6 +47,7 @@ const Stakes = preload("res://core/stakes.gd")
 const Runout = preload("res://core/runout.gd")
 const OwnBody = preload("own_body.gd")
 const Winnings = preload("res://core/winnings.gd")
+const CardGuards = preload("res://game/avatar/wear/card_guards.gd")
 var A := Dims.A               # halve lengte van de tafel (x), tot de middellijn van de leren rand (per aantal spelers, zie Dims.table_size)
 var B := Dims.B               # halve diepte (z)
 const TOP_Y := Dims.TOP_Y     # bovenkant van het vilt
@@ -214,6 +218,7 @@ func setup(controller) -> void:
 	tension = Tension.new()
 	add_child(tension)
 	tension.setup(self)
+	add_child(CardGuards.new(self))
 	ctrl.hand_started.connect(_on_hand_started)
 	ctrl.action_taken.connect(_on_action)
 	voices = TableVoices.new()
@@ -235,7 +240,7 @@ func setup(controller) -> void:
 		a.gesture_event.connect(func(kind): _on_gesture_event(si, kind))
 	ctrl.appearance_changed.connect(_on_appearance_changed)
 	ctrl.mood_changed.connect(func(s, m): director.on_mood(s, m))
-	ctrl.emote_played.connect(func(s, e): director.on_emote(s, e))
+	ctrl.emote_played.connect(func(s, e, lv): director.on_emote(s, e, lv))
 	runout = RunoutView.new()
 	add_child(runout)
 	runout.setup(self)
@@ -379,6 +384,8 @@ func _on_appearance_changed(i: int) -> void:
 	na.gesture_event.connect(func(kind): _on_gesture_event(i, kind))
 	na.visible = vis
 	d["avatar"] = na
+	if "stack_cols" in old and "stack_cols" in na:
+		na.stack_cols = old.stack_cols
 	d["actor"] = na
 	na.reach_max = SeatCam.reach_max(seats.size(), i)
 	d["look_key"] = look.key()
@@ -545,6 +552,23 @@ func _chair_mats() -> Array:
 	chair_mat.set_shader_parameter("stitch_density", 14.0)
 	return [chair_mat, _mat(Color(0.05, 0.04, 0.04), 0.35, 0.7)]
 
+## Personage voor stoel i: Rocketbox, een gezicht uit de character creator, of (proef, --metahuman-seat) een MetaHuman als die assets er zijn.
+func _build_avatar(i: int, look) -> Node3D:
+	if i == Session.metahuman_seat:
+		var id: String = Session.metahuman_id if Session.metahuman_id != "" else MetaHumanCatalog.first_available()
+		if id != "" and MetaHumanCatalog.available(id):
+			var mh: Node3D = MetaHumanBuilder.new().build_for_table(look, id, Session.metahuman_body)
+			if mh != null:
+				return mh
+		push_warning("MetaHuman voor stoel %d niet beschikbaar (assets ontbreken), Rocketbox gebruikt" % i)
+	if i >= 1 and i <= Session.creator_bots and look.model >= 0:
+		look = look.duplicate_app()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 100 + i
+		while look.face.is_empty() or CreatorCatalog.frame_of(look.face) != look.frame:
+			look.face = CreatorCatalog.random_face(rng)
+	return builder.build(look)
+
 func _build_seats() -> void:
 	builder = AvatarBuilder.new()
 	var n: int = ctrl.table.seats.size()
@@ -580,7 +604,7 @@ func _build_seats() -> void:
 		actor.name = "Actor"
 		root.add_child(actor)
 		var look = ctrl.seat_appearance(i)
-		actor.setup(builder.build(look), true, 1000 + i * 17)
+		actor.setup(_build_avatar(i, look), true, 1000 + i * 17)
 		actor.set_reach(_rim_distance(root.position, yaw))
 		actor.set_rim(_rim_samples(root.position, yaw))
 		d["avatar"] = actor
@@ -854,6 +878,8 @@ func auto_overview(reason: String) -> void:
 		return
 	while cinema.holding():      # eerst het gezicht van wie all-in ging uitspelen
 		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 	if overview:
 		return
 	toggle_camera(true)
@@ -2007,6 +2033,7 @@ func _rake(seat: int, share: Node3D, on_done := Callable(), at := Vector3.INF, r
 	var d: Dictionary = seats[seat]
 	var a = d["actor"]
 	var fired := [false]
+	var ref: WeakRef = weakref(share)          # de stapel kan al weg zijn: een lambda mag hem dan niet zelf vasthouden
 	var done := func():
 		if fired[0]:
 			return
@@ -2014,12 +2041,13 @@ func _rake(seat: int, share: Node3D, on_done := Callable(), at := Vector3.INF, r
 		if on_done.is_valid():
 			on_done.call()
 			return
-		if not is_instance_valid(share):
+		var pile: Node3D = ref.get_ref()
+		if pile == null:
 			return
 		Audio.play_at(ship, d["stack_pos"], "chip_stack", -6.0)
-		var t := _tween_on(share)
-		t.tween_property(share, "scale", Vector3(1, 0.2, 1), 0.15)
-		t.tween_callback(share.queue_free)
+		var t := _tween_on(pile)
+		t.tween_property(pile, "scale", Vector3(1, 0.2, 1), 0.15)
+		t.tween_callback(pile.queue_free)
 	if not is_instance_valid(a) or not is_instance_valid(share):
 		done.call()
 		return
@@ -2027,7 +2055,11 @@ func _rake(seat: int, share: Node3D, on_done := Callable(), at := Vector3.INF, r
 	var pile_at: Vector3 = share.position if at == Vector3.INF else at
 	a.gesture_collect(root.to_local(ship.to_global(pile_at)), root.to_local(ship.to_global(d["stack_pos"])))
 	_defer(seat, "rake_grab", func():
-		_hold(seat, share, "rake", "rake_end", done)
+		var pile: Node3D = ref.get_ref()
+		if pile == null:
+			done.call()
+			return
+		_hold(seat, pile, "rake", "rake_end", done)
 		# de fiches vertrekken al tijdens het harken (release_after >= 0), niet pas als de handen klaar zijn
 		if release_after >= 0.0:
 			Later.run(self, release_after / maxf(spd(), 0.1), done), true)

@@ -19,11 +19,11 @@ const REST := "lap"
 const FAR := 0.40            # staat de stoelcamera verder (m) achter de ogen dan dit, dan zou een arm uitgerekt moeten worden om
                              # het beeld uit te lopen: dan geen arm, kaarten en fiches bewegen zelf
 
+const CUT_META := "own_arms"
+const CUSTOM_FORMAT := 0xFFF << Mesh.ARRAY_FORMAT_CUSTOM_BASE      # vier kanalen van drie bits
 const CUT := 0.12            # de armen beginnen net onder de schouder (0 = schouder, 1 = elleboog)
 
 const TAIL := 0.45           # zo ver (m) loopt de snijrand door langs de romp: geen open mouw in beeld
-
-static var _cut := {}        # mesh -> uitgesneden armen (zie cut_arms)
 
 var view
 var mode := -1
@@ -145,9 +145,10 @@ static func arms_of(mi: MeshInstance3D) -> Array:
 	var out: Array = []
 	if sk == null or mi.skin == null or not mi.mesh is ArrayMesh:
 		return out
-	if not _cut.has(mi.mesh):
-		_cut[mi.mesh] = cut_arms(mi.mesh, mi.skin, sk)
-	for c in _cut[mi.mesh]:
+	# bewaard op het net zelf: een gemaakt lichaam (character creator) gaat weg met zijn tafel, en de uitsnede dan ook
+	if not mi.mesh.has_meta(CUT_META):
+		mi.mesh.set_meta(CUT_META, cut_arms(mi.mesh, mi.skin, sk))
+	for c in mi.mesh.get_meta(CUT_META):
 		var arm := MeshInstance3D.new()
 		arm.name = "OwnArm" + c[2]
 		arm.mesh = c[0]
@@ -249,7 +250,9 @@ static func _cut_arm(mesh: ArrayMesh, skin: Skin, sk: Skeleton3D, up: int, acros
 		arr[Mesh.ARRAY_BONES] = bones
 		arr[Mesh.ARRAY_WEIGHTS] = w
 		arr[Mesh.ARRAY_INDEX] = keep
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0)
+		# ook de vorm van de vrije kanalen (CUSTOM0-3) meegeven: sieraden gebruiken die, en zonder weigert Godot het oppervlak
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {},
+			(Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0) | (mesh.surface_get_format(s) & CUSTOM_FORMAT))
 		from.append(s)
 	return [out, from, down] if out.get_surface_count() > 0 else []
 

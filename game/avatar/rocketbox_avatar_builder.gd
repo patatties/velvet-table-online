@@ -176,10 +176,10 @@ static func add_glasses(rig) -> MeshInstance3D:
 	frame.metallic = 0.9
 	frame.roughness = 0.28
 	var lens := StandardMaterial3D.new()
-	lens.albedo_color = Color(0.55, 0.6, 0.62, 0.1)
+	lens.albedo_color = Color(0.1, 0.11, 0.115, 0.08)     # donker: lichtgrijs glas werd melkwit voor een donkere huid
 	lens.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	lens.roughness = 0.03
-	lens.metallic_specular = 1.0
+	lens.metallic_specular = 0.5
 	lens.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var mi := MeshInstance3D.new()
 	mi.name = "Glasses"

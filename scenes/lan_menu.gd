@@ -11,6 +11,10 @@ const Protocol = preload("res://net/protocol.gd")
 const NetSession = preload("res://net/net_session.gd")
 const Enet = preload("res://net/enet_transport.gd")
 const Paths = preload("res://game/paths.gd")
+const Roster = preload("res://game/store/roster.gd")
+const Bankroll = preload("res://game/store/bankroll.gd")
+const BankNote = preload("res://game/store/bank_note.gd")
+const ChipStack = preload("res://game/chip_stack.gd")
 
 signal back
 
@@ -53,6 +57,7 @@ var _recents: Array = []
 var _start_btn: Button
 var _host_controls: Control
 var _switching := false
+var before_table := Callable()     # (dan, te laat): main.gd, wacht op het menupersonage
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -191,6 +196,8 @@ func _build_home() -> void:
 	_name_edit.text_changed.connect(func(_t): Settings.player_name = Protocol.clean_text(_name_edit.text, Protocol.MAX_NAME))
 	_name_edit.focus_exited.connect(func(): Settings.save_settings())
 	r.add_child(_name_edit)
+	var note := BankNote.new()
+	v.add_child(note)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 10)
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -199,6 +206,7 @@ func _build_home() -> void:
 	UiTheme.primary_button(host_btn)
 	var find_btn := _btn(actions, tr("Find Tables"), _open_browse, 240)
 	UiTheme.ghost_button(find_btn)
+	note.gate = [host_btn, find_btn]
 	_rule(v)
 	var r2 := _row(v, tr("Connect to IP"))
 	_ip_edit = LineEdit.new()
@@ -210,6 +218,8 @@ func _build_home() -> void:
 	r2.add_child(_ip_edit)
 	var join_btn := _btn(r2, tr("Connect"), _join_ip, 150)
 	UiTheme.ghost_button(join_btn)
+	note.gate.append(join_btn)
+	note.refresh()
 	_recent_row = _row(v, tr("Recent tables"))
 	_recent_opt = OptionButton.new()
 	_recent_opt.custom_minimum_size.x = 280
@@ -268,6 +278,8 @@ func _remember_host(addr: String, table_name := "") -> void:
 	_refresh_recents()
 
 func _join(addr: String, table_name := "") -> void:
+	if Roster.counts() and Roster.current().chips() == 0:
+		return                # Enter in het adresveld; de knoppen zijn al uit
 	var err := NetSession.join_table(get_tree(), addr, _player_name())
 	if err != "":
 		_status.text = err
@@ -297,6 +309,9 @@ func _build_host() -> void:
 	r2.add_child(_max_opt)
 	var r3 := _row(v, tr("Starting stack"))
 	_stack_opt = _stack_option(r3)
+	var note := BankNote.new(func(): return STACKS[_stack_opt.selected])
+	v.add_child(note)
+	_stack_opt.item_selected.connect(func(_i): note.refresh())
 	var r4 := _row(v, tr("Bots (empty seats)"))
 	_bots_slider = HSlider.new()
 	_bots_slider.min_value = 0
@@ -528,6 +543,7 @@ func _refresh_lobby() -> void:
 				line += tr("\nBlinds increase: %s") % _blind_every_name(int(lob["blind_every"]))
 			_lobby_addr.text = line
 	var lines: PackedStringArray = []
+	var old_host := false      # host van voor de balansen: geeft iedereen de volle startstack
 	for p in lob.get("players", []):
 		var tag := ""
 		if p["kind"] == "bot":
@@ -536,6 +552,10 @@ func _refresh_lobby() -> void:
 			tag = tr("  (disconnected)")
 		if p["seat"] == c.seat:
 			tag += tr("  - you")
+		if p["stack"] < lob.get("stack", 0) and not lob.get("started", false):
+			tag += tr("  (sits down with %s)") % ChipStack.format_amount(p["stack"])
+		elif p["seat"] == c.seat and Roster.counts() and p["stack"] > Bankroll.buy_in(p["stack"]) and not lob.get("started", false):
+			old_host = true
 		lines.append(tr("Seat %d:  %s%s") % [p["seat"] + 1, p["name"], tag])
 	var extra := bots_to_come(lob)
 	if extra > 0:
@@ -546,6 +566,8 @@ func _refresh_lobby() -> void:
 		"waiting": _lobby_status.text = tr("Ready to start.") if host else tr("Waiting for the host to start the game...")
 		"reconnecting": _lobby_status.text = tr("Connection lost, reconnecting...")
 		"playing": _lobby_status.text = tr("The game is starting.")
+	if old_host:
+		_lobby_status.text += " " + tr("This host gives everyone the full stack. The house lends you what you are short and takes it back at the end.")
 	if host and not net.host.can_start():
 		_lobby_status.text = tr("Waiting for a second player, or add a bot.")
 
@@ -567,7 +589,17 @@ func _process(_dt: float) -> void:
 	if net != null and _lobby_box.visible and not _switching:
 		if net.client.started:
 			_switching = true
-			var tree := get_tree()
-			Fade.out_then(tree, SceneSwitch.go.bind(tree, SceneSwitch.TABLE))
+			if before_table.is_valid():
+				before_table.call(_to_table, func():
+					_switching = false
+					Bankroll._leave_net(net.client, true)      # hij zat al aan tafel
+					net.shutdown()
+					show_home(tr("Your character is still loading. Please try again.")))
+			else:
+				_to_table()
 		elif net.client.status == "closed":
 			_refresh_lobby()
+
+func _to_table() -> void:
+	var tree := get_tree()
+	Fade.out_then(tree, SceneSwitch.go.bind(tree, SceneSwitch.TABLE))

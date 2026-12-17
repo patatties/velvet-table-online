@@ -24,7 +24,7 @@ func _initialize() -> void:
 		print("TOTAAL ", part, " ", _line(tot))
 	quit()
 
-func _line(r: Dictionary) -> String:
+static func _line(r: Dictionary) -> String:
 	var n: float = maxf(r["n"], 1.0)
 	return "sprong=%d (max %.0f mm) draai=%d (max %.0f gr) vilt>10mm=%.0f%% gem=%.1f mm max=%.0f mm fiches=%.0f%% vingers=%d mouw=%d/%d hoog=%.0f mm (max %.0f)" % [r["sprong"], r["sprong_max"] * 1000.0, r["draai"],
 		rad_to_deg(r["draai_max"]), 100.0 * r["diep"] / n, 1000.0 * r["diep_som"] / n, r["diep_max"] * 1000.0, 100.0 * r["fiches"] / n, r["vingers"], r["mouw"], r["mouw_n"], 1000.0 * r["hoog_som"] / maxf(r["hoog_n"], 1.0), 1000.0 * r["hoog_max"]]

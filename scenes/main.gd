@@ -9,7 +9,12 @@ const Session = preload("res://game/session.gd")
 const GameLog = preload("res://game/game_log.gd")
 const LanMenu = preload("res://scenes/lan_menu.gd")
 const NetSession = preload("res://net/net_session.gd")
+const Roster = preload("res://game/store/roster.gd")
+const Bankroll = preload("res://game/store/bankroll.gd")
 const AvatarScreen = preload("res://scenes/avatar_screen.gd")
+const StoreScreen = preload("res://scenes/store_screen.gd")
+const StorePages = preload("res://scenes/store_pages.gd")
+const RosterScreen = preload("res://scenes/roster_screen.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Audio = preload("res://game/audio.gd")
@@ -20,8 +25,11 @@ const CardArt = preload("res://game/card_art.gd")
 const OpponentsRow = preload("res://scenes/opponents_row.gd")
 const Stages = preload("res://game/stages.gd")
 const UpdatesPanel = preload("res://scenes/updates_panel.gd")
+const MenuCharacter = preload("res://scenes/menu_character.gd")
+const FigureBuild = preload("res://game/figure_build.gd")
+const BankNote = preload("res://game/store/bank_note.gd")
 
-const STACKS := [500, 1000, 2000, 5000, 10000]
+const STACKS := Session.STACKS
 ## "Game speed" in weergavevolgorde (rustig, normaal, snel). Settings.tempo_index telt andersom (0 snel ... 2 rustig),
 ## zo blijft een bestaande settings.cfg geldig: weergave-index = 2 - tempo_index.
 static func tempo_names() -> Array:
@@ -45,6 +53,11 @@ var _setup_start_btn: Button
 var _settings_save_btn: Button
 var _lan: Control
 var _avatar: Control
+var _store: Control
+var _roster: Control
+var _store_from: Control          # scherm waar de store vandaan geopend is (Back gaat daarheen terug)
+var _veil: Control = null        # houdt de knoppen dicht, zie _when_built()
+var _who: Control                 # MenuCharacter: het eigen personage in het hoofdmenu
 
 func _ready() -> void:
 	$VersionLabel.text = BuildInfo.version_string()
@@ -88,9 +101,27 @@ func _ready() -> void:
 	_lan = LanMenu.new()
 	add_child(_lan)
 	_lan.back.connect(func(): _show(_menu_box))
+	_lan.before_table = _when_built
 	_avatar = AvatarScreen.new()
 	add_child(_avatar)
 	_avatar.back.connect(func(): _show(_menu_box))
+	_avatar.store_requested.connect(func(id): _open_store(id, _avatar))
+	_store = StoreScreen.new()
+	_store.visible = false
+	add_child(_store)
+	StorePages.attach(_store)
+	_store.back.connect(_leave_store)
+	_roster = RosterScreen.new()
+	_roster.visible = false
+	add_child(_roster)
+	_roster.back.connect(func(): _show(_menu_box))
+	_roster.edit.connect(func(creator): _open_avatar(AvatarScreen.MODE_CREATOR if creator else AvatarScreen.MODE_PRESETS))
+	_who = MenuCharacter.new()
+	add_child(_who)
+	_who.hold(Session.screen != "")      # meteen een ander scherm: dan geen menupersonage beginnen
+	_who.setup(get_node_or_null("MenuBackdrop"), _avatar)
+	get_tree().set_auto_accept_quit(false)      # het kruisje gaat via _quit()
+	_who.edit.connect(func(presets): _open_characters() if presets else _open_avatar(AvatarScreen.MODE_CREATOR))
 	match Session.view_mode:     # alleen voor screenshots (--view settings|setup|lan|lanhost)
 		"settings": _show(_settings_box)
 		"setup": _show(_setup_box)
@@ -106,6 +137,16 @@ func _ready() -> void:
 		if Session.screenshot_path != "":
 			_avatar.screenshot_and_quit(Session.screenshot_path)
 		return
+	if Session.screen == "store":
+		_open_store()
+		if Session.screenshot_path != "":
+			_store.screenshot_and_quit(Session.screenshot_path)
+		return
+	if Session.screen == "characters":
+		_open_characters()
+		if Session.screenshot_path != "":
+			_menu_screenshot.call_deferred()
+		return
 	if Session.net_mode != "":
 		_start_cmdline_net.call_deferred()
 	if Session.screenshot_path != "" and Session.autoplay == 0 and not Session.hud_demo:
@@ -114,7 +155,7 @@ func _ready() -> void:
 ## Achtergrond: het jachtdek bij zonsondergang met een trage filmische camera (3D), met daaroverheen een
 ## donker vignet zodat het menu leesbaar blijft. Zonder 3D (headless) een groen verloop.
 func _build_background() -> void:
-	var use_3d := DisplayServer.get_name() != "headless" and Session.view_mode != "flat"
+	var use_3d := (DisplayServer.get_name() != "headless" or OS.get_environment("VT_MENU_3D") == "1") and Session.view_mode != "flat"
 	if use_3d:
 		$Background.visible = false
 		var bd := MenuBackdrop.new()
@@ -237,8 +278,15 @@ func _btn(parent: Control, text: String, cb: Callable, w := 340.0, h := 54.0, fs
 	return b
 
 func _show(box: Control) -> void:
-	for b in [_menu_box, _setup_box, _settings_box, _lan, _avatar]:
+	for b in [_menu_box, _setup_box, _settings_box, _lan, _avatar, _store, _roster]:
 		b.visible = (b == box)
+	if _who != null:
+		_who.visible = box == _menu_box
+		_who.show_figure(box == _menu_box)
+	# de 3D van het menu erachter hoeft niet getekend te worden als een van de scherm-schermen open staat
+	# (de avatar- en store-schermen zetten dit zelf ook; hier is het de enige plek die het voor de roster regelt)
+	if box != _store:
+		get_viewport().disable_3d = box == _roster or box == _avatar
 	if box == _menu_box and _play_btn != null and is_inside_tree():
 		_play_btn.grab_focus()
 	elif box == _setup_box and _setup_start_btn != null and is_inside_tree():
@@ -275,7 +323,7 @@ func _build_menu() -> void:
 	row1.add_theme_constant_override("separation", 8)
 	row1.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_menu_box.add_child(row1)
-	var ch := _btn(row1, tr("Choose Character"), func(): _open_avatar(AvatarScreen.MODE_PRESETS), 182.0, 44.0, 16)
+	var ch := _btn(row1, tr("Choose Character"), func(): _open_characters(), 182.0, 44.0, 16)
 	UiTheme.ghost_button(ch)
 	var cr := _btn(row1, tr("Character Creator"), func(): _open_avatar(AvatarScreen.MODE_CREATOR), 182.0, 44.0, 16)
 	UiTheme.ghost_button(cr)
@@ -283,9 +331,15 @@ func _build_menu() -> void:
 	row2.add_theme_constant_override("separation", 8)
 	row2.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_menu_box.add_child(row2)
-	var st := _btn(row2, tr("Settings"), func(): _show(_settings_box), 182.0, 44.0, 16)
+	var st := _btn(row2, tr("Store"), func(): _open_store(), 182.0, 44.0, 16)
 	UiTheme.ghost_button(st)
-	var q := _btn(row2, tr("Quit"), func(): get_tree().quit(), 182.0, 44.0, 16)
+	var se := _btn(row2, tr("Settings"), func(): _show(_settings_box), 182.0, 44.0, 16)
+	UiTheme.ghost_button(se)
+	var row3 := HBoxContainer.new()
+	row3.add_theme_constant_override("separation", 8)
+	row3.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_menu_box.add_child(row3)
+	var q := _btn(row3, tr("Quit"), func(): _quit(), 372.0, 44.0, 16)
 	UiTheme.ghost_button(q)
 	# zachte entree: van links naar binnen schuiven en infaden
 	_menu_box.modulate.a = 0.0
@@ -297,8 +351,33 @@ func _build_menu() -> void:
 	tw.tween_property(_menu_box, "offset_right", MENU_LEFT + MENU_W, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 func _open_avatar(m: int) -> void:
-	_show(_avatar)
-	_avatar.open(m)
+	_when_built(func():
+		_who.opened()
+		_show(_avatar)
+		_avatar.open(m))
+
+## Personages: overzicht met per personage de fichebalans; van daaruit kiezen, aanpassen of een nieuw maken.
+func _open_characters() -> void:
+	_when_built(func():
+		_show(_roster)
+		_roster.open())
+
+## item: meteen dit item laten zien. from: daar gaat Back naartoe (anders het hoofdmenu).
+func _open_store(item := "", from: Control = null) -> void:
+	_when_built(func():              # de store bouwt zelf personages, zie figure_build.gd
+		_store_from = from
+		_show(_store)
+		_store.open()
+		if item != "":
+			_store.go_to(item))
+
+func _leave_store() -> void:
+	if _store_from == _avatar:
+		_show(_avatar)
+		_avatar.resume()             # wat de speler aan het maken was staat er nog
+	else:
+		_show(_menu_box)
+	_store_from = null
 
 func _row(parent: Control, caption: String, cap_w := 160) -> HBoxContainer:
 	var h := HBoxContainer.new()
@@ -425,6 +504,19 @@ func _build_setup() -> void:
 		info.text = tr("Blinds %d/%d") % [b.x, b.y]
 	_stack_option.item_selected.connect(func(_i): upd.call())
 	upd.call()
+	var note := BankNote.new(func(): return STACKS[_stack_option.selected])
+	v.add_child(note)
+	# meer dan dit personage heeft: bij het openen (of na gratis fiches) een tafel voorstellen die past; zelf hoger kiezen mag
+	var fit := func():
+		if _setup_box.visible:
+			var i := STACKS.find(Bankroll.fit(STACKS[_stack_option.selected], STACKS))
+			if i >= 0 and i != _stack_option.selected:
+				_stack_option.select(i)
+				upd.call()
+			note.refresh()
+	_setup_box.visibility_changed.connect(fit)
+	Roster.current().changed.connect(fit)
+	_stack_option.item_selected.connect(func(_i): note.refresh())
 	var bx := HBoxContainer.new()
 	bx.add_theme_constant_override("separation", 12)
 	bx.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -433,8 +525,13 @@ func _build_setup() -> void:
 	UiTheme.ghost_button(back)
 	_setup_start_btn = _btn(bx, tr("Start"), _start_game, 260.0, 58.0, 26)
 	UiTheme.primary_button(_setup_start_btn)
+	note.gate = [_setup_start_btn]
+	note.refresh()
 
 func _start_game() -> void:
+	_when_built(_to_table)
+
+func _to_table() -> void:
 	Session.num_bots = int(_bots_slider.value)
 	Session.start_stack = STACKS[_stack_option.selected]
 	Session.bot_level = _skill_option.selected
@@ -521,6 +618,7 @@ func _build_settings() -> void:
 		Settings.show_tips = on
 		if on:
 			Settings.tips_seen = false)
+	_check(v3, tr("Hide emotes of other players"), Settings.mute_emotes, func(on): Settings.mute_emotes = on)
 	_option(v3, tr("Card deck"), Settings.card_deck_names(), Settings.card_deck, func(i):
 		Settings.card_deck = i
 		CardArt.apply_deck())
@@ -634,3 +732,64 @@ func _start_cmdline_net() -> void:
 			if not NetSession.current or not NetSession.current.client.started:
 				GameLog.error("LAN gestopt voor de start: " + reason)
 				get_tree().quit(4))
+
+# ------------------------------------------------------------------ wachten op het menupersonage
+
+## Voert `then` uit zodra er geen menupersonage meer gebouwd wordt: dat mag nooit tegelijk met een ander scherm of de tafel
+## (figure_build.gd). Tot dan zijn de knoppen dicht, maar het beeld loopt door. Duurt het te lang, dan blijft het menu staan met
+## een melding, of gebeurt `late`.
+func _when_built(then: Callable, late := Callable()) -> void:
+	if _veil != null:
+		return                           # er staat al iets te wachten
+	_who.hold()
+	if not FigureBuild.busy():
+		then.call()
+		return
+	_veil = _make_veil()
+	var t0 := Time.get_ticks_msec()
+	while FigureBuild.busy() and Time.get_ticks_msec() - t0 < FigureBuild.limit_ms:
+		_veil.get_child(0).visible = Time.get_ticks_msec() - t0 > 400
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+	_veil.queue_free()
+	_veil = null
+	if not FigureBuild.busy():
+		then.call()
+		return
+	GameLog.error("menupersonage na %d ms nog niet klaar" % (Time.get_ticks_msec() - t0))
+	if late.is_valid():
+		late.call()
+		return
+	_who.hold(false)
+	var note := _make_veil()
+	note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	note.get_child(0).text = tr("Your character is still loading. Please try again.")
+	note.create_tween().tween_callback(note.queue_free).set_delay(4.0)
+
+func _make_veil() -> Control:
+	get_viewport().gui_release_focus()
+	var c := Control.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(c)
+	var l := UiTheme.label(tr("One moment..."), 22, UiTheme.GOLD_BRIGHT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	l.offset_top = -44.0
+	l.offset_bottom = -12.0
+	c.add_child(l)
+	return c
+
+func _quit() -> void:
+	var out := func(): get_tree().quit()
+	if _veil != null:
+		out.call()                       # tweede keer: niet langer wachten
+	else:
+		_when_built(out, out)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and _who != null:
+		_quit.call_deferred()      # nu kan er nog geen scherm bij
+
+func _exit_tree() -> void:
+	get_tree().set_auto_accept_quit(true)

@@ -51,6 +51,20 @@ const CLIPS := [
 	["f_chair_relaxed", "f_sit_chair_idle_relaxed_01", true, 15],
 ]
 
+## Clips voor de emotes (game/avatar/emotes/poser.gd), eigen bestand: --emotes --out res://assets/animations/emotes.res
+const EMOTE_CLIPS := [
+	["m_shrug1", "m_sit_table_gestic_shrug_01", false, 20],
+	["m_shrug2", "m_sit_table_gestic_shrug_02", false, 20],
+	["m_yawn", "m_sit_table_idle_yawn", false, 20],
+	["m_dust", "m_sit_table_idle_dust", false, 20],
+	["m_cough", "m_sit_table_idle_cough", false, 20],
+	["f_shrug1", "f_sit_table_gestic_shrug_01", false, 20],
+	["f_shrug2", "f_sit_table_gestic_shrug_02", false, 20],
+	["f_yawn", "f_sit_table_idle_yawn", false, 20],
+	["f_dust", "f_sit_table_idle_dust", false, 20],
+	["f_cough", "f_sit_table_idle_cough", false, 20],
+]
+
 var _ref := {}         # "m"/"f" -> heuppositie in het referentieframe
 
 func _init() -> void:
@@ -71,7 +85,7 @@ func _init() -> void:
 		printerr("gebruik: --src <map met FBX-bestanden>")
 		quit(1)
 		return
-	var clips: Array = CLIPS.duplicate()
+	var clips: Array = (EMOTE_CLIPS if args.has("--emotes") else CLIPS).duplicate()
 	if all:
 		clips.clear()
 		var d := DirAccess.open(src)

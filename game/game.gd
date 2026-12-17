@@ -14,6 +14,9 @@ const Fade = preload("res://game/fade.gd")
 const SceneSwitch = preload("res://game/scene_switch.gd")
 const Arrival = preload("res://game/arrival.gd")
 const Pacing = preload("res://core/pacing.gd")
+const HandAwards = preload("res://game/store/hand_awards.gd")
+const RewardToast = preload("res://game/store/reward_toast.gd")
+const Bankroll = preload("res://game/store/bankroll.gd")
 
 var ctrl
 var view
@@ -30,6 +33,8 @@ func _ready() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		Engine.max_fps = 0
 	ctrl.setup()
+	if ctrl.get("is_network") != true:
+		Bankroll.follow(ctrl)       # voor de HUD: het eindscherm toont de verrekende balans
 	add_child(ctrl)
 	view = TableView.new()
 	view.name = "TableView"
@@ -53,11 +58,14 @@ func _ready() -> void:
 	add_child(hud)
 	hud.view = view
 	hud.setup(ctrl)
+	RewardToast.attach(self, ctrl, HandAwards.attach(ctrl))      # Laurels na elke hand + melding (P1)
 	Fade.fade_in(get_tree(), 1.1)
 	hud.menu_requested.connect(_to_menu)
-	hud.restart_requested.connect(func(): SceneSwitch.go(get_tree(), SceneSwitch.TABLE))
+	hud.restart_requested.connect(_play_again)
 	hud.camera_requested.connect(view.toggle_camera)
 	hud._on_log(tr("Press E for moods and emotes."))
+	if Bankroll.uncounted and ctrl.get("is_network") != true:
+		hud._on_log(tr("Your chips cannot be saved right now. This session does not count."))
 	hud.mood_requested.connect(ctrl.human_mood)
 	hud.emote_requested.connect(ctrl.human_emote)
 	view.cinema.state_changed.connect(hud.set_cinematic)
@@ -146,6 +154,7 @@ func _make_local_controller() -> void:
 	ctrl.bot_level = Session.bot_level
 	ctrl.opponents = Session.opponents
 	ctrl.start_stack = Session.start_stack
+	ctrl.human_stack = Bankroll.sit(Session.start_stack)
 	ctrl.rng_seed = Session.rng_seed
 	if Session.turn_time > 0.0:
 		ctrl.turn_time = Session.turn_time
@@ -180,7 +189,18 @@ func _make_net_controller(net) -> void:
 	ctrl.log_tempo = Session.test_mode
 	_apply_after_fold()
 
+## Ook als het venster dichtgaat: verrekenen met wat er nu staat.
+func _exit_tree() -> void:
+	Bankroll.leave_table(ctrl)
+
+## Play Again: eerst verrekenen, dan een tafel die bij het saldo past.
+func _play_again() -> void:
+	Bankroll.leave_table(ctrl)
+	Session.start_stack = Bankroll.fit(Session.start_stack, Session.STACKS)
+	SceneSwitch.go(get_tree(), SceneSwitch.TABLE)
+
 func _to_menu() -> void:
+	Bankroll.leave_table(ctrl)
 	if NetSession.current != null:
 		NetSession.current.shutdown()
 	var tree := get_tree()
