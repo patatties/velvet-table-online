@@ -38,6 +38,7 @@ static var quality_index := 2          # 0 Laag, 1 Middel, 2 Hoog, 3 Ultra
 static var render_scale_index := 0     # "Render scale": index in RENDER_SCALES (0 = Auto)
 static var upscaler_index := 0         # "Upscaling": 0 FSR 1.0 (scherp, licht), 1 FSR 2.2 (temporeel, eigen anti-aliasing)
 static var ship_sway := true           # schommelen van het schip (uit tegen bewegingsziekte)
+static var last_stage := "yacht"       # laatst gekozen stage (id uit game/stages.gd)
 static var cinematic := true           # automatische filmische shots
 static var time_mode := 0              # 0 langzaam, 1 sneller, 2 bevroren
 static var start_time_index := 0       # 0 gouden uur, 1 zonsondergang, 2 blauw uur, 3 avond
@@ -81,6 +82,9 @@ static func load_settings() -> void:
 	render_scale_index = clampi(int(cfg.get_value("graphics", "render_scale", render_scale_index)), 0, RENDER_SCALES.size() - 1)
 	upscaler_index = clampi(int(cfg.get_value("graphics", "upscaler", upscaler_index)), 0, 1)
 	ship_sway = bool(cfg.get_value("graphics", "ship_sway", ship_sway))
+	last_stage = str(cfg.get_value("game", "stage", last_stage)).left(40)
+	if last_stage == "":
+		last_stage = "yacht"
 	cinematic = bool(cfg.get_value("graphics", "cinematic", cinematic))
 	time_mode = clampi(int(cfg.get_value("graphics", "time_mode", time_mode)), 0, 2)
 	start_time_index = clampi(int(cfg.get_value("graphics", "start_time", start_time_index)), 0, 3)
@@ -125,6 +129,7 @@ static func save_settings() -> void:
 	cfg.set_value("graphics", "render_scale", render_scale_index)
 	cfg.set_value("graphics", "upscaler", upscaler_index)
 	cfg.set_value("graphics", "ship_sway", ship_sway)
+	cfg.set_value("game", "stage", last_stage)
 	cfg.set_value("graphics", "cinematic", cinematic)
 	cfg.set_value("graphics", "time_mode", time_mode)
 	cfg.set_value("graphics", "start_time", start_time_index)

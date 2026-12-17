@@ -126,25 +126,30 @@ static func _apply_resources(p: Dictionary, yacht) -> void:
 	if yacht == null:
 		return
 	var env: Environment = yacht.env
-	env.ssao_enabled = p["ssao"] >= 0
-	env.ssr_enabled = p["ssr"] > 0
-	env.ssil_enabled = p["ssil"] >= 0
-	env.ssil_radius = 3.0
-	env.ssil_intensity = 0.8
-	env.sdfgi_enabled = p["sdfgi"]
-	env.sdfgi_use_occlusion = true
-	env.sdfgi_cascades = 4
-	env.sdfgi_min_cell_size = 0.1
-	env.sdfgi_energy = 0.8
-	if yacht.get("dressing") != null:
+	if env != null:
+		env.ssao_enabled = p["ssao"] >= 0
+		env.ssr_enabled = p["ssr"] > 0
+		env.ssil_enabled = p["ssil"] >= 0
+		env.ssil_radius = 3.0
+		env.ssil_intensity = 0.8
+		env.sdfgi_enabled = p["sdfgi"]
+		env.sdfgi_use_occlusion = true
+		env.sdfgi_cascades = 4
+		env.sdfgi_min_cell_size = 0.1
+		env.sdfgi_energy = 0.8
+		if p["ssr"] > 0:
+			env.ssr_max_steps = p["ssr"]
+		env.volumetric_fog_enabled = p["vol_fog"]
+		env.glow_enabled = p["glow"]
+	if yacht.get("dressing") != null and yacht.dressing.has_method("set_quality"):
 		yacht.dressing.set_quality(current)
-	if p["ssr"] > 0:
-		env.ssr_max_steps = p["ssr"]
-	env.volumetric_fog_enabled = p["vol_fog"]
-	env.glow_enabled = p["glow"]
-	yacht.sun.directional_shadow_mode = p["sun_shadow"]
-	yacht.sun.directional_shadow_max_distance = p["dir_max"]
-	yacht.table_spot.shadow_enabled = p["spot_shadow"]
-	yacht.sea_mat.set_shader_parameter("detail_amount", p["sea_detail"])
-	yacht.sky.radiance_size = p["sky_radiance"]
-	yacht.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	if yacht.get("sun") != null:
+		yacht.sun.directional_shadow_mode = p["sun_shadow"]
+		yacht.sun.directional_shadow_max_distance = p["dir_max"]
+	if yacht.get("table_spot") != null:
+		yacht.table_spot.shadow_enabled = p["spot_shadow"]
+	if yacht.get("sea_mat") != null:
+		yacht.sea_mat.set_shader_parameter("detail_amount", p["sea_detail"])
+	if yacht.get("sky") != null:
+		yacht.sky.radiance_size = p["sky_radiance"]
+		yacht.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL

@@ -8,6 +8,7 @@ const Settings = preload("settings.gd")
 const EnvMats = preload("env/env_mats.gd")
 const YachtDressing = preload("env/yacht_dressing.gd")
 const Seascape = preload("env/seascape.gd")
+const StageKit = preload("res://game/env/stage_kit.gd")
 
 const DECK_X := 7.0
 const DECK_Z0 := -5.2        # achterschip (ver van de camera)
@@ -40,10 +41,16 @@ var _seat_target: Node3D
 var _seat_k := 0.0              # 0..1, faden in/uit
 var dressing                    # env/yacht_dressing.gd
 var seascape                    # env/seascape.gd
+var moon_disc: MeshInstance3D
+var moon_disc_mat: StandardMaterial3D
+var moon_halo: MeshInstance3D
+var moon_halo_mat: StandardMaterial3D
 
 var tod := 0.0                 # 0..1
 var tod_rate := 1.0 / 2700.0   # per seconde; 0 = bevroren
 var sway_on := true
+var can_sway := true           # het jacht schommelt; binnenstages niet (table_view kijkt hiernaar)
+var ambience_kind := "yacht"
 var elev_deg := E_START
 var _acc := 0.0
 var _clock := 0.0
@@ -70,6 +77,9 @@ func build() -> void:
 	seascape.name = "Seascape"
 	world.add_child(seascape)
 	seascape.build(self)
+	_build_moon()
+	# fijne stofdeeltjes in de warme lichtpoel boven het dek en bij de lantaarns
+	StageKit.dust(world, Vector3(0, 1.55, 0.0), Vector3(5.6, 2.4, 4.6), 34, Color(1.0, 0.82, 0.62), 0.012, 0.5)
 	_build_table_light()
 	apply_tod(tod)
 
@@ -203,6 +213,54 @@ func _build_sky_and_env() -> void:
 	moon.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	moon.rotation_degrees = Vector3(-34, 20, 0)
 	world.add_child(moon)
+
+func _build_moon() -> void:
+	# maan hoog aan de hemel, aan de kant tegenover de zon; verschijnt zodra de zon zakt
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.add_point(0.55, Color(1, 0.98, 0.92, 1))
+	g.add_point(0.66, Color(1, 0.96, 0.88, 0))
+	g.set_color(g.get_point_count() - 1, Color(1, 0.96, 0.88, 0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 128
+	gt.height = 128
+	var dir := Vector3(-0.38, 0.12, -0.92).normalized() * 340.0
+	moon_disc_mat = StandardMaterial3D.new()
+	moon_disc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	moon_disc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	moon_disc_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	moon_disc_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	moon_disc_mat.billboard_keep_scale = true
+	moon_disc_mat.albedo_texture = gt
+	moon_disc_mat.albedo_color = Color(1.0, 0.96, 0.88, 0.0)
+	moon_disc_mat.disable_receive_shadows = true
+	moon_disc_mat.disable_fog = true
+	var q := QuadMesh.new()
+	q.size = Vector2(14, 14)
+	q.material = moon_disc_mat
+	moon_disc = MeshInstance3D.new()
+	moon_disc.name = "MoonDisc"
+	moon_disc.mesh = q
+	moon_disc.position = dir
+	moon_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.add_child(moon_disc)
+	var halo_mat := moon_disc_mat.duplicate() as StandardMaterial3D
+	moon_halo_mat = halo_mat
+	moon_halo_mat.albedo_color = Color(0.8, 0.86, 1.0, 0.0)
+	moon_halo_mat.disable_fog = true
+	var q2 := QuadMesh.new()
+	q2.size = Vector2(70, 70)
+	q2.material = halo_mat
+	moon_halo = MeshInstance3D.new()
+	moon_halo.name = "MoonHalo"
+	moon_halo.mesh = q2
+	moon_halo.position = dir
+	moon_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.add_child(moon_halo)
 
 func _build_sea() -> void:
 	sea_mat = ShaderMaterial.new()
@@ -469,9 +527,17 @@ func apply_tod(t: float) -> void:
 	sea_mat.set_shader_parameter("uw_light", 0.8 * _smooth(1.0, -6.0, e))
 	sea_mat.set_shader_parameter("sun_dir_w", sv)
 	sea_mat.set_shader_parameter("haze_color", haze)
+	sea_mat.set_shader_parameter("whitecap", lerpf(0.35, 0.75, dusk))
 	# lantaarns gaan aan rond de schemering
 	var lan := clampf((3.0 - e) / 10.0, 0.0, 1.0)
 	_set_lanterns(lan)
+	# maan: zichtbaar zodra de zon onder is (zacht oplichtend, met halo)
+	if moon_disc_mat != null:
+		var mv := clampf((-e + 2.0) / 8.0, 0.0, 1.0)
+		moon_disc_mat.albedo_color = Color(1.0, 0.96, 0.88, mv)
+		moon_halo_mat.albedo_color = Color(0.78, 0.84, 1.0, 0.22 * mv)
+		moon_disc.visible = mv > 0.01
+		moon_halo.visible = mv > 0.01
 	# de tafellamp brandt altijd, maar telt pas echt als het buiten donkerder wordt
 	table_spot.light_energy = lerpf(3.2, 5.0, dusk)
 	_seat_energy = lerpf(SEAT_LIGHT_DAY, SEAT_LIGHT_DUSK, dusk)

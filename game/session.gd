@@ -28,6 +28,8 @@ static var upscaler := -1         # --upscaler fsr|fsr2; -1 = uit instellingen
 static var time_override := -1.0  # 0..1; -1 = uit instellingen
 static var freeze_time := false
 static var no_sway := false
+static var stage_id := "yacht"    # stage (locatie), zie game/stages.gd; --stage <id>
+static var stage_from_cli := false  # --stage is meegegeven (testmodus / scripts)
 static var cinematic_off := false
 static var window_size := Vector2i.ZERO
 static var view_mode := ""        # "", "seat", "overview", "cine"
@@ -100,6 +102,7 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--time": time_override = clampf(float(args[i + 1]) if i + 1 < args.size() else 0.0, 0.0, 1.0); i += 1
 			"--freeze-time": freeze_time = true
 			"--no-sway": no_sway = true
+			"--stage": stage_id = _str_arg(args, i); stage_from_cli = true; i += 1
 			"--no-cinematic": cinematic_off = true
 			"--fps-report": fps_report = true
 			"--screenshot-quit": screenshot_quit = true
