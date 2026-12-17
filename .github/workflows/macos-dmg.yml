@@ -41,12 +41,12 @@ jobs:
           set -euxo pipefail
           mkdir -p build
           echo "import start $(date -u +%T)"
-          if ! perl -e 'alarm 900; exec @ARGV' "$GODOT" --headless --path . --import < /dev/null > import.log 2>&1; then
+          if ! perl -e 'alarm 900; exec @ARGV' "$GODOT" --audio-driver Dummy --path . --import < /dev/null > import.log 2>&1; then
             echo "import mislukt of time-out"; tail -60 import.log; exit 1
           fi
           echo "import klaar $(date -u +%T)"; tail -5 import.log
           echo "export start $(date -u +%T)"
-          if ! perl -e 'alarm 900; exec @ARGV' "$GODOT" --headless --path . --export-release "macOS" "$PWD/build/export.zip" < /dev/null > export.log 2>&1; then
+          if ! perl -e 'alarm 900; exec @ARGV' "$GODOT" --audio-driver Dummy --path . --export-release "macOS" "$PWD/build/export.zip" < /dev/null > export.log 2>&1; then
             echo "export mislukt of time-out"; tail -80 export.log; exit 1
           fi
           echo "export klaar $(date -u +%T)"; tail -5 export.log
