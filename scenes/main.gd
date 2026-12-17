@@ -18,6 +18,7 @@ const Fade = preload("res://game/fade.gd")
 const SceneSwitch = preload("res://game/scene_switch.gd")
 const CardArt = preload("res://game/card_art.gd")
 const OpponentsRow = preload("res://scenes/opponents_row.gd")
+const Stages = preload("res://game/stages.gd")
 const UpdatesPanel = preload("res://scenes/updates_panel.gd")
 
 const STACKS := [500, 1000, 2000, 5000, 10000]
@@ -38,6 +39,7 @@ var _bots_label: Label
 var _bots_slider: HSlider
 var _stack_option: OptionButton
 var _skill_option: OptionButton
+var _stage_option: OptionButton
 var _play_btn: Button
 var _setup_start_btn: Button
 var _settings_save_btn: Button
@@ -366,6 +368,21 @@ func _build_setup() -> void:
 	_skill_option.custom_minimum_size.x = 210
 	_skill_option.tooltip_text = tr("How tough the other players play: Relaxed makes few bluffs and pays little attention, Sharp bluffs and pressures more")
 	r4.add_child(_skill_option)
+	var r5 := _row(left, tr("Table"), 148)
+	_stage_option = OptionButton.new()
+	_stage_option.add_theme_font_size_override("font_size", 17)
+	for n in Stages.titles():
+		_stage_option.add_item(tr(n))
+	var want_stage: String = Session.stage_id if Session.test_mode else Settings.last_stage
+	_stage_option.select(maxi(0, Stages.ids().find(Stages.resolve(want_stage))))
+	_stage_option.custom_minimum_size.x = 210
+	_stage_option.tooltip_text = tr("Where the table stands: the yacht at sunset, the penthouse lounge or the Monte Carlo salon")
+	_stage_option.item_selected.connect(func(i):
+		Settings.last_stage = Stages.ids()[clampi(i, 0, Stages.ids().size() - 1)]
+		if not Session.test_mode:
+			Settings.save_settings())
+	r5.add_child(_stage_option)
+	left.add_child(r5)
 	var r3 := _row(left, tr("Game speed"), 148)
 	var tempo := OptionButton.new()
 	tempo.add_theme_font_size_override("font_size", 17)
@@ -422,11 +439,13 @@ func _start_game() -> void:
 	Session.num_bots = int(_bots_slider.value)
 	Session.start_stack = STACKS[_stack_option.selected]
 	Session.bot_level = _skill_option.selected
+	Session.stage_id = Stages.ids()[clampi(_stage_option.selected, 0, Stages.ids().size() - 1)]
 	Session.opponents = _opponents.names.duplicate()
 	if not Session.test_mode:
 		Settings.last_bots = Session.num_bots
 		Settings.last_stack = Session.start_stack
 		Settings.last_level = Session.bot_level
+		Settings.last_stage = Session.stage_id
 		Settings.save_settings()
 	Session.arrive = true
 	var tree := get_tree()
@@ -564,7 +583,7 @@ func _option(parent: Control, caption: String, items: Array, selected: int, on_c
 	o.add_theme_font_size_override("font_size", 16)
 	for it in items:
 		o.add_item(it)
-	o.select(selected)
+	o.select(clampi(selected, 0, maxi(0, o.item_count - 1)))
 	o.custom_minimum_size.x = SET_CTRL_W
 	o.item_selected.connect(func(i):
 		on_change.call(i)
