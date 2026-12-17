@@ -134,7 +134,7 @@ static func _bary(p: Vector2, a: Vector2, b: Vector2, c: Vector2) -> Vector3:
 	return Vector3(1.0 - v - ww, v, ww)
 
 static func _white_fold(l: float, bl: float) -> Color:
-	var g := clampf(0.82 + (l - bl) * 1.15 + (bl - 0.5) * 0.08, 0.52, 0.97)
+	var g := clampf(0.86 + (l - bl) * 1.15 + (bl - 0.5) * 0.08, 0.63, 0.97)
 	return Color(g, g * 0.995, g * 0.975)
 
 static func _black_fold(l: float, bl: float) -> Color:
