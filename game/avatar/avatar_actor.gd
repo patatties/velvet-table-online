@@ -1784,11 +1784,11 @@ func _update(dt: float) -> void:
 		var sh_n := 11 if s == "Left" else 12
 		b.position = _shoulder_base[s] + Vector3(0, _p["sh"] + 0.0055 * b01 * bamp + 0.008 * rw + _n(0.13, sh_n) * 0.0013, -0.045 * rw + _n(0.09, sh_n + 2) * 0.0016)
 	# nek en hoofd (het hoofd blijft ongeveer recht als de romp opzij leunt)
-	var head_pitch_total: float = _head_pitch + _p["hp"] + float(_tp["chin"]) + head_nod + spine_pitch * 0.42 + _sacc_head.y + 0.006 * b01 * bamp + _n(0.17, 15) * 0.006 * sw
+	var head_pitch_total: float = _head_pitch + _p["hp"] + float(_tp["chin"]) + head_nod + spine_pitch * 0.55 + _sacc_head.y + 0.006 * b01 * bamp + _n(0.17, 15) * 0.006 * sw
 	head_pitch_total = clampf(head_pitch_total, -0.38, 0.30)
 	var head_yaw_total: float = _head_yaw + head_shake + _n(0.09, 16) * 0.006 * sw + _sacc_head.x
 	var head_roll: float = _p["hr"] + _tilt - spine_roll * 0.7 + _n(0.14, 17) * 0.012 * sw + sin(tt * 0.29 + 1.0) * 0.004 * sw
-	head_roll = clampf(head_roll, -0.22, 0.22)
+	head_roll = clampf(head_roll, -0.20, 0.20)
 	var neck_basis := Basis.from_euler(Vector3(head_pitch_total * 0.35, head_yaw_total * 0.35, head_roll * 0.35))
 	var head_basis := Basis.from_euler(Vector3(head_pitch_total * 0.65, head_yaw_total * 0.65, head_roll * 0.65))
 	rig.set_neck_head(neck_basis, head_basis)
