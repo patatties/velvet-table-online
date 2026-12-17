@@ -1,7 +1,7 @@
 extends "res://game/update_transport.gd"
 ## Nep-transport voor tests: urls worden uit een woordenboek beantwoord (tekst of bestandspad). Raakt geen netwerk.
 
-var routes: Dictionary = {}      # url -> {"text": String} of {"file": pad}
+var routes: Dictionary = {}      # url -> {"text": String} , {"file": pad}, {"offline": true} of {"status": 403, "retry_s": 90}
 var requested: Array = []
 
 func get_text(url: String, _timeout_s: float) -> Dictionary:
@@ -9,6 +9,8 @@ func get_text(url: String, _timeout_s: float) -> Dictionary:
 	var r = routes.get(url)
 	if r == null:
 		return {"ok": false, "code": 404, "body": "", "error": "HTTP 404"}
+	if r.has("status"):
+		return {"ok": false, "code": r["status"], "body": "", "error": "HTTP %d" % r["status"], "retry_s": r.get("retry_s", 0)}
 	if r.has("offline"):
 		return {"ok": false, "code": 0, "body": "", "error": "time-out bij verbinden"}
 	if r.has("text"):

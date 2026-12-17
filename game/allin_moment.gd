@@ -3,6 +3,7 @@ extends Node
 ## kijkt naar wie alles inzet en reageert naar zijn aard. De eigen all-in (in de stoelcamera maakt het eigen personage
 ## geen gebaar) schuift hier zelf de hele stapel zichtbaar naar voren. Het camerashot zelf hoort bij cinematic.gd.
 
+const Later = preload("res://game/later.gd")
 const ChipStack = preload("chip_stack.gd")
 const Audio = preload("audio.gd")
 const Mats = preload("materials.gd")
@@ -137,7 +138,7 @@ func _react_one(i: int, a, out: bool) -> void:
 
 func _later(secs: float, i: int, fn: Callable) -> void:
 	var h = view.ctrl.hand
-	get_tree().create_timer(secs / maxf(view.spd(), 0.1)).timeout.connect(func():
+	Later.run(self, secs / maxf(view.spd(), 0.1), func():
 		var a = view.director.actor(i)
 		if a != null and is_instance_valid(a) and view.ctrl.hand == h and h != null and view._turn_seat != i and not a.hands_busy():
 			fn.call())

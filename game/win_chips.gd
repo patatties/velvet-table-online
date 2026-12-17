@@ -13,6 +13,7 @@ signal stack_counted(seat: int, value: int)    # tussenstand van de optellende t
 signal first_payout(seat: int)             # de eerste fiches van deze stoel springen op zijn stack (het getal gaat tellen)
 signal stack_bloom(seat: int, strength: float) # opbloei van het stack-getal (1 = gewoon, ~1,7 = grote pot)
 
+const Later = preload("res://game/later.gd")
 const ChipStack = preload("chip_stack.gd")
 const Audio = preload("audio.gd")
 const Winnings = preload("res://core/winnings.gd")
@@ -185,7 +186,7 @@ static func first_count_delay(showdown: bool, dist: float, raked: bool, gestures
 	return t + (maxf(RAKE_RELEASE, 0.0) if raked else LAND_DELAY)
 
 func _after(sec: float, fn: Callable) -> void:
-	view.get_tree().create_timer(sec / maxf(view.spd(), 0.1)).timeout.connect(fn)
+	Later.run(self, sec / maxf(view.spd(), 0.1), fn)
 
 ## De dealer schuift een pot (of de delen van een gedeelde pot) naar de winnaar(s).
 func _push_wave(items: Array, gen: int) -> void:

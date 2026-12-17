@@ -7,6 +7,7 @@ const Session = preload("res://game/session.gd")
 const Settings = preload("res://game/settings.gd")
 const GameLog = preload("res://game/game_log.gd")
 const Fade = preload("res://game/fade.gd")
+const BetRest = preload("res://game/bet_rest.gd")
 const SceneSwitch = preload("res://game/scene_switch.gd")
 const ScriptErrors = preload("res://tests/script_errors.gd")
 
@@ -33,7 +34,7 @@ func _initialize() -> void:
 		var s = _old.get_ref() if _old != null else null
 		if s != null and not s.is_inside_tree():
 			_loose += 1)
-	create_timer(150.0, true, false, true).timeout.connect(func():
+	create_timer(240.0, true, false, true).timeout.connect(func():
 		print("WISSEL TIMEOUT")
 		quit(3))
 	await process_frame
@@ -45,6 +46,7 @@ func _initialize() -> void:
 		await _start()
 		await _to_moment(moment)
 		await _leave(moment)
+	await _delayed_calls()
 	# New Session en daarna Main Menu, midden in de eigen beurt: zelfde knoppen als op het eindscherm
 	await _start()
 	await _to_moment("eigen beurt")
@@ -64,6 +66,28 @@ func _initialize() -> void:
 	_watch.take()
 	print("WISSEL %s %s" % ["OK" if _bad.is_empty() else "FOUT", "\n  ".join(_bad)])
 	quit(0 if _bad.is_empty() else 2)
+
+## De crash van v0.5.0 t/m v0.5.2 (0xC0000005): uitgestelde aanroepen van de tafel gingen na het vertrek gewoon af, met
+## vrijgegeven fiches in hun variabelen. Zonder de oplossing valt dit elke keer om.
+func _delayed_calls() -> void:
+	await _start()
+	await _to_moment("eigen beurt")
+	var view = current_scene.view
+	var log: Array = []
+	var bet = view.seats[1]["bet"]
+	# de bots zetten in met een gebaar dat nooit "chips_grab" meldt: dan gaat de reservetijd van 1,6 s af
+	view._defer(1, "proef", func():
+		log.append("_defer")
+		bet.set_amount(10), true)
+	view.win_chips._after(1.0, func(): log.append("_after"))
+	BetRest.wait(view, func(): return 1.0, 1.0)
+	await _leave("uitgestelde aanroepen")
+	_watch.take()
+	await create_timer(2.5).timeout
+	_expect(not is_instance_valid(bet), "de fiches zijn weg")
+	_expect(log.is_empty(), "uitgestelde aanroepen liepen door na het vertrek: " + ", ".join(log))
+	var errs := _watch.take()
+	_expect(errs.is_empty(), "scriptfouten na het vertrek: " + " | ".join(errs))
 
 func _start() -> void:
 	_mark()

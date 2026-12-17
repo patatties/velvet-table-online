@@ -70,8 +70,9 @@ func test_check_en_install_los() -> void:
 	assert_eq(env["transport"].requested.size(), 1, "check downloadt niets")
 	assert_eq(FileAccess.get_file_as_string(env["cfg"]["exe_path"]), OLD_BYTES, "check raakt de exe niet aan")
 	var i := Updater.install(env["transport"], env["cfg"], c["pick"])
-	assert_eq(i["state"], "installed", str(i["log"]))
-	assert_eq(FileAccess.get_file_as_string(env["cfg"]["exe_path"]), NEW_BYTES)
+	assert_eq(i["state"], "ready", str(i["log"]))
+	assert_eq(FileAccess.get_file_as_string(env["cfg"]["exe_path"]), OLD_BYTES, "het lopende spel leest uit deze exe: nog niet wisselen")
+	assert_eq(FileAccess.get_file_as_string(Updater.new_path(env["cfg"]["exe_path"])), NEW_BYTES, "staat klaar")
 	Updater._rm_tree(tmp)
 
 func test_manager_check_dan_installeren() -> void:
@@ -93,9 +94,12 @@ func test_manager_check_dan_installeren() -> void:
 	m.install()
 	assert_eq(m.state, UpdateManager.S.DOWNLOADING)
 	_wait(m)
-	assert_eq(m.state, UpdateManager.S.INSTALLED, m.message)
+	assert_eq(m.state, UpdateManager.S.READY, m.message)
 	assert_eq(m.progress, 1.0)
+	assert_eq(FileAccess.get_file_as_string(env["cfg"]["exe_path"]), OLD_BYTES, "tijdens het spelen blijft de exe gelijk")
+	m._exit_tree()      # het spel sluit af
 	assert_eq(FileAccess.get_file_as_string(env["cfg"]["exe_path"]), NEW_BYTES)
+	assert_true(Updater.read_ready(env["cfg"]).is_empty() and not FileAccess.file_exists(Updater.new_path(env["cfg"]["exe_path"])), "niets meer klaar")
 	assert_eq(FileAccess.get_file_as_string(env["cfg"]["exe_path"] + ".old"), OLD_BYTES)
 	assert_true(seen.has(UpdateManager.S.CHECKING) and seen.has(UpdateManager.S.AVAILABLE) and seen.has(UpdateManager.S.DOWNLOADING), "toestanden doorlopen: " + str(seen))
 	m.free()
@@ -133,6 +137,42 @@ func test_manager_up_to_date_en_offline() -> void:
 	_wait(m)
 	assert_eq(m.state, UpdateManager.S.OFFLINE)
 	assert_eq(m.code, "offline")
+	m.free()
+	Updater._rm_tree(tmp)
+
+func test_manager_geeft_bezig_door() -> void:
+	var env := _setup(_tmp())
+	env["transport"].routes[API] = {"status": 403, "retry_s": 700}
+	var m := _manager(env)
+	var before := Settings.last_update_check
+	m.check()
+	_wait(m)
+	assert_eq([m.state, m.code, m.http_code, m.retry_min], [UpdateManager.S.ERROR, "busy", 403, 12])
+	assert_eq(Settings.last_update_check, before, "mislukt telt niet als laatste controle")
+	m.cfg_override = {}
+	var c: Dictionary = m._config()
+	assert_eq(c["list_url"], Updater.LATEST_LIST, "standaard eerst de lijst van github.com")
+	assert_true(not str(c["list_url"]).contains("api."))
+	m.free()
+	Updater._rm_tree(str(env["cfg"]["cache_dir"]).get_base_dir().get_base_dir())
+
+## Wisselen lukt niet bij "Restart now": doorspelen met de oude exe, melding, en het blijft klaarstaan.
+func test_herstart_zonder_wissel_speelt_door() -> void:
+	var tmp := _tmp()
+	var env := _setup(tmp)
+	var m := _manager(env)
+	m.check()
+	_wait(m)
+	m.install()
+	_wait(m)
+	DirAccess.make_dir_recursive_absolute(env["cfg"]["exe_path"] + ".old")      # een map op de plek van .old: hernoemen kan niet
+	m.restart()
+	assert_eq([m.state, m.code], [UpdateManager.S.ERROR, "replace"])
+	assert_eq(FileAccess.get_file_as_string(env["cfg"]["exe_path"]), OLD_BYTES, "oude exe staat er nog")
+	assert_eq(int(Updater.read_ready(env["cfg"])["tries"]), 1, "blijft klaarstaan")
+	DirAccess.remove_absolute(env["cfg"]["exe_path"] + ".old")
+	m._exit_tree()
+	assert_eq(FileAccess.get_file_as_string(env["cfg"]["exe_path"]), NEW_BYTES, "bij het afsluiten alsnog")
 	m.free()
 	Updater._rm_tree(tmp)
 
@@ -174,11 +214,20 @@ func test_statusteksten() -> void:
 	m.state = S.DOWNLOADING
 	m.progress = 0.5
 	assert_eq(p.status_text(), "Downloading v0.2.0… 50%")
-	m.state = S.INSTALLED
-	assert_true(p.status_text().contains("Restart to update"))
+	m.state = S.READY
+	assert_eq(p.status_text(), "v0.2.0 is ready. Restart now, or it installs when you quit.")
 	m.state = S.ERROR
 	m.code = "checksum_mismatch"
 	assert_true(p.status_text().contains("mismatch") and p.status_text().contains("nothing was installed"))
+	m.code = "busy"
+	assert_eq(p.status_text(), "GitHub is busy, try again later.")
+	m.retry_min = 1
+	assert_eq(p.status_text(), "GitHub is busy, try again in 1 minute.")
+	m.retry_min = 12
+	assert_eq(p.status_text(), "GitHub is busy, try again in 12 minutes.")
+	m.code = "server"
+	m.http_code = 503
+	assert_eq(p.status_text(), "The update server reported an error (503). Try again later.")
 	m.state = S.OFFLINE
 	assert_true(p.status_text().contains("internet"))
 	m.state = S.UNSUPPORTED

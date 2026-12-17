@@ -63,6 +63,8 @@ func _ready() -> void:
 			if pr != null:
 				AvatarStore.override = pr
 		GameLog.info("Velvet Table %s gestart (test=%s autoplay=%d)" % [BuildInfo.version_string(), str(Session.test_mode), Session.autoplay])
+		if UpdateManager.apply_at_start(get_tree()):
+			return      # de klaarstaande update is geplaatst: de nieuwe versie start al
 	Audio.ensure(get_tree())
 	if Session.test_mode:
 		Settings.apply_test_mode(Session.mute or not Session.sound)

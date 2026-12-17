@@ -12,6 +12,7 @@ extends RefCounted
 ## Alles is lokaal (wat de actors ermee doen); er gaat niets over het netwerk. Werkt via de actor-methoden, dus ook
 ## voor andere rigs (MetaHuman) met dezelfde proxy-interface.
 
+const Later = preload("res://game/later.gd")
 const Social = preload("avatar_social.gd")
 const Tells = preload("avatar_tells.gd")
 const Idle = preload("avatar_idle.gd")
@@ -46,7 +47,7 @@ func setup(p_view) -> void:
 
 ## Over `secs` iets doen, als deze tafel er dan nog is: wie vertrekt laat geplande blikken en gebaren achter.
 func _later(secs: float, fn: Callable) -> void:
-	view.get_tree().create_timer(secs).timeout.connect(func():
+	Later.run(view, secs, func():
 		if is_instance_valid(view) and view.is_inside_tree():
 			fn.call())
 

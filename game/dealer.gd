@@ -5,6 +5,7 @@ extends Node
 ## TableView roept de gebaren aan (delen, bord, vegen, pot schuiven, muck, schudden) en laat kaarten en fiches vanuit
 ## de hand van de dealer vertrekken (card_origin) of op zijn gebaren wachten (when).
 
+const Later = preload("res://game/later.gd")
 const DealerActor = preload("res://game/avatar/dealer_actor.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
@@ -128,7 +129,7 @@ func when(kind: String, fn: Callable, fallback := 1.2, gesture := true) -> void:
 		return
 	var entry := [kind, fn]
 	_waits.append(entry)
-	view.get_tree().create_timer(fallback / maxf(view.spd(), 0.1)).timeout.connect(func():
+	Later.run(self, fallback / maxf(view.spd(), 0.1), func():
 		if _waits.has(entry):
 			_waits.erase(entry)
 			fn.call())

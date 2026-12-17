@@ -85,4 +85,16 @@ foreach ($f in @($winZip, $linTgz, $twofly)) {
   $lines += "$($h.ToLower())  $(Split-Path $f -Leaf)"
 }
 [IO.File]::WriteAllText($sums, (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
+
+# --- de updater in het spel leest versie en bestandsnaam uit checksums.txt (game\updater.gd, pick_from_list). Wijkt de vorm
+#     af, dan vinden uitgebrachte versies geen updates meer: liever hier stoppen.
+$text = [IO.File]::ReadAllText($sums)
+if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { Fail "versie '$Version' heeft niet de vorm X.Y.Z" }
+$want = @("VelvetTable-$Version-windows-x64.zip", "VelvetTable-$Version-linux-x64.tar.gz", "twofly.json")
+$got = @()
+foreach ($l in $text.TrimEnd("`n").Split("`n")) {
+  if ($l -cnotmatch '^[0-9a-f]{64}  (\S+)$') { Fail "checksums.txt: regel heeft niet de vorm '<sha256>  <bestand>': $l" }
+  $got += $Matches[1]
+}
+if (($got -join "|") -cne ($want -join "|")) { Fail "checksums.txt: verwacht $($want -join ', '), gevonden $($got -join ', ')" }
 exit 0

@@ -1,6 +1,7 @@
 extends "update_transport.gd"
-## HTTP(S)-transport met HTTPClient. Volgt redirects (GitHub-assets lopen via een redirect),
-## weigert https -> http en staat gewone http alleen toe naar localhost (tests).
+## HTTP(S)-transport met HTTPClient. Volgt redirects (GitHub-assets lopen via een redirect), maar praat alleen over
+## https en alleen met hosts van GitHub, ook na een redirect. Gewone http mag alleen naar localhost (tests), en van
+## https naar localhost springen mag niet.
 
 const MAX_REDIRECTS := 6
 const USER_AGENT := "VelvetTable-Updater"
@@ -26,6 +27,39 @@ static func parse_url(url: String) -> Dictionary:
 static func is_local_host(host: String) -> bool:
 	return host == "127.0.0.1" or host == "localhost" or host == "::1"
 
+## Hoort deze host bij GitHub? Pakketten en checksums.txt komen via een redirect van *.githubusercontent.com.
+static func is_github_host(host: String) -> bool:
+	var h := host.to_lower()
+	for c in h:
+		if not "abcdefghijklmnopqrstuvwxyz0123456789.-".contains(c):
+			return false
+	return h == "github.com" or h == "api.github.com" or h.ends_with(".githubusercontent.com")
+
+## Waarom `to` niet bezocht mag worden, "" = mag. `from` is het vorige adres bij een redirect, anders {}.
+static func refuse_reason(to: Dictionary, from := {}) -> String:
+	if to.is_empty():
+		return "ongeldige url"
+	if is_local_host(to["host"]):
+		return "redirect naar localhost geweigerd" if not from.is_empty() and not is_local_host(from["host"]) else ""
+	if not to["tls"]:
+		return "alleen https toegestaan"
+	if not is_github_host(to["host"]):
+		return "host niet toegestaan: %s" % to["host"]
+	return ""
+
+## Seconden tot een volgend verzoek mag, volgens het antwoord (Retry-After, of de limiet-headers van de GitHub-API);
+## 0 = onbekend. `now` = unix-tijd.
+static func retry_seconds(headers: Dictionary, now: int) -> int:
+	var h := {}
+	for k in headers:
+		h[str(k).to_lower()] = str(headers[k]).strip_edges()
+	var s := 0
+	if str(h.get("retry-after", "")).is_valid_int():
+		s = int(h["retry-after"])
+	elif h.get("x-ratelimit-remaining", "") == "0" and str(h.get("x-ratelimit-reset", "")).is_valid_int():
+		s = int(h["x-ratelimit-reset"]) - now
+	return s if s > 0 and s <= 86400 else 0
+
 static func resolve_location(base: Dictionary, loc: String) -> String:
 	if loc.begins_with("http://") or loc.begins_with("https://"):
 		return loc
@@ -38,23 +72,23 @@ static func resolve_location(base: Dictionary, loc: String) -> String:
 
 func get_text(url: String, timeout_s: float) -> Dictionary:
 	var r := _fetch(url, timeout_s, "", 1 << 20, true)
-	return {"ok": r["ok"], "code": r["code"], "body": r.get("body", ""), "error": r["error"]}
+	return {"ok": r["ok"], "code": r["code"], "body": r.get("body", ""), "error": r["error"], "retry_s": r.get("retry_s", 0)}
 
 func download(url: String, dest: String, timeout_s: float, max_bytes: int) -> Dictionary:
 	var r := _fetch(url, timeout_s, dest, max_bytes, false)
-	return {"ok": r["ok"], "code": r["code"], "error": r["error"]}
+	return {"ok": r["ok"], "code": r["code"], "error": r["error"], "retry_s": r.get("retry_s", 0)}
 
 func _fetch(url: String, timeout_s: float, dest: String, max_bytes: int, as_text: bool) -> Dictionary:
 	var cur := url
+	var from := {}
 	var redirects := 0
 	# Voor een download is timeout_s een "geen data"-limiet die bij elk blokje verlengd wordt.
 	var deadline := Time.get_ticks_msec() + int(timeout_s * 1000.0)
 	while true:
 		var p := parse_url(cur)
-		if p.is_empty():
-			return _fail(0, "ongeldige url")
-		if not p["tls"] and not is_local_host(p["host"]):
-			return _fail(0, "alleen https toegestaan")
+		var no := refuse_reason(p, from)
+		if no != "":
+			return _fail(0, no)
 		var client := HTTPClient.new()
 		var err := client.connect_to_host(p["host"], p["port"], TLSOptions.client() if p["tls"] else null)
 		if err != OK:
@@ -88,11 +122,15 @@ func _fetch(url: String, timeout_s: float, dest: String, max_bytes: int, as_text
 			if loc == "" or redirects > MAX_REDIRECTS:
 				return _fail(code, "te veel of lege redirect")
 			cur = resolve_location(p, loc)
+			from = p
 			client.close()
 			continue
 		if code != 200:
 			client.close()
-			return _fail(code, "HTTP %d" % code)
+			var e := _fail(code, "HTTP %d" % code)
+			if code in [403, 429]:
+				e["retry_s"] = retry_seconds(rh, int(Time.get_unix_time_from_system()))
+			return e
 		var f: FileAccess = null
 		if dest != "":
 			f = FileAccess.open(dest, FileAccess.WRITE)
@@ -131,4 +169,4 @@ func _fetch(url: String, timeout_s: float, dest: String, max_bytes: int, as_text
 	return _fail(0, "onbereikbaar")
 
 func _fail(code: int, msg: String) -> Dictionary:
-	return {"ok": false, "code": code, "error": msg, "body": ""}
+	return {"ok": false, "code": code, "error": msg, "body": "", "retry_s": 0}

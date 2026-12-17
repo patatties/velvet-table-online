@@ -95,7 +95,7 @@ func _on_check() -> void:
 func _on_action() -> void:
 	if manager.state == UpdateManager.S.AVAILABLE:
 		manager.install()
-	elif manager.state == UpdateManager.S.INSTALLED:
+	elif manager.state == UpdateManager.S.READY:
 		manager.restart()
 
 ## Tijdstip van de laatste geslaagde controle, in lokale tijd.
@@ -119,10 +119,17 @@ func status_text() -> String:
 				"test": t += "\n" + tr("(installing is off in test mode)")
 			return t
 		S.DOWNLOADING: return tr("Downloading v%s… %d%%") % [manager.latest_version, int(manager.progress * 100.0)]
-		S.INSTALLED: return tr("v%s installed. Restart to update.") % manager.latest_version
+		S.READY: return tr("v%s is ready. Restart now, or it installs when you quit.") % manager.latest_version
 		S.OFFLINE: return tr("Can't reach the update server. Check your internet connection.")
 		S.UNSUPPORTED: return tr("Updates are installed automatically on Windows.")
 	match manager.code:
+		"busy":
+			if manager.retry_min == 1:
+				return tr("GitHub is busy, try again in 1 minute.")
+			if manager.retry_min > 1:
+				return tr("GitHub is busy, try again in %d minutes.") % manager.retry_min
+			return tr("GitHub is busy, try again later.")
+		"server": return tr("The update server reported an error (%d). Try again later.") % manager.http_code
 		"bad_reply": return tr("The update server sent an unreadable answer.")
 		"no_package": return tr("The latest release has no download for this platform.")
 		"not_writable": return tr("The game folder isn't writable, so the update can't be installed.")
@@ -138,11 +145,11 @@ func _refresh() -> void:
 	var st: int = manager.state
 	_status.text = status_text()
 	_last.text = format_last_check(Settings.last_update_check)
-	_check_btn.disabled = manager.is_busy() or st == S.INSTALLED
+	_check_btn.disabled = manager.is_busy() or st == S.READY
 	_bar.visible = st == S.DOWNLOADING
 	_bar.value = manager.progress
-	_action_btn.visible = st == S.AVAILABLE or st == S.INSTALLED      # tijdens het downloaden neemt de voortgangsbalk de plek over
-	if st == S.INSTALLED:
+	_action_btn.visible = st == S.AVAILABLE or st == S.READY      # tijdens het downloaden neemt de voortgangsbalk de plek over
+	if st == S.READY:
 		_action_btn.text = tr("Restart to update")
 		_action_btn.disabled = false
 	else:
@@ -162,8 +169,8 @@ func _hook_step() -> void:
 			GameLog.info("update-hook: update v%s gevonden; installeren" % manager.latest_version)
 			if not _action_btn.disabled:
 				_action_btn.pressed.emit()
-		S.INSTALLED:
-			GameLog.info("update-hook: v%s geinstalleerd (%s)" % [manager.latest_version, manager.message])
+		S.READY:
+			GameLog.info("update-hook: v%s klaargezet (%s)" % [manager.latest_version, manager.message])
 			_hook_quit(0)
 		S.UP_TO_DATE, S.OFFLINE, S.ERROR, S.UNSUPPORTED:
 			GameLog.info("update-hook: eind zonder installatie (state=%d code=%s): %s" % [manager.state, manager.code, manager.message])

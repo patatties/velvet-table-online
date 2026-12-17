@@ -8,6 +8,7 @@ extends CanvasLayer
 ##   onder-rechts   aan de beurt: Fold / Check of Call / Bet of Raise to / All-in met slider;
 ##                  niet aan de beurt: voor-acties (Check/Fold, Check, Call any, Fold to any bet)
 
+const Later = preload("res://game/later.gd")
 const UiTheme = preload("ui_theme.gd")
 const ChipStack = preload("chip_stack.gd")
 const CardArt = preload("card_art.gd")
@@ -1021,7 +1022,7 @@ func _set_preview(cards: Array) -> void:
 	var want: bool = Settings.card_preview and cards.size() >= 2 and cards[0] >= 0
 	if want and atlas == null and DisplayServer.get_name() != "headless":
 		# kaartatlas wordt nog getekend (eerste hand): zo opnieuw proberen
-		get_tree().create_timer(0.25).timeout.connect(func():
+		Later.run(self, 0.25, func():
 			if _hole == cards:
 				_set_preview(cards))
 	var ok: bool = want and atlas != null
@@ -1312,7 +1313,7 @@ func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
 		# voor-actie: kort tonen, dan de normale actie versturen (lokaal en LAN gelijk)
 		_refresh_pre()
 		pre_panel.visible = false
-		get_tree().create_timer(PRE_DELAY).timeout.connect(func():
+		Later.run(self, PRE_DELAY, func():
 			if not _human_turn:
 				return
 			ctrl.submit_human(auto)
