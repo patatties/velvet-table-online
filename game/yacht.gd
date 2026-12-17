@@ -9,12 +9,13 @@ const EnvMats = preload("env/env_mats.gd")
 const YachtDressing = preload("env/yacht_dressing.gd")
 const Seascape = preload("env/seascape.gd")
 const StageKit = preload("res://game/env/stage_kit.gd")
+const Graphics = preload("res://game/graphics.gd")
 
 const DECK_X := 7.0
 const DECK_Z0 := -5.2        # achterschip (ver van de camera)
 const DECK_Z1 := 5.2
 const SEA_Y := -1.95
-const SUN_AZIMUTH_DEG := 24.0
+const SUN_AZIMUTH_DEG := 38.0   # iets verder naar stuurboord: de zonneglitter valt naast de hoofden, niet erachter (VT-087)
 const E_START := 11.0         # zonshoogte (graden) bij t = 0 (gouden uur)
 const E_END := -16.0          # bij t = 1 (vroege avond)
 const SKY_DIR := "res://assets/environment/sky/"
@@ -54,6 +55,7 @@ var ambience_kind := "yacht"
 var elev_deg := E_START
 var _acc := 0.0
 var _clock := 0.0
+var _dust: Array = []
 
 # ------------------------------------------------------------------ opbouw
 
@@ -78,8 +80,8 @@ func build() -> void:
 	world.add_child(seascape)
 	seascape.build(self)
 	_build_moon()
-	# fijne stofdeeltjes in de warme lichtpoel boven het dek en bij de lantaarns
-	StageKit.dust(world, Vector3(0, 1.55, 0.0), Vector3(5.6, 2.4, 4.6), 34, Color(1.0, 0.82, 0.62), 0.012, 0.5)
+	# fijne stofdeeltjes hoog achter de spelers, nooit tussen camera en vilt (review VT-092)
+	StageKit.dust(world, Vector3(0, 2.45, -2.8), Vector3(8.0, 1.2, 2.4), 26, Color(1.0, 0.82, 0.62), 0.010, 0.42)
 	_build_table_light()
 	apply_tod(tod)
 
@@ -213,6 +215,12 @@ func _build_sky_and_env() -> void:
 	moon.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	moon.rotation_degrees = Vector3(-34, 20, 0)
 	world.add_child(moon)
+
+## Tafelstijl per locatie (review VT-093): de leesbare kaartzone (vilt, logo, lijnen) blijft gelijk, de materialen op
+## korte afstand wisselen: mat teakhout op het jacht.
+func table_style() -> Dictionary:
+	var teak := EnvMats.teak(1.8)
+	return {"wood": teak, "wood_v": teak, "rail": EnvMats.teak(2.1)}
 
 func _build_moon() -> void:
 	# maan hoog aan de hemel, aan de kant tegenover de zon; verschijnt zodra de zon zakt
@@ -439,6 +447,17 @@ func _build_table_light() -> void:
 	table_fill.omni_range = 9.0
 	table_fill.shadow_enabled = false
 	ship.add_child(table_fill)
+	# brede, zachte reflectie van het zonnige dek op de gezichten (van voren/onder, geen harde schaduw)
+	var deck_bounce := OmniLight3D.new()
+	deck_bounce.name = "DeckBounce"
+	deck_bounce.position = Vector3(0.0, 0.95, 2.3)
+	deck_bounce.light_color = Color(1.0, 0.82, 0.66)
+	deck_bounce.light_energy = 0.55
+	deck_bounce.light_specular = 0.12
+	deck_bounce.omni_range = 7.5
+	deck_bounce.omni_attenuation = 1.1
+	deck_bounce.shadow_enabled = false
+	ship.add_child(deck_bounce)
 	# spot voor de speler aan de beurt (standaard uit)
 	seat_light = SpotLight3D.new()
 	seat_light.name = "ActiveSeatLight"
@@ -588,6 +607,12 @@ func _process(delta: float) -> void:
 		seascape.tick(_clock, delta)
 	_sway(delta)
 	_update_seat_light(delta)
+	if _dust.is_empty():
+		for c in world.get_children():
+			if c is GPUParticles3D and c.name == "Dust":
+				_dust.append(c)
+	for d in _dust:
+		(d as GPUParticles3D).visible = Graphics.current >= 2
 
 func _sway(_delta: float) -> void:
 	if not sway_on:

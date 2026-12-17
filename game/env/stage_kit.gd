@@ -52,7 +52,7 @@ static func uv_box(size: Vector3) -> ArrayMesh:
 	st.generate_tangents()
 	return st.commit()
 
-static func city_material(lit := 0.42, energy := 2.4, seed := 0.0, wall := Color(0.012, 0.014, 0.022), win_w := 1.5, floor_h := 1.35) -> ShaderMaterial:
+static func city_material(lit := 0.42, energy := 2.4, seed := 0.0, wall := Color(0.012, 0.014, 0.022), win_w := 1.5, floor_h := 1.35, haze := Color(0.07, 0.065, 0.11), far_start := 110.0, far_end := 420.0) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://game/shaders/city.gdshader")
 	m.set_shader_parameter("lit_fraction", lit)
@@ -61,6 +61,9 @@ static func city_material(lit := 0.42, energy := 2.4, seed := 0.0, wall := Color
 	m.set_shader_parameter("wall_color", wall)
 	m.set_shader_parameter("win_w", win_w)
 	m.set_shader_parameter("floor_h", floor_h)
+	m.set_shader_parameter("haze_color", haze)
+	m.set_shader_parameter("far_start", far_start)
+	m.set_shader_parameter("far_end", far_end)
 	return m
 
 ## Zwevende stofdeeltjes in een luchtvolume, zacht oplichtend in het licht.

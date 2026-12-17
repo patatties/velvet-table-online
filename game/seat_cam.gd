@@ -33,8 +33,8 @@ static func lens(players: int) -> float:
 		4, 5: return 60.0
 		_: return 63.0
 
-const FIT_EDGE := 0.92           # een hoofd blijft binnen dit deel van de halve beeldbreedte
-const FIT_MAX := 1.0             # nooit verder dan dit naar achteren (m)
+const FIT_EDGE := 0.86           # hoofd en schouders blijven binnen dit deel van de halve beeldbreedte (ruimte aan de rand)
+const FIT_MAX := 1.45            # nooit verder dan dit naar achteren (m)
 
 ## Kleinste extra terugschuif (m) langs `back_dir` waarbij alle `heads` binnen beeld vallen. `eye`: camera zonder die
 ## schuif, `tan_h`: tangens van de halve horizontale beeldhoek.

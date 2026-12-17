@@ -33,8 +33,9 @@ func build() -> void:
 	table_fill.light_energy = 0.55
 	_build_dressing("modern")
 	_build_city()
-	StageKit.dust(world, Vector3(0, 1.7, 0.6), Vector3(9.5, 2.4, 7.5), 64, Color(1.0, 0.82, 0.6), 0.014, 0.55)
-	StageKit.dust(world, Vector3(0, 1.6, -5.6), Vector3(11.0, 2.4, 3.2), 40, Color(0.88, 0.9, 1.0), 0.012, 0.4)
+	# stofdeeltjes alleen achter de spelers (bij het glas/terras) en hoog boven de tafel, nooit tussen camera en vilt
+	StageKit.dust(world, Vector3(0, 2.55, -2.9), Vector3(9.5, 1.2, 2.2), 32, Color(1.0, 0.82, 0.6), 0.010, 0.45)
+	StageKit.dust(world, Vector3(0, 1.8, -6.6), Vector3(11.0, 2.0, 2.4), 24, Color(0.88, 0.9, 1.0), 0.010, 0.35)
 	apply_tod(tod)
 
 # ------------------------------------------------------------------ lucht en omgeving
@@ -330,16 +331,25 @@ func _build_glass_and_terrace() -> void:
 	_floor_lamp(Vector3(-5.15, 0, -2.35))
 	_floor_lamp(Vector3(5.15, 0, -2.35))
 
+## Tafelstijl (review VT-093): donkere metalen rand en donker gelakt hout, koele trim; vilt en logo blijven gelijk.
+func table_style() -> Dictionary:
+	var rail := EM.metal(Color(0.045, 0.05, 0.06), 0.34, "pent_table_rail")
+	var wood := EM.pbr("lacquered_cherry_wood", Color(0.10, 0.09, 0.085), 1.4, 0.05, true, "pent_table_wood")
+	var trim := EM.metal(Color(0.10, 0.105, 0.115), 0.3, "pent_table_trim")
+	return {"wood": wood, "wood_v": wood, "rail": rail, "brass": trim}
+
 func _build_city() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2027
+	var haze := Color(0.075, 0.07, 0.13)
 	var mats := [
-		StageKit.city_material(0.32, 1.7, 1.0, Color(0.008, 0.01, 0.016), 1.1, 1.1),
-		StageKit.city_material(0.42, 2.0, 7.0, Color(0.01, 0.012, 0.02), 1.1, 1.1),
-		StageKit.city_material(0.24, 1.5, 13.0, Color(0.014, 0.013, 0.016), 1.1, 1.1),
-		StageKit.city_material(0.5, 2.2, 21.0, Color(0.008, 0.009, 0.015), 1.1, 1.1),
+		StageKit.city_material(0.26, 1.15, 1.0, Color(0.008, 0.01, 0.016), 1.9, 1.7, haze, 90.0, 360.0),
+		StageKit.city_material(0.30, 1.05, 7.0, Color(0.01, 0.012, 0.02), 2.0, 1.8, haze, 90.0, 360.0),
+		StageKit.city_material(0.22, 1.0, 13.0, Color(0.014, 0.013, 0.016), 1.8, 1.6, haze, 90.0, 360.0),
+		StageKit.city_material(0.32, 1.1, 21.0, Color(0.008, 0.009, 0.015), 2.1, 1.9, haze, 90.0, 360.0),
 	]
-	# brede boog achter het glas, ver genoeg voor een lage skyline met lucht erboven
+	# brede boog achter het glas, ver genoeg voor een lage skyline met lucht erboven; daken liggen onder ooghoogte
+	# (het penthouse staat hoog, review VT-089)
 	var count := 72
 	for i in count:
 		var a := deg_to_rad(lerpf(-84.0, 84.0, float(i) / (count - 1)) + rng.randf_range(-2.0, 2.0))
@@ -347,9 +357,9 @@ func _build_city() -> void:
 		var dist := rng.randf_range(170.0, 250.0) + row * 130.0
 		var w := rng.randf_range(22.0, 48.0) * (1.0 + row * 0.22)
 		var d := rng.randf_range(18.0, 34.0)
-		var h := rng.randf_range(24.0, 62.0) * (0.72 + row * 0.28)
+		var h := rng.randf_range(11.0, 27.0) * (0.78 + row * 0.2)
 		if i % 11 == 0:
-			h *= 1.6
+			h *= 1.45
 		var pos := Vector3(sin(a) * dist, -24.0, -cos(a) * dist)
 		var mesh := StageKit.uv_box(Vector3(w, h, d))
 		var mi := _mi(world, mesh, mats[i % mats.size()], pos, Vector3(0, rng.randf_range(0, 30), 0))
@@ -357,16 +367,16 @@ func _build_city() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		# daklicht / antenne op hoge torens
 		if i % 9 == 0:
-			var beacon := EM.emissive(Color(1.0, 0.2, 0.14), 4.0, "pent_beacon")
+			var beacon := EM.emissive(Color(1.0, 0.2, 0.14), 3.0, "pent_beacon")
 			var top := pos + Vector3(0, h + 1.6, 0)
 			_mi(world, _box(Vector3(0.6, 0.6, 0.6)), beacon, top, Vector3.ZERO, Vector3.ONE, false)
 			_beacon_mats.append(beacon)
-	# een paar lagere gebouwen dichterbij voor diepte
+	# een paar lagere gebouwen dichterbij voor diepte (daken duidelijk onder ooghoogte)
 	for i in 14:
 		var a2 := deg_to_rad(lerpf(-78.0, 78.0, float(i) / 13.0) + rng.randf_range(-4.0, 4.0))
 		var d2 := rng.randf_range(75.0, 120.0)
 		var w2 := rng.randf_range(8.0, 16.0)
-		var h2 := rng.randf_range(8.0, 18.0)
+		var h2 := rng.randf_range(7.0, 15.0)
 		var pos2 := Vector3(sin(a2) * d2, -18.0, -cos(a2) * d2)
 		var mi2 := _mi(world, StageKit.uv_box(Vector3(w2, h2, rng.randf_range(8.0, 14.0))), mats[(i + 1) % mats.size()], pos2, Vector3(0, rng.randf_range(0, 30), 0))
 		mi2.name = "LowBlock"

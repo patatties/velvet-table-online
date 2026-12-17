@@ -416,13 +416,15 @@ func _cyl(radius: float, height: float) -> CylinderMesh:
 
 func _build_table() -> void:
 	_layout_dealer_area()
-	var wood :=Mats.wood(Color(0.06, 0.025, 0.015), Color(0.20, 0.09, 0.045), 0, 50.0, 2.5)
-	var wood_v := Mats.wood(Color(0.06, 0.025, 0.015), Color(0.20, 0.09, 0.045), 1, 45.0, 3.0)
-	wood_v.set_shader_parameter("clearcoat_amount", 0.5)
-	wood_v.set_shader_parameter("roughness_base", 0.5)
-	var leather := Mats.leather(Color(0.085, 0.04, 0.032), true)
-	var brass := Mats.brass()
-	var felt := Mats.felt()
+	var st: Dictionary = yacht.table_style() if yacht.has_method("table_style") else {}
+	var wood: Material = st.get("wood", Mats.wood(Color(0.06, 0.025, 0.015), Color(0.20, 0.09, 0.045), 0, 50.0, 2.5))
+	var wood_v: Material = st.get("wood_v", wood if st.has("wood") else Mats.wood(Color(0.06, 0.025, 0.015), Color(0.20, 0.09, 0.045), 1, 45.0, 3.0))
+	if not st.has("wood_v") and not st.has("wood"):
+		(wood_v as ShaderMaterial).set_shader_parameter("clearcoat_amount", 0.5)
+		(wood_v as ShaderMaterial).set_shader_parameter("roughness_base", 0.5)
+	var leather: Material = st.get("rail", Mats.leather(Color(0.085, 0.04, 0.032), true))
+	var brass: Material = st.get("brass", Mats.brass())
+	var felt := Mats.felt(st.get("felt_color", Color(0.024, 0.126, 0.085)))
 	var R := Dims.RAIL_R
 	var rail_bottom := Dims.RAIL_Y - Dims.RAIL_FLAT * R
 	# houten zijkant (gelakt) onder de rand: 7 cm hoog, iets binnen de rand (knieruimte eronder)
@@ -779,6 +781,15 @@ func _build_camera() -> void:
 	# stoelcamera volgt de tafelmaat: ogen boven de eigen stoel, blik over het bord naar de overkant
 	var seat_z := B + SEAT_RIM
 	SEAT_CAM_POS = Vector3(0.0, SEAT_CAM_EYE_Y, seat_z + SEAT_CAM_BACK)
+	# Bij een oneven aantal tegenstanders zit er één meer aan de ene kant van de dealer: schuif de camera eenmalig
+	# iets die kant op, zodat de groep gebalanceerd in beeld staat en de buitenste speler niet tegen de rand hangt.
+	var cx := 0.0
+	if seats.size() > 2:
+		for i in range(1, seats.size()):
+			cx += (seats[i]["root"] as Node3D).position.x
+		cx /= float(seats.size() - 1)
+	cx = clampf(cx * 0.38, -0.17, 0.17)
+	SEAT_CAM_POS.x = cx
 	var ov := lerpf(1.0, A / Dims.A, 0.6)   # kleinere tafel: overzicht dichterbij
 	OVERVIEW_POS = OVERVIEW_TARGET + (OVERVIEW_FULL - OVERVIEW_TARGET) * ov   # zelfde hoek, kortere afstand
 	SEAT_CAM_TARGET = SEAT_CAM_POS + Vector3(0.0, SEAT_CAM_LOOK_Y - SEAT_CAM_EYE_Y, -(SEAT_CAM_EYE_Y - SEAT_CAM_LOOK_Y) / tan(deg_to_rad(SEAT_CAM_PITCH)))
@@ -1069,10 +1080,13 @@ func _head_hidden(seat: int, eye: Vector3) -> bool:
 	return false
 
 ## Wat er van een speler in beeld moet (scheepsruimte): [[punt, deel van de halve beeldbreedte], ...], hoofd eerst
-## (rechtop, achterover en voorovergebogen).
+## (rechtop, achterover, voorovergebogen, zijwaartse blik en breedste schouders: de uiterste rusthoudingen).
 static func attn_points(seat_tf: Transform3D) -> Array:
 	return [[seat_tf * Vector3(0, 1.3, 0.03), ATTN_HEAD_EDGE], [seat_tf * Vector3(0, 1.25, 0.13), ATTN_HEAD_EDGE],
 		[seat_tf * Vector3(0, 1.25, -0.16), ATTN_HEAD_EDGE],
+		[seat_tf * Vector3(-0.16, 1.36, 0.1), ATTN_HEAD_EDGE], [seat_tf * Vector3(0.16, 1.36, 0.1), ATTN_HEAD_EDGE],
+		[seat_tf * Vector3(0.0, 1.36, 0.22), ATTN_HEAD_EDGE],
+		[seat_tf * Vector3(-0.23, 1.15, 0.05), ATTN_HEAD_EDGE], [seat_tf * Vector3(0.23, 1.15, 0.05), ATTN_HEAD_EDGE],
 		[seat_tf * Vector3(-0.2, TOP_Y + 0.03, -0.26), ATTN_HAND_EDGE], [seat_tf * Vector3(0.2, TOP_Y + 0.03, -0.26), ATTN_HAND_EDGE]]
 
 ## De draai die het dichtst bij `yaw` ligt en alle punten binnen beeld houdt (camera op `eye`, SEAT_CAM_PITCH omlaag,
@@ -2112,7 +2126,7 @@ func _fit_back(dolly: float) -> float:
 		var dir := (SEAT_CAM_POS - SEAT_CAM_TARGET).normalized()
 		var heads: Array = []
 		for i in range(1, seats.size()):
-			for p in attn_points(seats[i]["root"].transform).slice(0, 3):
+			for p in attn_points(seats[i]["root"].transform).slice(0, 8):
 				heads.append(p[0])
 		_fit = Vector2(aspect, SeatCam.fit_back(heads, SEAT_CAM_POS + dir * dolly, dir, tan(deg_to_rad(fov_for_aspect(SeatCam.lens(seats.size()))) * 0.5) * aspect))
 	return _fit.y
