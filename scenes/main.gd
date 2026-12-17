@@ -368,7 +368,7 @@ func _build_setup() -> void:
 	_skill_option.custom_minimum_size.x = 210
 	_skill_option.tooltip_text = tr("How tough the other players play: Relaxed makes few bluffs and pays little attention, Sharp bluffs and pressures more")
 	r4.add_child(_skill_option)
-	var r5 := _row(left, tr("Table"), 148)
+	var r5 := _row(left, tr("Location"), 148)
 	_stage_option = OptionButton.new()
 	_stage_option.add_theme_font_size_override("font_size", 17)
 	for n in Stages.titles():
@@ -382,7 +382,6 @@ func _build_setup() -> void:
 		if not Session.test_mode:
 			Settings.save_settings())
 	r5.add_child(_stage_option)
-	left.add_child(r5)
 	var r3 := _row(left, tr("Game speed"), 148)
 	var tempo := OptionButton.new()
 	tempo.add_theme_font_size_override("font_size", 17)
