@@ -2860,7 +2860,7 @@ msgstr ""
 msgid "Single out the player who is acting."
 msgstr ""
 
-#: game/name_plates.gd:191, game/table_view.gd:1262
+#: game/name_plates.gd:191, game/table_view.gd:1328
 msgid "Sitting out"
 msgstr ""
 
@@ -3844,7 +3844,7 @@ msgstr ""
 msgid "out of chips"
 msgstr ""
 
-#: game/table_view.gd:2005
+#: game/table_view.gd:2108
 msgid "returned %s"
 msgstr ""
 
@@ -3856,7 +3856,7 @@ msgstr ""
 msgid "v%s is ready. Restart now, or it installs when you quit."
 msgstr ""
 
-#: game/table_view.gd:1999
+#: game/table_view.gd:2102
 msgid "wins %s"
 msgstr ""
 
