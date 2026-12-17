@@ -4,6 +4,7 @@ extends "case_base.gd"
 const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const Dealer = preload("res://game/dealer.gd")
+const DealerActor = preload("res://game/avatar/dealer_actor.gd")
 const TableView = preload("res://game/table_view.gd")
 const NetHost = preload("res://net/net_host.gd")
 const NetTableController = preload("res://game/net_table_controller.gd")
@@ -22,16 +23,31 @@ func test_elk_dealermodel_is_een_vrouw_in_dealerkleding() -> void:
 		assert_true(ResourceLoader.exists(p), "%s heeft dealerkleding" % id)
 		if not ResourceLoader.exists(p):
 			continue
-		# mouw wit, romp (naast de knoopsluiting) zwart
+		# mouw kraakhelder wit (geen grijs), romp (naast de knoopsluiting) diep zwart
 		var im: Image = load(p).get_image()
 		if im.is_compressed():
 			im.decompress()
 		for u in [0.2, 0.8]:
 			var sleeve := im.get_pixel(int(u * im.get_width()), int(0.38 * im.get_height()))
-			assert_true(sleeve.get_luminance() > 0.6 and sleeve.s < 0.15, "%s: witte mouw (%s)" % [id, sleeve])
+			assert_true(sleeve.get_luminance() > 0.75 and sleeve.s < 0.15, "%s: kraakheldere witte mouw (%s)" % [id, sleeve])
 		for at in [Vector2(0.4, 0.68), Vector2(0.6, 0.68), Vector2(0.45, 0.25)]:
 			var vest := im.get_pixel(int(at.x * im.get_width()), int(at.y * im.get_height()))
 			assert_true(vest.get_luminance() < 0.2, "%s: zwart vest op %s (%s)" % [id, at, vest])
+
+## De dealer is geen poppetje: kin omhoog (tegen de mocap-tafelhouding in), een vlinderdas op de kraag en een
+## barkruk in plaats van een bureaustoel met rugleuning.
+func test_dealer_ziet_eruit_als_een_casino_dealer() -> void:
+	assert_gt(DealerActor.HEAD_LIFT, 0.1, "de dealer houdt zijn kin hoger dan de tafel-mocap")
+	assert_gt(DealerActor.NECK_LIFT, 0.0, "en zijn nek iets gestrekt")
+	var a = DealerActor.new()
+	a._make_bowtie()
+	assert_true(a._bowtie != null and a._bowtie.name == "BowTie", "vlinderdas op de kraag")
+	assert_true(a._bowtie != null and a._bowtie.get_child_count() == 2, "twee vleugels en een knoop")
+	if a._bowtie != null and a._bowtie.get_child_count() > 0:
+		var mi: MeshInstance3D = a._bowtie.get_child(0)
+		assert_true(mi.mesh != null and mi.mesh.get_surface_count() > 0, "de vlinderdas heeft een mes")
+		assert_true(mi.material_override is StandardMaterial3D and (mi.material_override as StandardMaterial3D).albedo_color.v < 0.1, "zwart satijn")
+	a.free()
 
 ## Elke keuze van de mens(en), met bots erbij: de dealer zit niet aan tafel en draagt dealerkleding.
 func test_dealer_zit_nooit_ook_aan_tafel() -> void:

@@ -46,12 +46,47 @@ func setup(p_view, pos: Vector3, yaw: float, used: Dictionary) -> void:
 		deck_rest = deck.transform
 	rebuild(used)
 
-## Dealerstoel: dezelfde stoel als de spelers maar in zwart leer (casino-stijl), zonder bijzettafeltje.
+## Dealerstoel: een nette, hoge barkruk (rond zwartleren kussen, slanke messing zuil met voetring en ronde voet),
+## zonder rugleuning of armleuningen. Zo zit de dealer rechtop en alert achter de tafel in plaats van onderuit in
+## een bureaustoel. De zitting blijft op 0,48 m (dezelfde hoogte als de spelersstoelen, zie TableView.CHAIR_LIFT).
 static func build_chair(tv, at: Node3D) -> void:
-	var m := Mats.leather(Color(0.035, 0.03, 0.03), true, false)
-	m.set_shader_parameter("stitch_v", Vector2(0.12, 0.88))
-	m.set_shader_parameter("stitch_density", 14.0)
-	tv._build_chair(at, m, Mats.std(Color(0.05, 0.04, 0.04), 0.35, 0.7))
+	var leather := Mats.leather(Color(0.030, 0.027, 0.028), true, false)
+	leather.set_shader_parameter("stitch_v", Vector2(0.10, 0.90))
+	leather.set_shader_parameter("stitch_density", 18.0)
+	var brass := Mats.std(Color(0.62, 0.47, 0.22), 0.32, 0.85)
+	var dark := Mats.std(Color(0.045, 0.040, 0.038), 0.38, 0.55)
+	var cz := 0.09                                    # midden van de kruk (onder het bekken van de dealer)
+	var seat_y := 0.372                               # onderkant van het kussen; bovenkant 0,48 m
+	# zacht, rond kussen met opstaande rand
+	var cushion := PackedVector2Array([
+		Vector2(0.0, 0.0), Vector2(0.142, 0.0), Vector2(0.180, 0.008), Vector2(0.199, 0.026),
+		Vector2(0.206, 0.052), Vector2(0.203, 0.078), Vector2(0.184, 0.096), Vector2(0.140, 0.104),
+		Vector2(0.070, 0.107), Vector2(0.0, 0.108)])
+	tv._add_mesh(MeshUtil.lathe(cushion, 56), leather, Vector3(0, seat_y, cz), Vector3.ONE, at)
+	# messing ring onder het kussen
+	var ring := PackedVector2Array([
+		Vector2(0.0, 0.0), Vector2(0.192, 0.0), Vector2(0.205, 0.008), Vector2(0.208, 0.022),
+		Vector2(0.200, 0.032), Vector2(0.060, 0.040), Vector2(0.0, 0.040)])
+	tv._add_mesh(MeshUtil.lathe(ring, 56), brass, Vector3(0, seat_y - 0.040, cz), Vector3.ONE, at)
+	# slanke zuil
+	tv._add_mesh(tv._cyl(0.026, 0.345), dark, Vector3(0, 0.195, cz), Vector3.ONE, at)
+	tv._add_mesh(tv._cyl(0.040, 0.030), brass, Vector3(0, 0.352, cz), Vector3.ONE, at)
+	# ronde voet (messing)
+	var foot := PackedVector2Array([
+		Vector2(0.0, 0.0), Vector2(0.215, 0.0), Vector2(0.218, 0.010), Vector2(0.205, 0.020),
+		Vector2(0.090, 0.042), Vector2(0.045, 0.052), Vector2(0.030, 0.062), Vector2(0.0, 0.062)])
+	tv._add_mesh(MeshUtil.lathe(foot, 56), brass, Vector3(0, 0.0, cz), Vector3.ONE, at)
+	# voetring (torus) met vier spaken
+	var torus := PackedVector2Array()
+	for k in 15:
+		var a := TAU * float(k) / 14.0
+		torus.append(Vector2(0.150 + cos(a) * 0.011, 0.252 + sin(a) * 0.011))
+	tv._add_mesh(MeshUtil.lathe(torus, 56), brass, Vector3(0, 0, cz), Vector3.ONE, at)
+	for k in 4:
+		var ang := TAU * float(k) / 4.0 + PI * 0.25
+		var spoke: MeshInstance3D = tv._add_mesh(MeshUtil.rounded_box(Vector3(0.010, 0.010, 0.128), 0.003, 2), dark,
+			Vector3(sin(ang) * 0.090, 0.252, cz + cos(ang) * 0.090), Vector3.ONE, at)
+		spoke.rotation.y = ang
 
 static func pick_model(used: Dictionary) -> int:
 	if Session.dealer_id != "" and Catalog.index_of(Session.dealer_id) >= 0:
@@ -81,22 +116,23 @@ func rebuild(used: Dictionary) -> void:
 	actor.setup(av, true, 4242)
 	actor.set_reach(view._rim_distance(root.position, root.rotation.y))
 	actor.set_rim(view._rim_samples(root.position, root.rotation.y))
-	actor.set_rest_gaze(view.ship.to_global(Vector3(0.0, view.TOP_Y + 0.05, 0.15)))
+	actor.set_rest_gaze(view.ship.to_global(Vector3(0.0, view.TOP_Y + 0.56, 0.25)))
 	actor.gesture_event.connect(_on_event)
 
 ## Dealerkleding: eigen kleurtextuur (wit overhemd, zwart vest) als die er is voor dit model.
 static func dress(av: Node3D, idx: int) -> void:
 	var e: Dictionary = Catalog.entry(idx)
-	var p: String = TEX_DIR + str(e.get("id", "")) + "_body_color.webp"
+	var id := str(e.get("id", ""))
+	var p: String = TEX_DIR + id + "_body_color.webp"
 	if not ResourceLoader.exists(p):
 		return
 	var body := av.find_child("Body", true, false) as MeshInstance3D
-	if body == null:
-		return
-	var mat = body.get_surface_override_material(0)
-	if mat is ShaderMaterial:
-		(mat as ShaderMaterial).set_shader_parameter("albedo_tex", load(p))
-		(mat as ShaderMaterial).set_shader_parameter("cloth_rough_spec", 0.32)   # zwart vest met een lichte glans
+	if body != null:
+		var mat = body.get_surface_override_material(0)
+		if mat is ShaderMaterial:
+			(mat as ShaderMaterial).set_shader_parameter("albedo_tex", load(p))
+			(mat as ShaderMaterial).set_shader_parameter("cloth_rough_spec", 0.32)   # zwart vest met een lichte glans
+
 
 func gestures_on() -> bool:
 	return actor != null and is_instance_valid(actor) and view.director != null and view.director.gestures_on()
@@ -233,10 +269,10 @@ func tick(delta: float) -> void:
 		else:
 			actor.look_at_point(view.ship.to_global(view.POT_POS + Vector3(0, 0.05, 0)), 0.9)
 		return
-	_next_glance = _t + _rng.randf_range(2.0, 4.5)
+	_next_glance = _t + _rng.randf_range(1.8, 3.8)
 	var r := _rng.randf()
-	if r < 0.45 and not view.seats.is_empty():
+	if r < 0.62 and not view.seats.is_empty():
 		var j: int = _rng.randi() % view.seats.size()
-		actor.look_at_point(view.seats[j]["root"].to_global(Vector3(0, 1.3, 0)), _rng.randf_range(1.0, 2.0))
-	elif r < 0.7:
-		actor.look_at_point(view.ship.to_global(Vector3(0, view.TOP_Y, view.BOARD_Z)), 1.2)
+		actor.look_at_point(view.seats[j]["root"].to_global(Vector3(0, 1.3, 0)), _rng.randf_range(1.1, 2.2))
+	elif r < 0.82:
+		actor.look_at_point(view.ship.to_global(Vector3(0, view.TOP_Y + 0.02, view.BOARD_Z)), 1.0)
