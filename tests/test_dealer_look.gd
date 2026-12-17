@@ -37,7 +37,8 @@ func test_elk_dealermodel_is_een_vrouw_in_dealerkleding() -> void:
 ## De dealer is geen poppetje: kin omhoog (tegen de mocap-tafelhouding in), een vlinderdas op de kraag en een
 ## barkruk in plaats van een bureaustoel met rugleuning.
 func test_dealer_ziet_eruit_als_een_casino_dealer() -> void:
-	assert_gt(DealerActor.HEAD_LIFT, 0.1, "de dealer houdt zijn kin hoger dan de tafel-mocap")
+	assert_gt(DealerActor.HEAD_LIFT, 0.05, "de dealer houdt zijn kin hoger dan de tafel-mocap")
+	assert_true(DealerActor.HEAD_LIFT <= 0.16, "maar niet te ver omhoog (review VT-065)")
 	assert_gt(DealerActor.NECK_LIFT, 0.0, "en zijn nek iets gestrekt")
 	var a = DealerActor.new()
 	a._make_bowtie()
