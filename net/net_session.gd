@@ -43,8 +43,8 @@ func _transport_factory() -> Callable:
 		t.bind_address = b
 		return t
 
-## Host een tafel. cfg: name, max_players, stack, bots, player_name (+ optioneel turn_time, seed, max_hands).
-## Geeft "" bij succes, anders een foutmelding.
+## Host een tafel. cfg: name, max_players, stack, bots, level (0..2), blind_every (0 = uit), player_name
+## (+ optioneel turn_time, seed, max_hands). Geeft "" bij succes, anders een foutmelding.
 static func host_table(tree: SceneTree, cfg: Dictionary) -> String:
 	var s = _make(tree)
 	s.port = int(cfg.get("port", Protocol.DEFAULT_PORT))
@@ -61,6 +61,8 @@ static func host_table(tree: SceneTree, cfg: Dictionary) -> String:
 	h.speed = float(cfg.get("speed", 1.0))
 	h.tempo = clampi(int(cfg.get("tempo", Settings.tempo_index)), 0, 2)   # "Game speed" van de host
 	h.hand_pause = float(cfg.get("hand_pause", 3.0))
+	h.bot_level = clampi(int(cfg.get("level", Settings.last_level)), 0, 2)
+	h.blind_every = clampi(int(cfg.get("blind_every", 0)), 0, 100)
 	h.log_line.connect(func(t): GameLog.info("[host] " + t))
 	h.lobby_changed.connect(func(): s.changed.emit())
 	var err: String = h.open(s._transport_factory().call())
@@ -68,7 +70,7 @@ static func host_table(tree: SceneTree, cfg: Dictionary) -> String:
 		GameLog.warn("hosten mislukt: " + err)
 		s.shutdown()
 		return err
-	h.set_settings(int(cfg.get("stack", 1000)), int(cfg.get("bots", 0)))
+	h.set_settings(int(cfg.get("stack", 1000)), int(cfg.get("bots", 0)), h.bot_level, h.blind_every)
 	s.host = h
 	var c := NetClient.new()
 	c.player_name = str(cfg.get("player_name", "Host"))
@@ -123,7 +125,7 @@ func shutdown(reason := "") -> void:
 	if current == self:
 		current = null
 	if host != null:
-		host.close(reason)
+		host.close(reason if reason != "" else TranslationServer.translate("The host left the table."))
 		_closing = 1.2        # doorticken tot het bericht is aangekomen, zie _farewell()
 	elif client != null:
 		client.leave()

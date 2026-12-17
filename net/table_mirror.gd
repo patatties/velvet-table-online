@@ -161,6 +161,10 @@ func _apply_hand(msg: Dictionary) -> void:
 		_resize(msg["stacks"].size())
 	hand_no = msg["no"]
 	button = d(msg["button"])
+	if msg.has("sb"):
+		small_blind = msg["sb"]
+	if msg.has("bb"):
+		big_blind = msg["bb"]
 	board = []
 	current = -1
 	current_bet = 0

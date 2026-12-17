@@ -80,6 +80,30 @@ func test_namen_en_adressen() -> void:
 	assert_eq(Protocol.parse_address("host:abc"), [])
 	assert_eq(Protocol.parse_address(""), [])
 
+## Protocol 4: lobby draagt tafelniveau en blind-interval, hand draagt de (eventueel verhoogde) blinds.
+func test_protocol_4_lobby_en_hand_velden() -> void:
+	assert_eq(Protocol.PROTO, 4)
+	var lobby := {"t": "lobby", "name": "T", "max": 6, "sb": 5, "bb": 10, "stack": 1000, "bots": 1, "started": false,
+		"players": [], "level": 2, "blind_every": 8}
+	var v := Protocol.validate(lobby, true)
+	assert_eq(v.get("level"), 2, "tafelniveau")
+	assert_eq(v.get("blind_every"), 8, "blind-interval")
+	var old := lobby.duplicate()
+	old.erase("level")
+	old.erase("blind_every")
+	assert_true(not Protocol.validate(old, true).is_empty(), "zonder de nieuwe velden blijft het schema geldig (compatibel binnen proto 4)")
+	var bad := lobby.duplicate()
+	bad["level"] = "scherp"
+	assert_eq(Protocol.validate(bad, true), {}, "verkeerd type niveau -> ongeldig")
+	var hand := {"t": "hand", "no": 1, "button": 0, "stacks": [1000, 1000], "in_hand": [1, 1], "names": ["a", "b"],
+		"hole": [1, 2], "sb": 10, "bb": 20}
+	var hv := Protocol.validate(hand, true)
+	assert_eq(hv.get("sb"), 10)
+	assert_eq(hv.get("bb"), 20)
+	var badh := hand.duplicate()
+	badh["bb"] = "20"
+	assert_eq(Protocol.validate(badh, true), {}, "verkeerd type blind -> ongeldig")
+
 ## Host zonder netwerk: lokale speler + 3 bots. Elke stoel krijgt in hand/state alleen de eigen kaarten.
 func test_view_filtering_geen_lek_van_kaarten() -> void:
 	var host := NetHost.new()

@@ -12,6 +12,7 @@ const NetSession = preload("res://net/net_session.gd")
 const NetTable = preload("res://game/net_table_controller.gd")
 const SessionStats = preload("res://game/session_stats.gd")
 const Hud = preload("res://game/hud.gd")
+const BotProfiles = preload("res://core/bot_profiles.gd")
 
 ## Poorten per test willekeurig en vrij (free_udp_port), zodat parallelle Godot-runs niet botsen.
 var _port := 0
@@ -287,6 +288,7 @@ func test_lan_ander_proto_en_rommel_worden_geweigerd() -> void:
 	assert_eq(rej.get("t", ""), "reject", "ander proto -> reject")
 	assert_eq(rej.get("code", ""), "proto")
 	assert_true(str(rej.get("reason", "")).contains("protocol"), "duidelijke melding")
+	assert_true(str(rej.get("reason", "")).contains("update"), "vraagt om bij te werken")
 	assert_eq(host.human_count(), 0, "geen stoel voor een ander proto")
 	# de host hing op: dat signaal komt uit ENets eigen poll(), en mag het transport niet onder zich weghalen
 	assert_true(_pump(host, [], 5.0, func():
@@ -385,6 +387,74 @@ func test_lan_hard_weggevallen_speler_wordt_snel_opgemerkt_en_komt_terug() -> vo
 	host.close()
 	a.leave()
 
+## Tafelniveau van de bots (protocol 4): de host kiest Relaxed/Normal/Sharp, het gaat mee in het lobby-bericht en de
+## host-bots spelen ook echt op dat niveau.
+func test_lan_tafelniveau_gaat_mee_in_lobby_en_start() -> void:
+	_pick_ports()
+	var host = _make_host(2, 4)
+	host.set_settings(1000, 2, 2, 0)
+	var me = _client("Host")
+	me.connect_local(host)
+	var a = _client("Anna")
+	a.connect_remote("127.0.0.1:%d" % _port, _factory())
+	var clients := [me, a]
+	assert_true(_pump(host, clients, 6.0, func(): return a.status == "waiting"), "Anna verbonden")
+	_pump(host, clients, 0.2, func(): return false)
+	assert_eq(a.lobby.get("level"), 2, "lobby-bericht draagt het tafelniveau")
+	assert_eq(int(a.lobby.get("blind_every", -1)), 0, "geen oplopende blinds")
+	assert_true(host.start_game(), "host start")
+	var bots_ok := 0
+	for i in host.meta.size():
+		if host.meta[i]["kind"] == "bot":
+			var b = host.bots[i]
+			var want: Dictionary = BotProfiles.level_profile(BotProfiles.profile(b.style, b.person), 2)
+			assert_eq(b.prof, want, "bot speelt op niveau Sharp")
+			bots_ok += 1
+	assert_eq(bots_ok, 2, "twee bots met het gekozen niveau")
+	host.close()
+	a.leave()
+
+## Oplopende blinds (protocol 4): de host kiest 'elke N handen'; de blinds verdubbelen en de clients zien ze in
+## hand-bericht en lobby.
+func test_lan_oplopende_blinds_per_handen() -> void:
+	_pick_ports()
+	var host = _make_host(1, 4)
+	host.set_settings(1000, 1, 1, 2)       # elke 2 handen x2
+	host.max_hands = 5
+	host.hand_pause = 0.2
+	var me = _client("Host")
+	me.connect_local(host)
+	var a = _client("Anna")
+	a.connect_remote("127.0.0.1:%d" % _port, _factory())
+	var clients := [me, a]
+	assert_true(_pump(host, clients, 6.0, func(): return a.status == "waiting"), "Anna verbonden")
+	_pump(host, clients, 0.2, func(): return false)
+	assert_eq(int(a.lobby.get("blind_every", -1)), 2, "lobby toont de blind-interval")
+	assert_true(host.start_game(), "host start")
+	assert_true(_pump(host, clients, 40.0, func(): return host.state == NetHost.State.FINISHED), "5 handen gespeeld")
+	assert_eq(host.summary.get("hands", 0), 5, "vijf handen")
+	assert_true(host.summary.get("ok", false), "chipbehoud: " + JSON.stringify(host.summary))
+	var hands: Array = a.received.filter(func(m): return m["t"] == "hand")
+	assert_eq(hands.size(), 5, "vijf hand-berichten")
+	if hands.size() == 5:
+		assert_eq([hands[0]["sb"], hands[0]["bb"]], [5, 10], "hand 1: 5/10")
+		assert_eq([hands[1]["sb"], hands[1]["bb"]], [5, 10], "hand 2: 5/10")
+		assert_eq([hands[2]["sb"], hands[2]["bb"]], [10, 20], "hand 3: 10/20")
+		assert_eq([hands[3]["sb"], hands[3]["bb"]], [10, 20], "hand 4: 10/20")
+		assert_eq([hands[4]["sb"], hands[4]["bb"]], [20, 40], "hand 5: 20/40")
+	assert_eq(host.small_blind, 20, "host-blind klein")
+	assert_eq(host.big_blind, 40, "host-blind groot")
+	assert_eq(a.model.small_blind, 20, "spiegel-blind klein")
+	assert_eq(a.model.big_blind, 40, "spiegel-blind groot")
+	assert_eq(int(a.lobby.get("sb", 0)), 20, "lobby bijgewerkt")
+	assert_eq(int(a.lobby.get("bb", 0)), 40, "lobby bijgewerkt")
+	var ups: Array = a.received.filter(func(m): return m["t"] == "info" and str(m["text"]).begins_with("Blinds up:"))
+	assert_eq(ups.size(), 2, "twee keer aangekondigd: " + str(ups))
+	assert_eq(a.model.desyncs, 0, "geen desync door nieuwe blinds")
+	assert_eq(a.invalid_count, 0, "alle berichten geldig")
+	host.close()
+	a.leave()
+
 ## Wie langer wegblijft dan de terugkeertijd verliest zijn stoel (na de lopende hand); de fiches verdwijnen van tafel.
 func test_lan_terugkeertijd_verloopt_na_hard_wegvallen() -> void:
 	_pick_ports()
@@ -468,7 +538,7 @@ func test_lan_venster_sluiten_is_ook_afscheid() -> void:
 	_pump(null, [q[2]], 0.1, func(): return false)
 	th.wait_to_finish()
 	assert_true(Time.get_ticks_msec() - t0 < 900, "sluiten houdt niet op zodra iedereen het weet")
-	assert_true(q[2].closed_reason.contains("closed"), "duidelijke melding: " + q[2].closed_reason)
+	assert_true(q[2].closed_reason.contains("host") and q[2].closed_reason.contains("left"), "duidelijke melding: " + q[2].closed_reason)
 	assert_eq(q[2].reconnects, 0, "niet eerst zoeken naar een host die weg is")
 	h.host = null
 	h.client = null

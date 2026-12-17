@@ -8,7 +8,7 @@ extends RefCounted
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 
-const PROTO := 3         # 3: realistische personages (veld "md" in app)
+const PROTO := 4         # 4: tafelniveau bots, oplopende blinds (lobby), blinds per hand; 3 = realistische personages
 const GAME_ID := "velvet-table"
 const DEFAULT_PORT := 47610
 const DISCOVERY_PORT := 47611
@@ -32,9 +32,16 @@ const PACE_STREET := 0.8
 const PACE_SHOWDOWN := 1.6
 
 ## Tempo dat een client aankan (veld "pace" in hello, ontbreekt tot en met v0.5.0). Vanaf 1 speelt hij een kleine runout en de
-## pauze tussen twee handen korter af. Zit er iemand met een oudere versie aan tafel, dan houdt de host het oude tempo aan:
+## pauze tussen twee handen korter af. Vanaf 2 (proto 4) speelt hij ook de all-in-runout op het snellere LAN-tempo
+## (net/protocol.gd: Protocol.net_runout). Zit er iemand met een oudere versie aan tafel, dan houdt de host het oude tempo aan:
 ## die client zou anders steeds verder achterlopen.
-const PACE := 1
+const PACE := 2
+## Factor waarmee de all-in-runout op LAN (pace >= PACE) korter is: dezelfde volgorde en adempauzes, alleen sneller.
+const NET_RUNOUT_SPEED := 1.55
+
+## Duur van een runout-pauze op het snelle LAN-tempo.
+static func net_runout(sec: float) -> float:
+	return sec / NET_RUNOUT_SPEED
 
 const ACTIONS := ["fold", "check", "call", "bet", "raise", "allin"]
 const ENTRY_KINDS := ["post_sb", "post_bb", "fold", "check", "call", "bet", "raise", "allin"]
@@ -59,11 +66,12 @@ const FROM_HOST := {
 	"welcome": {"proto": "int", "seat": "int", "token": "str:64", "table": "str:40", "max": "int"},
 	"reject": {"code": "str:20", "reason": "str:200"},
 	"lobby": {"name": "str:40", "max": "int", "sb": "int", "bb": "int", "stack": "int", "bots": "int",
-		"started": "bool", "players": "list:6:player"},
+		"started": "bool", "players": "list:6:player", "level": "?int", "blind_every": "?int"},
 	"state": {"you": "int", "hand_no": "int", "active": "bool", "button": "int", "sb": "int", "bb": "int",
 		"board": "ints:5", "hole": "ints:2", "current": "int", "cur_bet": "int", "last_raise": "int",
 		"seats": "list:6:pseat"},
-	"hand": {"no": "int", "button": "int", "stacks": "ints:6", "in_hand": "ints:6", "names": "strs:6", "hole": "ints:2"},
+	"hand": {"no": "int", "button": "int", "stacks": "ints:6", "in_hand": "ints:6", "names": "strs:6", "hole": "ints:2",
+		"sb": "?int", "bb": "?int"},
 	"act": {"s": "int", "a": "str:8", "n": "int", "to": "?int"},
 	"board": {"ph": "int", "c": "ints:3"},
 	"turn": {"s": "int", "ms": "int", "legal": "?dict:legal", "cur_bet": "?int", "last_raise": "?int"},
