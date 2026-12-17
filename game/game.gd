@@ -141,6 +141,7 @@ func _make_local_controller() -> void:
 	ctrl.small_blind = bl.x
 	ctrl.big_blind = bl.y
 	ctrl.num_bots = Session.num_bots
+	ctrl.bot_level = Session.bot_level
 	ctrl.opponents = Session.opponents
 	ctrl.start_stack = Session.start_stack
 	ctrl.rng_seed = Session.rng_seed

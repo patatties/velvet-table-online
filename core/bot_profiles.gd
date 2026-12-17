@@ -66,6 +66,35 @@ static func profile(style: int, person := "") -> Dictionary:
 		p.merge(BY_PERSON[person], true)
 	return p
 
+## Tafelniveau (0 gezellig, 1 normaal, 2 scherp): schaalt de basisprofielen. Gezellig speelt strak en voorspelbaar
+## (minder bluffen, minder letten op jou); scherp speelt ruimer en drukt meer (dunnere value, meer bluf, meer leren).
+static func level_profile(p: Dictionary, level: int) -> Dictionary:
+	if level <= 0:
+		var q := p.duplicate()
+		q["vpip"] = minf(float(q["vpip"]), 0.30)
+		q["pfr"] = maxf(0.03, float(q["pfr"]) * 0.65)
+		for k in ["three_bluff", "cbet", "stab", "barrel", "river_bluff", "overbet", "semi"]:
+			q[k] = float(q[k]) * 0.55
+		q["value"] = float(q["value"]) + 0.05
+		q["margin"] = float(q["margin"]) + 0.045
+		q["learn"] = float(q["learn"]) * 0.5
+		q["hero"] = float(q["hero"]) * 0.6
+		q["size"] = float(q["size"]) * 0.85
+		return q
+	if level == 1:
+		return p.duplicate()
+	var h := p.duplicate()
+	h["vpip"] = minf(0.46, float(h["vpip"]) * 1.06)
+	h["pfr"] = minf(0.36, float(h["pfr"]) * 1.12)
+	for k in ["three_bluff", "cbet", "stab", "barrel", "river_bluff"]:
+		h[k] = minf(0.9, float(h[k]) * 1.22)
+	h["value"] = float(h["value"]) - 0.035
+	h["margin"] = float(h["margin"]) - 0.022
+	h["learn"] = minf(1.0, float(h["learn"]) * 1.3)
+	h["hero"] = minf(0.5, float(h["hero"]) * 1.15)
+	h["size"] = float(h["size"]) * 1.05
+	return h
+
 ## Zelfde namen, zo geordend dat de eerste zes verschillend spelen: nooit een tafel met alleen maar voorzichtigen.
 static func varied(names: Array) -> Array:
 	var rest := names.duplicate()

@@ -28,11 +28,11 @@ var _mood := 0.0                  # -1 stil .. 1 wild, per hand
 var _key := ""                    # waarvoor _combos geldt
 var _combos: Array = []
 
-func _init(p_style: int, p_rng, p_person := "") -> void:
+func _init(p_style: int, p_rng, p_person := "", p_level := 1) -> void:
 	Ev.init_tables()
 	person = p_person
 	style = Profiles.style_of(p_person, p_style)
-	prof = Profiles.profile(style, p_person)
+	prof = Profiles.level_profile(Profiles.profile(style, p_person), p_level)
 	rng = p_rng
 
 ## Geeft {"action": ..., "amount": ...}.

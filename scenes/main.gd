@@ -37,6 +37,7 @@ var _settings_box: Control
 var _bots_label: Label
 var _bots_slider: HSlider
 var _stack_option: OptionButton
+var _skill_option: OptionButton
 var _lan: Control
 var _avatar: Control
 
@@ -263,6 +264,15 @@ func _build_setup() -> void:
 	_stack_option.select(maxi(0, STACKS.find(want_stack)) if STACKS.has(want_stack) else 1)
 	_stack_option.custom_minimum_size.x = 260
 	r2.add_child(_stack_option)
+	var r4 := _row(v, tr("Bot skill"))
+	_skill_option = OptionButton.new()
+	for n in [tr("Relaxed"), tr("Normal"), tr("Sharp")]:
+		_skill_option.add_item(n)
+	var want_level: int = Session.bot_level if Session.test_mode else Settings.last_level
+	_skill_option.select(clampi(want_level, 0, 2))
+	_skill_option.custom_minimum_size.x = 260
+	_skill_option.tooltip_text = tr("How tough the other players play: Relaxed makes few bluffs and pays little attention, Sharp bluffs and pressures more")
+	r4.add_child(_skill_option)
 	var r3 := _row(v, tr("Game speed"))
 	var tempo := OptionButton.new()
 	for n in tempo_names():
@@ -294,10 +304,12 @@ func _build_setup() -> void:
 func _start_game() -> void:
 	Session.num_bots = int(_bots_slider.value)
 	Session.start_stack = STACKS[_stack_option.selected]
+	Session.bot_level = _skill_option.selected
 	Session.opponents = _opponents.names.duplicate()
 	if not Session.test_mode:
 		Settings.last_bots = Session.num_bots
 		Settings.last_stack = Session.start_stack
+		Settings.last_level = Session.bot_level
 		Settings.save_settings()
 	Session.arrive = true
 	var tree := get_tree()

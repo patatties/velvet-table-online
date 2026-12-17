@@ -49,6 +49,7 @@ static var check_on_startup := true    # "Check for updates on startup" (uit = u
 static var last_update_check := 0      # unix-tijd van de laatste geslaagde update-controle (0 = nooit)
 static var last_bots := 3              # laatst gekozen aantal bots in New Session
 static var last_stack := 1000          # laatst gekozen startstack in New Session
+static var last_level := 1             # laatst gekozen tafelniveau van de bots (0 gezellig, 1 normaal, 2 scherp)
 static var show_tips := true           # korte tips voor nieuwe spelers aan tafel
 static var tips_seen := false          # de tips zijn al eens getoond (en weggeklikt)
 
@@ -94,6 +95,7 @@ static func load_settings() -> void:
 	last_update_check = maxi(int(cfg.get_value("updates", "last_check", last_update_check)), 0)
 	last_bots = clampi(int(cfg.get_value("game", "last_bots", last_bots)), 1, 5)
 	last_stack = clampi(int(cfg.get_value("game", "last_stack", last_stack)), 100, 100000)
+	last_level = clampi(int(cfg.get_value("game", "last_level", last_level)), 0, 2)
 	show_tips = bool(cfg.get_value("game", "show_tips", show_tips))
 	tips_seen = bool(cfg.get_value("game", "tips_seen", tips_seen))
 
@@ -134,6 +136,7 @@ static func save_settings() -> void:
 	cfg.set_value("updates", "last_check", last_update_check)
 	cfg.set_value("game", "last_bots", last_bots)
 	cfg.set_value("game", "last_stack", last_stack)
+	cfg.set_value("game", "last_level", last_level)
 	cfg.set_value("game", "show_tips", show_tips)
 	cfg.set_value("game", "tips_seen", tips_seen)
 	var err := cfg.save(Paths.config_file())
