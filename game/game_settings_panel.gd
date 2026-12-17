@@ -92,7 +92,12 @@ func _option(parent: Control, caption: String, items: Array, selected: int, on_c
 	o.add_theme_font_size_override("font_size", 16)
 	for it in items:
 		o.add_item(it)
-	o.select(selected)
+	# Ongeldige index (bv. uit een oude settings.cfg of een test-sentinel) niet doorgeven aan Godot: dat geeft
+	# "Index p_which = ... is out of bounds" en selecteert niets; val terug op de eerste keuze.
+	if selected >= 0 and selected < o.item_count:
+		o.select(selected)
+	elif o.item_count > 0:
+		o.select(0)
 	o.custom_minimum_size.x = 210
 	o.focus_mode = Control.FOCUS_NONE
 	o.item_selected.connect(func(i): on_change.call(i))
