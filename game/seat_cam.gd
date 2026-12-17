@@ -49,10 +49,11 @@ static func fit_back(heads: Array, eye: Vector3, back_dir: Vector3, tan_h: float
 
 ## Bij meer spelers staat de camera iets verder weg: de bordkaarten groeien mee, zodat ze even goed te lezen blijven.
 static func board_scale(players: int) -> float:
+	# review VT-029: de bordkaarten waren op 1080p te klein; ~26% groter, met dezelfde verhouding per aantal spelers
 	match clampi(players, 2, 6):
-		2, 3: return 1.45
-		4, 5: return 1.75
-		_: return 1.95
+		2, 3: return 1.85
+		4, 5: return 2.20
+		_: return 2.45
 
 ## Hoe ver een speler hooguit voorover buigt om ergens bij te kunnen (rad). De stoelen het dichtst bij de camera buigen
 ## minder diep: anders hangt hun hoofd voor dat van de buurman.

@@ -160,7 +160,7 @@ func start(result: Dictionary, wait: float) -> void:
 		for k in items.size():
 			var s: Dictionary = items[k]
 			var pile := ChipStack.new(false)
-			pile.pile = true
+			pile.pile = false          # compacte, nette stapeltjes over het vilt (review VT-040: geen wolk losse fiches)
 			var toward: Vector3 = view.seats[s["seat"]]["bet_pos"] - base
 			toward.y = 0.0
 			# een gedeelde pot ligt al iets uit elkaar, elk deel een paar centimeter richting zijn winnaar
@@ -222,6 +222,11 @@ func _push_wave(items: Array, gen: int) -> void:
 	else:
 		go.call()
 
+## Waar een uitbetaald stapeltje tot stilstand komt: vlak voor de stapel van de winnaar (niet op de inzetplek), zodat
+## de fiches aansluiten op de stack en niet als losse groep op het vilt blijven liggen (review VT-040).
+static func slide_target(d: Dictionary) -> Vector3:
+	return d["bet_pos"].lerp(d["stack_pos"], 0.55) if d.has("stack_pos") else d["bet_pos"]
+
 ## Stapeltje over het vilt naar de winnaar: geschoven (niet gegooid), remt af, draait een tikje mee.
 func _slide(s: Dictionary, gen: int) -> void:
 	var pile = s["pile"]
@@ -232,7 +237,8 @@ func _slide(s: Dictionary, gen: int) -> void:
 		_enqueue(i, null, s["amount"], gen, s.get("refund", false))
 		return
 	var d: Dictionary = view.seats[i]
-	var to: Vector3 = d["bet_pos"]
+	# tot vlak voor de stapel van de winnaar (niet halverwege op de inzetplek), zodat de fiches aansluiten op de stack
+	var to: Vector3 = slide_target(d)
 	if s.get("refund", false) and _seat.get(i, {}).get("won", false):
 		to += Vector3(-to.z, 0.0, to.x).normalized() * REFUND_ASIDE      # herkenbaar als eigen stapeltje naast de pot
 	var dist: float = pile.position.distance_to(to)
@@ -248,9 +254,10 @@ func _slide(s: Dictionary, gen: int) -> void:
 			if gen == _gen and is_instance_valid(pile):
 				view._rake(i, pile, func(): _enqueue(i, pile, s["amount"], gen, false), to, RAKE_RELEASE))
 	var t: Tween = view._tween_on(pile)
-	# zelfde verloop als de handen van de dealer (DealerActor.gesture_push), zodat hij de fiches echt duwt
-	t.tween_property(pile, "position", to, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	t.parallel().tween_property(pile, "rotation:y", pile.rotation.y + randf_range(-0.35, 0.35), dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	# zelfde verloop als de handen van de dealer (DealerActor.gesture_push), zodat hij de fiches echt duwt; het
+	# stapeltje remt af tot stilstand naast de winnaar (EASE_OUT)
+	t.tween_property(pile, "position", to, dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(pile, "rotation:y", pile.rotation.y + randf_range(-0.2, 0.2), dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	t.tween_callback(func(): _arrived(s, gen))
 
 func _arrived(s: Dictionary, gen: int) -> void:
