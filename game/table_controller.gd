@@ -61,6 +61,7 @@ const REWARD_CAP := 24.0           # vangnet: nooit langer wachten op het moment
 var wait_for_presentation := false
 var dealer_busy := Callable()          # () -> bool: de dealer moet nog bordkaarten of een melding uitspreken
 var presentation_busy := Callable()     # () -> bool, zie TableView.presentation_busy
+var reveal_busy := Callable()           # () -> bool: actie/kaarten op tafel zijn nog niet klaar (TableView.reveal_busy)
 var _out_seats: Array = []         # wie uitgeschakeld is maar nog aan tafel zit (zie tell_out)
 var reward_busy := Callable()      # het moment na een grote pot of uitschakeling loopt nog (RewardMoment)
 var payout_busy := Callable()            # () -> bool: gaat de pot nog naar de winnaar(s) (WinChips.busy)
@@ -248,6 +249,9 @@ func _play_one_hand() -> void:
 			break
 		var i: int = hand.current
 		var choice: Dictionary
+		# beurt, pot, stacks en acties horen bij dezelfde stand van de hand: pas vrijgeven als de tafel dat ook toont
+		# (chips gecalld, bordkaarten open, eigen kaarten gedeeld). Anders staat "to act" al naast de oude pot.
+		await _await_reveal()
 		if is_human(i):
 			choice = await _human_turn(i)
 		else:
@@ -272,12 +276,50 @@ func _play_one_hand() -> void:
 	await _await_presentation()
 	await _finish_hand()
 
+## De blinds (post_sb/post_bb) als één stap: beide inzetten worden samen verwerkt en gelegd; pas als ze op tafel
+## liggen verschijnen de logregels en gaat de beurt naar de eerste speler. Zo zie je nooit "Victor 1.000, pot 0"
+## terwijl het log al zegt dat hij zijn big blind heeft geplaatst.
+func _flush_blinds(first: Dictionary) -> void:
+	var batch: Array = [first]
+	while _log_idx < hand.action_log.size() and str(hand.action_log[_log_idx].get("t", "")).begins_with("post_"):
+		batch.append(hand.action_log[_log_idx])
+		_log_idx += 1
+	for e in batch:
+		_apply_entry(e)
+		stakes = _stakes_now()
+		if log_tempo:
+			var now := Time.get_ticks_msec()
+			GameLog.info("TEMPO stoel %d %s na %.2f s" % [e["seat"], e["t"], (now - _last_act_ms) / 1000.0])
+			_last_act_ms = now
+		action_taken.emit(e["seat"], e)
+	var waited := await _await_reveal()
+	for e in batch:
+		log_line.emit(_describe(e))
+	if not waited:
+		await _delay(0.45 if not wait_for_presentation else Pacing.action_pause("post_bb", tempo))
+
+## Wacht tot wat de tafel toont bij is (TableView.reveal_busy): gehanteerde fiches liggen op hun plek, de
+## bordkaarten zijn open en de eigen kaarten zijn gedeeld. true = er was een tafel om op te wachten.
+func _await_reveal() -> bool:
+	if not reveal_busy.is_valid():
+		return false
+	var t0 := Time.get_ticks_msec()
+	while reveal_busy.call() and Time.get_ticks_msec() - t0 < 6000:
+		await get_tree().process_frame
+	if reveal_busy.call():
+		GameLog.warn("tafel bleef achter bij de hand: beurt gaat toch door")
+	return true
+
 func _flush_log() -> void:
 	while _log_idx < hand.action_log.size():
 		var e: Dictionary = hand.action_log[_log_idx]
 		_log_idx += 1
+		if str(e["t"]).begins_with("post_"):
+			# beide blinds als één stap: ze gaan samen naar de pot en de boeken zijn pas bij als ze er liggen
+			await _flush_blinds(e)
+			continue
 		match e["t"]:
-			"post_sb", "post_bb", "fold", "check", "call", "bet", "raise", "allin":
+			"fold", "check", "call", "bet", "raise", "allin":
 				_apply_entry(e)
 				stakes = _stakes_now()
 				if log_tempo:

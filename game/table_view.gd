@@ -1107,8 +1107,22 @@ static func _ease_to(x: float, v: float, to: float, v_max: float, delta: float) 
 signal revealed
 var board_open := 0             # bordkaarten die open liggen
 var own_dealt := 0              # eigen kaarten die er liggen
+var board_expected := 0         # bordkaarten die deze hand al op tafel horen (zonder gebrande kaarten)
+var own_expected := 0           # eigen kaarten die deze hand gedeeld worden
 var _hands_open := {}           # stoel -> true: hand ligt open bij de showdown
 var _act_n := 0
+
+## Is er nog iets van de huidige hand op tafel onderweg: een inzet die nog in de hand zit of moet landen, bordkaarten
+## die nog omdraaien of eigen kaarten die nog niet gedeeld zijn? De controller geeft de beurt pas vrij als dit false is,
+## zodat beurt, pot, stacks, log en geldige acties bij dezelfde stand horen (review VT-001/002/003/005).
+func reveal_busy() -> bool:
+	if board_open < board_expected or own_dealt < own_expected:
+		return true
+	for d in seats:
+		var w: Dictionary = d.get("wait", {})
+		if int(w.get("bet", 0)) > 0 or int(w.get("stack", 0)) > 0:
+			return true
+	return false
 
 ## Handeling van `seat` die nog niet te zien is: d["wait"] = {"id", "bet": nog niet op de inzetplek, "stack": nog op de stapel}.
 func _wait_act(seat: int, amount: int) -> int:
@@ -1142,10 +1156,15 @@ func win_seen(seat: int) -> bool:
 	return not _win_text.has(seat)
 
 ## De pot zoals hij op tafel ligt: zonder fiches die nog onderweg zijn naar de inzetplek.
+## Een inzet waarvan de stapel al verlaagd is (de fiches zijn onderweg naar hun plek) telt al mee: anders valt hij
+## tussen de stack en de pot en lijkt er tijdelijk geld te verdwijnen (review VT-004). Alleen fiches die nog op de
+## stapel/in de hand zitten (wait.stack > 0) houden we uit de pot.
 func shown_pot() -> int:
 	var t: int = ctrl.pot_display_total()
 	for d in seats:
-		t -= int(d.get("wait", {}).get("bet", 0))
+		var w: Dictionary = d.get("wait", {})
+		if int(w.get("stack", 0)) > 0:
+			t -= int(w.get("bet", 0))
 	return maxi(t, 0)
 
 func _table_stack(i: int) -> int:
@@ -1219,6 +1238,8 @@ func _clear_hand() -> void:
 	_muck_n = 0
 	board_open = 0
 	own_dealt = 0
+	board_expected = 0
+	own_expected = 0
 	_hands_open.clear()
 	for d in seats:
 		d.erase("wait")
@@ -1286,6 +1307,8 @@ func _on_hand_started(hand) -> void:
 		seats[i]["folded"] = hand.seats[i].in_hand and hand.seats[i].folded
 	if seats[0]["folded"]:
 		own_dealt = 2
+	if hand.seats.size() > 0 and hand.seats[0].in_hand and not hand.seats[0].folded:
+		own_expected = 2
 	if ctrl.get("big_blind") != null and int(ctrl.big_blind) > 0:
 		ChipStack.unit = int(ctrl.big_blind)     # stapelgrootte in verhouding tot de blinds
 	_turn_seat = -1
@@ -1659,6 +1682,7 @@ func _is_runout() -> bool:
 	return live >= 2 and with_chips <= 1
 
 func _on_board(_phase: int, cards: Array) -> void:
+	board_expected += cards.size()
 	if director != null:
 		director.on_board(_phase, cards)
 	if _is_runout():
@@ -1729,13 +1753,18 @@ func _on_turn_started(seat: int, is_human: bool, secs: float) -> void:
 func shown_stack(i: int) -> int:
 	if i < 0 or i >= seats.size():
 		return 0
+	# eigen saldo: tijdens de uitbetaling meteen de definitieve stand, niet de tussenstand van de teller (review VT-007)
+	if seats[i].get("stack_lock", false) and ctrl.get("human_controlled") == true and ctrl.get("human_seat") != null and int(ctrl.human_seat) == i:
+		return int(ctrl.disp_stack[i])
 	return int(seats[i].get("plate_stack", _table_stack(i)))
 
 ## De inzet van een stoel die al op het vilt ligt.
 func shown_bet(i: int) -> int:
 	if i < 0 or i >= seats.size() or i >= ctrl.disp_bet.size():
 		return 0
-	return maxi(int(ctrl.disp_bet[i]) - int(seats[i].get("wait", {}).get("bet", 0)), 0)
+	var w: Dictionary = seats[i].get("wait", {})
+	var pending: int = int(w.get("bet", 0)) if int(w.get("stack", 0)) > 0 else 0
+	return maxi(int(ctrl.disp_bet[i]) - pending, 0)
 
 ## Is er nog iets te zien of te horen van de vorige handeling of van de dealer: een stem, het gebaar van wie net iets
 ## deed, de dealer die deelt/veegt/bordkaarten legt, of fiches die nog in de hand zitten? Het spel wacht hierop

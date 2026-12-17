@@ -102,20 +102,18 @@ func _process(_dt: float) -> bool:
 		_log = t
 	return false
 
-## De pot in de HUD telt geen fiches mee die nog in een hand zitten of nog niet gepakt zijn.
+## De getallen op het scherm horen bij dezelfde stand van de hand: pot + alle stacks = het tafel-totaal, ook
+## terwijl fiches nog onderweg zijn (review VT-004). De pot loopt nooit voor op het model.
 func _check_pot() -> void:
-	var phys: int = _ctrl.disp_pot
-	for i in _view.seats.size():
-		var d: Dictionary = _view.seats[i]
-		var bs = d["bet"]
-		var flying: bool = d.has("defer_chips_grab") or (d.has("hold") and d["hold"]["node"] == bs)
-		if not flying:
-			_landed[i] = int(_ctrl.disp_bet[i])
-		phys += mini(int(_landed.get(i, 0)), int(_ctrl.disp_bet[i]))
-	var shown := int(_hud.pot_label.text.replace(",", "").replace(".", ""))
+	var shown := int(str(_hud.pot_label.text).replace(",", "").replace(".", ""))
 	_seen["pot"] += 1
-	if shown > phys:
-		_fail("pot toont %d, op tafel ligt %d" % [shown, phys])
+	if shown > int(_ctrl.pot_display_total()):
+		_fail("pot toont %d, verwerkt is %d" % [shown, int(_ctrl.pot_display_total())])
+	var total := shown
+	for i in _view.seats.size():
+		total += int(_view.shown_stack(i))
+	if total != int(_ctrl.expected_total):
+		_fail("pot + stacks = %d, verwacht %d (pot %d)" % [total, int(_ctrl.expected_total), shown])
 
 func _check_line(l: String, open: int) -> void:
 	for s in [["Flop:", 3], ["Turn:", 4], ["River:", 5]]:
