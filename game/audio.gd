@@ -4,6 +4,7 @@ extends Node
 ## De geluiden zelf zijn eigen synthese (tools/make_audio.gd), zie assets/audio/LICENSE.txt.
 
 const DIR := "res://assets/audio/"
+const Later = preload("res://game/later.gd")
 const BUS_MUSIC := "Muziek"
 const BUS_SFX := "Effecten"
 const BUS_AMB := "Omgeving"
@@ -343,10 +344,12 @@ static func _play_layers(e: Dictionary, db_offset: float, parent: Node3D, pos: V
 		if delay <= 0.0:
 			_fire_layer(d, db, parent, pos)
 			continue
-		var tree := Engine.get_main_loop() as SceneTree
-		if tree == null:
+		var owner_node: Node = parent
+		if owner_node == null or not is_instance_valid(owner_node) or not owner_node.is_inside_tree():
+			owner_node = inst
+		if owner_node == null or not is_instance_valid(owner_node):
 			continue
-		tree.create_timer(delay).timeout.connect(func(): _fire_layer(d, db, parent, pos), CONNECT_ONE_SHOT)
+		Later.run(owner_node, delay, func(): _fire_layer(d, db, parent, pos))
 
 static func _fire_layer(d: Dictionary, db: float, parent: Node3D, pos: Vector3) -> void:
 	var snd := str(d.get("sound", ""))
