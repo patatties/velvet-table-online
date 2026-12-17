@@ -175,7 +175,6 @@ func _row(id: String, active: bool) -> Control:
 	badge.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.EMERALD, 0.5), border, 1, 22, 0))
 	badge.custom_minimum_size = Vector2(44, 44)
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(badge)
 	var ch := UiTheme.heading(String(look.name).left(1).to_upper(), 22, UiTheme.GOLD_BRIGHT, 700)
 	ch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ch.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

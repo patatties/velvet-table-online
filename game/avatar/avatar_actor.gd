@@ -204,8 +204,6 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_noise.frequency = 1.0
 	_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
-	_foot_next = rng.randf_range(8.0, 26.0)
-	_breath_jit = rng.randf_range(0.9, 1.1)
 	_phase = rng.randf() * 10.0
 	_tempo_bias = rng.randf_range(0.88, 1.12)
 	_back_bias = rng.randf_range(-0.1, 0.15)
@@ -245,6 +243,9 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	if seated:
 		rig.set_hips(rig.dims["hips_seated"], SEAT_HIPS_Z)
 	_update(0.0)
+	# nieuwe trekjes van het natuurlijker leven: pas na alle bestaande trekkingen, zodat de reeks voor een seed gelijk blijft
+	_foot_next = rng.randf_range(8.0, 26.0)
+	_breath_jit = rng.randf_range(0.9, 1.1)
 
 ## Zuiver procedureel (zonder mocap), bv. voor tests.
 func disable_mocap() -> void:

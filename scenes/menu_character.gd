@@ -119,11 +119,7 @@ func _build() -> void:
 	_tabs.alignment = BoxContainer.ALIGNMENT_CENTER
 	_tabs.add_theme_constant_override("separation", 4)
 	_main.add_child(_tabs)
-	var r1 := HBoxContainer.new()
-	r1.add_theme_constant_override("separation", 8)
-	_main.add_child(r1)
-	_wide(r1, tr("Choose Character"), func(): edit.emit(true))
-	_wide(r1, tr("Character Creator"), func(): edit.emit(false))
+	# Choose Character en Character Creator staan in het hoofdmenu zelf; hier alleen wat met dit personage te maken heeft.
 	var r2 := HBoxContainer.new()
 	r2.add_theme_constant_override("separation", 8)
 	_main.add_child(r2)

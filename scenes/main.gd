@@ -282,6 +282,10 @@ func _show(box: Control) -> void:
 		b.visible = (b == box)
 	if _who != null:
 		_who.visible = box == _menu_box
+	# de 3D van het menu erachter hoeft niet getekend te worden als een van de scherm-schermen open staat
+	# (de avatar- en store-schermen zetten dit zelf ook; hier is het de enige plek die het voor de roster regelt)
+	if box != _store:
+		get_viewport().disable_3d = box == _roster or box == _avatar
 	if box == _menu_box and _play_btn != null and is_inside_tree():
 		_play_btn.grab_focus()
 	elif box == _setup_box and _setup_start_btn != null and is_inside_tree():

@@ -30,6 +30,7 @@ const PacingRef = preload("res://core/pacing.gd")
 const TurnRing = preload("turn_ring.gd")
 const IconButton = preload("icon_button.gd")
 const EmoteWheel = preload("emote_wheel.gd")
+const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 
 const BankNote = preload("res://game/store/bank_note.gd")      # balans en gratis fiches op het eindscherm
 
