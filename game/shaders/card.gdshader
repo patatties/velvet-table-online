@@ -14,6 +14,7 @@ uniform float tint = 0.72;
 instance uniform vec2 cell = vec2(0.0, 0.0);
 instance uniform float glow = 0.0;     // winnende kaart: warme gloed en gouden rand
 instance uniform float dim = 0.0;      // niet-winnende kaart bij de showdown: iets donkerder
+instance uniform float muck = 0.0;     // afgelegde kaart: gedempt en iets grauwer, zodat de muck niet op een levende hand lijkt
 
 float hash21(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -44,6 +45,9 @@ void fragment() {
 	}
 	float edge = smoothstep(0.0, -0.012, sdf);
 	c *= mix(0.78, 1.0, edge);
+	// muck: koeler en duidelijk donkerder dan een levende (green) kaart of rug
+	c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))) * vec3(0.80, 0.94, 0.88), muck * 0.65);
+	c *= mix(1.0, 0.46, muck);
 	c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))), dim * 0.45);
 	c *= 1.0 - dim * 0.84;
 	// smal houden: de hoekcijfers beginnen op 3% van de kaartbreedte; een brede rand wist de 1 van een 10

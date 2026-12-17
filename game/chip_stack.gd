@@ -13,6 +13,12 @@ const COLORS := {
 	100: Color(0.07, 0.07, 0.09), 500: Color(0.36, 0.16, 0.50), 1000: Color(0.80, 0.64, 0.22),
 	5000: Color(0.10, 0.26, 0.62), 25000: Color(0.85, 0.40, 0.15), 100000: Color(0.75, 0.75, 0.80),
 }
+## Randpatroon per waarde: [aantal blokjes rondom, deel inleg]. Samen met het coupurecijfer op de fiche en de kleur
+## is de waarde ook in grijstinten te onderscheiden (review VT-041/042).
+const PATTERNS := {
+	1: [4, 0.50], 5: [6, 0.42], 25: [8, 0.36], 100: [10, 0.32], 500: [5, 0.34],
+	1000: [4, 0.52], 5000: [12, 0.30], 25000: [7, 0.40], 100000: [9, 0.44],
+}
 const MeshUtil = preload("mesh_util.gd")
 const Mats = preload("materials.gd")
 const CHIP_R := 0.0195          # echte fiche: 39 mm
@@ -92,6 +98,10 @@ static func _ensure() -> void:
 		m.set_shader_parameter("stripe_color", Color(0.93, 0.91, 0.85) if base.get_luminance() < 0.7 else Color(0.2, 0.18, 0.2))
 		m.set_shader_parameter("inlay_color", base.lerp(Color(0.95, 0.92, 0.85), 0.72))
 		m.set_shader_parameter("chip_radius", CHIP_R)
+		var pat: Array = PATTERNS.get(d, [8, 0.4])
+		m.set_shader_parameter("segments", int(pat[0]))
+		m.set_shader_parameter("edge_duty", float(pat[1]))
+		m.set_shader_parameter("chip_value", d)
 		if emblem != null:
 			m.set_shader_parameter("emblem_tex", emblem)
 			m.set_shader_parameter("has_emblem", true)
@@ -186,7 +196,9 @@ static func layout(value: int, p_pile := false, p_flip := false) -> Array:
 				j += 1
 				var lean := 0.0007 if p_pile else 0.0004
 				var p := Vector3(x + _jit(k, j) * lean * 2.0, CHIP_H * (j + 0.5), z + _jit(k, j + 7) * lean * 2.0)
-				out.append([part[0], Transform3D(Basis(Vector3.UP, _jit(k + 3, j + 11) * TAU), p)])
+				# fiches liggen vrijwel recht op elkaar (alleen een lichte draai), zodat het coupurecijfer op de bovenste
+				# fiche leesbaar blijft; een potstapel (p_pile) ligt wat losser
+				out.append([part[0], Transform3D(Basis(Vector3.UP, _jit(k + 3, j + 11) * (0.7 if p_pile else 0.22)), p)])
 	return out
 
 ## Alle fiches in één rij van hooguit PER_ROW_FAR kolommen: wat daar niet in past komt bovenop de laagste kolommen. Zo is

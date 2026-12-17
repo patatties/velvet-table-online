@@ -58,8 +58,11 @@ var POT_POS := Vector3(0.0, TOP_Y, -0.24)
 var MUCK_POS := Vector3(-0.21, TOP_Y + 0.002, -0.33)
 var TRAY_POS := Vector3(0.0, TOP_Y, -0.43)
 const TRAY_SIZE := Vector2(0.37, 0.10)   # fichebak: breedte x diepte
-const BOARD_Z := 0.05         # iets naar de speler toe: leesbaarder vanuit de stoelcamera, pot erachter
-var BOARD_SCALE := 1.45      # bordkaarten groter dan echt, naar het aantal spelers (SeatCam.board_scale), voor leesbaarheid vanuit de stoel (1080p tot ultrawide)
+const BOARD_FRONT := 0.115    # voorrand van de bordkaarten (naar de speler): vast, zodat het bord naar de dealer toe groeit
+var BOARD_Z := 0.05           # middelpunt van de bordkaarten (volgt uit BOARD_FRONT en BOARD_SCALE, zie setup)
+const BOARD_MARGIN := 0.024   # vrije viltstrook rond de bordkaarten (eigen rustige strook, review VT-029/036)
+const LOGO_GAP := 0.034       # vrije strook tussen die bordstrook en het gouden logo (review VT-036)
+var BOARD_SCALE := 1.85       # bordkaarten groter dan echt, naar het aantal spelers (SeatCam.board_scale), voor leesbaarheid vanuit de stoel (1080p tot ultrawide)
 const BOARD_OV_SCALE := 1.3    # in het bovenaanzicht (showdown) nog eens groter en naar de camera gekanteld, zoals de open handen
 const BOARD_OV_TILT := 0.35
 var BOARD_STEP: float:
@@ -174,6 +177,7 @@ func setup(controller) -> void:
 	A = tsz.x
 	B = tsz.y
 	BOARD_SCALE = SeatCam.board_scale(ctrl.table.seats.size())
+	BOARD_Z = layout_values(A, B, BOARD_SCALE).board_z
 	_build_table()
 	_build_seats()
 	_build_camera()
@@ -450,15 +454,22 @@ func _build_table() -> void:
 	var line := _mat(Color(0.8, 0.62, 0.25), 0.4, 0.8)
 	line.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_add_mesh(MeshUtil.oval_tube(A - 0.27, B - 0.25, 0.002, TOP_Y + 0.001, 160, 5), line)
-	# logo als ingeweven goudopdruk in het vilt (huisstijl, zie tools/brand), net onder het bord
+	# logo als ingeweven goudopdruk in het vilt (huisstijl, zie tools/brand), in de vrije strook tussen de bordkaarten
+	# en de wedlijn. Het bord heeft een eigen rustige strook (BOARD_MARGIN): het logo raakt de flop nooit en is iets
+	# kleiner en donkerder, zodat de kaartsymbolen voorrang houden (review VT-036).
 	if ResourceLoader.exists(FELT_PRINT):
 		var print_tex: Texture2D = load(FELT_PRINT)
-		# past altijd tussen de bordkaarten en de wedlijn, ook op de kleine tafel
+		var lay := layout_values(A, B, BOARD_SCALE)
+		var top_z: float = lay.logo_top
+		var bot_z: float = lay.logo_bot
+		var avail: float = lay.logo_avail
 		var aspect := float(print_tex.get_height()) / float(print_tex.get_width())
-		var half_d := minf(0.106 * aspect, (B - 0.25 - 0.006 - 0.121) * 0.5)
+		var half_d := minf(0.106 * aspect, avail * 0.5)
 		var half_w := half_d / aspect
+		var cz := (top_z + bot_z) * 0.5
 		felt.set_shader_parameter("print_tex", print_tex)
-		felt.set_shader_parameter("print_rect", Vector4(0.0, 0.121 + half_d, half_w, half_d))
+		felt.set_shader_parameter("print_rect", Vector4(0.0, cz, half_w, half_d))
+		felt.set_shader_parameter("print_strength", 0.72)
 		felt.set_shader_parameter("has_print", true)
 	# dealerstapel (52 kaarten van 63 x 88 mm), links voor de dealer
 	var deck := _add_mesh(MeshUtil.rounded_box(Vector3(Dims.CARD_SIZE.x - 0.001, 0.016, Dims.CARD_SIZE.y - 0.001), 0.003, 2), _mat(Color(0.86, 0.83, 0.76), 0.7), Vector3(DECK_POS.x, TOP_Y + 0.008, DECK_POS.z))
@@ -472,25 +483,61 @@ func _build_table() -> void:
 	deck.add_child(top_card)
 	deck_node = deck
 	_build_tray(wood_v, brass)
+	# rustige eigen strook voor de bordkaarten (max vijf + slagschaduw) en een eigen mat voor de pot, zodat bord, pot,
+	# muck, pak en de fichebak van de dealer los van elkaar te lezen zijn (review VT-029/034/036)
+	var bw := 4.0 * BOARD_STEP + Dims.CARD_SIZE.x * BOARD_SCALE + BOARD_MARGIN * 2.0
+	var bd := Dims.CARD_SIZE.y * BOARD_SCALE + BOARD_MARGIN * 2.0
+	_flat_mat("BoardMat", bw, bd, Vector3(0.0, TOP_Y, BOARD_Z), Color(0.020, 0.078, 0.052), Color(0.46, 0.35, 0.14))
+	_flat_mat("PotMat", 0.37, 0.125, POT_POS, Color(0.024, 0.068, 0.046), Color(0.46, 0.35, 0.14))
+
+## Vlakke, matte strook/onderlegger op het vilt met een dunne messing rand (bordstrook, potmat, fichebakmat).
+func _flat_mat(name: String, w: float, d: float, at: Vector3, fill: Color, trim: Color) -> void:
+	var a := _add_mesh(MeshUtil.rounded_box(Vector3(w + 0.014, 0.0006, d + 0.014), 0.014, 3), _mat(trim, 0.42, 0.65), Vector3(at.x, TOP_Y + 0.0004, at.z))
+	a.name = name + "Trim"
+	a.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var b := _add_mesh(MeshUtil.rounded_box(Vector3(w, 0.0008, d), 0.012, 3), _mat(fill, 0.96, 0.0), Vector3(at.x, TOP_Y + 0.0009, at.z))
+	b.name = name
+	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## Plekken bij de dealer, naar de tafelmaat: fichebak net binnen de rand, pak kaarten links en muck rechts ervan
-## (gezien vanuit de dealer), de pot daarvoor en dan het bord.
+## (gezien vanuit de dealer), de pot op een eigen mat daarvoor en dan het bord. Pak en muck staan verder opzij, zodat
+## de pot (en zijn mat) een eigen rustige plek houdt tussen bord en bak (review VT-034/035).
 func _layout_dealer_area() -> void:
 	var edge := -B + Dims.RAIL_R            # binnenkant van de rand aan de dealerkant
+	var lay := layout_values(A, B, BOARD_SCALE)
 	TRAY_POS = Vector3(0.0, TOP_Y, edge + 0.012 + TRAY_SIZE.y * 0.5)
-	DECK_POS = Vector3(0.24, TOP_Y + 0.012, edge + 0.2)
-	MUCK_POS = Vector3(-0.22, TOP_Y + 0.002, edge + 0.19)
-	POT_POS = Vector3(0.0, TOP_Y, minf(edge + 0.27, BOARD_Z - 0.17))
+	DECK_POS = Vector3(0.30, TOP_Y + 0.012, edge + 0.20)
+	MUCK_POS = Vector3(-0.30, TOP_Y + 0.002, edge + 0.19)
+	POT_POS = Vector3(0.0, TOP_Y, lay.pot_z)
+
+## Maten van bord, bordstrook, potmat en de vrije logo-strook voor een tafel (A, B) en bordschaal. Eén bron voor
+## _layout_dealer_area, _build_table en de tests (zodat de bordkaarten nooit het logo raken, review VT-029/036).
+static func layout_values(a: float, b: float, scale: float) -> Dictionary:
+	var half := Dims.CARD_SIZE.y * 0.5 * scale
+	var bz := BOARD_FRONT - half
+	var front := bz + half
+	var back := bz - half
+	var board_back := back - BOARD_MARGIN
+	var edge := -b + Dims.RAIL_R
+	var pz := maxf(edge + 0.255, board_back - 0.105)
+	var pot_z := minf(pz, board_back - 0.115)
+	var logo_top := front + BOARD_MARGIN + LOGO_GAP
+	var logo_bot := b - 0.25 - 0.016
+	return {"board_z": bz, "front": front, "back": back, "board_back": board_back, "pot_z": pot_z,
+		"tray_z": edge + 0.012 + TRAY_SIZE.y * 0.5, "deck_z": edge + 0.20, "muck_z": edge + 0.19,
+		"logo_top": logo_top, "logo_bot": logo_bot, "logo_avail": maxf(logo_bot - logo_top, 0.02)}
 
 ## Fichebak van de dealer: verzonken houten bak met messing rand vlak voor de dealer, met rijen liggende fiches per
 ## waarde (de bovenste helft steekt boven het vilt uit, de rest zit in de tafel).
 func _build_tray(wood: Material, brass: Material) -> void:
+	var w := TRAY_SIZE.x
+	var d := TRAY_SIZE.y
+	# rustige eigen onderlegger: de bak leest als één donker blok, los van de pot (review VT-034)
+	_flat_mat("TrayMat", w + 0.036, d + 0.032, TRAY_POS, Color(0.020, 0.062, 0.042), Color(0.40, 0.30, 0.12))
 	var tray := Node3D.new()
 	tray.name = "ChipTray"
 	tray.position = TRAY_POS
 	ship.add_child(tray)
-	var w := TRAY_SIZE.x
-	var d := TRAY_SIZE.y
 	var rim_h := 0.011
 	# bodem (donker vilt in de vakken) en rand
 	_add_mesh(MeshUtil.rounded_box(Vector3(w - 0.01, 0.003, d - 0.01), 0.002, 1), _mat(Color(0.02, 0.05, 0.035), 0.95), Vector3(0, 0.0015, 0), Vector3.ONE, tray)
@@ -521,6 +568,25 @@ func _build_tray(wood: Material, brass: Material) -> void:
 		mi.material_override = ChipStack._mats[denoms[k]]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		tray.add_child(mi)
+		# coupure op de rand van de bak: een subtiele legende op tafel (review VT-041)
+		var lab := Label3D.new()
+		lab.text = _denom_text(denoms[k])
+		lab.font = Mats.serif_bold()
+		lab.font_size = 40
+		lab.pixel_size = 0.00058
+		lab.outline_size = 12
+		lab.outline_modulate = Color(0.02, 0.02, 0.02, 0.9)
+		lab.modulate = (ChipStack.COLORS[denoms[k]] as Color).lerp(Color(0.98, 0.95, 0.86), 0.72)
+		lab.position = Vector3(x, rim_h + 0.003, d * 0.5 + 0.006)
+		lab.rotation_degrees = Vector3(-42, 0, 0)
+		lab.no_depth_test = false
+		tray.add_child(lab)
+
+## Korte coupuretekst voor de legende op de fichebak en het bedraglabel.
+static func _denom_text(d: int) -> String:
+	if d >= 1000:
+		return "%dK" % (d / 1000)
+	return str(d)
 
 func _seat_pos(f: float, theta: float, y := TOP_Y) -> Vector3:
 	return Vector3(A * f * sin(theta), y, B * f * cos(theta))
@@ -1280,6 +1346,18 @@ func _clear_hand() -> void:
 	_win_cards = []
 	pot_stack.set_amount(0)
 
+## Weergavevolgorde van een handpaar: de hoogste kaart links, zoals de handnaam hem noemt ("Ace-King", "Jack-Four
+## offsuit"). Zo leest links-rechts op tafel hetzelfde als de tekst (review VT-031). Onbekende kaarten (-1, netwerk)
+## blijven op hun plek.
+static func hole_order(cards: Array) -> Array:
+	if cards.size() < 2:
+		return cards.duplicate()
+	var a: int = cards[0]
+	var b: int = cards[1]
+	if a >= 0 and b >= 0 and (a % 13) < (b % 13):
+		return [b, a] + cards.slice(2)
+	return cards.duplicate()
+
 func _make_card(c: int) -> Node3D:
 	var n := CardNode.new()
 	n.set_card(c)
@@ -1344,7 +1422,8 @@ func _on_hand_started(hand) -> void:
 			if not s.in_hand or s.folded:
 				continue
 			var d: Dictionary = seats[i]
-			var card := _make_card(s.hole[r])
+			var hole: Array = hole_order(s.hole)
+			var card := _make_card(hole[r])
 			d["cards"].append(card)
 			var dest: Vector3 = d["card_pos"][r] + Vector3(0, 0.002 * r, 0)
 			var t := _tween_on(card)
@@ -1392,8 +1471,9 @@ func _knock(seat: int) -> void:
 ## Doet je eigen personage deze handeling met zijn handen? Niet als je ze toch niet ziet, niet in het bovenaanzicht (hij
 ## buigt dan met zijn hoofd over je kaarten en de uitslag), en niet versneld (het gebaar loopt in zijn eigen tempo en zou
 ## achterblijven bij het spel).
-## Fiches inzetten doet hij nooit zichtbaar zelf: van achter de eigen ogen komt de elleboog dan hoog voor de camera, over
-## de fiches heen. Die schuiven zelf over het vilt, net als aan een grotere tafel.
+## Fiches inzetten doet hij niet met de arm: bij de teruggeschoven stoelcamera (4-6 spelers) komt de uitgerekte mouw
+## als een grote kegel voor de camera. De eigen inzet schuift zelf van de eigen stapel naar de inzetplek, met het
+## bedraglabel pas als hij ligt (review VT-039: herkenbaar vanaf de eigen stoel, bord blijft vrij).
 const CHIP_KINDS := ["call", "bet", "raise", "allin", "post_sb", "post_bb"]
 
 func own_gesture(kind := "") -> bool:
@@ -1467,12 +1547,20 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 							d["bet"].set_amount(bet)
 						_act_seen(seat, wid, true)))
 				return
+			# eigen inzet (review VT-039): de fiches schuiven zichtbaar van de eigen stapel naar de eigen inzetplek
+			# naast de stoel; het bedrag verschijnt pas als ze liggen, met een korte afremmende beweging
+			var own_chip: bool = seat == 0 and CHIP_KINDS.has(entry["t"]) and not all_in
+			if own_chip:
+				d["bet"].mute_label()
+			var move_dur := 0.38 if own_chip else 0.3
 			var t2 := _tween()
-			t2.tween_property(d["bet"], "position", d["bet_pos"], 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			_landing(0.3 / maxf(spd(), 0.1), all_in)
+			t2.tween_property(d["bet"], "position", d["bet_pos"], move_dur).set_trans(Tween.TRANS_CUBIC if own_chip else Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			_landing(move_dur / maxf(spd(), 0.1), all_in)
 			t2.tween_callback(func():
 				_bet_landed(seat, entry, all_in)
 				Audio.event_at(ship, d["bet_pos"], bet_ev)
+				if own_chip and d.get("bet_want", 0) == bet:
+					d["bet"].set_amount(bet)
 				_act_seen(seat, wid, true))
 		if push:
 			d["wait"]["stack"] = 0
@@ -1709,11 +1797,13 @@ func _on_board(_phase: int, cards: Array) -> void:
 	if by_hand:
 		var burn := _make_card(-1)
 		burn.set_meta("burn", true)
+		burn.set_muck(1.0)
 		board_cards.append(burn)       # ruimt _clear_hand mee op (card = -1 telt niet mee in _board_ints)
+		var bdest := _muck_dest(_muck_n)
+		_muck_n += 1
 		var bt := _tween_on(burn)
 		bt.tween_interval(0.22)
-		_fly(bt, burn, MUCK_POS + Vector3(randf_range(-0.012, 0.012), 0.0007 * _muck_n, 0.0), randf_range(-0.5, 0.5), 0.22, 0.02, "card_muck")
-		_muck_n += 1
+		_fly(bt, burn, bdest, MUCK_YAW + randf_range(-0.12, 0.12), 0.22, 0.02, "card_muck")
 	for c in cards:
 		var idx := _board_count()
 		var card := _make_card(c)
@@ -1722,16 +1812,28 @@ func _on_board(_phase: int, cards: Array) -> void:
 		var dest := _board_dest(idx)
 		var t := _tween_on(card)
 		t.tween_interval(delay)
-		_fly(t, card, dest, 0.0, 0.4, 0.05)
-		t.tween_callback(func(): Audio.event_at(ship, dest, "card_flip"))
-		t.tween_property(card, "rotation:z", 0.0, 0.28).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		t.parallel().tween_property(card, "position:y", TOP_Y + 0.03, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		t.tween_callback(func():
+			if dealer != null:
+				card.position = dealer.card_origin()
+			card.visible = true
+			card.set_meta("from", card.position))
+		# De kaart komt uit de hand van de dealer en draait tijdens die worp open; hij draait niet pas na het
+		# landen zelfstandig om op het vilt (review VT-037).
+		var y0 := randf_range(-0.35, 0.35)
+		var tilt: float = BOARD_OV_TILT if overview else 0.0
+		t.tween_method(func(w: float):
+			var e := 1.0 - pow(1.0 - w, 3.0)
+			var p: Vector3 = (card.get_meta("from", dest) as Vector3).lerp(dest, e)
+			p.y += sin(w * PI) * 0.045
+			card.position = p
+			var flip := smoothstep(0.16, 0.72, w)
+			card.rotation = Vector3(tilt * smoothstep(0.2, 0.9, w), lerp_angle(y0, 0.0, e), PI * (1.0 - flip)), 0.0, 1.0, 0.42)
+		t.tween_callback(func():
+			card.position = dest
+			card.rotation = Vector3(tilt, 0.0, 0.0)
+			Audio.event_at(ship, dest, "card_flip")
 			board_open += 1
 			revealed.emit())
-		t.tween_property(card, "position:y", dest.y, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-		if overview:
-			t.parallel().tween_property(card, "rotation:x", BOARD_OV_TILT, 0.14)
 		dests.append([dest, delay])
 		delay += 0.24 if by_hand else 0.18
 	if by_hand:
@@ -1837,11 +1939,12 @@ func _on_showdown(hands: Dictionary) -> void:
 		if i != 0 and is_instance_valid(seats[i]["actor"]):
 			seats[i]["actor"].set_cards(null)      # handen van de kaarten af
 		var at: float = (0.2 + k * Showdown.STEP) * show_rate
+		# netwerk: de kaarten komen pas bij de showdown binnen; zet ze in dezelfde leesvolgorde (hoogste links)
+		var shown_hole: Array = hole_order(hands[i]) if hands.has(i) else []
 		for j in cards.size():
 			var c = cards[j]
-			# netwerk: kaarten van anderen zijn tot de showdown onbekend (-1); nu pas het echte gezicht
-			if c.card < 0 and j < hands[i].size():
-				c.set_card(hands[i][j])
+			if c.card < 0 and j < shown_hole.size():
+				c.set_card(shown_hole[j])
 			if c.has_meta("lifted"):
 				continue
 			var t := _tween_on(c)
@@ -2243,46 +2346,57 @@ func _seat_arc() -> PackedFloat32Array:
 # ------------------------------------------------------------------ muck
 
 var _muck_n := 0
+const MUCK_YAW := 0.38          # vaste hoek van de aflegstapel (haaks op het pak, dat op PI - 0.25 ligt)
+
+## Plek van de k-de afgelegde kaart: één compacte bundel naast de dealer, iets opgestapeld en met een vaste draai,
+## zodat de muck niet als losse levende handen leest (review VT-035).
+func _muck_dest(k: int) -> Vector3:
+	return Vector3(MUCK_POS.x - 0.012 + 0.008 * (k % 3), TOP_Y + 0.0022 + 0.0009 * k, MUCK_POS.z - 0.010 + 0.007 * (k % 2))
 
 ## Gefolde kaarten: dicht, met een korte schuifbeweging over het vilt naar de muck rechts voor de dealer (MUCK_POS);
-## daar blijven ze als een rommelig stapeltje liggen tot de volgende hand (dan ruimt _clear_hand ze op). De dealer
-## legt ze daarna even recht.
+## daar vormen ze samen met de gebrande kaarten één gedempte bundel tot de volgende hand (dan ruimt _clear_hand ze op).
+## Eigen kaarten (opgetild of open op het vilt) worden eerst laag neergelegd en pas op het vilt omgedraaid; de twee
+## kaarten vertrekken een fractie na elkaar, zodat er geen rechtopstaand open vlak voor de camera klapt (VT-038).
 func _muck(cards: Array) -> void:
 	var moved := false
+	var k0 := _muck_n
 	for c in cards:
-		if is_instance_valid(c) and not c.visible:
-			c.set_meta("mucked", true)      # nog niet gedeeld (snel gefold tijdens het delen): blijft onzichtbaar
-			continue
 		if not is_instance_valid(c):
+			continue
+		if not c.visible:
+			c.set_meta("mucked", true)      # nog niet gedeeld (snel gefold tijdens het delen): blijft onzichtbaar
 			continue
 		moved = true
 		var k := _muck_n
 		_muck_n += 1
-		var dest := MUCK_POS + Vector3(randf_range(-0.018, 0.018), 0.0007 * k, randf_range(-0.014, 0.014))
+		var dest := _muck_dest(k)
 		var lifted: bool = c.has_meta("lifted")
 		if lifted:
 			c.remove_meta("lifted")
 		var from: Vector3 = c.position
 		var y0: float = c.rotation.y
-		var y1: float = randf_range(-0.6, 0.6)
+		var y1: float = MUCK_YAW + randf_range(-0.12, 0.12)
 		var t := _tween_on(c)
+		t.tween_interval(0.07 * (k - k0))      # de tweede kaart vertrekt een fractie later
 		if lifted:
-			# eigen kaarten: eerst dicht en plat op het vilt leggen
-			t.tween_property(c, "rotation", Vector3(0.0, y0, PI), 0.22).set_trans(Tween.TRANS_SINE)
-			t.parallel().tween_property(c, "scale", Vector3.ONE, 0.22)
-			t.parallel().tween_property(c, "position", Vector3(from.x, TOP_Y + 0.003, from.z - 0.12), 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		else:
-			if c.is_open():
-				t.tween_property(c, "rotation:z", PI, 0.18).set_trans(Tween.TRANS_SINE)
-			t.tween_property(c, "rotation:x", 0.0, 0.15)
+			# eigen (opgetilde) kaarten: eerst plat en laag naar het vilt, zonder rechtop te draaien in beeld
+			t.tween_property(c, "rotation:x", 0.0, 0.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			t.parallel().tween_property(c, "rotation:z", 0.0, 0.15)
+			t.parallel().tween_property(c, "position", Vector3(from.x, TOP_Y + 0.002, from.z - 0.05), 0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			t.parallel().tween_property(c, "scale", Vector3.ONE, 0.15)
+		elif c.is_open():
+			# open op het vilt: op tafelhoogte dichtrollen (niet rechtop voor de camera)
+			t.tween_property(c, "rotation:z", PI, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			t.parallel().tween_property(c, "rotation:x", 0.0, 0.12)
+		t.tween_callback(func(): c.set_muck(1.0))
 		t.tween_callback(func(): c.set_meta("from", c.position))
 		t.tween_method(func(w: float):
 			var f: Vector3 = c.get_meta("from", from)
 			var e := 1.0 - pow(1.0 - w, 3.0)
 			var p := f.lerp(dest, e)
-			p.y += sin(w * PI) * 0.004
+			p.y = lerpf(f.y, dest.y, e) + sin(w * PI) * 0.002
 			c.position = p
-			c.rotation.y = lerp_angle(y0, y1, e), 0.0, 1.0, 0.45)
+			c.rotation = Vector3(0.0, lerp_angle(y0, y1, e), PI), 0.0, 1.0, 0.42)
 	if moved and dealer != null:
 		Later.run(self, 0.6 / maxf(spd(), 0.1), func():
 			if is_instance_valid(dealer):

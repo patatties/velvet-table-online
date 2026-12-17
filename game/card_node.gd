@@ -108,6 +108,11 @@ func set_glow(g: float) -> void:
 func set_dim(d: float) -> void:
 	_front.set_instance_shader_parameter("dim", d)
 
+## Afgelegde kaart (muck): gedempt en grauwer, zodat hij zich onderscheidt van een levende hand (review VT-035).
+func set_muck(v: float) -> void:
+	_front.set_instance_shader_parameter("muck", v)
+	_back.set_instance_shader_parameter("muck", v)
+
 static func _get_halo() -> Array:
 	if _halo_mesh == null:
 		_halo_mesh = QuadMesh.new()
