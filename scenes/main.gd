@@ -337,7 +337,6 @@ func _build_menu() -> void:
 	var row3 := HBoxContainer.new()
 	row3.add_theme_constant_override("separation", 8)
 	row3.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	row3.add_theme_constant_override("separation", 8)
 	_menu_box.add_child(row3)
 	var q := _btn(row3, tr("Quit"), func(): _quit(), 372.0, 44.0, 16)
 	UiTheme.ghost_button(q)

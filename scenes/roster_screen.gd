@@ -154,7 +154,7 @@ func refresh() -> void:
 		n += 1
 	_new_btn.disabled = n >= Roster.MAX
 	_new_btn.tooltip_text = tr("You can have up to %d characters") % Roster.MAX if _new_btn.disabled else ""
-	_scroll.visible = not ids.is_empty()
+	_scroll.visible = not ids.is_empty() and not _confirm.visible
 	var h := minf(LIST_MAX_H, maxf(ROW_H, n * (ROW_H + 8.0)))
 	_scroll.custom_minimum_size.y = h
 
@@ -282,7 +282,6 @@ func _ask_delete(id: String) -> void:
 	_scroll.visible = false
 	_empty.visible = false
 	_confirm.visible = true
-	refresh.call_deferred()
 
 func _close_confirm() -> void:
 	_del_id = ""
