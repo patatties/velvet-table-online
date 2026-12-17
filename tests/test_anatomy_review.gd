@@ -106,7 +106,7 @@ func test_peek_hoofd_blijft_leesbaar_en_handen_gescheiden() -> void:
 		a.gesture_peek(CARDS)
 		var min_pitch := 0.0
 		var min_tip := 9.0
-		for i in 140:
+		for i in 118:     # de peek-pose zelf (0.45+0.35+0.9+0.3 s); daarna gaat de hand terug naar de mocap-houding
 			_step(a, 1)
 			min_pitch = minf(min_pitch, float(_head(a)["pitch"]))
 			if i > 40:

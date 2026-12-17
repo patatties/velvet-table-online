@@ -217,10 +217,14 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	_back_bias = rng.randf_range(-0.1, 0.15)
 	_rest_width = rng.randf_range(-0.03, 0.03)
 	_rest_turn = rng.randf_range(-0.12, 0.15)
-	_rest_pose["R"] = REST_POSE_VARIANTS[rng.randi() % REST_POSE_VARIANTS.size()]
-	_rest_pose["L"] = REST_POSE_VARIANTS[rng.randi() % REST_POSE_VARIANTS.size()]
-	_rest_lift["R"] = rng.randf_range(0.0, 0.004)
-	_rest_lift["L"] = rng.randf_range(0.0, 0.004)
+	# eigen rng voor de rusthandvorm (review VT-069), zodat de bestaande trekkingen (temperament, rustkeuze, fase)
+	# voor elke seed hetzelfde blijven als voorheen
+	var rr := RandomNumberGenerator.new()
+	rr.seed = (int(rng.seed) * 2246822519 + 31) & 0x7FFFFFFF
+	_rest_pose["R"] = REST_POSE_VARIANTS[rr.randi() % REST_POSE_VARIANTS.size()]
+	_rest_pose["L"] = REST_POSE_VARIANTS[rr.randi() % REST_POSE_VARIANTS.size()]
+	_rest_lift["R"] = rr.randf_range(0.0, 0.004)
+	_rest_lift["L"] = rr.randf_range(0.0, 0.004)
 	_head_share = rng.randf_range(0.62, 0.84)
 	_guard_side = "L" if rng.randf() < 0.7 else "R"
 	rest_kind = REST_KINDS[rng.randi() % 3]
@@ -698,21 +702,21 @@ func gesture_peek(card_local: Vector3) -> void:
 	var c := Vector3(card_local.x, felt_y, card_local.z)
 	var tw := _new_gesture("RL")
 	_glance_local(c, 2.2)
-	tw.tween_property(self, "hand_r", c + Vector3(0.105, 0.03, 0.075), 0.45)
-	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.115, 0.02, 0.055), 0.45)
+	tw.tween_property(self, "hand_r", c + Vector3(0.200, 0.03, 0.075), 0.45)
+	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.135, 0.02, 0.055), 0.45)
 	tw.parallel().tween_property(self, "pron_l", 0.18, 0.45)
 	tw.parallel().tween_property(self, "flex_l", -0.22, 0.45)
 	tw.parallel().tween_property(self, "lean_add", 0.06, 0.45)
-	tw.parallel().tween_property(self, "pron_r", 0.55, 0.45)
+	tw.parallel().tween_property(self, "pron_r", 0.12, 0.45)
 	tw.tween_callback(func(): rig.set_hand_pose("L", "flat"); rig.set_hand_pose("R", "open"); _must = ["peek_drop"]; _ev("peek_lift"))
-	tw.tween_property(self, "hand_r", c + Vector3(0.115, 0.075, 0.105), 0.35)
-	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.115, 0.045, 0.05), 0.35)
-	tw.parallel().tween_property(self, "pron_r", 0.25, 0.35)
+	tw.tween_property(self, "hand_r", c + Vector3(0.210, 0.075, 0.105), 0.35)
+	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.135, 0.045, 0.05), 0.35)
+	tw.parallel().tween_property(self, "pron_r", 0.10, 0.35)
 	tw.parallel().tween_property(self, "head_nod", 0.05, 0.35)
 	tw.tween_interval(0.9)
 	tw.tween_callback(func(): _ev("peek_drop"))
-	tw.tween_property(self, "hand_r", c + Vector3(0.105, 0.03, 0.075), 0.3)
-	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.12, 0.03, 0.06), 0.3)
+	tw.tween_property(self, "hand_r", c + Vector3(0.200, 0.03, 0.075), 0.3)
+	tw.parallel().tween_property(self, "hand_l", c + Vector3(-0.14, 0.03, 0.06), 0.3)
 	_finish_to_rest(tw, 0.45)
 
 ## Kleine vingerfriemel van een rustende hand: hand licht van tafel, vingers krullen/tikken even, dan terug.
