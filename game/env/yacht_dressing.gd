@@ -22,8 +22,11 @@ var led_mat: StandardMaterial3D
 var interior_mats: Array = []  # [materiaal, energie]
 var interior_lights: Array = []
 var sways: Array = []          # [Node3D, basisrotatie, fase, sterkte]
-## Vlaggenstok: ver genoeg naar binnen dat de vlag vanuit de stoel heel in beeld is (op 4,9 m sneed de beeldrand hem af).
-const FLAG_X := 2.8
+## Vlaggenstok: in de vrije strook rechts en hoger, zodat mast en vlag nooit samenvallen met een hoofd op de hoekstoel
+## en de vlaggenlijn boven de hoofden blijft (review VT-085).
+const FLAG_X := 5.4
+const FLAG_TOP_Y := 2.55
+const SIGNAL_TOP_Y := 2.15
 var flag_mat: ShaderMaterial
 var _flick: Array = []
 var _dusk := 0.0
@@ -407,8 +410,8 @@ func _build_stern() -> void:
 	pole.rotation_degrees.x = -18.0
 	add_child(pole)
 	P.mi(pole, P.cyl(0.05, 0.08, 16), EM.chrome(), Vector3(0, 0.04, 0))
-	P.mi(pole, P.cyl(0.02, 1.9, 12, 0.014), EM.mahogany(2.0), Vector3(0, 0.95, 0))
-	P.mi(pole, SphereMesh.new(), EM.brass_polished(), Vector3(0, 1.92, 0), Vector3.ZERO, Vector3.ONE * 0.05)
+	P.mi(pole, P.cyl(0.02, FLAG_TOP_Y - 0.04, 12, 0.014), EM.mahogany(2.0), Vector3(0, FLAG_TOP_Y * 0.5, 0))
+	P.mi(pole, SphereMesh.new(), EM.brass_polished(), Vector3(0, FLAG_TOP_Y + 0.02, 0), Vector3.ZERO, Vector3.ONE * 0.05)
 	flag_mat = ShaderMaterial.new()
 	flag_mat.shader = load("res://game/shaders/flag.gdshader")
 	var fm := PlaneMesh.new()
@@ -416,13 +419,13 @@ func _build_stern() -> void:
 	fm.subdivide_width = 24
 	fm.subdivide_depth = 12
 	fm.orientation = PlaneMesh.FACE_X
-	var flag := P.mi(self, fm, flag_mat, Vector3(FLAG_X - 0.34, 1.49, STERN_Z - 0.53), Vector3(0, 90, 0), Vector3.ONE, false)
+	var flag := P.mi(self, fm, flag_mat, Vector3(FLAG_X - 0.34, FLAG_TOP_Y - 0.52, STERN_Z - 0.72), Vector3(0, 90, 0), Vector3.ONE, false)
 	flag.name = "Flag"
-	# reddingsboei aan de hekreling
-	var buoy := P.model("lifebuoy")
-	P.place(self, buoy, Vector3(-3.4, 0.62, STERN_Z + 0.04), 180.0, 0.82)
-	# tweede reddingsboei (stuurboord)
-	P.place(self, P.model("lifebuoy"), Vector3(3.4, 0.62, STERN_Z + 0.04), 180.0, 0.82)
+	# reddingsboei aan de buitenzijde van de hekreling (los van de hoofdgroep), de tweede buiten beeld aan de andere kant
+	var buoy_l := P.place(self, P.model("lifebuoy"), Vector3(-4.75, 0.62, STERN_Z + 0.04), 180.0, 0.82)
+	buoy_l.name = "LifebuoyPort"
+	var buoy_r := P.place(self, P.model("lifebuoy"), Vector3(5.95, 0.62, STERN_Z + 0.04), 180.0, 0.82)
+	buoy_r.name = "LifebuoyStarboard"
 
 # ------------------------------------------------------------------ lichtsnoeren
 
@@ -538,18 +541,18 @@ func _build_extra_details() -> void:
 		P.mi(root, globe, EM.clear_glass(Color(0.95, 0.88, 0.72, 0.28)), Vector3(0, 0.01, 0), Vector3.ZERO, Vector3.ONE, false)
 		P.mi(root, P.cyl(0.014, 0.07, 8), EM.plain(Color(0.95, 0.92, 0.85), 0.5, 0.0, "wax"), Vector3(0, 0.045, 0), Vector3.ZERO, Vector3.ONE, false)
 		_flame(root, Vector3(0, 0.085, 0), 0.34, 3.4)
-	# 2. vlaggenlijn met kleine signaalvlaggen tussen twee stokken op de achtersteven
+	# 2. vlaggenlijn met kleine signaalvlaggen tussen twee stokken op de achtersteven (boven de hoofden)
 	var pole_x := 2.8
 	var left_pole := Node3D.new()
 	left_pole.position = Vector3(-pole_x, 0.0, STERN_Z - 0.05)
 	left_pole.rotation_degrees.x = -14.0
 	add_child(left_pole)
 	P.mi(left_pole, P.cyl(0.05, 0.08, 16), EM.chrome(), Vector3(0, 0.04, 0))
-	P.mi(left_pole, P.cyl(0.018, 1.75, 12, 0.013), EM.mahogany(2.0), Vector3(0, 0.88, 0))
-	P.mi(left_pole, SphereMesh.new(), brass, Vector3(0, 1.77, 0), Vector3.ZERO, Vector3.ONE * 0.045)
-	var line_a := Vector3(-pole_x, 1.76, STERN_Z - 0.42)
-	var line_b := Vector3(pole_x, 1.78, STERN_Z - 0.42)
-	var pts := P.catenary(line_a, line_b, 0.22, 30)
+	P.mi(left_pole, P.cyl(0.018, SIGNAL_TOP_Y - 0.06, 12, 0.013), EM.mahogany(2.0), Vector3(0, SIGNAL_TOP_Y * 0.5, 0))
+	P.mi(left_pole, SphereMesh.new(), brass, Vector3(0, SIGNAL_TOP_Y - 0.01, 0), Vector3.ZERO, Vector3.ONE * 0.045)
+	var line_a := Vector3(-pole_x, SIGNAL_TOP_Y, STERN_Z - 0.47)
+	var line_b := Vector3(FLAG_X, FLAG_TOP_Y - 0.04, STERN_Z - 0.47)
+	var pts := P.catenary(line_a, line_b, 0.16, 32)
 	P.mi(self, P.tube(pts, 0.005, 5), EM.linen(Color(0.86, 0.82, 0.74), 9.0), Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
 	var tri := ArrayMesh.new()
 	var arr := []

@@ -29,7 +29,8 @@ func build() -> void:
 	_build_decor()
 	_build_dressing("classic")
 	_build_outside()
-	StageKit.dust(world, Vector3(0, 1.9, 0.3), Vector3(9.0, 2.8, 8.0), 70, Color(1.0, 0.87, 0.68), 0.013, 0.55)
+	# stofdeeltjes alleen hoog achter de spelers bij de ramen, nooit tussen camera en vilt (review VT-092)
+	StageKit.dust(world, Vector3(0, 2.35, -3.0), Vector3(10.0, 1.6, 2.0), 34, Color(1.0, 0.87, 0.68), 0.010, 0.45)
 	apply_tod(tod)
 
 # ------------------------------------------------------------------ lucht en omgeving
@@ -155,7 +156,7 @@ func _build_floor_and_walls() -> void:
 	# wanden: ivoor met lambrisering en vergulde lijsten
 	var ivory: Material = EM.pbr("rough_linen", Color(0.72, 0.58, 0.38), 3.0, 0.05, true, "mc_wall_gold")
 	var cream: Material = EM.pbr("rough_linen", Color(0.8, 0.68, 0.46), 4.0, 0.0, true, "mc_panel_cream")
-	var wainscot := EM.pbr("lacquered_cherry_wood", Color(0.28, 0.17, 0.11), 1.4, 0.05, true, "mc_walnut")
+	var wainscot := EM.pbr("lacquered_cherry_wood", Color(0.36, 0.23, 0.15), 1.4, 0.05, true, "mc_walnut")
 	var gold := EM.metal(Color(0.98, 0.72, 0.3), 0.22, "mc_gold")
 	var wall_h := CEIL_Y
 	# zijwanden
@@ -243,8 +244,14 @@ func _lanterns_append(n) -> void:
 
 func _build_windows_and_curtains() -> void:
 	var ivory: Material = EM.pbr("rough_linen", Color(0.72, 0.58, 0.38), 3.0, 0.05, true, "mc_wall_gold")
-	var wainscot := EM.pbr("lacquered_cherry_wood", Color(0.28, 0.17, 0.11), 1.4, 0.05, true, "mc_walnut")
+	var wainscot := EM.pbr("lacquered_cherry_wood", Color(0.36, 0.23, 0.15), 1.4, 0.05, true, "mc_walnut")
 	var gold := EM.metal(Color(0.98, 0.72, 0.3), 0.22, "mc_gold")
+	# kozijnkruis in mat brons (niet spiegelend): de felle ster boven de dealer verdwijnt (review VT-090)
+	var mullion := StandardMaterial3D.new()
+	mullion.albedo_color = Color(0.24, 0.18, 0.11)
+	mullion.roughness = 0.62
+	mullion.metallic = 0.15
+	mullion.metallic_specular = 0.25
 	var glass := StandardMaterial3D.new()
 	glass.albedo_color = Color(0.1, 0.13, 0.18, 0.12)
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -262,6 +269,10 @@ func _build_windows_and_curtains() -> void:
 	_mi(ship, _box(Vector3(SALON_X * 2.0, wy0, 0.24)), wainscot, Vector3(0, wy0 * 0.5, wall_z - 0.12))
 	_mi(ship, _box(Vector3(SALON_X * 2.0, 0.1, 0.3)), gold, Vector3(0, wy0, wall_z - 0.08))
 	_mi(ship, _box(Vector3(SALON_X * 2.0, wall_h - wy1, 0.24)), ivory, Vector3(0, (wall_h + wy1) * 0.5, wall_z - 0.12))
+	# plint en lambriseringspanelen onder de ramen: muur, plint en vloer blijven drie leesbare vlakken (review VT-091)
+	var plinth := EM.pbr("rough_linen", Color(0.84, 0.76, 0.6), 4.0, 0.0, true, "mc_plinth")
+	_mi(ship, _box(Vector3(SALON_X * 2.0, 0.17, 0.1)), plinth, Vector3(0, 0.085, wall_z + 0.03))
+	_mi(ship, _box(Vector3(SALON_X * 2.0, 0.035, 0.12)), gold, Vector3(0, 0.185, wall_z + 0.03))
 	var edges := [-SALON_X, -4.2 - ww * 0.5, -4.2 + ww * 0.5, 0.0 - ww * 0.5, 0.0 + ww * 0.5, 4.2 - ww * 0.5, 4.2 + ww * 0.5, SALON_X]
 	for i in [0, 2, 4, 6]:
 		var x0: float = edges[i]
@@ -275,8 +286,16 @@ func _build_windows_and_curtains() -> void:
 			_mi(ship, _box(Vector3(0.09, wy1 - wy0 + 0.1, 0.16)), gold, Vector3(cx + sx * (ww * 0.5 + 0.02), (wy0 + wy1) * 0.5, wall_z - 0.05))
 		_mi(ship, _box(Vector3(ww + 0.2, 0.1, 0.18)), gold, Vector3(cx, wy1 + 0.03, wall_z - 0.05))
 		_mi(ship, _box(Vector3(ww + 0.24, 0.08, 0.24)), gold, Vector3(cx, wy0 - 0.02, wall_z))
-		_mi(ship, _box(Vector3(0.035, wy1 - wy0, 0.06)), gold, Vector3(cx, (wy0 + wy1) * 0.5, wall_z - 0.03))
-		_mi(ship, _box(Vector3(ww, 0.035, 0.06)), gold, Vector3(cx, wy0 + 1.05, wall_z - 0.03))
+		# verticale stijl uit de middenas (de rechterhelft is breder) en de tussenlat hoog boven de gezichten
+		var mx: float = float(cx) + ww * 0.2
+		_mi(ship, _box(Vector3(0.035, wy1 - wy0, 0.06)), mullion, Vector3(mx, (wy0 + wy1) * 0.5, wall_z - 0.03))
+		_mi(ship, _box(Vector3(ww, 0.035, 0.06)), mullion, Vector3(cx, wy0 + 1.55, wall_z - 0.03))
+		# lambriseringspaneel onder het raam met gouden lijstje
+		_mi(ship, _box(Vector3(ww - 0.28, 0.5, 0.025)), plinth, Vector3(cx, 0.56, wall_z + 0.015))
+		for sx2 in [-1.0, 1.0]:
+			_mi(ship, _box(Vector3(0.03, 0.56, 0.035)), gold, Vector3(cx + sx2 * (ww * 0.5 - 0.14), 0.56, wall_z + 0.02))
+		_mi(ship, _box(Vector3(ww - 0.28, 0.03, 0.035)), gold, Vector3(cx, 0.84, wall_z + 0.02))
+		_mi(ship, _box(Vector3(ww - 0.28, 0.03, 0.035)), gold, Vector3(cx, 0.28, wall_z + 0.02))
 		# fluweelgordijnen links en rechts
 		for sx in [-1.0, 1.0]:
 			_curtain(Vector3(cx + sx * (ww * 0.5 + 0.28), wy0 - 0.15, wall_z + 0.22), 0.62, wy1 - wy0 + 0.55, 7.0, 0.07)
@@ -287,6 +306,17 @@ func _build_windows_and_curtains() -> void:
 		_mi(ship, _cyl(0.03, ww + 1.4, 12), gold, Vector3(cx, wy1 + 0.22, wall_z + 0.2), Vector3(0, 0, 90))
 		_mi(ship, SphereMesh.new(), gold, Vector3(cx - (ww * 0.5 + 0.72), wy1 + 0.22, wall_z + 0.2), Vector3.ZERO, Vector3.ONE * 0.08)
 		_mi(ship, SphereMesh.new(), gold, Vector3(cx + (ww * 0.5 + 0.72), wy1 + 0.22, wall_z + 0.2), Vector3.ZERO, Vector3.ONE * 0.08)
+	# zacht strijklicht langs de achterwand: scheidt houtwerk, plint en vloer zonder de speelzone te storen
+	for lx in [-5.2, -2.1, 2.1, 5.2]:
+		var wl := OmniLight3D.new()
+		wl.position = Vector3(lx, 0.5, wall_z + 0.62)
+		wl.light_color = Color(1.0, 0.8, 0.58)
+		wl.light_energy = 0.38
+		wl.omni_range = 2.8
+		wl.omni_attenuation = 1.5
+		wl.shadow_enabled = false
+		wl.light_specular = 0.12
+		ship.add_child(wl)
 
 func _curtain(pos: Vector3, width: float, height: float, pleats: float, depth: float) -> void:
 	var m := ShaderMaterial.new()
@@ -569,41 +599,137 @@ func _build_decor() -> void:
 	P.place(ship, P.model("potted_plant_04"), Vector3(2.2, 0, 5.7), 30.0, 1.05)
 	P.place(ship, P.model("potted_plant_02"), Vector3(-2.2, 0, 5.7), 160.0, 1.25)
 
+## Tafelstijl (review VT-093): dieprood leer op de rand en warm mahonie, goud blijft; vilt en logo blijven gelijk.
+func table_style() -> Dictionary:
+	var rail := Mats.leather(Color(0.34, 0.045, 0.035), true)
+	var wood := Mats.wood(Color(0.09, 0.03, 0.02), Color(0.30, 0.12, 0.07), 0, 55.0, 3.0)
+	var wood_v := Mats.wood(Color(0.09, 0.03, 0.02), Color(0.30, 0.12, 0.07), 1, 50.0, 3.0)
+	return {"wood": wood, "wood_v": wood_v, "rail": rail}
+
 func _build_outside() -> void:
-	# baai bij schemering: lage bebouwing met warme lichtjes langs de kust, ver achter de ramen
+	# Baai bij schemering: donker water, een gebogen kade met lantaarns en mastlichten van boten, lage kust en
+	# heuvelrand ver erachter. Duidelijk anders dan de skyline van het penthouse (review VT-089).
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
+	var water := StandardMaterial3D.new()
+	water.albedo_color = Color(0.03, 0.05, 0.085)
+	water.roughness = 0.08
+	water.metallic = 0.55
+	water.metallic_specular = 0.8
+	var bay := PlaneMesh.new()
+	bay.size = Vector2(900.0, 900.0)
+	var bay_mi := _mi(world, bay, water, Vector3(0, -2.8, -260.0))
+	bay_mi.name = "BayWater"
+	bay_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# gebogen kade (boog om de baai) met lantaarns en zachte reflectiestrepen op het water
+	var quay_mat := EM.plain(Color(0.075, 0.07, 0.065), 0.92, 0.0, "mc_quay")
+	var lamp_mat := EM.emissive(Color(1.0, 0.76, 0.42), 3.6, "mc_quay_lamp")
+	lamp_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var streak_mat := StandardMaterial3D.new()
+	streak_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	streak_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	streak_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	streak_mat.albedo_color = Color(1.0, 0.62, 0.3, 0.24)
+	streak_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var streak_mesh := QuadMesh.new()
+	streak_mesh.size = Vector2(0.7, 8.5)
+	var quay_r := 120.0
+	var quay_n := 42
+	var a0 := deg_to_rad(-54.0)
+	var a1 := deg_to_rad(54.0)
+	var seg_len := quay_r * (a1 - a0) / quay_n + 0.35
+	var lamp_sphere := SphereMesh.new()
+	lamp_sphere.radius = 0.68
+	lamp_sphere.height = 1.36
+	lamp_sphere.radial_segments = 10
+	lamp_sphere.rings = 5
+	for i in quay_n:
+		var a := lerpf(a0, a1, (i + 0.5) / quay_n)
+		var p := Vector3(sin(a) * quay_r, -2.2, -cos(a) * quay_r)
+		var seg := _mi(world, _box(Vector3(seg_len, 1.6, 3.4)), quay_mat, p, Vector3(0, -rad_to_deg(a), 0))
+		seg.name = "Quay"
+		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if i % 3 == 1:
+			var lp := Vector3(sin(a) * (quay_r - 0.8), -0.55, -cos(a) * (quay_r - 0.8))
+			_mi(world, _cyl(0.07, 1.3, 8), quay_mat, lp + Vector3(0, -0.65, 0), Vector3.ZERO, Vector3.ONE, false)
+			var lm := _mi(world, lamp_sphere, lamp_mat, lp, Vector3.ZERO, Vector3.ONE * 0.9, false)
+			lm.name = "QuayLamp"
+			var st := _mi(world, streak_mesh, streak_mat, Vector3(lp.x, -2.4, lp.z + 2.2), Vector3.ZERO, Vector3.ONE, false)
+			st.name = "QuayGlint"
+	# mastlichten van boten in de baai (donkere rompen, slanke masten, warme toplichten, enkele zeilen)
+	var hull_mat := EM.plain(Color(0.03, 0.032, 0.04), 0.55, 0.0, "mc_boat_hull")
+	var mast_mat := EM.plain(Color(0.05, 0.05, 0.055), 0.6, 0.2, "mc_boat_mast")
+	var sail_mat := StandardMaterial3D.new()
+	sail_mat.albedo_color = Color(0.62, 0.56, 0.5)
+	sail_mat.roughness = 0.95
+	sail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	sail_mat.backlight_enabled = true
+	sail_mat.backlight = Color(0.5, 0.42, 0.36)
+	var mast_light := EM.emissive(Color(1.0, 0.86, 0.62), 5.0, "mc_mast_light")
+	mast_light.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var mast_sphere := SphereMesh.new()
+	mast_sphere.radius = 0.34
+	mast_sphere.height = 0.68
+	mast_sphere.radial_segments = 8
+	mast_sphere.rings = 4
+	var sail_mesh := ArrayMesh.new()
+	var sarr := []
+	sarr.resize(Mesh.ARRAY_MAX)
+	sarr[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-1.7, 0.0, 0.0), Vector3(1.7, 0.0, 0.0), Vector3(0.0, 5.6, 0.0)])
+	sarr[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3(0, 0, 1), Vector3(0, 0, 1), Vector3(0, 0, 1)])
+	sail_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, sarr)
+	for i in 15:
+		var bx := rng.randf_range(-48.0, 48.0)
+		var bz := rng.randf_range(-88.0, -26.0)
+		var bl := rng.randf_range(4.5, 8.0)
+		var bw := rng.randf_range(1.5, 2.3)
+		var yaw := rng.randf_range(-30.0, 30.0)
+		var hull := _mi(world, MeshUtil.rounded_box(Vector3(bl, 0.9, bw), 0.15, 2), hull_mat, Vector3(bx, -2.45, bz), Vector3(0, yaw, 0))
+		hull.name = "Boat"
+		hull.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_mi(world, _box(Vector3(bl * 0.32, 0.55, bw * 0.62)), hull_mat, Vector3(bx, -1.95, bz), Vector3(0, yaw, 0), Vector3.ONE, false)
+		var mh := rng.randf_range(7.0, 12.5)
+		_mi(world, _cyl(0.075, mh, 6), mast_mat, Vector3(bx, -2.8 + mh * 0.5, bz), Vector3.ZERO, Vector3.ONE, false)
+		if i % 2 == 0:
+			var sm := _mi(world, sail_mesh, sail_mat, Vector3(bx, -1.9, bz), Vector3(0, yaw + 90.0, 0), Vector3.ONE, false)
+			sm.name = "Sail"
+		var top := Vector3(bx, -2.8 + mh + 0.15, bz)
+		var ml := _mi(world, mast_sphere, mast_light, top, Vector3.ZERO, Vector3.ONE * 0.85, false)
+		ml.name = "MastLight"
+		_mi(world, streak_mesh, streak_mat, Vector3(bx, -2.4, bz + 1.6), Vector3.ZERO, Vector3.ONE * 0.8, false)
+	# lage kustbebouwing ver achter de baai: spaarzame lichtjes, geen dicht raster
+	var haze := Color(0.16, 0.11, 0.12)
 	var mats := [
-		StageKit.city_material(0.3, 1.15, 3.0, Color(0.015, 0.013, 0.014), 0.62, 0.68),
-		StageKit.city_material(0.24, 1.0, 11.0, Color(0.02, 0.015, 0.014), 0.62, 0.68),
-		StageKit.city_material(0.38, 1.35, 19.0, Color(0.01, 0.01, 0.016), 0.62, 0.68),
+		StageKit.city_material(0.10, 0.75, 3.0, Color(0.015, 0.013, 0.014), 3.2, 2.4, haze, 120.0, 330.0),
+		StageKit.city_material(0.08, 0.7, 11.0, Color(0.02, 0.015, 0.014), 3.4, 2.6, haze, 120.0, 330.0),
+		StageKit.city_material(0.12, 0.8, 19.0, Color(0.01, 0.01, 0.016), 3.0, 2.2, haze, 120.0, 330.0),
 	]
-	for i in 76:
-		var a := deg_to_rad(lerpf(-78.0, 78.0, float(i) / 75.0) + rng.randf_range(-2.0, 2.0))
-		var dist := rng.randf_range(105.0, 240.0)
-		var w := rng.randf_range(14.0, 34.0)
-		var h := rng.randf_range(4.0, 12.0)
-		if i % 10 == 0:
-			h *= 2.0
-		var pos := Vector3(sin(a) * dist, -9.0, -cos(a) * dist)
+	for i in 18:
+		var a2 := deg_to_rad(lerpf(-68.0, 68.0, float(i) / 17.0) + rng.randf_range(-3.0, 3.0))
+		var dist := rng.randf_range(230.0, 320.0)
+		var w := rng.randf_range(14.0, 30.0)
+		var h := rng.randf_range(3.0, 6.5)
+		if i % 8 == 0:
+			h *= 1.5
+		var pos := Vector3(sin(a2) * dist, -4.5, -cos(a2) * dist)
 		var mi := _mi(world, StageKit.uv_box(Vector3(w, h, rng.randf_range(8.0, 14.0))), mats[i % mats.size()], pos, Vector3(0, rng.randf_range(0, 25), 0))
-		mi.name = "RivieraBlock"
+		mi.name = "CoastBlock"
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# donkere heuvelrand achter de kust: vult de gaten tussen de gebouwen en geeft diepte
 	var hill_m := EM.plain(Color(0.022, 0.022, 0.035), 1.0, 0.0, "mc_hill")
-	for i in 26:
-		var ah := deg_to_rad(lerpf(-82.0, 82.0, float(i) / 25.0))
-		var dh := rng.randf_range(300.0, 360.0)
-		var hh := rng.randf_range(26.0, 46.0)
-		var ph := Vector3(sin(ah) * dh, -24.0, -cos(ah) * dh)
+	for i in 22:
+		var ah := deg_to_rad(lerpf(-82.0, 82.0, float(i) / 21.0))
+		var dh := rng.randf_range(310.0, 370.0)
+		var hh := rng.randf_range(14.0, 26.0)
+		var ph := Vector3(sin(ah) * dh, -16.0, -cos(ah) * dh)
 		var mh := _mi(world, StageKit.uv_box(Vector3(rng.randf_range(70.0, 100.0), hh, 40.0)), hill_m, ph, Vector3(0, rng.randf_range(0, 20), 0), Vector3.ONE, false)
 		mh.name = "Hill"
 		mh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# warme gloed boven de baai (schemering)
+	# warme gloed boven de baai (schemering), zacht
 	var glow := OmniLight3D.new()
 	glow.position = Vector3(0, 8.0, -45.0)
 	glow.light_color = Color(1.0, 0.58, 0.34)
-	glow.light_energy = 1.2
+	glow.light_energy = 0.7
 	glow.omni_range = 90.0
 	glow.omni_attenuation = 1.0
 	glow.shadow_enabled = false

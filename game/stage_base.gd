@@ -11,6 +11,7 @@ const P = preload("res://game/env/env_props.gd")
 const StageDressing = preload("res://game/env/stage_dressing.gd")
 const StageKit = preload("res://game/env/stage_kit.gd")
 const Settings = preload("res://game/settings.gd")
+const Graphics = preload("res://game/graphics.gd")
 
 const ROOF_Y := 3.5
 const LAMP_Y := 2.06
@@ -46,6 +47,7 @@ var elev_deg := -8.0
 var _clock := 0.0
 var _acc := 0.0
 var _flick: Array = []                 # [light, basisenergie, fase, sterkte]
+var _dust: Array = []                  # stofdeeltjes: alleen bij Hoog/Ultra (review VT-092)
 
 # ------------------------------------------------------------------ opbouw
 
@@ -208,6 +210,12 @@ func _process(delta: float) -> void:
 		var fl := 1.0 + s * (0.55 * sin(_clock * 8.7 + ph) + 0.3 * sin(_clock * 15.3 + ph * 2.1) + 0.15 * sin(_clock * 27.0 + ph))
 		l.light_energy = f[1] * fl
 	_stage_tick(delta)
+	if _dust.is_empty():
+		for c in world.get_children():
+			if c is GPUParticles3D and c.name == "Dust":
+				_dust.append(c)
+	for d in _dust:
+		(d as GPUParticles3D).visible = Graphics.current >= 2
 	if sway_on:
 		var t := _clock
 		var roll := deg_to_rad(0.32) * (sin(t * 0.71) * 0.7 + sin(t * 1.13 + 1.3) * 0.3)
