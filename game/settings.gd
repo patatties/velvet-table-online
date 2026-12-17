@@ -28,6 +28,7 @@ static var dealer_mode := 1           # dealerstem: 0 uit, 1 kaarten en jouw beu
 static var fast_anim := false         # snelle animaties (alles korter)
 static var camera_shake := true       # kleine camerabeweging bij all-in
 static var card_preview := true       # eigen kaarten ook groot in de HUD
+static var card_camera := true         # live kaartcamera (3D) in het HUD-paneel i.p.v. de vaste kaartafbeeldingen
 static var card_deck := 0              # kaartrug: 0 Laurel Royale (groen), 1 Bordeaux (= CardArt.BACKS)
 static var hud_width := 0              # HUD-vlak: 0 = 16:9 rond het midden, 1 = 21:9, 2 = hele scherm
 static var log_collapsed := false      # actielog ingeklapt
@@ -46,6 +47,10 @@ static var player_name := ""           # spelersnaam voor LAN (leeg = vragen / "
 static var last_address := ""          # laatst gebruikte ip:poort bij "Verbinden met IP"
 static var check_on_startup := true    # "Check for updates on startup" (uit = updates uitstellen, AGENTS 6.6)
 static var last_update_check := 0      # unix-tijd van de laatste geslaagde update-controle (0 = nooit)
+static var last_bots := 3              # laatst gekozen aantal bots in New Session
+static var last_stack := 1000          # laatst gekozen startstack in New Session
+static var show_tips := true           # korte tips voor nieuwe spelers aan tafel
+static var tips_seen := false          # de tips zijn al eens getoond (en weggeklikt)
 
 static func load_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -65,6 +70,7 @@ static func load_settings() -> void:
 	fast_anim = bool(cfg.get_value("game", "fast_anim", fast_anim))
 	camera_shake = bool(cfg.get_value("graphics", "camera_shake", camera_shake))
 	card_preview = bool(cfg.get_value("game", "hud_cards", card_preview))
+	card_camera = bool(cfg.get_value("game", "card_camera", card_camera))
 	hud_width = clampi(int(cfg.get_value("game", "hud_width", hud_width)), 0, 2)
 	card_deck = clampi(int(cfg.get_value("game", "card_deck", card_deck)), 0, 1)
 	log_collapsed = bool(cfg.get_value("game", "log_collapsed", log_collapsed))
@@ -86,6 +92,10 @@ static func load_settings() -> void:
 	elif cfg.has_section_key("updates", "defer"):      # oudere instelling "Defer updates"
 		check_on_startup = not bool(cfg.get_value("updates", "defer", false))
 	last_update_check = maxi(int(cfg.get_value("updates", "last_check", last_update_check)), 0)
+	last_bots = clampi(int(cfg.get_value("game", "last_bots", last_bots)), 1, 5)
+	last_stack = clampi(int(cfg.get_value("game", "last_stack", last_stack)), 100, 100000)
+	show_tips = bool(cfg.get_value("game", "show_tips", show_tips))
+	tips_seen = bool(cfg.get_value("game", "tips_seen", tips_seen))
 
 static func save_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -103,6 +113,7 @@ static func save_settings() -> void:
 	cfg.set_value("game", "fast_anim", fast_anim)
 	cfg.set_value("graphics", "camera_shake", camera_shake)
 	cfg.set_value("game", "hud_cards", card_preview)
+	cfg.set_value("game", "card_camera", card_camera)
 	cfg.set_value("game", "hud_width", hud_width)
 	cfg.set_value("game", "card_deck", card_deck)
 	cfg.set_value("game", "log_collapsed", log_collapsed)
@@ -121,6 +132,10 @@ static func save_settings() -> void:
 	cfg.set_value("player", "last_address", last_address)
 	cfg.set_value("updates", "check_on_startup", check_on_startup)
 	cfg.set_value("updates", "last_check", last_update_check)
+	cfg.set_value("game", "last_bots", last_bots)
+	cfg.set_value("game", "last_stack", last_stack)
+	cfg.set_value("game", "show_tips", show_tips)
+	cfg.set_value("game", "tips_seen", tips_seen)
 	var err := cfg.save(Paths.config_file())
 	if err != OK:
 		GameLog.warn("instellingen opslaan mislukt (%d)" % err)

@@ -124,6 +124,7 @@ var _shake_t := 0.0
 var _win_cards: Array = []
 var hand_texts := {}            # stoel -> Nederlandse handnaam bij de showdown
 var lift_human_cards := true    # eigen kaarten in 3D optillen naar de camera; uit als de HUD ze groot toont (hud.gd)
+var open_own_3d := false        # eigen kaarten op het vilt open (gezicht naar boven) voor de kaartcamera in de HUD
 
 func spd() -> float:
 	# ff_mult: na een eigen fold speelt de rest van de hand versneld af ("After I fold")
@@ -1302,7 +1303,11 @@ func _on_hand_started(hand) -> void:
 			var t := _tween_on(card)
 			t.tween_interval(delay)
 			_fly(t, card, dest, d["yaw"] + (0.06 if r == 0 else -0.06))
-			if _is_human_cards(i) and lift_human_cards:
+			if _is_human_cards(i) and open_own_3d and not lift_human_cards:
+				# kaartcamera: eigen kaarten blijven op het vilt liggen, maar open zodat de camera ze kan lezen
+				t.tween_interval(0.12)
+				t.tween_property(card, "rotation:z", 0.0, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			elif _is_human_cards(i) and lift_human_cards:
 				# eigen kaarten: optillen naar de speler en omdraaien, groter en goed leesbaar
 				var side := -1.0 if r == 0 else 1.0
 				var lift := SEAT_CAM_POS + (SEAT_CAM_POS - SEAT_CAM_TARGET).normalized() * (_seat_dolly() - SEAT_CAM_DOLLY) + HUMAN_LIFT + Vector3(side * 0.033, 0.003 * r, 0.0)
@@ -2211,6 +2216,8 @@ func _muck(cards: Array) -> void:
 			t.parallel().tween_property(c, "scale", Vector3.ONE, 0.22)
 			t.parallel().tween_property(c, "position", Vector3(from.x, TOP_Y + 0.003, from.z - 0.12), 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		else:
+			if c.is_open():
+				t.tween_property(c, "rotation:z", PI, 0.18).set_trans(Tween.TRANS_SINE)
 			t.tween_property(c, "rotation:x", 0.0, 0.15)
 		t.tween_callback(func(): c.set_meta("from", c.position))
 		t.tween_method(func(w: float):
