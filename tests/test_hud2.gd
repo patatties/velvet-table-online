@@ -404,3 +404,35 @@ func test_stapel_van_een_ander_groeit_van_voren() -> void:
 		assert_true(cols.size() <= CS.PER_ROW_FAR, "hooguit %d kolommen" % CS.PER_ROW_FAR)
 		assert_true(float(n) > last + 2.0, "%d fiches: voorkant groter dan de vorige" % v)
 		last = n
+
+# ------------------------------------------------------------------ eigen kaarten in de HUD (kaart-2027)
+
+const HoleCard = preload("res://game/hole_card.gd")
+
+## De live kaartcamera (SubViewport) is weg; de HUD toont de eigen kaarten altijd als scherpe 2D-kaarten.
+func test_hud_gebruikt_geen_live_kaartcamera_meer() -> void:
+	var src := FileAccess.get_file_as_string("res://game/hud.gd")
+	assert_true(not src.contains("SubViewport"), "geen SubViewport/CardCam meer in hud.gd")
+	assert_true(not src.contains("_update_card_cam"), "geen camera-update meer in hud.gd")
+	assert_true(src.contains("HoleCard"), "de HUD gebruikt de 2D-kaarten (HoleCard)")
+	assert_true(src.contains("Settings.card_camera"), "de instelling blijft bestaan voor de 3D-kaarten op het vilt")
+
+## Eén eigen kaart: 104 x 146 logische px (5:7, zoals de atlas) plus schaduwrand, en de juiste cel uit de atlas.
+func test_hole_card_toont_de_juiste_atlascel() -> void:
+	var hc = HoleCard.new()
+	assert_eq(hc.size, HoleCard.CARD_SIZE + Vector2(HoleCard.PAD, HoleCard.PAD) * 2.0, "kaartmaat plus schaduwrand")
+	assert_eq(HoleCard.CARD_SIZE, Vector2(104, 146), "groot en scherp: 104 x 146 logische px")
+	var mat: ShaderMaterial = hc.material
+	assert_true(mat != null and mat.get_shader_parameter("atlas") != null, "de kaartatlas is gekoppeld")
+	hc.set_card(0)                          # 2 klaveren = cel (0, 0)
+	var c0: Vector4 = mat.get_shader_parameter("cell")
+	var ew := 320.0 / 4160.0
+	var eh := 448.0 / 1792.0
+	assert_true(absf(c0.z - ew) < 1e-5 and absf(c0.w - eh) < 1e-5, "celgrootte klopt")
+	assert_true(c0.x > 0.0 and c0.x < ew and c0.y > 0.0 and c0.y < eh, "2 klaveren: cel linksboven")
+	hc.set_card(51)                         # aas schoppen = cel (12, 3)
+	var c1: Vector4 = mat.get_shader_parameter("cell")
+	assert_true(absf(c1.x - (12.0 * ew + 0.5 / 4160.0)) < 1e-5, "aas schoppen: laatste kolom")
+	assert_true(absf(c1.y - (3.0 * eh + 0.5 / 1792.0)) < 1e-5, "aas schoppen: onderste rij")
+	assert_eq(hc.card(), 51)
+	hc.free()

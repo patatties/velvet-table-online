@@ -12,6 +12,7 @@ const Later = preload("res://game/later.gd")
 const UiTheme = preload("ui_theme.gd")
 const ChipStack = preload("chip_stack.gd")
 const CardArt = preload("card_art.gd")
+const HoleCard = preload("hole_card.gd")
 const Settings = preload("settings.gd")
 const Session = preload("session.gd")
 const Mats = preload("materials.gd")
@@ -40,6 +41,8 @@ const MIN_LABEL := 12          # kleinste lettergrootte (logische pixels, 720p-b
 const PRE_DELAY := 0.35        # voor-actie: even zichtbaar wachten voor hij verstuurd wordt
 ## Dekking van de panelen onderin (eigen kaarten, acties, voor-acties, log): fiches en tafel erachter mogen de tekst niet storen.
 const PANEL_ALPHA := 0.93
+## Grootte van de eigen-kaartenhouder in het HUD-paneel (twee kaarten van 104 x 146, licht gefand).
+const PREVIEW_SIZE := Vector2(228, 178)
 
 var ctrl
 var view                       # TableView (voor handnamen bij de showdown); mag null zijn
@@ -70,10 +73,6 @@ var ff_label: Label
 var btn_skip: Button
 var me_panel: PanelContainer
 var tips_panel: PanelContainer
-var card_view: SubViewportContainer
-var card_sub: SubViewport
-var card_cam: Camera3D
-var _card_cam_on := false
 var _tips_t := 0.0
 var _tips_shown := false
 var me_ring: Control
@@ -92,7 +91,7 @@ var banner_extra: Label
 var _banner_tw: Tween
 var banner_burst: TextureRect
 var _burst_tw: Tween
-var preview: HBoxContainer
+var preview: Control
 var _preview_cards: Array = []
 var _human_turn := false
 var _lg: Dictionary = {}
@@ -163,7 +162,8 @@ func setup(controller) -> void:
 	if view != null and view.get("lift_human_cards") != null:
 		view.lift_human_cards = not Settings.card_preview   # kaarten groot in de HUD: in 3D blijven ze op het vilt liggen
 	if view != null and view.get("open_own_3d") != null:
-		view.open_own_3d = _card_cam_on
+		# eigen kaarten open op het vilt (voorheen voor de kaartcamera); de HUD toont ze zelf scherp in 2D
+		view.open_own_3d = Settings.card_camera
 	ctrl.hand_started.connect(_on_hand_started)
 	ctrl.action_taken.connect(_on_action)
 	ctrl.bets_swept.connect(_update_pot)
@@ -381,23 +381,21 @@ func _build_me() -> void:
 	v.add_theme_constant_override("separation", 1)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	me_panel.add_child(v)
-	preview = HBoxContainer.new()
-	preview.alignment = BoxContainer.ALIGNMENT_CENTER
-	preview.add_theme_constant_override("separation", 6)
+	# eigen kaarten: twee haarscherpe 2D-kaarten (PKR-stijl), licht gefand en overlappend, met slagschaduw.
+	# Geen live kaartcamera meer: dit is altijd scherp, op elke resolutie.
+	preview = Control.new()
+	preview.name = "HoleCards"
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	preview.custom_minimum_size = Vector2(170, 112)
+	preview.custom_minimum_size = Vector2(PREVIEW_SIZE)
+	preview.size = Vector2(PREVIEW_SIZE)
 	v.add_child(preview)
 	for k in 2:
-		var tr := TextureRect.new()
-		tr.custom_minimum_size = Vector2(80, 112)
-		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tr.pivot_offset = Vector2(40, 112)
-		tr.rotation = deg_to_rad(-3.0 if k == 0 else 3.0)
-		preview.add_child(tr)
-		_preview_cards.append(tr)
+		var hc = HoleCard.new()
+		hc.name = "HoleCard%d" % k
+		hc.position = Vector2(4.0, 1.0) if k == 0 else Vector2(96.0, 1.0)
+		hc.rotation = deg_to_rad(-4.0 if k == 0 else 4.0)
+		preview.add_child(hc)
+		_preview_cards.append(hc)
 	hint_label = UiTheme.label("", 14, UiTheme.CREAM)
 	hint_label.custom_minimum_size.y = 18
 	hint_label.add_theme_font_override("font", Mats.ui(500))
@@ -427,28 +425,6 @@ func _build_me() -> void:
 	me_ring.radius = 15.0
 	me_ring.width = 3.2
 	safe.add_child(me_ring)      # naast het paneel (niet erin): de ring ligt precies op de rand, zie _process
-	if Settings.card_camera and DisplayServer.get_name() != "headless":
-		_card_cam_on = true
-		card_view = SubViewportContainer.new()
-		card_view.name = "CardCam"
-		card_view.stretch = true
-		card_view.custom_minimum_size = Vector2(170, 112)
-		card_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card_view.visible = false
-		card_sub = SubViewport.new()
-		card_sub.size = Vector2i(340, 224)
-		card_sub.transparent_bg = false
-		card_sub.own_world_3d = false
-		card_sub.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-		card_view.add_child(card_sub)
-		card_cam = Camera3D.new()
-		card_cam.fov = 34.0
-		card_cam.near = 0.05
-		card_cam.far = 60.0
-		card_sub.add_child(card_cam)
-		card_cam.current = true
-		v.add_child(card_view)
-		v.move_child(card_view, preview.get_index() + 1)
 	_set_preview([])
 
 ## Actieknoppen rechtsonder, alleen zichtbaar als je aan de beurt bent.
@@ -1210,41 +1186,9 @@ func _hold_banner_for_payout(secs: float) -> void:
 			return
 		await get_tree().process_frame
 
-## Eigen kaarten in de HUD (instelling "Own cards in the HUD", standaard aan).
-func _update_card_cam() -> void:
-	if card_sub == null or view == null or not view.is_inside_tree():
-		return
-	if card_sub.world_3d == null:
-		card_sub.world_3d = view.get_viewport().find_world_3d()
-	if not card_view.visible or view.seats.is_empty():
-		return
-	var d: Dictionary = view.seats[0]
-	if _folded or d["cards"].size() < 2:
-		# geen eigen kaarten meer (weggelegd of ingeleverd): paneel verbergen, anders wijst de camera
-		# naar de plek waar de kaarten lagen of naar de gedimde hand/arm van de eigen stoel
-		card_view.visible = false
-		return
-	var p0: Vector3 = d["card_pos"][0]
-	var p1: Vector3 = d["card_pos"][1]
-	var c0 = d["cards"][0]
-	var c1 = d["cards"][1]
-	if is_instance_valid(c0) and c0 is Node3D:
-		p0 = view.ship.to_local((c0 as Node3D).global_position)
-	if is_instance_valid(c1) and c1 is Node3D:
-		p1 = view.ship.to_local((c1 as Node3D).global_position)
-	var mid: Vector3 = (p0 + p1) * 0.5
-	var r: Node3D = d["root"]
-	var out_dir: Vector3 = r.position - Vector3.ZERO
-	out_dir.y = 0.0
-	if out_dir.length() < 0.01:
-		out_dir = Vector3(0, 0, 1)
-	out_dir = out_dir.normalized()
-	var cam_pos: Vector3 = mid + out_dir * 0.05 + Vector3(0, 0.22, 0)
-	var a: Vector3 = view.ship.to_global(cam_pos)
-	var b: Vector3 = view.ship.to_global(mid + Vector3(0, 0.0, 0))
-	card_cam.global_position = a
-	card_cam.look_at(b, Vector3.UP)
-
+## Eigen kaarten in de HUD (instelling "Own cards in the HUD", standaard aan): altijd de scherpe 2D-kaarten uit
+## de kaartatlas (PKR-stijl). De oude live kaartcamera (eigen viewport met 3D-camera) is vervallen; Settings.card_camera
+## blijft alleen bestaan voor de 3D-kaarten op het vilt (open_own_3d).
 func _set_preview(cards: Array) -> void:
 	var atlas = CardArt.material().get_shader_parameter("atlas")
 	var want: bool = Settings.card_preview and cards.size() >= 2 and cards[0] >= 0
@@ -1254,25 +1198,11 @@ func _set_preview(cards: Array) -> void:
 			if _hole == cards:
 				_set_preview(cards))
 	var ok: bool = want and atlas != null
-	if _card_cam_on and not _folded:
-		card_view.visible = want
-		preview.visible = false
-		if not want:
-			return
-		preview.modulate = Color(1, 1, 1, 1)
-		return
-	if _card_cam_on:
-		# weggelegd: de live kaartcamera wijst naar lege plek; toon de gedimde 2D-kaarten zoals zonder camera
-		card_view.visible = false
 	preview.visible = ok
 	if not ok:
 		return
 	for k in 2:
-		var at := AtlasTexture.new()
-		at.atlas = atlas
-		var cell := CardArt.cell_for(cards[k])
-		at.region = Rect2(cell.x * CardArt.CW, cell.y * CardArt.CH, CardArt.CW, CardArt.CH)
-		_preview_cards[k].texture = at
+		_preview_cards[k].set_card(cards[k])
 	if _folded:
 		preview.modulate = FOLD_DIM
 	else:
@@ -1295,7 +1225,6 @@ func _process(dt: float) -> void:
 		_drain()
 	_fit_me_panel(dt)
 	_place_banner(dt)
-	_update_card_cam()
 	if tips_panel != null and tips_panel.visible:
 		tips_panel.modulate.a = minf(1.0, tips_panel.modulate.a + dt * 3.5)
 		_tips_t -= dt
