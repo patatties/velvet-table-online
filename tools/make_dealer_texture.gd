@@ -1,6 +1,7 @@
 extends SceneTree
 ## Maakt de dealerkleding van de Rocketbox-personages die dealer kunnen zijn (Catalog.DEALERS): een net zwart gilet
-## met knopen en V-hals over een wit overhemd, en een zwarte broek.
+## met satijnen biezen, V-hals, knopen, borstembleem en taille over een kraakhel wit overhemd met kraag, manchetten en
+## en een zwarte broek. De vlinderdas is een klein 3D-mesje op de hals (zie dealer_actor.gd).
 ## Aanpak: de atlastriangels van het Body-oppervlak worden in rusthouding (T/A-pose) gerasterd; per texel volgt de
 ## 3D-plek op het lichaam, en die bepaalt of er gilet, overhemd of broek komt. Zo volgen de armsgaten, de V-hals en de
 ## schouderbandjes de echte vorm van elk model (ook al verschillen de UV-atlassen per model). De plooien komen uit de
@@ -80,7 +81,7 @@ func _make(id: String) -> void:
 				var c := im.get_pixel(x, y)
 				var l := c.r * 0.3 + c.g * 0.59 + c.b * 0.11
 				var bl := _blur[y * w + x]
-				var col = _shade(p, n, c, l, bl)
+				var col = _shade(p, n, c, l, bl, x, y)
 				if col != null:
 					col.a = c.a
 					out_im.set_pixel(x, y, col)
@@ -133,13 +134,20 @@ static func _bary(p: Vector2, a: Vector2, b: Vector2, c: Vector2) -> Vector3:
 	var ww := (v0.x * v2.y - v2.x * v0.y) / den
 	return Vector3(1.0 - v - ww, v, ww)
 
-static func _white_fold(l: float, bl: float) -> Color:
-	var g := clampf(0.86 + (l - bl) * 1.15 + (bl - 0.5) * 0.08, 0.63, 0.97)
-	return Color(g, g * 0.995, g * 0.975)
+## Fijne stofweefsel: een dun ruitpatroon van enkele texels, zodat het zwart en het wit als textiel ogen en niet als
+## een egale verfpagina. Geeft -0.5..0.5.
+static func _grain(ix: int, iy: int) -> float:
+	return sin(float(ix + iy) * 0.78) * sin(float(ix - iy) * 0.78) * 0.5
 
-static func _black_fold(l: float, bl: float) -> Color:
-	var g := clampf(0.028 + (l - bl) * 0.22 + (bl - 0.3) * 0.04, 0.010, 0.060)
-	return Color(g * 0.98, g * 0.98, g * 1.08)
+## Overhemd: helder, koel wit met de plooien/zachte schaduw uit de bron. Iets frisser en schoner dan grijs.
+static func _white_fold(l: float, bl: float) -> Color:
+	var g := clampf(0.935 + (l - bl) * 0.75 + (bl - 0.5) * 0.045, 0.80, 0.985)
+	return Color(g * 0.995, g * 0.997, g * 0.985)
+
+## Gilet: diep zwart met een koele ondertoon en een lichte stofglans. `lift` maakt de satijnen biezen iets lichter.
+static func _black_fold(l: float, bl: float, lift := 0.0) -> Color:
+	var g := clampf(0.040 + (l - bl) * 0.22 + (bl - 0.3) * 0.030 + lift, 0.012, 0.20)
+	return Color(g * 0.95, g * 0.955, g * 1.045)
 
 ## Hoeveel de pixel bij de arm/mouw hoort (0..1, zachte rand): A-houding, as van schouder naar pols.
 static func _arm_w(x: float, z: float) -> float:
@@ -151,48 +159,130 @@ static func _arm_w(x: float, z: float) -> float:
 	var d := absf(z - zax)
 	return 1.0 - smoothstep(thr - 0.010, thr + 0.010, d)
 
+## Borstembleem "VT" (geborduurd goud), op de linkerborst van de drager. Geeft de goudsterkte 0..1.
+static func _emblem(sx: float, z: float) -> float:
+	if sx < 0.052 or sx > 0.116 or z < 1.288 or z > 1.348:
+		return 0.0
+	var u := (sx - 0.084) / 0.028          # -1..1 over de breedte (V links, T rechts)
+	var v := (z - 1.318) / 0.026           # -1..1 over de hoogte (1 = boven)
+	if absf(u) > 1.0 or absf(v) > 1.0:
+		return 0.0
+	# V: twee schuine strepen die onderin samenkomen (u -0.86..-0.14)
+	var best := 9.0
+	if v > -0.82 and v < 0.82:
+		var t := (0.80 - v) / 1.60          # 0 boven -> 1 onder
+		best = minf(best, absf(u - (-0.82 + 0.34 * t)))
+		best = minf(best, absf(u - (-0.18 - 0.34 * t)))
+	# T: balk boven + stam (u 0.12..0.90)
+	if u > 0.08 and u < 0.94 and absf(v - 0.60) < 0.13:
+		best = minf(best, 0.0)
+	if absf(u - 0.53) < 0.12 and v > -0.82 and v < 0.82:
+		best = minf(best, 0.0)
+	if best > 0.115:
+		return 0.0
+	return 1.0 - smoothstep(0.075, 0.115, best)
+
 ## Beslist de kleur voor een pixel: null = ongewijzigd (huid, hoofd, handen).
-func _shade(p: Vector3, n: Vector3, c: Color, l: float, bl: float):
-	var x := absf(p.x)
+func _shade(p: Vector3, n: Vector3, c: Color, l: float, bl: float, ix := 0, iy := 0):
+	var sx := p.x
+	var x := absf(sx)
 	var y := p.y
 	var z := p.z
 	if x > 0.552:
 		return null
 	if x > 0.50 and c.r > 0.22 and (c.r - c.b) > 0.085 and c.g > c.b * 1.08:
 		return null                                  # handen en pols: huid blijft
-	var white := _white_fold(l, bl)
-	var black := _black_fold(l, bl)
+	var grain := _grain(ix, iy)
 	var aw := _arm_w(x, z)
+	if aw > 0.5:
+		return _sleeve(x, y, z, l, bl, grain)
 	if z < 0.955:
-		return black                                  # broek
+		var bc := _black_fold(l, bl + grain * 0.012, -0.008)   # broek: net iets doffer
+		return bc
 	# romp / gilet
 	var front := y > 0.0 or (absf(y) < 0.015 and n.y > 0.0)
 	var w := 1.0
-	# boven de schouders (kraag/nekband) is het overhemd
-	w *= 1.0 - smoothstep(1.405, 1.435, z)
-	# V-hals (alleen voor)
-	if front and z > 1.15:
-		var vneck := clampf((z - 1.15) * 0.335, 0.0, 0.072)
-		w *= smoothstep(vneck - 0.007, vneck + 0.007, x + 0.007)
-	# armsgat: buitengrens van het voor-/achterpand
+	w *= 1.0 - smoothstep(1.418, 1.430, z)          # boven de schouders: overhemd/kraag
+	var vneck := 0.0
+	if front and z > 1.165:
+		vneck = clampf((z - 1.165) * 0.335, 0.0, 0.084)
+		w *= smoothstep(vneck - 0.0018, vneck + 0.0018, x + 0.007)
 	var outer := 0.176
 	if z > 1.22:
 		var top := 0.148 if front else 0.132
 		outer = lerpf(0.176, top, smoothstep(1.22, 1.36, z))
-	w *= 1.0 - smoothstep(outer - 0.007, outer + 0.007, x)
-	w *= 1.0 - aw
-	if aw > 0.5:
-		return white
-	# knopen op de voorzijde
-	if front and x < 0.0095 and w > 0.5:
-		for bz in [1.115, 1.068, 1.021, 0.974]:
+	w *= 1.0 - smoothstep(outer - 0.0018, outer + 0.0018, x)
+	var white := _shirt_torso(sx, x, y, z, l, bl, grain)
+	var black := _black_fold(l, bl + grain * 0.016, 0.0)
+	# satijnen biezen op het gilet: langs de V-hals, het armsgat, de voorbies en de zoom
+	var trim := 0.0
+	if front and z > 1.165:
+		trim = maxf(trim, (1.0 - smoothstep(0.0095, 0.0135, x - vneck)) * smoothstep(0.0002, 0.0016, x - vneck))
+	if z > 0.960:
+		trim = maxf(trim, (1.0 - smoothstep(0.0060, 0.0095, outer - x)) * smoothstep(0.0002, 0.0014, outer - x))
+	if z < 0.974:
+		trim = maxf(trim, (1.0 - smoothstep(0.974, 0.982, z)) * smoothstep(0.955, 0.960, z) * 0.85)
+	if front and z > 0.958:
+		trim = maxf(trim, (1.0 - smoothstep(0.0032, 0.0058, x)) * 0.9)
+	if trim > 0.0:
+		black = _black_fold(l, bl + grain * 0.016, 0.105 * trim)
+	# borstembleem (geborduurd goud) op de linkerborst van de drager; alleen op het gilet
+	if sx > 0.0 and w > 0.55:
+		var e := _emblem(sx, z) * smoothstep(0.55, 0.8, w)
+		if e > 0.0:
+			black = black.lerp(Color(0.80, 0.62, 0.28), e * 0.92)
+	# borstzakje (welt) rechts van de drager: dun streepje met lichtrand
+	if front and sx < 0.0 and w > 0.6:
+		var pw := smoothstep(0.0042, 0.0012, absf(z - 1.286)) * smoothstep(0.055, 0.062, x) * (1.0 - smoothstep(0.108, 0.115, x))
+		if pw > 0.0:
+			black = black.lerp(Color(0.16, 0.16, 0.18), pw * 0.55)
+	# knopen op de voorzijde: metaal met een randje licht
+	if front and x < 0.0095 and w > 0.55:
+		for bz in [1.135, 1.095, 1.055, 1.015, 0.975]:
 			var d: float = Vector2(x, z - bz).length()
-			if d < 0.0078:
-				var rim := smoothstep(0.0048, 0.0078, d)
-				var g := lerpf(0.11, 0.21, rim * 0.8)
-				var bc := Color(g, g, g * 1.08)
-				return black.lerp(bc, clampf(w * 1.5, 0.0, 1.0))
+			if d < 0.0092:
+				var rim := smoothstep(0.0048, 0.0080, d)
+				var hl := 1.0 - smoothstep(0.0, 0.0042, Vector2(x - 0.0024, z - (bz + 0.0024)).length())
+				var base := Color(0.30, 0.25, 0.16).lerp(Color(0.72, 0.58, 0.32), 0.35 + 0.45 * rim)
+				base = base.lerp(Color(0.95, 0.85, 0.60), hl * 0.75)
+				black = black.lerp(base, clampf(w * 1.5, 0.0, 1.0))
 	return black.lerp(white, 1.0 - clampf(w, 0.0, 1.0))
+
+## Overhemd op de romp: kraag met een zachte vouwlijn.
+func _shirt_torso(sx: float, x: float, y: float, z: float, l: float, bl: float, grain: float) -> Color:
+	var white := _white_fold(l, bl)
+	var g := white.r + grain * 0.008
+	# kraag: langs de hals een zachte vouwlijn en bovenin een randje
+	if z > 1.415:
+		var crease := 1.0 - smoothstep(0.0, 0.0065, absf(z - 1.452))
+		g -= 0.10 * crease
+		var top_edge := smoothstep(1.478, 1.492, z)
+		g += 0.03 * top_edge
+	g = clampf(g, 0.0, 0.99)
+	return Color(g, white.g + grain * 0.008, white.b + grain * 0.008)
+
+## Mouw: wit overhemd met manchet, naad en een kleine onyx manchetknoop.
+func _sleeve(x: float, y: float, z: float, l: float, bl: float, grain: float) -> Color:
+	var white := _white_fold(l, bl)
+	var g := white.r + grain * 0.008
+	var t := clampf((x - 0.19) / 0.355, 0.0, 1.0)
+	if t > 0.64:
+		var cuff := smoothstep(0.665, 0.705, t) * (1.0 - smoothstep(0.890, 0.925, t))
+		g += 0.035 * cuff                       # manchet: iets frisser wit
+		var seam := smoothstep(0.006, 0.0, absf(t - 0.678)) + smoothstep(0.005, 0.0, absf(t - 0.912))
+		g -= 0.20 * clampf(seam, 0.0, 1.0)
+		# manchetknoop (onyx met gouden rand) aan de voorzijde van de pols
+		var zax := lerpf(1.345, 0.955, 0.800)
+		if y > 0.012:
+			var d: float = Vector2(x - 0.468, z - (zax + 0.004)).length()
+			if d < 0.0068:
+				var rim := smoothstep(0.0042, 0.0064, d)
+				var hl := 1.0 - smoothstep(0.0, 0.0030, Vector2(x - 0.470, z - (zax + 0.007)).length())
+				var base := Color(0.05, 0.05, 0.06).lerp(Color(0.55, 0.45, 0.24), 0.55 * rim)
+				base = base.lerp(Color(0.9, 0.8, 0.55), hl * 0.6)
+				return base
+	g = clampf(g, 0.0, 0.99)
+	return Color(g * 0.995, g * 0.997, g * 0.985)
 
 ## Debug: regio-kleuren (zwart gilet, wit overhemd, oranje huid, cyaan mouw, blauw broek, paars hoofd).
 func _mapcol(p: Vector3, n: Vector3, c: Color):
@@ -204,15 +294,14 @@ func _mapcol(p: Vector3, n: Vector3, c: Color):
 	var front := y > 0.0 or (absf(y) < 0.015 and n.y > 0.0)
 	var w := 1.0
 	w *= 1.0 - smoothstep(1.405, 1.435, z)
-	if front and z > 1.15:
-		var vneck := clampf((z - 1.15) * 0.335, 0.0, 0.072)
-		w *= smoothstep(vneck - 0.007, vneck + 0.007, x + 0.007)
+	if front and z > 1.165:
+		var vneck := clampf((z - 1.165) * 0.335, 0.0, 0.084)
+		w *= smoothstep(vneck - 0.005, vneck + 0.005, x + 0.007)
 	var outer := 0.176
 	if z > 1.22:
 		var top := 0.148 if front else 0.132
 		outer = lerpf(0.176, top, smoothstep(1.22, 1.36, z))
-	w *= 1.0 - smoothstep(outer - 0.007, outer + 0.007, x)
-	w *= 1.0 - aw
+	w *= 1.0 - smoothstep(outer - 0.004, outer + 0.004, x)
 	return Color(0.08, 0.08, 0.08).lerp(Color(0.95, 0.95, 0.95), 1.0 - clampf(w, 0.0, 1.0))
 
 static func _box_blur(src: PackedFloat32Array, w: int, h: int, r: int) -> PackedFloat32Array:

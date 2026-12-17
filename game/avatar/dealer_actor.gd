@@ -19,16 +19,96 @@ var deck_l := Vector3.ZERO          # waar de linkerhand het pak vasthoudt (avat
 func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	super(p_avatar, p_seated, seed_value)
 	rest_kind = "fold"
-	fold_spot = Vector2(-0.004, 0.95)  # handen gevouwen op de leren rand, voor de fichebak (niet erin)
-	_rest_next = 1.0e9                # geen wissel van rusthouding: handen gevouwen voor de fichebak
+	fold_spot = Vector2(-0.060, 0.95)  # handen gevouwen op de leren rand (net achter de rand, niet boven de fichebak)
+	_rest_next = 1.0e9                # geen wissel van rusthouding: handen gevouwen op de rand
 	set_temperament(Temperament.CONFIDENT)
 	set_base_mood(Social.FOCUSED)
 	elbow_pole = Vector3(0.95, -0.15, 0.3)     # ellebogen naar buiten en hoog: over de fichebak heen
 	elbow_hold = 3.0                          # en dat blijven ze op de terugweg tot de hand bijna ligt
-	_back_bias = -0.1                 # rechtop, iets naar voren
+	_back_bias = 0.20                 # rechtop en alert: minder voorover dan een speler
 	if mocap != null:
 		mocap.restrict(CALM_BASES, CALM_FIDGETS)
 		mocap.fidget_scale = 2.5
+	_make_bowtie()
+	_place_bowtie()
+
+## Extra kinlift: de mocap-basishouding (iemand die aan tafel zit) kijkt met het hoofd omlaag naar de tafel; een
+## dealer houdt zijn kin hoger en kijkt de spelers aan. De lift komt bovenop het hoofddraaien van de blik.
+const HEAD_LIFT := 0.20
+const NECK_LIFT := 0.08
+
+## Vlinderdas: klein zwart satijnen strikje op de kraag. Hangt aan de nekpunt (volgt de romp als de dealer beweegt),
+## zodat hij niet in de textuur verstopt zit achter de hals van het hoofd.
+var _bowtie: Node3D
+
+## Rusthouding: de handen gevouwen op de leren rand. De bovenste (rechter)hand ligt ontspannen over de linker, met
+## de vingers netjes bij elkaar (het standaard cup-handgebaar krult en spreidt ze te veel boven de fichebak).
+func _rest_target(side: String) -> Array:
+	var r: Array = super._rest_target(side)
+	if rest_kind == "fold":
+		r[2] = "rest"
+	return r
+
+func _make_bowtie() -> void:
+	if _bowtie != null:
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# vleugelhelft (rechterkant): breed uitlopend met een inkeping aan de buitenrand, buitenste rand iets naar achter
+	# zodat de das om de hals heen krult; de linkervleugel is het spiegelbeeld.
+	var wing := [Vector2(0.005, 0.007), Vector2(0.018, 0.012), Vector2(0.050, 0.021), Vector2(0.043, 0.000),
+		Vector2(0.050, -0.021), Vector2(0.018, -0.012), Vector2(0.005, -0.007)]
+	for sg in [1.0, -1.0]:
+		for tri in [[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5], [0, 5, 6]]:
+			for k in tri:
+				var p: Vector2 = wing[k]
+				var zz: float = -0.016 + 0.008 * clampf((absf(p.x) - 0.005) / 0.045, 0.0, 1.0)
+				st.add_vertex(Vector3(p.x * sg, p.y, zz))
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.017, 0.017, 0.022)
+	mat.roughness = 0.30
+	mat.metallic = 0.12
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_bowtie = Node3D.new()
+	_bowtie.name = "BowTie"
+	_bowtie.add_child(mi)
+	# knoop in het midden
+	var knot := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.013
+	sm.height = 0.026
+	sm.radial_segments = 12
+	sm.rings = 6
+	knot.mesh = sm
+	knot.scale = Vector3(0.72, 1.08, 0.55)
+	knot.position = Vector3(0.0, 0.0, -0.020)
+	knot.material_override = mat
+	knot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_bowtie.add_child(knot)
+	add_child(_bowtie)
+
+func _place_bowtie() -> void:
+	if _bowtie == null or rig == null:
+		return
+	var neck: Node3D = rig.bone("Neck")
+	if neck == null:
+		return
+	var gb: Basis = global_transform.basis.orthonormalized()
+	var fwd: Vector3 = -gb.z
+	var up: Vector3 = gb.y
+	_bowtie.global_transform = Transform3D(gb, neck.global_position + fwd * 0.074 + up * 0.014)
+
+func _update(dt: float) -> void:
+	super._update(dt)
+	if rig != null:
+		rig.bones["Head"].basis = rig.bones["Head"].basis * Basis(Vector3.RIGHT, HEAD_LIFT)
+		rig.bones["Neck"].basis = rig.bones["Neck"].basis * Basis(Vector3.RIGHT, NECK_LIFT)
+	_place_bowtie()
 
 func _new_gesture(arms := "R") -> Tween:
 	var tw := super(arms)
