@@ -92,7 +92,7 @@ msgstr ""
 msgid "%s folds"
 msgstr ""
 
-#: game/hud_text.gd:226
+#: game/hud_text.gd:237
 msgid "%s get %s each"
 msgstr ""
 
@@ -144,6 +144,10 @@ msgstr ""
 msgid "%s raises to %d"
 msgstr ""
 
+#: game/hud_text.gd:165
+msgid "%s returned (uncalled bet)"
+msgstr ""
+
 #: game/log_text.gd:55
 msgid "%s shows %s"
 msgstr ""
@@ -152,7 +156,7 @@ msgstr ""
 msgid "%s shows %s (%s)"
 msgstr ""
 
-#: game/hud_text.gd:207
+#: game/hud_text.gd:218
 msgid "%s split"
 msgstr ""
 
@@ -160,7 +164,7 @@ msgstr ""
 msgid "%s to act"
 msgstr ""
 
-#: game/hud_text.gd:152, game/hud_text.gd:205
+#: game/hud_text.gd:152, game/hud_text.gd:216
 msgid "%s wins"
 msgstr ""
 
@@ -192,7 +196,7 @@ msgstr ""
 msgid "(installing is off in test mode)"
 msgstr ""
 
-#: game/hud_text.gd:216
+#: game/hud_text.gd:227
 msgid "(side pot)"
 msgstr ""
 
@@ -200,7 +204,7 @@ msgstr ""
 msgid "+ %d bot(s) added at the start"
 msgstr ""
 
-#: game/net_table_controller.gd:297, game/table_controller.gd:235
+#: game/net_table_controller.gd:297, game/table_controller.gd:236
 msgid "--- Hand %d, button: %s ---"
 msgstr ""
 
@@ -348,7 +352,7 @@ msgstr ""
 msgid "Blue hour"
 msgstr ""
 
-#: game/table_controller.gd:440
+#: game/table_controller.gd:482
 msgid "Board"
 msgstr ""
 
@@ -696,7 +700,7 @@ msgstr ""
 msgid "Fives"
 msgstr ""
 
-#: game/net_table_controller.gd:355, game/table_controller.gd:437
+#: game/net_table_controller.gd:355, game/table_controller.gd:479
 msgid "Flop"
 msgstr ""
 
@@ -1012,6 +1016,10 @@ msgstr ""
 msgid "Necklace"
 msgstr ""
 
+#: game/hud_text.gd:162
+msgid "Net %s"
+msgstr ""
+
 #: game/hud.gd:710, scenes/main.gd:328
 msgid "New Session"
 msgstr ""
@@ -1144,7 +1152,7 @@ msgstr ""
 msgid "Pot"
 msgstr ""
 
-#: game/game.gd:58
+#: game/game.gd:60
 msgid "Press E for moods and emotes."
 msgstr ""
 
@@ -1232,7 +1240,7 @@ msgstr ""
 msgid "Resume"
 msgstr ""
 
-#: game/net_table_controller.gd:355, game/table_controller.gd:439
+#: game/net_table_controller.gd:355, game/table_controller.gd:481
 msgid "River"
 msgstr ""
 
@@ -1304,7 +1312,7 @@ msgstr ""
 msgid "Show or hide the table log (L)"
 msgstr ""
 
-#: game/name_plates.gd:191, game/table_view.gd:1203
+#: game/name_plates.gd:191, game/table_view.gd:1222
 msgid "Sitting out"
 msgstr ""
 
@@ -1336,7 +1344,7 @@ msgstr ""
 msgid "Spades"
 msgstr ""
 
-#: game/hud_text.gd:234
+#: game/hud_text.gd:245
 msgid "Split pot"
 msgstr ""
 
@@ -1396,7 +1404,7 @@ msgstr ""
 msgid "Tens"
 msgstr ""
 
-#: game/net_table_controller.gd:646, game/table_controller.gd:617
+#: game/net_table_controller.gd:646, game/table_controller.gd:659
 msgid "That action is not available right now"
 msgstr ""
 
@@ -1516,11 +1524,11 @@ msgstr ""
 msgid "Time is up for %s: automatic fold."
 msgstr ""
 
-#: game/table_controller.gd:609
+#: game/table_controller.gd:651
 msgid "Time is up: automatic check"
 msgstr ""
 
-#: game/table_controller.gd:609
+#: game/table_controller.gd:651
 msgid "Time is up: automatic fold"
 msgstr ""
 
@@ -1536,7 +1544,7 @@ msgstr ""
 msgid "Tournament style: the blinds double after every level"
 msgstr ""
 
-#: game/net_table_controller.gd:355, game/table_controller.gd:438
+#: game/net_table_controller.gd:355, game/table_controller.gd:480
 msgid "Turn"
 msgstr ""
 
@@ -1660,7 +1668,7 @@ msgstr ""
 msgid "YOU FOLDED"
 msgstr ""
 
-#: game/table_controller.gd:118
+#: game/table_controller.gd:119
 msgid "You"
 msgstr ""
 
@@ -1736,7 +1744,7 @@ msgstr ""
 msgid "You show %s (%s)"
 msgstr ""
 
-#: game/hud_text.gd:152, game/hud_text.gd:205
+#: game/hud_text.gd:152, game/hud_text.gd:216
 msgid "You win"
 msgstr ""
 
@@ -1804,7 +1812,7 @@ msgstr ""
 msgid "none"
 msgstr ""
 
-#: game/table_view.gd:1936
+#: game/table_view.gd:1965
 msgid "returned %s"
 msgstr ""
 
@@ -1816,11 +1824,11 @@ msgstr ""
 msgid "v%s is ready. Restart now, or it installs when you quit."
 msgstr ""
 
-#: game/table_view.gd:1930
+#: game/table_view.gd:1959
 msgid "wins %s"
 msgstr ""
 
-#: game/hud_text.gd:193, game/hud_text.gd:202
+#: game/hud_text.gd:204, game/hud_text.gd:213
 msgid "you"
 msgstr ""
 

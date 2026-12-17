@@ -70,7 +70,8 @@ func test_banner_noemt_de_teruggave_niet_als_winst() -> void:
 	assert_true(bn["show"])
 	assert_eq(bn["title"], "S0 wins 200", "alleen de winnaar, met de echte winst")
 	assert_eq(bn["sub"], "Pair of Aces")
-	assert_eq(bn["extra"], "", "geen 'side pot' voor de teruggave")
+	assert_true(not bn["extra"].contains("side pot"), "geen 'side pot' voor de teruggave")
+	assert_true(bn["extra"].contains("Net +100"), "wel de netto winst van de winnaar: " + bn["extra"])
 
 func test_banner_meerdere_winnaars_slaat_teruggave_over() -> void:
 	var h = _hand([100, 300, 500], 0, ["As Ah", "Ks Kh", "Qs Qh"], "2c 7d 9h Js 3c")
@@ -80,6 +81,61 @@ func test_banner_meerdere_winnaars_slaat_teruggave_over() -> void:
 	var bn := HudText.win_banner(h.result, ["S0", "S1", "S2"], 5, 10, {0: "Pair of Aces"})
 	var all: String = str(bn["title"]) + str(bn["sub"]) + str(bn["extra"])
 	assert_true(not all.contains("S2"), "de speler met de teruggave staat er niet in: " + all)
+
+func test_netto_bij_winst_banner() -> void:
+	# review VT-009: "You win 25" is de pot; de speler legde zelf 30 in (10 blind + 20 raise), krijgt 20 terug en
+	# verdient netto 15. Het banner noemt beide, zodat winst en netto niet te verwarren zijn.
+	var h = _hand([1000, 1000, 1000], 0, [], "")
+	assert_true(h.act(0, "raise", 30))
+	assert_true(h.act(1, "fold"))
+	assert_true(h.act(2, "fold"))
+	var res: Dictionary = h.result
+	assert_eq(res["payouts"], [45, 0, 0])
+	assert_eq(res["won"], [25, 0, 0])
+	assert_eq(res["net"], [15, -5, -10], "netto per stoel telt op tot nul")
+	assert_eq(Winnings.net(res), [15, -5, -10])
+	assert_eq(Winnings.net({"payouts": [45, 0, 0]}), [], "LAN-client zonder net-veld: leeg, geen gok")
+	var sum := 0
+	for v in res["net"]:
+		sum += int(v)
+	assert_eq(sum, 0, "de som van de nettobedragen over alle stoelen is nul")
+	var bn := HudText.win_banner(res, ["You", "Casper", "Victor"], 0, 10, {})
+	assert_eq(bn["title"], "You win 25")
+	assert_eq(bn["sub"], "Everyone folded")
+	assert_true(bn["extra"].contains("Net +15"), "netto winst staat er: " + bn["extra"])
+	assert_true(bn["extra"].contains("20 returned (uncalled bet)"), "teruggave staat er los bij: " + bn["extra"])
+
+func test_netto_alleen_bij_winst() -> void:
+	# iedereen legt hetzelfde in, geen teruggave: winnaar +20, verliezers elk -10; som nul
+	var h = _hand([1000, 1000, 1000], 0, ["As Ah", "Ks Kh", "Qs Qh"], "2c 7d 9h Js 3c")
+	var guard := 0
+	while not h.is_over() and guard < 40:
+		guard += 1
+		var lg: Dictionary = h.legal_actions(h.current)
+		assert_true(h.act(h.current, "check" if lg["can_check"] else "call"))
+	assert_true(h.is_over())
+	var res: Dictionary = h.result
+	assert_eq(res["refunds"], [0, 0, 0], "geen teruggave")
+	assert_eq(Winnings.net(res), [20, -10, -10], "netto per stoel")
+	var bn := HudText.win_banner(res, ["You", "Casper", "Victor"], 99, 10, {})
+	assert_true(bn["extra"].contains("Net +20"), "netto staat er: " + bn["extra"])
+	assert_true(not bn["extra"].contains("returned"), "geen teruggave-regel")
+
+func test_winst_aandacht_vaste_regel() -> void:
+	# review VT-010: elke winnaar krijgt hetzelfde "wins X"-plaatje op zijn stoel; de grote banner is er volgens een
+	# vaste regel (showdown, eigen winst of een pot van minstens 10 big blinds), niet willekeurig.
+	var names := ["You", "Casper", "Victor"]
+	var small := {"payouts": [0, 0, 15], "refunds": [0, 0, 5], "won": [0, 0, 10], "showdown": false,
+		"pots": [{"amount": 15, "winners": [2], "refund": true}, {"amount": 5, "winners": [2], "refund": true}]}
+	assert_true(not HudText.win_banner(small, names, 0, 10, {})["show"], "alleen blinds van een ander: geen centrale banner")
+	var big := {"payouts": [0, 0, 115], "refunds": [0, 0, 0], "won": [0, 0, 115], "showdown": false,
+		"pots": [{"amount": 115, "winners": [2]}]}
+	var b := HudText.win_banner(big, names, 0, 10, {})
+	assert_true(b["show"], "pot vanaf 10 BB: wel banner")
+	assert_eq(b["title"], "Victor wins 115")
+	var sd := {"payouts": [0, 0, 10], "refunds": [0, 0, 0], "won": [0, 0, 10], "showdown": true,
+		"pots": [{"amount": 10, "winners": [2]}]}
+	assert_true(HudText.win_banner(sd, names, 0, 10, {})["show"], "showdown altijd een banner")
 
 func test_win_chips_stromen_met_teruggave() -> void:
 	var h = _hand([100, 300], 1, ["As Ah", "Ks Kh"], "2c 7d 9h Js 3c")
