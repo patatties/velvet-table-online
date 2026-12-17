@@ -20,6 +20,7 @@ const RAIL_FLAT := Dims.RAIL_FLAT
 const FELT_TOP := Dims.TOP_Y
 const TABLE_UNDER := Dims.TABLE_UNDER
 const WRIST_CLEAR := 0.032       # pols boven het oppervlak als de hand plat ligt
+const WRIST_BEND_MAX := 0.95     # rad: hooguit zoveel buigt de pols t.o.v. de onderarm (hand klapt niet om)
 const REST_WRIST_H := 0.2         # polshoogte boven het bekken bij handen op tafel in de mocap-opname (gemeten)
 const SETTLE_H := 0.11            # handen tot zo hoog boven de rand zakken er zacht op (contact)
 
@@ -1311,7 +1312,9 @@ func _rest_target(side: String) -> Array:
 		kind = "rail"
 	if kind == "cards" and side == _guard_side:
 		var c: Vector3 = cards_local
-		var a := 0.12 + _rest_turn * 0.5
+		# de hand ligt schuin over de kaarten, met de vingers naar voren en naar binnen: de pols volgt de
+		# onderarm in plaats van dwars erop te knikken
+		var a := 0.62 + _rest_turn * 0.5
 		var dir := Vector3(-sg * sin(a), 0, -cos(a))
 		var w2 := Vector2(c.x - dir.x * 0.085, c.z - dir.z * 0.085)
 		var r: Array = _lay_hand(side, w2, dir, 0.002)
@@ -1465,11 +1468,19 @@ func _solve_arm(side: String, target_local: Vector3, pron: float, flex: float, w
 	var te := e + (t - e).normalized() * l2
 	var b_fore := _limb_basis(te - e, xb.x)
 	var up_local := pb.inverse() * b_up
-	var low_local := b_up.inverse() * b_fore
 	var hand_rel := Basis(Vector3.UP, sg * pron * PI * 0.5) * Basis(Vector3.RIGHT, flex)
+	# zelfde natuurlijke pols als bij de mocap-arm: de draaiing gaat in de onderarm, de pols buigt hooguit
+	# WRIST_BEND_MAX (de hand houdt zijn wereldstand)
+	var tq := Basis(Vector3.UP, _twist_y(hand_rel.get_rotation_quaternion()))
+	var sw: Basis = (tq.inverse() * hand_rel).orthonormalized()
+	var swq := sw.get_rotation_quaternion()
+	if swq.get_angle() > WRIST_BEND_MAX + 0.0001:
+		sw = Basis(swq.get_axis(), WRIST_BEND_MAX)
+	b_fore = (b_fore * tq).orthonormalized()
+	var low_local := (b_up.inverse() * b_fore).orthonormalized()
 	if weight < 1.0:
 		pass
-	rig.set_arm(side, up_local, low_local, hand_rel)
+	rig.set_arm(side, up_local, low_local, sw.orthonormalized())
 
 ## Arm met mocap als basis: de mocap-pols (uit de tafel gehouden) en de mocap-elleboogrichting, overvloeiend naar
 ## het gebaardoel met gewicht `w`. De handstand komt uit de mocap, of (gebaar) uit pron/flex.
@@ -1521,8 +1532,34 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 	var out: Array = guard.settle(side, tgt, bl * Basis(guard.mix(side + "gest", hm, hg, ws)), ws, dt)
 	if out[0] != tgt:
 		bl = rig.solve_chain(up, low, hand, out[0], pole, ux.basis, lx.basis)
-	hand.basis = (bl.inverse() * out[1]).orthonormalized()
+	# Natuurlijke pols: de draaiing van de hand om de onderarm (pronatie/supinatie) hoort in de onderarm, niet
+	# als een twist in het polsgewricht. Net als in het echt draait de onderarm (mouw) mee met de hand; de hand
+	# houdt zijn wereldstand (handpalm, richting). Daarna buigt de pols hooguit WRIST_BEND_MAX: een doel dat
+	# buiten de natuurlijke stand ligt trekt de hand niet om, maar laat hem meebuigen met de onderarm.
+	var rel: Basis = (bl.inverse() * (out[1] as Basis)).orthonormalized()
+	var tq := Basis(Vector3.UP, _twist_y(rel.get_rotation_quaternion()))
+	var sw: Basis = (tq.inverse() * rel).orthonormalized()
+	var swq := sw.get_rotation_quaternion()
+	var bend := swq.get_angle()
+	if bend > WRIST_BEND_MAX + 0.0001:
+		sw = Basis(swq.get_axis(), WRIST_BEND_MAX)
+	bl = (bl * tq).orthonormalized()
+	var ux2: Transform3D = local_xf(up)
+	if ux2.basis.determinant() > 0.5:
+		low.basis = (ux2.basis.inverse() * bl).orthonormalized()
+	hand.basis = sw.orthonormalized()
 	_eff[side] = out[0]
+
+## Draaiing van een quaternion om de Y-as (de lengteas van een proxy-lidmaat), in (-PI, PI].
+static func _twist_y(q: Quaternion) -> float:
+	var y := q.y
+	var w := q.w
+	if w < 0.0:
+		y = -y
+		w = -w
+	if absf(y) + absf(w) < 1.0e-6:
+		return 0.0
+	return 2.0 * atan2(y, w)
 
 func _update(dt: float) -> void:
 	_t += dt

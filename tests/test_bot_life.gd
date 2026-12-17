@@ -284,3 +284,81 @@ func test_leven_friemel_voet_en_knipper() -> void:
 			seen = true
 	assert_true(seen, "voet tikt even")
 	_cleanup(a)
+
+## Pols natuurlijk (pols-2027): de draaiing van de hand om de onderarm (pronatie) gebeurt in de onderarm, niet
+## als een twist in het polsgewricht, en de pols buigt nooit voorbij de natuurlijke grens. Geldt in elke
+## rusthouding en bij elk gebaar (het gebrek was een pols die ~130 gr. gedraaid en ~90 gr. omgeklapt stond).
+func _pols_meting(a, side: String) -> Array:
+	var pre := "Left" if side == "L" else "Right"
+	var lx: Transform3D = a.local_xf(a.rig.bone(pre + "LowerArm"))
+	var hx: Transform3D = a.local_xf(a.rig.bone(pre + "Hand"))
+	var fdir: Vector3 = -(lx.basis.y).normalized()
+	var hdir: Vector3 = -(hx.basis.y).normalized()
+	var ang := fdir.angle_to(hdir)
+	var xh: Vector3 = hx.basis.x - fdir * hx.basis.x.dot(fdir)
+	var xl: Vector3 = lx.basis.x - fdir * lx.basis.x.dot(fdir)
+	var tw := 0.0
+	if xh.length() > 0.01 and xl.length() > 0.01:
+		xh = xh.normalized()
+		xl = xl.normalized()
+		tw = atan2(xl.cross(xh).dot(fdir), xl.dot(xh))
+	return [ang, absf(tw)]
+
+func test_pols_natuurlijk_in_rust_en_gebaren() -> void:
+	var dims = preload("res://game/table_dims.gd")
+	var cards := Vector3(0.0, dims.TOP_Y, -(dims.SEAT_RIM + 0.135))
+	var stack := Vector3(0.17, dims.TOP_Y, -(dims.SEAT_RIM + 0.095))
+	var bet := Vector3(-0.03, dims.TOP_Y, -(dims.SEAT_RIM + 0.28))
+	var dt := 1.0 / 60.0
+	var max_bend := 0.0
+	var max_tw := 0.0
+	var where := ""
+	for model in [0, 2, 5]:
+		var a = _rb_actor(model)
+		var rim := PackedFloat32Array()
+		for k in 13:
+			rim.append(dims.SEAT_RIM)
+		a.set_rim(rim)
+		a.set_process(false)
+		a.cards_local = cards
+		a.stack_local = stack
+		for kind in ["rail", "fold", "cards", "mocap"]:
+			a._switch_rest(kind)
+			a._rest_next = 1.0e9
+			for i in 150:
+				a._update(dt)
+			for side in ["R", "L"]:
+				var m: Array = _pols_meting(a, side)
+				if m[0] > max_bend:
+					max_bend = m[0]
+					where = "model %d rust %s %s" % [model, kind, side]
+				max_tw = maxf(max_tw, m[1])
+		for g in ["peek", "fold", "bet", "allin", "check", "fiddle", "stack", "riffle", "collect"]:
+			a._switch_rest("rail")
+			a._rest_next = 1.0e9
+			for i in 90:
+				a._update(dt)
+			match g:
+				"peek": a.gesture_peek(cards)
+				"fold": a.gesture_fold(cards)
+				"bet": a.gesture_bet(stack, bet)
+				"allin": a.gesture_allin(stack, bet)
+				"check": a.gesture_check()
+				"fiddle": a.gesture_fiddle(stack)
+				"stack": a.gesture_stack(stack)
+				"riffle": a.gesture_riffle(stack)
+				"collect": a.gesture_collect(bet, stack)
+			for n in 150:
+				for t in [a._w_tween, a._g_tween]:
+					if t != null and t.is_valid():
+						t.custom_step(dt)
+				a._update(dt)
+				for side in ["R", "L"]:
+					var m: Array = _pols_meting(a, side)
+					if m[0] > max_bend:
+						max_bend = m[0]
+						where = "model %d gebaar %s %s" % [model, g, side]
+					max_tw = maxf(max_tw, m[1])
+		_cleanup(a)
+	assert_true(max_bend <= 1.02, "pols buigt hooguit ~58 gr: %.0f gr (%s)" % [rad_to_deg(max_bend), where])
+	assert_true(max_tw <= 0.30, "geen twist in de pols (max %.0f gr, %s)" % [rad_to_deg(max_tw), where])
