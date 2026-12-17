@@ -57,8 +57,14 @@ func _arm(a, side: String) -> Dictionary:
 func _head(a) -> Dictionary:
 	var hx: Transform3D = a.local_xf(a.rig.bone("Head"))
 	var nx: Transform3D = a.local_xf(a.rig.bone("Neck"))
-	return {"pitch": asin(clampf((-hx.basis.z.normalized()).y, -1.0, 1.0)), "roll": atan2(hx.basis.x.y, hx.basis.y.y),
-		"nroll": atan2(nx.basis.x.y, nx.basis.y.y)}
+	# roll en zijdelingse lean in het rompvlak meten (niet in de wereldprojectie: anders telt een grote yaw mee)
+	var par: Basis = a.local_xf(a.rig.bone("Neck").get_parent()).basis.orthonormalized()
+	var pi := par.inverse()
+	var uh: Vector3 = pi * hx.basis.y
+	var un: Vector3 = pi * nx.basis.y
+	var v: Vector3 = pi * (hx.origin - nx.origin)
+	return {"pitch": asin(clampf((-hx.basis.z.normalized()).y, -1.0, 1.0)), "roll": atan2(uh.x, uh.y),
+		"nroll": atan2(un.x, un.y), "lean": atan2(v.x, v.y)}
 
 ## VT-061/062: ook de kleinste en grootste personages strekken de arm nooit helemaal, bij bet, all-in en fold; de
 ## fold-hand blijft in de eigen speelzone (de kaarten glijden zelf verder).
@@ -214,8 +220,9 @@ func test_dealer_houding_en_open_handen_bij_uitbetalen() -> void:
 		_step(a, 100)
 		var hs := _head(a)
 		assert_true(rad_to_deg(float(hs["pitch"])) <= 22.0, "dealer kin niet te ver omhoog (%.0f gr)" % rad_to_deg(float(hs["pitch"])))
-		assert_true(absf(rad_to_deg(float(hs["roll"]))) <= 14.0, "dealer hoofd niet scheef (%.1f gr)" % rad_to_deg(float(hs["roll"])))
-		assert_true(absf(rad_to_deg(float(hs["nroll"]))) <= 8.0, "dealer nek niet zijwaarts (%.0f gr)" % rad_to_deg(float(hs["nroll"])))
+		assert_true(absf(rad_to_deg(float(hs["roll"]))) <= 10.0, "dealer hoofd niet scheef (%.1f gr)" % rad_to_deg(float(hs["roll"])))
+		assert_true(absf(rad_to_deg(float(hs["nroll"]))) <= 6.0, "dealer nek niet zijwaarts (%.1f gr)" % rad_to_deg(float(hs["nroll"])))
+		assert_true(absf(rad_to_deg(float(hs["lean"]))) <= 6.0, "dealer nek helt niet opzij (%.1f gr)" % rad_to_deg(float(hs["lean"])))
 	a.look_free()
 	a.gesture_push(Vector3(0.0, 0.8, -0.5), Vector3(0.3, 0.8, -0.5), 0.5)
 	_step(a, 25)
