@@ -282,6 +282,7 @@ func _show(box: Control) -> void:
 		b.visible = (b == box)
 	if _who != null:
 		_who.visible = box == _menu_box
+		_who.show_figure(box == _menu_box)
 	# de 3D van het menu erachter hoeft niet getekend te worden als een van de scherm-schermen open staat
 	# (de avatar- en store-schermen zetten dit zelf ook; hier is het de enige plek die het voor de roster regelt)
 	if box != _store:

@@ -71,6 +71,12 @@ func hold(on := true) -> void:
 	if figure != null:
 		figure.hold = on
 
+## De 3D van het menu (het personage op het dek) alleen tonen als het hoofdmenu zelf in beeld is: achter New Session,
+## Settings of het LAN-scherm staat anders een halve figuur achter het glas.
+func show_figure(on: bool) -> void:
+	if figure != null:
+		figure.visible = on
+
 ## Het avatarscherm gaat zelf personages bouwen.
 func opened() -> void:
 	_opened = true
