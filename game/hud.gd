@@ -178,6 +178,10 @@ func setup(controller) -> void:
 		view.win_chips.stack_bloom.connect(func(seat: int, s: float):
 			if seat == ctrl.human_seat:
 				_bloom_stack(s))
+	if ctrl.has_signal("emote_played"):
+		ctrl.emote_played.connect(func(seat: int, e: int):
+			if seat == ctrl.human_seat and view != null and view.own_body != null and not view.own_body.hands_seen():
+				_show_note(tr("You: %s") % AvatarSocial.emote_names()[clampi(e, 0, AvatarSocial.emote_names().size() - 1)], 2.0))
 	ctrl.log_line.connect(_on_log)
 	if _follows():
 		view.revealed.connect(_on_revealed)

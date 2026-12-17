@@ -252,11 +252,11 @@ msgstr ""
 msgid "After I fold"
 msgstr ""
 
-#: game/hud.gd:491
+#: game/hud.gd:495
 msgid "All your chips"
 msgstr ""
 
-#: game/hud.gd:509, game/hud.gd:1520, game/hud_text.gd:24
+#: game/hud.gd:513, game/hud.gd:1524, game/hud_text.gd:24
 msgid "All-in"
 msgstr ""
 
@@ -288,7 +288,7 @@ msgstr ""
 msgid "Automatic (%s)"
 msgstr ""
 
-#: game/hud.gd:405
+#: game/hud.gd:409
 msgid "BET"
 msgstr ""
 
@@ -308,7 +308,7 @@ msgstr ""
 msgid "Bet %s"
 msgstr ""
 
-#: game/hud.gd:508
+#: game/hud.gd:512
 msgid "Bet or raise to the amount shown (R)"
 msgstr ""
 
@@ -380,7 +380,7 @@ msgstr ""
 msgid "Call any (all-in %s)"
 msgstr ""
 
-#: game/hud.gd:1493
+#: game/hud.gd:1497
 msgid "Call any was paused: calling takes all your chips (%s). Press Call to confirm."
 msgstr ""
 
@@ -396,7 +396,7 @@ msgstr ""
 msgid "Camera reacts to all-in"
 msgstr ""
 
-#: game/hud.gd:265
+#: game/hud.gd:269
 msgid "Camera: seat view or overview (C)"
 msgstr ""
 
@@ -440,11 +440,11 @@ msgstr ""
 msgid "Charcoal pinstripe"
 msgstr ""
 
-#: game/hud.gd:1741
+#: game/hud.gd:1745
 msgid "Chat (press Enter to send)"
 msgstr ""
 
-#: game/hud.gd:507, game/hud.gd:611, game/hud_text.gd:36
+#: game/hud.gd:511, game/hud.gd:615, game/hud_text.gd:36
 msgid "Check"
 msgstr ""
 
@@ -456,15 +456,15 @@ msgstr ""
 msgid "Check for updates on startup"
 msgstr ""
 
-#: game/hud.gd:1451
+#: game/hud.gd:1455
 msgid "Check was cleared because someone bet."
 msgstr ""
 
-#: game/hud.gd:507
+#: game/hud.gd:511
 msgid "Check, or call the current bet (K)"
 msgstr ""
 
-#: game/hud.gd:610
+#: game/hud.gd:614
 msgid "Check/Fold"
 msgstr ""
 
@@ -492,7 +492,7 @@ msgstr ""
 msgid "Choose a character. You can customize it afterwards."
 msgstr ""
 
-#: game/hud.gd:464
+#: game/hud.gd:468
 msgid "Choose your bet (mouse wheel: one big blind per click)"
 msgstr ""
 
@@ -500,7 +500,7 @@ msgstr ""
 msgid "Cinematic camera shots"
 msgstr ""
 
-#: game/hud.gd:1713
+#: game/hud.gd:1717
 msgid "Click or press any key to skip"
 msgstr ""
 
@@ -608,7 +608,7 @@ msgstr ""
 msgid "Eights"
 msgstr ""
 
-#: game/hud.gd:729, scenes/avatar_screen.gd:244
+#: game/hud.gd:733, scenes/avatar_screen.gd:244
 msgid "Emotes"
 msgstr ""
 
@@ -616,15 +616,15 @@ msgstr ""
 msgid "Enter an IP address, optionally with a port (e.g. 192.168.1.20:%d)."
 msgstr ""
 
-#: game/hud.gd:1014
+#: game/hud.gd:1018
 msgid "Esc opens the table menu. Tab or C switches the camera. G opens the moods and gestures wheel."
 msgstr ""
 
-#: game/hud.gd:854
+#: game/hud.gd:858
 msgid "Esc: back"
 msgstr ""
 
-#: game/hud.gd:813
+#: game/hud.gd:817
 msgid "Esc: back to the game"
 msgstr ""
 
@@ -636,7 +636,7 @@ msgstr ""
 msgid "Everything (cards, actions, winner)"
 msgstr ""
 
-#: game/hud.gd:1361
+#: game/hud.gd:1365
 msgid "FLOP"
 msgstr ""
 
@@ -656,7 +656,7 @@ msgstr ""
 msgid "Fast animations"
 msgstr ""
 
-#: game/hud.gd:660, game/settings.gd:186
+#: game/hud.gd:664, game/settings.gd:186
 msgid "Fast-forward"
 msgstr ""
 
@@ -704,15 +704,15 @@ msgstr ""
 msgid "Focused"
 msgstr ""
 
-#: game/hud.gd:506, game/hud.gd:610, game/hud.gd:1513
+#: game/hud.gd:510, game/hud.gd:614, game/hud.gd:1517
 msgid "Fold"
 msgstr ""
 
-#: game/hud.gd:506
+#: game/hud.gd:510
 msgid "Fold and give up this hand (F)"
 msgstr ""
 
-#: game/hud.gd:614
+#: game/hud.gd:618
 msgid "Fold to any bet"
 msgstr ""
 
@@ -752,7 +752,7 @@ msgstr ""
 msgid "Fullscreen"
 msgstr ""
 
-#: game/hud.gd:736
+#: game/hud.gd:740
 msgid "G: close menu"
 msgstr ""
 
@@ -760,7 +760,7 @@ msgstr ""
 msgid "Game"
 msgstr ""
 
-#: game/hud.gd:805
+#: game/hud.gd:809
 msgid "Game menu"
 msgstr ""
 
@@ -788,7 +788,7 @@ msgstr ""
 msgid "Golden hour"
 msgstr ""
 
-#: game/hud.gd:1025
+#: game/hud.gd:1029
 msgid "Got it"
 msgstr ""
 
@@ -804,7 +804,7 @@ msgstr ""
 msgid "HUD width"
 msgstr ""
 
-#: game/hud.gd:491
+#: game/hud.gd:495
 msgid "Half the pot"
 msgstr ""
 
@@ -872,7 +872,7 @@ msgstr ""
 msgid "Join"
 msgstr ""
 
-#: game/hud.gd:842
+#: game/hud.gd:846
 msgid "Keep playing"
 msgstr ""
 
@@ -900,11 +900,11 @@ msgstr ""
 msgid "Leave"
 msgstr ""
 
-#: game/hud.gd:811, game/hud.gd:848
+#: game/hud.gd:815, game/hud.gd:852
 msgid "Leave table"
 msgstr ""
 
-#: game/hud.gd:830
+#: game/hud.gd:834
 msgid "Leave table?"
 msgstr ""
 
@@ -920,7 +920,7 @@ msgstr ""
 msgid "Low"
 msgstr ""
 
-#: game/hud.gd:693
+#: game/hud.gd:697
 msgid "Main Menu"
 msgstr ""
 
@@ -932,7 +932,7 @@ msgstr ""
 msgid "Master volume"
 msgstr ""
 
-#: game/hud.gd:491
+#: game/hud.gd:495
 msgid "Max"
 msgstr ""
 
@@ -940,7 +940,7 @@ msgstr ""
 msgid "Medium"
 msgstr ""
 
-#: game/hud.gd:271
+#: game/hud.gd:275
 msgid "Menu (Esc)"
 msgstr ""
 
@@ -948,11 +948,11 @@ msgstr ""
 msgid "Microphone input is not available."
 msgstr ""
 
-#: game/hud.gd:723, scenes/avatar_screen.gd:232
+#: game/hud.gd:727, scenes/avatar_screen.gd:232
 msgid "Mood"
 msgstr ""
 
-#: game/hud.gd:268
+#: game/hud.gd:272
 msgid "Moods and gestures (G)"
 msgstr ""
 
@@ -980,11 +980,11 @@ msgstr ""
 msgid "Necklace"
 msgstr ""
 
-#: game/hud.gd:688, scenes/main.gd:236
+#: game/hud.gd:692, scenes/main.gd:236
 msgid "New Session"
 msgstr ""
 
-#: game/hud.gd:1008
+#: game/hud.gd:1012
 msgid "New at the table?"
 msgstr ""
 
@@ -1052,15 +1052,15 @@ msgstr ""
 msgid "Own cards in the HUD"
 msgstr ""
 
-#: game/hud.gd:231
+#: game/hud.gd:235
 msgid "POT"
 msgstr ""
 
-#: game/hud.gd:571
+#: game/hud.gd:575
 msgid "PRE-SELECT YOUR ACTION"
 msgstr ""
 
-#: game/hud.gd:1361, game/hud.gd:1384
+#: game/hud.gd:1365, game/hud.gd:1388
 msgid "PREFLOP"
 msgstr ""
 
@@ -1080,7 +1080,7 @@ msgstr ""
 msgid "Play"
 msgstr ""
 
-#: game/hud.gd:1703
+#: game/hud.gd:1707
 msgid "Play Again"
 msgstr ""
 
@@ -1088,7 +1088,7 @@ msgstr ""
 msgid "Play on LAN"
 msgstr ""
 
-#: game/hud.gd:644
+#: game/hud.gd:648
 msgid "Play out the rest of this hand at once (N)"
 msgstr ""
 
@@ -1108,7 +1108,7 @@ msgstr ""
 msgid "Pocket %s"
 msgstr ""
 
-#: game/hud.gd:491
+#: game/hud.gd:495
 msgid "Pot"
 msgstr ""
 
@@ -1124,7 +1124,7 @@ msgstr ""
 msgid "Procedural character (legacy style)"
 msgstr ""
 
-#: game/hud.gd:509, game/hud.gd:1521
+#: game/hud.gd:513, game/hud.gd:1525
 msgid "Put all your chips in (A)"
 msgstr ""
 
@@ -1140,11 +1140,11 @@ msgstr ""
 msgid "Quit"
 msgstr ""
 
-#: game/hud.gd:1361
+#: game/hud.gd:1365
 msgid "RIVER"
 msgstr ""
 
-#: game/hud.gd:508, game/hud_text.gd:27
+#: game/hud.gd:512, game/hud_text.gd:27
 msgid "Raise to"
 msgstr ""
 
@@ -1192,7 +1192,7 @@ msgstr ""
 msgid "Restart to update"
 msgstr ""
 
-#: game/hud.gd:808
+#: game/hud.gd:812
 msgid "Resume"
 msgstr ""
 
@@ -1204,7 +1204,7 @@ msgstr ""
 msgid "Royal Flush"
 msgstr ""
 
-#: game/hud.gd:400
+#: game/hud.gd:404
 msgid "STACK"
 msgstr ""
 
@@ -1236,11 +1236,11 @@ msgstr ""
 msgid "Select a table first."
 msgstr ""
 
-#: game/hud.gd:1699
+#: game/hud.gd:1703
 msgid "Session over"
 msgstr ""
 
-#: game/game_settings_panel.gd:18, game/hud.gd:810, scenes/main.gd:208
+#: game/game_settings_panel.gd:18, game/hud.gd:814, scenes/main.gd:208
 msgid "Settings"
 msgstr ""
 
@@ -1256,7 +1256,7 @@ msgstr ""
 msgid "Ship sway"
 msgstr ""
 
-#: game/hud.gd:304
+#: game/hud.gd:308
 msgid "Show or hide the table log (L)"
 msgstr ""
 
@@ -1272,11 +1272,11 @@ msgstr ""
 msgid "Sixes"
 msgstr ""
 
-#: game/hud.gd:643, game/settings.gd:186
+#: game/hud.gd:647, game/settings.gd:186
 msgid "Skip to next hand"
 msgstr ""
 
-#: game/hud.gd:658
+#: game/hud.gd:662
 msgid "Skipping"
 msgstr ""
 
@@ -1324,11 +1324,11 @@ msgstr ""
 msgid "Sunset"
 msgstr ""
 
-#: game/hud.gd:345
+#: game/hud.gd:349
 msgid "TABLE LOG"
 msgstr ""
 
-#: game/hud.gd:1361
+#: game/hud.gd:1365
 msgid "TURN"
 msgstr ""
 
@@ -1356,7 +1356,7 @@ msgstr ""
 msgid "That action is not available right now."
 msgstr ""
 
-#: game/hud.gd:1013
+#: game/hud.gd:1017
 msgid "The buttons at the lower right are Fold, Check or Call and Raise (shortcuts: F, K, R, A). The slider sets the amount; the mouse wheel moves one big blind per click."
 msgstr ""
 
@@ -1392,15 +1392,15 @@ msgstr ""
 msgid "The latest release has no download for this platform."
 msgstr ""
 
-#: game/hud.gd:866
+#: game/hud.gd:870
 msgid "The other players keep playing."
 msgstr ""
 
-#: game/hud.gd:491
+#: game/hud.gd:495
 msgid "The size of the pot"
 msgstr ""
 
-#: game/hud.gd:1698
+#: game/hud.gd:1702
 msgid "The table has stopped."
 msgstr ""
 
@@ -1508,7 +1508,7 @@ msgstr ""
 msgid "Twos"
 msgstr ""
 
-#: game/hud.gd:473
+#: game/hud.gd:477
 msgid "Type an amount and press Enter"
 msgstr ""
 
@@ -1596,7 +1596,7 @@ msgstr ""
 msgid "Windowed"
 msgstr ""
 
-#: game/hud.gd:637
+#: game/hud.gd:641
 msgid "YOU FOLDED"
 msgstr ""
 
@@ -1616,7 +1616,7 @@ msgstr ""
 msgid "You are out of chips"
 msgstr ""
 
-#: game/hud.gd:1402
+#: game/hud.gd:1406
 msgid "You are out of chips. Keep watching, or leave the table from the menu."
 msgstr ""
 
@@ -1624,7 +1624,7 @@ msgstr ""
 msgid "You are seated at the table (seat %d)."
 msgstr ""
 
-#: game/hud.gd:865
+#: game/hud.gd:869
 msgid "You are the host: the table closes for everyone."
 msgstr ""
 
@@ -1648,7 +1648,7 @@ msgstr ""
 msgid "You fold"
 msgstr ""
 
-#: game/hud.gd:1697
+#: game/hud.gd:1701
 msgid "You have been eliminated"
 msgstr ""
 
@@ -1684,7 +1684,7 @@ msgstr ""
 msgid "You win %d%s"
 msgstr ""
 
-#: game/hud.gd:1696
+#: game/hud.gd:1700
 msgid "You won all the chips!"
 msgstr ""
 
@@ -1692,11 +1692,15 @@ msgstr ""
 msgid "You're up to date (v%s)"
 msgstr ""
 
+#: game/hud.gd:184
+msgid "You: %s"
+msgstr ""
+
 #: scenes/voice_panel.gd:40
 msgid "Your character says its actions out loud at the table."
 msgstr ""
 
-#: game/hud.gd:863
+#: game/hud.gd:867
 msgid "Your game ends and you go back to the main menu."
 msgstr ""
 
@@ -1708,7 +1712,7 @@ msgstr ""
 msgid "Your turn"
 msgstr ""
 
-#: game/hud.gd:1012
+#: game/hud.gd:1016
 msgid "Your two cards and your stack are in the panel at the bottom. When it is your turn, a gold ring and the timer run around it."
 msgstr ""
 
@@ -1752,7 +1756,7 @@ msgstr ""
 msgid "you"
 msgstr ""
 
-#: game/hud.gd:491
+#: game/hud.gd:495
 msgid "½ Pot"
 msgstr ""
 
