@@ -256,7 +256,7 @@ msgstr ""
 msgid "All your chips"
 msgstr ""
 
-#: game/hud.gd:531, game/hud.gd:1599, game/hud_text.gd:24
+#: game/hud.gd:531, game/hud.gd:1609, game/hud_text.gd:24
 msgid "All-in"
 msgstr ""
 
@@ -392,7 +392,7 @@ msgstr ""
 msgid "Call any (all-in %s)"
 msgstr ""
 
-#: game/hud.gd:1572
+#: game/hud.gd:1582
 msgid "Call any was paused: calling takes all your chips (%s). Press Call to confirm."
 msgstr ""
 
@@ -452,7 +452,7 @@ msgstr ""
 msgid "Charcoal pinstripe"
 msgstr ""
 
-#: game/hud.gd:1822
+#: game/hud.gd:1832
 msgid "Chat (press Enter to send)"
 msgstr ""
 
@@ -468,7 +468,7 @@ msgstr ""
 msgid "Check for updates on startup"
 msgstr ""
 
-#: game/hud.gd:1530
+#: game/hud.gd:1540
 msgid "Check was cleared because someone bet."
 msgstr ""
 
@@ -512,7 +512,7 @@ msgstr ""
 msgid "Cinematic camera shots"
 msgstr ""
 
-#: game/hud.gd:1794
+#: game/hud.gd:1804
 msgid "Click or press any key to skip"
 msgstr ""
 
@@ -652,7 +652,7 @@ msgstr ""
 msgid "Everything (cards, actions, winner)"
 msgstr ""
 
-#: game/hud.gd:1440
+#: game/hud.gd:1449
 msgid "FLOP"
 msgstr ""
 
@@ -720,7 +720,7 @@ msgstr ""
 msgid "Focused"
 msgstr ""
 
-#: game/hud.gd:528, game/hud.gd:632, game/hud.gd:1592
+#: game/hud.gd:528, game/hud.gd:632, game/hud.gd:1602
 msgid "Fold"
 msgstr ""
 
@@ -1088,7 +1088,7 @@ msgstr ""
 msgid "PRE-SELECT YOUR ACTION"
 msgstr ""
 
-#: game/hud.gd:1440, game/hud.gd:1463
+#: game/hud.gd:1449, game/hud.gd:1472
 msgid "PREFLOP"
 msgstr ""
 
@@ -1108,7 +1108,7 @@ msgstr ""
 msgid "Play"
 msgstr ""
 
-#: game/hud.gd:1784
+#: game/hud.gd:1794
 msgid "Play Again"
 msgstr ""
 
@@ -1156,7 +1156,7 @@ msgstr ""
 msgid "Procedural character (legacy style)"
 msgstr ""
 
-#: game/hud.gd:531, game/hud.gd:1600
+#: game/hud.gd:531, game/hud.gd:1610
 msgid "Put all your chips in (A)"
 msgstr ""
 
@@ -1172,7 +1172,7 @@ msgstr ""
 msgid "Quit"
 msgstr ""
 
-#: game/hud.gd:1440
+#: game/hud.gd:1449
 msgid "RIVER"
 msgstr ""
 
@@ -1276,7 +1276,7 @@ msgstr ""
 msgid "Select a table first."
 msgstr ""
 
-#: game/hud.gd:1780
+#: game/hud.gd:1790
 msgid "Session over"
 msgstr ""
 
@@ -1372,7 +1372,7 @@ msgstr ""
 msgid "TABLE LOG"
 msgstr ""
 
-#: game/hud.gd:1440
+#: game/hud.gd:1449
 msgid "TURN"
 msgstr ""
 
@@ -1452,7 +1452,7 @@ msgstr ""
 msgid "The size of the pot"
 msgstr ""
 
-#: game/hud.gd:1779
+#: game/hud.gd:1789
 msgid "The table has stopped."
 msgstr ""
 
@@ -1676,7 +1676,7 @@ msgstr ""
 msgid "You are out of chips"
 msgstr ""
 
-#: game/hud.gd:1481
+#: game/hud.gd:1490
 msgid "You are out of chips. Keep watching, or leave the table from the menu."
 msgstr ""
 
@@ -1708,7 +1708,7 @@ msgstr ""
 msgid "You fold"
 msgstr ""
 
-#: game/hud.gd:1778
+#: game/hud.gd:1788
 msgid "You have been eliminated"
 msgstr ""
 
@@ -1744,7 +1744,7 @@ msgstr ""
 msgid "You win %d%s"
 msgstr ""
 
-#: game/hud.gd:1777
+#: game/hud.gd:1787
 msgid "You won all the chips!"
 msgstr ""
 
