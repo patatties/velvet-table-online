@@ -20,6 +20,12 @@ const RELEASES_API := "https://api.github.com/repos/patatties/velvet-table-onlin
 const CHECK_TIMEOUT_S := 3.0
 const DOWNLOAD_IDLE_TIMEOUT_S := 20.0
 const MAX_ASSET_BYTES := 1 << 31   # 2 GiB
+const LOCK_TTL_S := 1800.0          # een lock ouder dan 30 min telt als achtergebleven rest
+
+# Lock van deze proces (herintreedbaar binnen dezelfde instantie; een ander exemplaar ziet hem als bezet).
+static var _lock_depth := 0
+static var _lock_token := ""
+static var _lock_path := ""
 
 # ------------------------------------------------------------------ semver
 
@@ -192,7 +198,7 @@ static func file_sha256(path: String) -> String:
 # ------------------------------------------------------------------ installeren
 
 ## Haalt het uitvoerbare bestand uit het gedownloade pakket. -> pad (in dest_dir) of "".
-static func extract_exe(archive: String, dest_dir: String, exe_basename: String) -> String:
+static func extract_exe(archive: String, dest_dir: String, exe_basename: String, max_bytes := MAX_ASSET_BYTES) -> String:
 	DirAccess.make_dir_recursive_absolute(dest_dir)
 	if archive.ends_with(".zip"):
 		var z := ZIPReader.new()
@@ -215,7 +221,7 @@ static func extract_exe(archive: String, dest_dir: String, exe_basename: String)
 			return ""
 		var data := z.read_file(pick)
 		z.close()
-		if data.is_empty():
+		if data.is_empty() or data.size() > max_bytes:
 			return ""
 		var out := dest_dir.path_join(pick.get_file())
 		var fa := FileAccess.open(out, FileAccess.WRITE)
@@ -232,7 +238,11 @@ static func extract_exe(archive: String, dest_dir: String, exe_basename: String)
 		return ""
 	for f in DirAccess.get_files_at(sub):
 		if f == exe_basename or f.ends_with(".x86_64"):
-			return sub.path_join(f)
+			var p := sub.path_join(f)
+			var sz := _file_size(p)
+			if sz <= 0 or sz > max_bytes:
+				return ""
+			return p
 	return ""
 
 const READY_TRIES := 3      # zo vaak probeert een start het klaarstaande bestand te plaatsen; daarna alleen nog bij afsluiten
@@ -248,6 +258,8 @@ static func new_path(exe_path: String) -> String:
 ## Zet `new_file` klaar naast de exe en controleert de kopie. Blokkeert (achtergrond-thread). -> {ok, error}
 static func place_ready(new_file: String, cfg: Dictionary, version: String) -> Dictionary:
 	discard_ready(cfg)
+	if _file_size(new_file) <= 0:
+		return {"ok": false, "error": "nieuwe exe ontbreekt of is leeg"}
 	var want := file_sha256(new_file)
 	if want == "":
 		return {"ok": false, "error": "nieuwe exe ontbreekt"}
@@ -296,6 +308,22 @@ static func discard_ready(cfg: Dictionary) -> void:
 ## opnieuw controleren (bij een volgende start; in dezelfde sessie is dat net gedaan).
 ## -> {state: "none"|"installed"|"error", code, version, message}. Na een fout staat de oude exe er nog.
 static func apply_ready(cfg: Dictionary, verify: bool) -> Dictionary:
+	var lock := acquire_lock(cfg)
+	if not lock["ok"]:
+		var held := read_ready(cfg)
+		return {"state": "error", "code": "locked", "version": str(held.get("version", "")),
+			"message": "een %s werkt de update bij; later opnieuw" % _lock_busy_text(lock["holder"])}
+	var rec := recover_exe(cfg)
+	var res: Dictionary
+	if rec["state"] == "restored" and rec["source"] == "new":
+		res = {"state": "installed", "code": "", "version": str(rec["version"]),
+			"message": "update naar v%s geplaatst (na herstel van de ontbrekende exe)" % str(rec["version"])}
+	else:
+		res = _apply_ready_locked(cfg, verify)
+	release_lock(lock)
+	return res
+
+static func _apply_ready_locked(cfg: Dictionary, verify: bool) -> Dictionary:
 	var m := read_ready(cfg)
 	var res := {"state": "none", "code": "", "version": str(m.get("version", "")), "message": ""}
 	if m.is_empty():
@@ -323,8 +351,8 @@ static func apply_ready(cfg: Dictionary, verify: bool) -> Dictionary:
 ## -> {ok, error}. Bij falen staat de oude exe er weer.
 static func swap_exe(exe_path: String) -> Dictionary:
 	var fresh := new_path(exe_path)
-	if not FileAccess.file_exists(fresh):
-		return {"ok": false, "error": "nieuwe exe ontbreekt"}
+	if _file_size(fresh) <= 0:
+		return {"ok": false, "error": "nieuwe exe ontbreekt of is leeg"}
 	var old := exe_path + ".old"
 	if FileAccess.file_exists(old):
 		DirAccess.remove_absolute(old)
@@ -376,6 +404,252 @@ static func old_files(exe_path: String) -> Array:
 
 ## Wachttijden (s na de start) waarop een vergrendelde .old opnieuw wordt opgeruimd.
 const CLEANUP_RETRY := [1.5, 4.0, 10.0, 25.0, 60.0]
+
+# ------------------------------------------------------------------ lock (twee exemplaren)
+
+## Waar het lockbestand staat: naast de cachemap (cache/update.lock), zodat cache/update geleegd kan worden.
+static func lock_file(cfg: Dictionary) -> String:
+	var cache := str(cfg.get("cache_dir", ""))
+	if cache != "":
+		return cache.get_base_dir().path_join("update.lock")
+	return str(cfg.get("exe_path", "")).get_base_dir().path_join(".vt_update.lock")
+
+static func _read_lock(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var j := JSON.new()
+	if j.parse(FileAccess.get_file_as_string(path)) != OK or not (j.data is Dictionary):
+		return {}
+	return j.data
+
+static func _pid_alive(pid: int) -> bool:
+	if pid <= 0:
+		return false
+	if pid == OS.get_process_id():
+		return true
+	if OS.has_method("is_process_running"):
+		return bool(OS.call("is_process_running", pid))
+	return false
+
+## Pakt het update-lock (bestand met pid, token en vervaltijd). Eén proces tegelijk downloadt/wisselt de update.
+## Binnen hetzelfde proces is het herintreedbaar. -> {ok, token, path, holder, reentrant}
+static func acquire_lock(cfg: Dictionary, ttl_s := LOCK_TTL_S) -> Dictionary:
+	var path := lock_file(cfg)
+	if _lock_depth > 0 and _lock_token != "" and path == _lock_path:
+		var own := _read_lock(path)
+		if str(own.get("token", "")) == _lock_token:
+			_lock_depth += 1
+			return {"ok": true, "token": _lock_token, "path": path, "holder": {}, "reentrant": true}
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var now := Time.get_unix_time_from_system()
+	for attempt in 2:
+		var cur := _read_lock(path)
+		if not cur.is_empty() and float(cur.get("expires", 0)) > now:
+			if _pid_alive(int(cur.get("pid", 0))):
+				return {"ok": false, "token": "", "path": path, "holder": cur, "reentrant": false}
+		var tok := "%d-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec(), randi()]
+		var data := {"pid": OS.get_process_id(), "token": tok, "created": now, "expires": now + ttl_s}
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		if f == null:
+			return {"ok": false, "token": "", "path": path, "holder": {}, "reentrant": false}
+		f.store_string(JSON.stringify(data))
+		f.close()
+		OS.delay_msec(15)
+		var back := _read_lock(path)
+		if str(back.get("token", "")) == tok:
+			_lock_depth = 1
+			_lock_token = tok
+			_lock_path = path
+			return {"ok": true, "token": tok, "path": path, "holder": {}, "reentrant": false}
+	return {"ok": false, "token": "", "path": path, "holder": _read_lock(path), "reentrant": false}
+
+static func release_lock(lock: Dictionary) -> void:
+	if not bool(lock.get("ok", false)):
+		return
+	var path := str(lock.get("path", ""))
+	var tok := str(lock.get("token", ""))
+	if path == "" or tok == "":
+		return
+	if _lock_depth > 1 and path == _lock_path and tok == _lock_token:
+		_lock_depth -= 1
+		return
+	var cur := _read_lock(path)
+	if str(cur.get("token", "")) == tok:
+		DirAccess.remove_absolute(path)
+	if path == _lock_path and tok == _lock_token:
+		_lock_depth = 0
+		_lock_token = ""
+		_lock_path = ""
+
+static func _lock_busy_text(holder: Dictionary) -> String:
+	var pid := int(holder.get("pid", 0))
+	if pid > 0:
+		return "ander exemplaar van het spel (pid %d)" % pid
+	return "ander exemplaar van het spel"
+
+# ------------------------------------------------------------------ herstel na afgebroken wissel
+
+static func _file_size(path: String) -> int:
+	if not FileAccess.file_exists(path):
+		return -1
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return -1
+	var n := f.get_length()
+	f.close()
+	return n
+
+static func _move_file(from: String, to: String) -> bool:
+	if _rename(from, to):
+		return true
+	if DirAccess.copy_absolute(from, to) != OK:
+		return false
+	if _file_size(from) > 0 and _file_size(to) != _file_size(from):
+		DirAccess.remove_absolute(to)
+		return false
+	DirAccess.remove_absolute(from)
+	return true
+
+## Gegevens van de klaarstaande update zonder de versie-eis (voor herstel): leeg als ze onleesbaar of van een andere exe zijn.
+static func _ready_meta(cfg: Dictionary) -> Dictionary:
+	var p := ready_file(str(cfg.get("cache_dir", "")))
+	if not FileAccess.file_exists(p):
+		return {}
+	var j := JSON.new()
+	if j.parse(FileAccess.get_file_as_string(p)) != OK or not (j.data is Dictionary):
+		return {}
+	var m: Dictionary = j.data
+	if str(m.get("exe", "")) != str(cfg.get("exe_path", "")) or str(m.get("sha256", "")).length() != 64:
+		return {}
+	return m
+
+## Achtergebleven .part-bestanden naast de exe (bv. een afgebroken kopie).
+static func _part_remnants(exe_path: String) -> Array:
+	var out: Array = []
+	var dir := exe_path.get_base_dir()
+	var exe_name := exe_path.get_file()
+	if exe_name == "" or not DirAccess.dir_exists_absolute(dir):
+		return out
+	for f in DirAccess.get_files_at(dir):
+		if f.begins_with(exe_name + ".") and f.ends_with(".part"):
+			out.append(dir.path_join(f))
+	return out
+
+## Herstelt een ontbrekende exe na een afgebroken wissel (stroom eraf tussen .old en .new) en ruimt oude resten op.
+## Kiest de nieuwste geldige kandidaat: een met SHA-256 gecontroleerde .new (uit update_ready.json), anders de nieuwste
+## niet-lege .old/.old.<n>, anders een niet-gecontroleerde .new. Raakt een bestaande exe nooit aan.
+## -> {state: "none"|"restored"|"cleaned"|"missing"|"busy", source, version, message, removed: Array}
+static func recover_exe(cfg: Dictionary) -> Dictionary:
+	var lock := acquire_lock(cfg)
+	if not lock["ok"]:
+		return {"state": "busy", "source": "", "version": "", "removed": [],
+			"message": "updatebestanden zijn bezet door een %s" % _lock_busy_text(lock["holder"])}
+	var res := _recover_locked(cfg)
+	release_lock(lock)
+	return res
+
+static func _recover_locked(cfg: Dictionary) -> Dictionary:
+	var exe := str(cfg.get("exe_path", ""))
+	var res := {"state": "none", "source": "", "version": "", "message": "", "removed": []}
+	var removed: Array = res["removed"]
+	# restanten van een afgebroken download (cache/update) en .part-bestanden naast de exe
+	var cache := str(cfg.get("cache_dir", ""))
+	if cache != "" and DirAccess.dir_exists_absolute(cache):
+		_rm_tree(cache)
+		removed.append(cache)
+	for p in _part_remnants(exe):
+		DirAccess.remove_absolute(p)
+		if not FileAccess.file_exists(p):
+			removed.append(p)
+	if exe == "":
+		res["state"] = "cleaned" if not removed.is_empty() else "none"
+		return res
+	var fresh := new_path(exe)
+	var meta := _ready_meta(cfg)
+	if FileAccess.file_exists(exe):
+		# exe staat er: alleen achtergebleven .old/.old.<n> opruimen; .new en update_ready.json laat apply_at_start afhandelen
+		for f in old_files(exe):
+			DirAccess.remove_absolute(f)
+			if not FileAccess.file_exists(f):
+				removed.append(f)
+		if not removed.is_empty():
+			res["state"] = "cleaned"
+			res["message"] = "oude exe-resten opgeruimd"
+		return res
+	# exe ontbreekt: kies een kandidaat
+	var fresh_size := _file_size(fresh)
+	var fresh_verified := false
+	if fresh_size > 0:
+		if not meta.is_empty() and check_ready(cfg, meta):
+			fresh_verified = true
+		elif not meta.is_empty():
+			discard_ready(cfg)      # .new klopt niet met de gegevens: weg
+			removed.append(fresh)
+			fresh_size = -1
+	elif fresh_size == 0:
+		DirAccess.remove_absolute(fresh)
+		removed.append(fresh)
+		fresh_size = -1
+	# oude exe's: nieuwste niet-lege eerst
+	var olds: Array = []
+	for f in old_files(exe):
+		var sz := _file_size(f)
+		if sz > 0:
+			olds.append(f)
+		elif sz == 0:
+			DirAccess.remove_absolute(f)
+			removed.append(f)
+	olds.sort_custom(func(a, b):
+		var ta := FileAccess.get_modified_time(a)
+		var tb := FileAccess.get_modified_time(b)
+		if ta != tb:
+			return ta > tb
+		return a.length() < b.length())
+	var ready_json := ready_file(str(cfg.get("cache_dir", "")))
+	if fresh_verified:
+		if _move_file(fresh, exe):
+			DirAccess.remove_absolute(ready_json)
+			for f in old_files(exe):
+				DirAccess.remove_absolute(f)
+				if not FileAccess.file_exists(f):
+					removed.append(f)
+			res["state"] = "restored"
+			res["source"] = "new"
+			res["version"] = str(meta.get("version", ""))
+			res["message"] = "ontbrekende exe hersteld uit klaargezette update v%s" % str(meta.get("version", ""))
+			return res
+		res["state"] = "missing"
+		res["message"] = "ontbrekende exe kon niet worden hersteld uit %s" % fresh.get_file()
+		return res
+	if not olds.is_empty():
+		var src: String = olds[0]
+		if _move_file(src, exe):
+			if fresh_size > 0:      # onbevestigde .new hoort niet meer bij deze gang van zaken
+				DirAccess.remove_absolute(fresh)
+				removed.append(fresh)
+			DirAccess.remove_absolute(ready_json)
+			for f in old_files(exe):
+				DirAccess.remove_absolute(f)
+				if not FileAccess.file_exists(f):
+					removed.append(f)
+			res["state"] = "restored"
+			res["source"] = "old"
+			res["message"] = "ontbrekende exe hersteld uit vorige versie (%s)" % src.get_file()
+			return res
+		res["state"] = "missing"
+		res["message"] = "ontbrekende exe kon niet worden hersteld uit %s" % src.get_file()
+		return res
+	if fresh_size > 0:
+		# geen oudere exe: noodgreep, de niet-lege .new zonder controle terugzetten (met waarschuwing in het log)
+		if _move_file(fresh, exe):
+			DirAccess.remove_absolute(ready_json)
+			res["state"] = "restored"
+			res["source"] = "new_unverified"
+			res["message"] = "ontbrekende exe hersteld uit .new zonder SHA-256-controle"
+			return res
+	res["state"] = "missing"
+	res["message"] = "exe ontbreekt en er is geen .new of .old om te herstellen"
+	return res
 
 static func can_write_dir(dir: String) -> bool:
 	var probe := dir.path_join(".vt_write_probe_%d" % OS.get_process_id())
@@ -503,10 +777,31 @@ static func _judge(res: Dictionary, version: String, pick: Dictionary, cur: Stri
 ## cfg: {cache_dir, exe_path, current_version}; pick komt uit check(). De transport houdt `bytes_done` bij voor een voortgangsbalk.
 ## -> {state: "ready"|"error", code, version, message, log}
 static func install(transport, cfg: Dictionary, pick: Dictionary) -> Dictionary:
+	var lock := acquire_lock(cfg)
+	if not lock["ok"]:
+		var log: Array = []
+		var res := _result(log)
+		res["version"] = pick.get("version", "")
+		res["code"] = "locked"
+		res["message"] = "een %s werkt de update bij; niet opnieuw downloaden" % _lock_busy_text(lock["holder"])
+		log.append(res["message"])
+		return res
+	var out := _install_locked(transport, cfg, pick)
+	release_lock(lock)
+	return out
+
+static func _install_locked(transport, cfg: Dictionary, pick: Dictionary) -> Dictionary:
 	var log: Array = []
 	var res := _result(log)
 	res["version"] = pick.get("version", "")
 	var exe_path: String = cfg["exe_path"]
+	recover_exe(cfg)        # herstelt een ontbrekende exe en ruimt een achtergebleven cache op (lock is al van ons)
+	var max_bytes := int(cfg.get("max_asset_bytes", MAX_ASSET_BYTES))
+	if int(pick.get("size", 0)) > max_bytes:
+		res["code"] = "download"
+		res["message"] = "pakket is te groot (%d bytes, limiet %d); niet downloaden" % [int(pick.get("size", 0)), max_bytes]
+		log.append(res["message"])
+		return res
 	if not can_write_dir(exe_path.get_base_dir()):
 		res["code"] = "not_writable"
 		res["message"] = "exe-map is niet beschrijfbaar (%s); update niet toegepast" % exe_path.get_base_dir()
@@ -520,7 +815,11 @@ static func install(transport, cfg: Dictionary, pick: Dictionary) -> Dictionary:
 		log.append(res["message"])
 		return res
 	_rm_tree(cache)
-	DirAccess.make_dir_recursive_absolute(cache)
+	if DirAccess.make_dir_recursive_absolute(cache) != OK or not DirAccess.dir_exists_absolute(cache):
+		res["code"] = "not_writable"
+		res["message"] = "cachemap niet aan te maken (%s); update niet toegepast" % cache
+		log.append(res["message"])
+		return res
 	var c: Dictionary = transport.get_text(pick["checksums_url"], CHECK_TIMEOUT_S * 3.0)
 	if not c["ok"]:
 		res["code"] = "checksums"
@@ -537,12 +836,25 @@ static func install(transport, cfg: Dictionary, pick: Dictionary) -> Dictionary:
 		log.append(res["message"])
 		return res
 	var archive := cache.path_join(pick["name"])
-	var d: Dictionary = transport.download(pick["url"], archive, DOWNLOAD_IDLE_TIMEOUT_S, MAX_ASSET_BYTES)
+	var d: Dictionary = transport.download(pick["url"], archive, DOWNLOAD_IDLE_TIMEOUT_S, max_bytes)
 	if not d["ok"]:
 		res["code"] = "download"
 		if d["code"] in BUSY_CODES:
 			_set_http(res, d)
 		res["message"] = "download mislukt: %s" % _why(d)
+		log.append(res["message"])
+		_rm_tree(cache)
+		return res
+	var got_size := _file_size(archive)
+	if got_size <= 0:
+		res["code"] = "download"
+		res["message"] = "download is leeg of ontbreekt; niet installeren"
+		log.append(res["message"])
+		_rm_tree(cache)
+		return res
+	if got_size > max_bytes:
+		res["code"] = "download"
+		res["message"] = "download is te groot (%d bytes, limiet %d); niet installeren" % [got_size, max_bytes]
 		log.append(res["message"])
 		_rm_tree(cache)
 		return res
@@ -554,7 +866,7 @@ static func install(transport, cfg: Dictionary, pick: Dictionary) -> Dictionary:
 		_rm_tree(cache)
 		return res
 	log.append("SHA-256 gecontroleerd: %s" % got)
-	var new_exe := extract_exe(archive, cache.path_join("new"), exe_path.get_file())
+	var new_exe := extract_exe(archive, cache.path_join("new"), exe_path.get_file(), max_bytes)
 	if new_exe == "":
 		res["code"] = "extract"
 		res["message"] = "uitvoerbaar bestand niet gevonden in %s" % pick["name"]

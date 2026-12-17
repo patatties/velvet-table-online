@@ -83,8 +83,24 @@ static func apply_at_start(tree: SceneTree) -> bool:
 		return false
 	var m = instance if instance != null and is_instance_valid(instance) else new()
 	var gone := false
-	if m.install_block_reason() == "":
-		var cfg: Dictionary = m._config()
+	var cfg: Dictionary = m._config()
+	# Eerst een afgebroken wissel herstellen (exe ontbreekt, alleen .old/.new over) en oude resten opruimen.
+	var rec := Updater.recover_exe(cfg)
+	match rec["state"]:
+		"restored":
+			GameLog.warn("update: %s" % rec["message"])
+			if rec["source"] == "new" and m.install_block_reason() == "":
+				GameLog.info("update: %s; opnieuw starten" % rec["message"])
+				_relaunch(cfg["exe_path"])
+				gone = true
+				tree.quit()
+		"cleaned":
+			GameLog.info("update: %s" % rec["message"])
+		"missing":
+			GameLog.warn("update: %s" % rec["message"])
+		"busy":
+			GameLog.info("update: herstel overgeslagen (%s)" % rec["message"])
+	if not gone and m.install_block_reason() == "":
 		var r := Updater.read_ready(cfg)
 		if r.is_empty():
 			Updater.discard_ready(cfg)      # restje van een afgebroken download of een oudere versie

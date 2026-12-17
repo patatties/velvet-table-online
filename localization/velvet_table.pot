@@ -896,7 +896,7 @@ msgstr ""
 msgid "Last checked"
 msgstr ""
 
-#: game/update_manager.gd:318
+#: game/update_manager.gd:334
 msgid "Later"
 msgstr ""
 
@@ -1192,7 +1192,7 @@ msgstr ""
 msgid "Resolution (windowed)"
 msgstr ""
 
-#: game/update_manager.gd:314
+#: game/update_manager.gd:330
 msgid "Restart now"
 msgstr ""
 
@@ -1540,7 +1540,7 @@ msgstr ""
 msgid "Update v%s available"
 msgstr ""
 
-#: game/update_manager.gd:306
+#: game/update_manager.gd:322
 msgid "Update v%s is ready. It will be installed when you close the game."
 msgstr ""
 
