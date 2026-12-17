@@ -153,6 +153,17 @@ static func win_banner(result: Dictionary, seat_names: Array, human_seat: int, b
 		out["sub"] = hand_name if showdown and hand_name != "" else (_t("Everyone folded") if not showdown else "")
 		out["title"] = "%s %s" % [who, ChipStack.format_amount(payouts[w])]
 		out["show"] = showdown or w == human_seat or payouts[w] >= big_blind * 10
+		# maak winst en netto winst uit elkaar te houden (review VT-009): "wins 25" is de pot, de speler verdient
+		# 15 als er 10 van hemzelf in zat; de teruggave van een niet-gecallde inzet staat er los bij.
+		var nets := Winnings.net(result)
+		if w < nets.size():
+			var bits: Array = []
+			var nv: int = int(nets[w])
+			bits.append(_t("Net %s") % (("+%s" % ChipStack.format_amount(nv)) if nv > 0 else ChipStack.format_amount(nv)))
+			var refunds := Winnings.refunds(result)
+			if w < refunds.size() and refunds[w] > 0:
+				bits.append(_t("%s returned (uncalled bet)") % ChipStack.format_amount(refunds[w]))
+			out["extra"] = "  ·  ".join(bits)
 		return out
 	out["show"] = true
 	out["secs"] = 4.2

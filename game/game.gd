@@ -36,6 +36,8 @@ func _ready() -> void:
 	add_child(view)
 	view.setup(ctrl)
 	ctrl.presentation_busy = view.presentation_busy
+	if "reveal_busy" in ctrl:
+		ctrl.reveal_busy = view.reveal_busy
 	if "dealer_busy" in ctrl:
 		ctrl.dealer_busy = view.dealer_voice_pending
 	if "payout_busy" in ctrl:

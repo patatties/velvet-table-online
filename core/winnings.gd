@@ -21,6 +21,13 @@ static func won(result: Dictionary) -> Array:
 		out.append(maxi(0, int(payouts[i]) - r[i]))
 	return out
 
+## Per stoel wat de hand netto opleverde (uitbetaling min wat die stoel in de hand legde). Leeg als het resultaat die
+## informatie niet heeft (bv. een LAN-client die alleen payouts en refunds kent).
+static func net(result: Dictionary) -> Array:
+	var n: Array = result.get("net", [])
+	var payouts: Array = result.get("payouts", [])
+	return n if n.size() == payouts.size() else []
+
 ## Stoelen die echt gewonnen hebben (laagste stoelnummer eerst).
 static func winners(result: Dictionary) -> Array:
 	var w := won(result)

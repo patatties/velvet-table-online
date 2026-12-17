@@ -11,8 +11,11 @@ const Pacing = preload("res://core/pacing.gd")
 const SPEED := 3.5
 
 var _ctrl
+var _view
 var _hud
 var _last_ev := 0          # ms van de laatste handeling/bordkaart op het scherm
+var _last_reveal_ms := 0   # ms waarop de tafel voor het laatst bij was (TableView.reveal_busy werd false)
+var _was_busy := false
 var _last_act_ms := 0
 var _last_act_seat := -1
 var _human_gaps: Array = []
@@ -34,6 +37,7 @@ func _initialize() -> void:
 	root.add_child(scn)
 	await process_frame
 	_ctrl = scn.ctrl
+	_view = scn.view
 	_hud = scn.hud
 	# echt tempo (wachten op de presentatie), alleen sneller; de presentatie is altijd bezig
 	_ctrl.speed = SPEED
@@ -61,8 +65,21 @@ func _on_action(seat: int, e: Dictionary) -> void:
 	_last_act_ms = now
 	_last_act_seat = seat
 
+## De tafel mag even nodig hebben om de vorige actie/bordkaarten te tonen (reveal_busy); de beurt mag pas komen als
+## dat klaar is (review VT-001/002/005) en daarna meteen, zonder op stem of gebaar te wachten.
+func _process(_dt: float) -> bool:
+	if _view != null and is_instance_valid(_view):
+		var b: bool = _view.reveal_busy()
+		if _was_busy and not b:
+			_last_reveal_ms = Time.get_ticks_msec()
+		_was_busy = b
+	return false
+
 func _on_turn(seat: int, is_human: bool, _secs: float) -> void:
-	var gap := (Time.get_ticks_msec() - _last_ev) / 1000.0
+	if _view.reveal_busy():
+		_errors.append("beurt terwijl de tafel nog niet bij is (pot/kaarten niet klaar)")
+	var anchor: int = maxi(_last_ev, _last_reveal_ms)
+	var gap := (Time.get_ticks_msec() - anchor) / 1000.0
 	if not is_human:
 		return
 	_human_gaps.append(gap)

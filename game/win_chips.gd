@@ -42,6 +42,11 @@ func setup(p_view) -> void:
 	view = p_view
 	name = "WinChips"
 
+## Is dit de eigen stoel van de speler? Voor de eigen stack in de HUD tonen we het definitieve saldo (review VT-007):
+## de fiches en de stapel animeren wel, maar het getal springt niet meer op tussenstanden.
+func _own(i: int) -> bool:
+	return view.ctrl.get("human_controlled") == true and view.ctrl.get("human_seat") != null and int(view.ctrl.human_seat) == i
+
 ## Staat er voor deze stoel nog een uitbetaling klaar (dan komt "wins X" via first_payout)?
 func has_work_for(i: int) -> bool:
 	return _seat.has(i)
@@ -144,7 +149,8 @@ func start(result: Dictionary, wait: float) -> void:
 			d["stack_lock"] = true          # TableView._refresh_seat laat de 3D-stack en het getal nu aan ons
 			d["plate_stack"] = shown
 			d["stack"].set_amount(shown)
-			stack_counted.emit(i, shown)
+			if not _own(i):
+				stack_counted.emit(i, shown)
 		_seat[i]["pending"] += 1
 	var nw := waves.size()
 	var gap_waves := 0          # alleen echte potten lopen om en om (WAVE_GAP); een teruggave start gelijk
@@ -353,8 +359,11 @@ func _bloom(i: int, strength: float) -> void:
 	if view.plates != null:
 		view.plates.bloom(i, strength)
 
-## Tussenstand voor de HUD (eigen stack); het naamplaatje telt zelf op (count_stack).
+## Tussenstand voor de HUD (eigen stack); het naamplaatje telt zelf op (count_stack). De eigen stack in de HUD
+## krijgt alleen de eindstand (zie _release), niet elke tussenstand (review VT-007).
 func _count(i: int, v: int) -> void:
+	if _own(i):
+		return
 	stack_counted.emit(i, v)
 
 ## Tikje van een landende fiche (niet te vaak: bij veel fiches wordt het een rinkel, geen ratel).
