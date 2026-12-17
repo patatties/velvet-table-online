@@ -15,41 +15,105 @@ const POOL := 12
 ## aan; welk sample (meerdere varianten kiezen willekeurig), hoe hard en hoeveel variatie staat hier op één plek.
 ## sound = naam (zie stream()), db = basisvolume, pitch = willekeurige toonhoogte (+/-), vol = willekeurig volume (+/- dB),
 ## unit = hoe ver het ruimtelijk te horen is (alleen event_at). win-chips: gebruik "chips_land".
+## layers = extra klanken bovenop de hoofdklank (voor feestmomenten, zie _play_layers): [{sound, db, delay, pitch, vol, unit}].
+## De niveaus zijn afgestemd op stemmen als referentie (spraak RMS ca. -21,5 dBFS, bus 0,9): de mix is rustig en filmisch,
+## stemmen staan voorop, fiches zijn aanwezig maar niet scherp, ambient is subtiel (zie work/notes/geluid_2027.md).
 const EVENTS := {
-	"deal":         {"sound": "card_deal",   "db": -9.0, "pitch": 0.06, "vol": 1.5},
-	"card_flip":    {"sound": "card_flip",   "db": -9.0, "pitch": 0.06, "vol": 1.5},
-	"card_muck":    {"sound": "card_muck",   "db": -9.0, "pitch": 0.07, "vol": 1.5},
-	"shuffle":      {"sound": "shuffle",     "db": -9.0, "pitch": 0.04, "vol": 1.0},
-	"chip_bet":     {"sound": "chip_bet",    "db": -4.0, "pitch": 0.06, "vol": 1.5},
-	"chip_call":    {"sound": "chip_call",   "db": -4.0, "pitch": 0.06, "vol": 1.5},
-	"chip_allin":   {"sound": "chip_push",   "db": -2.0, "pitch": 0.04, "vol": 1.0, "unit": 4.5},
-	"chip_sweep":   {"sound": "chip_slide",  "db": -7.0, "pitch": 0.05, "vol": 1.0},
-	"chip_collect": {"sound": "chip_collect", "db": -5.0, "pitch": 0.05, "vol": 1.0},
-	"chips_land":   {"sound": "chips_land",  "db": -5.0, "pitch": 0.07, "vol": 1.5},
-	"chip_pile":    {"sound": "chip_pile",   "db": -8.0, "pitch": 0.07, "vol": 1.5},
-	"chip_fiddle":  {"sound": "chip_click",  "db": -9.0, "pitch": 0.08, "vol": 2.0},
-	"knock":        {"sound": "knock",       "db": -6.0, "pitch": 0.05, "vol": 1.5},
+	"deal":         {"sound": "card_deal",   "db": -11.0, "pitch": 0.06, "vol": 1.5},
+	"card_flip":    {"sound": "card_flip",   "db": -8.0,  "pitch": 0.06, "vol": 1.5},
+	"card_muck":    {"sound": "card_muck",   "db": -13.0, "pitch": 0.07, "vol": 1.5},
+	"shuffle":      {"sound": "shuffle",     "db": -6.5,  "pitch": 0.04, "vol": 1.0},
+	"chip_bet":     {"sound": "chip_bet",    "db": -5.0,  "pitch": 0.07, "vol": 1.5},
+	"chip_call":    {"sound": "chip_call",   "db": -5.0,  "pitch": 0.07, "vol": 1.5},
+	"chip_allin":   {"sound": "chip_push",   "db": -6.0,  "pitch": 0.04, "vol": 1.0, "unit": 4.5},
+	"chip_sweep":   {"sound": "chip_slide",  "db": -11.0, "pitch": 0.05, "vol": 1.0},
+	"chip_collect": {"sound": "chip_collect", "db": -8.0, "pitch": 0.05, "vol": 1.0},
+	"chips_land":   {"sound": "chips_land",  "db": -2.5,  "pitch": 0.07, "vol": 1.5},
+	"chip_pile":    {"sound": "chip_pile",   "db": -6.0,  "pitch": 0.07, "vol": 1.5},
+	"chip_fiddle":  {"sound": "chip_click",  "db": -13.0, "pitch": 0.06, "vol": 1.2},
+	"knock":        {"sound": "knock",       "db": -8.0,  "pitch": 0.05, "vol": 1.5},
 	# 2D (interface): jouw beurt, tijd bijna op, de all-in-klap, winst
-	"turn_cue":     {"sound": "turn_cue",    "db": -10.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
-	"time_warn":    {"sound": "time_warn",   "db": -14.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
-	"time_tick":    {"sound": "time_tick",   "db": -20.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
-	"allin_sting":  {"sound": "allin",       "db": -9.0,  "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
-	"win_glow":     {"sound": "win_glow",    "db": -11.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
-	"win":          {"sound": "ui_win",      "db": -11.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
+	"turn_cue":     {"sound": "turn_cue",    "db": -12.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
+	"time_warn":    {"sound": "time_warn",   "db": -13.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
+	"time_tick":    {"sound": "time_tick",   "db": -16.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
+	"allin_sting":  {"sound": "allin",       "db": -11.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX},
+	# winst: het "win"-moment is een korte, warme samenklank (belletjes + zacht akkoord + fiches die neerkomen);
+	# "win_glow" (grote pot, eerste fiches op de stapel) is de rijkere versie met dezelfde bouwstenen, nog steeds onder de stem.
+	"win_glow":     {"sound": "win_glow",    "db": -7.0,  "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX,
+		"layers": [
+			{"sound": "chips_land", "db": -5.0,  "delay": 0.0,  "pitch": 0.06, "vol": 1.0},
+			{"sound": "ui_turn",    "db": -18.0, "delay": 0.12, "pitch": 0.0,  "vol": 0.0},
+			{"sound": "ui_win",     "db": -17.0, "delay": 0.25, "pitch": 0.0,  "vol": 0.0},
+		]},
+	"win":          {"sound": "ui_win",      "db": -12.0, "pitch": 0.0, "vol": 0.0, "bus": BUS_SFX,
+		"layers": [
+			{"sound": "win_glow",   "db": -6.0,  "delay": 0.0,  "pitch": 0.0,  "vol": 0.0},
+			{"sound": "ui_turn",    "db": -21.0, "delay": 0.18, "pitch": 0.0,  "vol": 0.0},
+			{"sound": "chips_land", "db": -7.0,  "delay": 0.28, "pitch": 0.2,  "vol": 1.0},
+		]},
 }
 
-## Voor tests: staat `tracing` aan, dan wordt elke aangeroepen gebeurtenis in `trace` bijgehouden (ook zonder geluidskaart).
-## Klinkt er een stem (TableVoices zet dit)? Dan worden fiches en stings zachter (DUCK, in dB): de stem gaat voor.
+## Tempo van de stem-ducking (Audio.duck, 0..1): snel naar volle demping als iemand praat, daarna nog even vasthouden
+## (DUCK_TAIL, de naklank van een zin) en dan rustig terug. Geen harde sprongen, dus geen klikken.
+const DUCK_UP := 0.10
+const DUCK_TAIL := 0.8
+const DUCK_DOWN := 0.45
+const DUCK_HOLD := 0.85          # niveau dat tijdens de staart wordt aangehouden
+const AMB_DUCK_DB := -2.5        # de omgeving (bus "Omgeving") zakt licht onder een stem, via een Amplify-effect op de bus
+const DUCK := {
+	"chip_fiddle": -9.0, "knock": -5.0,
+	"chip_bet": -4.0, "chip_call": -4.0, "chip_pile": -4.0, "chip_sweep": -4.0, "chips_land": -4.0,
+	"card_flip": -2.5, "card_muck": -3.0, "deal": -2.0,
+	"chip_allin": -9.0, "allin_sting": -9.0,
+}
+
+## Dosering: een vriendelijk tikje hoeft niet vaker dan dit (seconden) achter elkaar; tijdens of vlak na een stem nog
+## minder vaak. Geldt per gebeurtenis, niet per stoel (de tafel klinkt als geheel).
+const MIN_GAP := {"chip_fiddle": 2.4, "knock": 0.30}
+const MIN_GAP_TALK := {"chip_fiddle": 6.0}
+
 static var speech_active := Callable()
-const DUCK := {"chip_fiddle": -6.0, "chip_bet": -3.0, "chip_call": -3.0, "chip_allin": -9.0, "allin_sting": -9.0, "chips_land": -3.0}
-
-static func _duck(ev: String) -> float:
-	if DUCK.has(ev) and speech_active.is_valid() and speech_active.call():
-		return float(DUCK[ev])
-	return 0.0
-
+static var duck := 0.0            # huidige ducking 0..1 (vloeiend, door _step_duck)
+static var _tail := 0.0           # seconden dat de staart-demping na een stem nog doorloopt
+static var _last_ms := {}         # gebeurtenis -> tijdstip waarop hij voor het laatst klonk (dosering)
+static var skipped := {}          # gebeurtenis -> hoe vaak hij door dosering niet klonk (voor tests/metingen)
+## Voor tests: staat `tracing` aan, dan wordt elke gebeurtenis die echt klinkt (niet gedoseerd en niet onbekend) in `trace`
+## bijgehouden, ook zonder geluidskaart. Zo telt de trace wat de speler zou horen.
 static var tracing := false
 static var trace: Array = []
+
+## Praat er iemand (TableVoices zet speech_active)? Dan wijken fiches, tikjes en stings voor de stem (DUCK, in dB).
+static func talking() -> bool:
+	return speech_active.is_valid() and speech_active.call()
+
+static func _duck(ev: String) -> float:
+	if not DUCK.has(ev):
+		return 0.0
+	var lvl: float = maxf(duck, 1.0 if talking() else 0.0)
+	return 0.0 if lvl <= 0.001 else float(DUCK[ev]) * lvl
+
+## Mag deze gebeurtenis nu klinken (dosering, zie MIN_GAP / MIN_GAP_TALK)? Houdt bij hoeveel er zijn overgeslagen.
+static func _allowed(ev: String) -> bool:
+	if not MIN_GAP.has(ev):
+		return true
+	var gap: float = float(MIN_GAP_TALK[ev]) if talking() and MIN_GAP_TALK.has(ev) else float(MIN_GAP[ev])
+	var now := Time.get_ticks_msec()
+	var last: int = int(_last_ms.get(ev, -1000000))
+	if now - last < int(gap * 1000.0):
+		skipped[ev] = int(skipped.get(ev, 0)) + 1
+		return false
+	_last_ms[ev] = now
+	return true
+
+## Voor tests: dosering en ducking terug naar de beginstand (en de omgevingsbus weer open).
+static func reset_audio_state() -> void:
+	duck = 0.0
+	_tail = 0.0
+	_last_ms.clear()
+	skipped.clear()
+	trace.clear()
+	speech_active = Callable()
+	_apply_amb_duck()
 
 static var inst: Node = null
 static var _streams := {}
@@ -98,6 +162,12 @@ static func bus_linear(bus: String) -> float:
 		return 0.0
 	return db_to_linear(AudioServer.get_bus_volume_db(i))
 
+static var _last_pick := {}       # gebeurtenis -> laatst gekozen variant (zo blijft het geluid gevarieerd: nooit twee keer hetzelfde)
+
+## Geluidssoorten met meerdere varianten waar nooit twee keer achter elkaar dezelfde mag komen (anders hoor je het patroon).
+const NO_REPEAT := ["chip_click", "chip_stack", "chip_bet", "chip_call", "chip_push", "chips_land", "chip_pile", "card_deal",
+	"card_flip", "card_muck", "knock", "shuffle"]
+
 ## Stream op naam; "chip_click" kiest willekeurig uit chip_click_0..n als die varianten bestaan.
 static func stream(name: String) -> AudioStream:
 	if not _hooked:
@@ -107,6 +177,7 @@ static func stream(name: String) -> AudioStream:
 			tree.root.tree_exiting.connect(func():
 				_streams.clear()
 				_variants.clear()
+				_last_pick.clear()
 				_hooked = false, CONNECT_ONE_SHOT)
 	if not _variants.has(name):
 		var list: Array = []
@@ -122,6 +193,11 @@ static func stream(name: String) -> AudioStream:
 	if vs.is_empty():
 		return null
 	var pick: String = vs[randi() % vs.size()]
+	if vs.size() > 1 and NO_REPEAT.has(name):
+		var last: String = str(_last_pick.get(name, ""))
+		if pick == last:
+			pick = vs[(vs.find(pick) + 1 + randi() % (vs.size() - 1)) % vs.size()]
+		_last_pick[name] = pick
 	if not _streams.has(pick):
 		var s: AudioStream = load(DIR + pick + ".wav")
 		if s is AudioStreamWAV and LOOPS.has(pick):
@@ -132,6 +208,7 @@ static func stream(name: String) -> AudioStream:
 	return _streams[pick]
 
 func _ready() -> void:
+	_apply_amb_duck()
 	for i in POOL:
 		var p := AudioStreamPlayer.new()
 		p.bus = BUS_SFX
@@ -222,28 +299,95 @@ static func play_at(parent: Node3D, local_pos: Vector3, name: String, volume_db 
 	p.play()
 
 ## Gebeurtenis (zie EVENTS) ruimtelijk bij de bron. `db_offset` maakt hem zachter of harder voor deze keer.
-## Geeft false als de gebeurtenis onbekend is.
+## Geeft false als de gebeurtenis onbekend is of nu gedoseerd wordt overgeslagen (MIN_GAP); alleen wat echt klinkt komt in trace.
 static func event_at(parent: Node3D, local_pos: Vector3, ev: String, db_offset := 0.0) -> bool:
-	if tracing:
-		trace.append(ev)
 	var e: Dictionary = EVENTS.get(ev, {})
 	if e.is_empty():
 		return false
+	if not _allowed(ev):
+		return false
+	if tracing:
+		trace.append(ev)
 	db_offset += _duck(ev)
 	play_at(parent, local_pos, e["sound"], float(e["db"]) + db_offset + randf_range(-1.0, 1.0) * float(e["vol"]),
 		float(e["pitch"]), float(e.get("unit", 3.0)), e.get("bus", BUS_SFX))
+	_play_layers(e, db_offset, parent, local_pos)
 	return true
 
 ## Gebeurtenis zonder plek (2D), bijvoorbeeld de beurt-cue.
 static func event(ev: String, db_offset := 0.0) -> bool:
-	if tracing:
-		trace.append(ev)
 	var e: Dictionary = EVENTS.get(ev, {})
 	if e.is_empty():
 		return false
+	if not _allowed(ev):
+		return false
+	if tracing:
+		trace.append(ev)
 	db_offset += _duck(ev)
 	play(e["sound"], float(e["db"]) + db_offset + randf_range(-1.0, 1.0) * float(e["vol"]), float(e["pitch"]), e.get("bus", BUS_SFX))
+	_play_layers(e, db_offset, null, Vector3.ZERO)
 	return true
+
+# ------------------------------------------------------------------ laagjes (feestmomenten) en ducking per frame
+
+## Speelt de extra klanken van een gebeurtenis (EVENTS[...].layers): direct of na een korte `delay`. Een laag die niet
+## bestaat of geen plek meer heeft wordt stil overgeslagen; er komt dus nooit een fout of lekmelding als audio ontbreekt.
+static func _play_layers(e: Dictionary, db_offset: float, parent: Node3D, pos: Vector3) -> void:
+	var layers: Array = e.get("layers", [])
+	if layers.is_empty() or silent():
+		return
+	for l in layers:
+		var d: Dictionary = l
+		var db := float(d.get("db", 0.0)) + (db_offset if bool(d.get("duck", false)) else 0.0)
+		var delay := float(d.get("delay", 0.0))
+		if delay <= 0.0:
+			_fire_layer(d, db, parent, pos)
+			continue
+		var tree := Engine.get_main_loop() as SceneTree
+		if tree == null:
+			continue
+		tree.create_timer(delay).timeout.connect(func(): _fire_layer(d, db, parent, pos), CONNECT_ONE_SHOT)
+
+static func _fire_layer(d: Dictionary, db: float, parent: Node3D, pos: Vector3) -> void:
+	var snd := str(d.get("sound", ""))
+	var vol := randf_range(-1.0, 1.0) * float(d.get("vol", 0.0))
+	var pitch := float(d.get("pitch", 0.0))
+	var bus := str(d.get("bus", BUS_SFX))
+	if is_instance_valid(parent) and parent.is_inside_tree():
+		play_at(parent, pos, snd, db + vol, pitch, float(d.get("unit", 3.0)), bus)
+	else:
+		play(snd, db + vol, pitch, bus)
+
+func _process(delta: float) -> void:
+	_step_duck(delta)
+
+## Eén frame ducking: bij spraak snel naar 1 (DUCK_UP), daarna nog DUCK_TAIL s vasthouden op DUCK_HOLD en rustig terug
+## (DUCK_DOWN). Vloeiend (move_toward), zodat er nooit een harde volumeval of klik is.
+func _step_duck(dt: float) -> void:
+	if talking():
+		_tail = DUCK_TAIL
+		duck = move_toward(duck, 1.0, dt / DUCK_UP)
+	elif _tail > 0.0:
+		_tail = maxf(0.0, _tail - dt)
+		duck = move_toward(duck, DUCK_HOLD, dt / DUCK_UP)
+	else:
+		duck = move_toward(duck, 0.0, dt / DUCK_DOWN)
+	_apply_amb_duck()
+
+## De omgevingsbus zakt met de ducking mee (Amplify-effect op de bus, los van het volume uit de instellingen).
+static func _apply_amb_duck() -> void:
+	var i := AudioServer.get_bus_index(BUS_AMB)
+	if i < 0:
+		return
+	if AudioServer.get_bus_effect_count(i) == 0:
+		if duck <= 0.001:
+			return
+		AudioServer.add_bus_effect(i, AudioEffectAmplify.new())
+	var fx := AudioServer.get_bus_effect(i, 0) as AudioEffectAmplify
+	if fx == null:
+		return
+	fx.volume_db = AMB_DUCK_DB * duck
+	AudioServer.set_bus_effect_enabled(i, 0, duck > 0.001)
 
 ## Muziek aan (met infaden) of uit (uitfaden). Blijft spelen over scènewissels heen.
 static func music(on: bool, fade := 2.5) -> void:
@@ -283,5 +427,8 @@ func _exit_tree() -> void:
 		p.stream = null
 	_streams.clear()
 	_variants.clear()
+	duck = 0.0
+	_tail = 0.0
+	_apply_amb_duck()
 	if inst == self:
 		inst = null
