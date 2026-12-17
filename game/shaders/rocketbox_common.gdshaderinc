@@ -15,6 +15,23 @@ uniform vec3 tint : source_color = vec3(1.0);   // tint van kleding (niet op hui
 uniform float glow = 0.0;             // gloed als de speler aan de beurt is
 uniform vec3 glow_color : source_color = vec3(0.55, 0.40, 0.12);
 
+// Elleboog-correctie (review VT-063/075): de geschilderde huid/sleeve verliest volume en knikt hard als de arm
+// buigt. In rustruimte van de mesh (Z omhoog) liggen de ellebogen op vaste plekken; de rig geeft per frame de
+// richting (in rustruimte) en grootte van de correctie. 0 = uit.
+uniform vec3 elbow_l_pos = vec3(0.0);
+uniform vec3 elbow_r_pos = vec3(0.0);
+uniform float elbow_radius = 0.0;
+instance uniform vec3 elbow_l_dir = vec3(0.0);
+instance uniform vec3 elbow_r_dir = vec3(0.0);
+
+void vertex() {
+	if (elbow_radius > 0.0) {
+		float wl = 1.0 - smoothstep(0.0, elbow_radius, distance(VERTEX, elbow_l_pos));
+		float wr = 1.0 - smoothstep(0.0, elbow_radius, distance(VERTEX, elbow_r_pos));
+		VERTEX += elbow_l_dir * wl + elbow_r_dir * wr;
+	}
+}
+
 // Handen gelijk met het gezicht (zie skin_match.gd): de kledingtextuur heeft een andere huidkleur dan de hoofdtextuur.
 uniform vec3 face_skin = vec3(0.0);   // lineaire huidkleur van het gezicht; 0 = uit
 uniform vec3 hand_skin = vec3(1.0);   // idem van de handen in deze textuur
@@ -54,6 +71,10 @@ void fragment() {
 		sk = max(sk, hand);
 	}
 	ALBEDO = mix(c * tint, c, sk);
+	// Zwarte stof (bv. het smokingjasje, review VT-082) blijft zwart maar krijgt net genoeg niveau om revers,
+	// mouw en romp van elkaar te scheiden; huid blijft ongemoeid.
+	float dark = 1.0 - smoothstep(0.0, 0.10, dot(ALBEDO, vec3(0.3333)));
+	ALBEDO += vec3(0.011, 0.012, 0.015) * dark * (1.0 - sk);
 	float s = texture(spec_tex, UV).r;
 #ifndef LITE
 	NORMAL_MAP = texture(normal_tex, UV).rgb;
@@ -61,7 +82,9 @@ void fragment() {
 	SSS_STRENGTH = skin_sss * sk;
 #endif
 	ROUGHNESS = mix(mix(cloth_rough, cloth_rough_spec, s), mix(skin_rough, skin_rough_spec, s), sk);
-	SPECULAR = mix(0.28 + 0.4 * s, 0.3 + 0.16 * s, sk);
+	SPECULAR = mix(0.34 + 0.46 * s, 0.3 + 0.16 * s, sk);
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	EMISSION = glow_color * glow * rim * (1.0 - sk);
+	// zachte stofglans langs de randen (wol/satijn krijgen een eigen glansbreedte, los van de huid)
+	float sheen = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
+	EMISSION = glow_color * glow * rim * (1.0 - sk) + vec3(0.40, 0.43, 0.50) * sheen * 0.055 * (1.0 - sk);
 }
