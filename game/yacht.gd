@@ -453,12 +453,12 @@ func _build_table_light() -> void:
 	seat_light.visible = false
 	ship.add_child(seat_light)
 
-## Zet een spot op de speler die aan de beurt is (stoelwortel uit table_view), of null = uit. Subtiel maar duidelijk:
-## het licht komt van schuin boven de tafel (zoals de hanglamp) op gezicht, schouders en handen, met een zachte
-## poel op zijn plek aan de tafel. Een licht van achteren (rim) viel weg voor de camera; deze valt op de kant die je
-## ziet. Overdag iets sterker dan bij schemer (de zon overstraalt hem anders). Faden gebeurt in _process.
-const SEAT_LIGHT_DAY := 3.4
-const SEAT_LIGHT_DUSK := 2.4
+## Zet een spot op de speler die aan de beurt is (stoelwortel uit table_view), of null = uit. Review VT-080: de
+## beurt mag de huid niet veranderen (de spot op het gezicht maakte van een beurt een flitsfoto). Daarom een
+## laag randlicht van achteren/boven op schouder, haar en rug, niet op het gezicht; de gloed op de kleding
+## (AvatarActor.set_active) en de naamplaatjes doen de rest. Faden gebeurt in _process.
+const SEAT_LIGHT_DAY := 1.05
+const SEAT_LIGHT_DUSK := 0.85
 var _seat_energy := SEAT_LIGHT_DAY
 
 func set_active_seat(seat_root: Node3D) -> void:
@@ -470,8 +470,8 @@ func _place_seat_light() -> void:
 	var p := ship.to_local(_seat_target.global_position)
 	var out := Vector3(p.x, 0.0, p.z)
 	out = out.normalized() if out.length() > 0.01 else Vector3(0, 0, 1)
-	var chest := Vector3(p.x, 1.0, p.z) - out * 0.12          # borst/schouders van het personage
-	var from := chest - out * 0.95 + Vector3(0, 1.15, 0)       # boven de tafelrand, richting het midden
+	var chest := Vector3(p.x, 1.05, p.z) - out * 0.10
+	var from := chest + out * 0.75 + Vector3(0, 1.25, 0)       # achter en boven de speler: randlicht
 	seat_light.transform = Transform3D(Basis.looking_at(chest - from, Vector3.UP), from)
 
 func _update_seat_light(delta: float) -> void:
