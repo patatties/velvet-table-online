@@ -1289,12 +1289,13 @@ static func hand_basis(side: String, fingers: Vector3, palm: Vector3) -> Basis:
 ## Pols en handstand voor een hand die op het oppervlak ligt: vingers in richting `dir` (horizontaal), handpalm
 ## omlaag; de hand helt zo dat de vingertoppen net het oppervlak raken (rand -> vilt). curl_drop: hoeveel lager de
 ## vingertoppen door het krommen al komen.
-func _lay_hand(side: String, wrist_xz: Vector2, dir: Vector3, lift := 0.0, curl_drop := 0.025) -> Array:
+func _lay_hand(side: String, wrist_xz: Vector2, dir: Vector3, lift := 0.0, curl_drop := 0.025, wrist_lift := 0.0) -> Array:
 	var d := -wrist_xz.y
 	var surf := table_surface(wrist_xz.x, d)
 	if surf < 0.0:
 		surf = FELT_TOP
-	var wrist := Vector3(wrist_xz.x, surf + WRIST_CLEAR + lift, wrist_xz.y)
+	# wrist_lift: alleen de pols iets hoger (rustend op de rand, hand schuin omlaag naar het vilt)
+	var wrist := Vector3(wrist_xz.x, surf + WRIST_CLEAR + lift + wrist_lift, wrist_xz.y)
 	var tip := wrist + dir * HAND_LEN
 	var ts := table_surface(tip.x, -tip.z)
 	if ts < 0.0:
@@ -1312,12 +1313,12 @@ func _rest_target(side: String) -> Array:
 		kind = "rail"
 	if kind == "cards" and side == _guard_side:
 		var c: Vector3 = cards_local
-		# de hand ligt schuin over de kaarten, met de vingers naar voren en naar binnen: de pols volgt de
-		# onderarm in plaats van dwars erop te knikken
-		var a := 0.62 + _rest_turn * 0.5
+		var a := 0.12 + _rest_turn * 0.5
 		var dir := Vector3(-sg * sin(a), 0, -cos(a))
 		var w2 := Vector2(c.x - dir.x * 0.085, c.z - dir.z * 0.085)
-		var r: Array = _lay_hand(side, w2, dir, 0.002)
+		# pols iets hoger (rust op de rand) en de hand schuin omlaag naar de kaarten, zodat de mouw de leren rand
+		# vrijhoudt als de onderarm meedraait met de handpalm
+		var r: Array = _lay_hand(side, w2, dir, 0.002, 0.025, 0.030)
 		r[0].y = maxf(r[0].y, felt_y - 0.004)
 		r.append("flat")
 		return r
