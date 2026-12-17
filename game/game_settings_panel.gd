@@ -13,11 +13,13 @@ var btn_back: Button
 
 func _ready() -> void:
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
+	v.add_theme_constant_override("separation", 5)
 	add_child(v)
-	var title := UiTheme.heading(tr("Settings"), 26, UiTheme.GOLD, 700)
+	var title := UiTheme.heading(tr("Settings"), 28, UiTheme.GOLD, 700)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
+	var rule := HSeparator.new()
+	v.add_child(rule)
 	_volume(v, tr("Master volume"), Settings.volume, func(x): Settings.volume = x)
 	_volume(v, tr("Music"), Settings.music_volume, func(x): Settings.music_volume = x)
 	_volume(v, tr("Effects"), Settings.sfx_volume, func(x): Settings.sfx_volume = x)
@@ -37,11 +39,15 @@ func _ready() -> void:
 	_option(v, tr("Vertical sync"), [tr("On"), tr("Off"), tr("Adaptive")], Settings.vsync_index, func(i):
 		Settings.vsync_index = i
 		Settings.apply(Session.test_mode))
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 4
+	v.add_child(gap)
 	btn_back = Button.new()
 	btn_back.text = tr("Back")
-	btn_back.custom_minimum_size = Vector2(200, 42)
+	btn_back.custom_minimum_size = Vector2(220, 46)
 	btn_back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_back.pressed.connect(func(): back_requested.emit())
+	UiTheme.primary_button(btn_back)
 	v.add_child(btn_back)
 
 func open() -> void:
@@ -58,7 +64,8 @@ func _row(parent: Control, caption: String) -> HBoxContainer:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 14)
 	var l := UiTheme.label(caption, 17)
-	l.custom_minimum_size.x = 240
+	l.custom_minimum_size.x = 236
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(l)
 	parent.add_child(h)
 	return h

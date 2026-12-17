@@ -4,19 +4,19 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Language: en\n"
 
-#: scenes/lan_menu.gd:267
+#: scenes/lan_menu.gd:292
 msgid "   (in progress)"
 msgstr ""
 
-#: scenes/lan_menu.gd:269
+#: scenes/lan_menu.gd:294
 msgid "   -- different version (protocol %d, you %d)"
 msgstr ""
 
-#: scenes/lan_menu.gd:374
+#: scenes/lan_menu.gd:401
 msgid "  (bot)"
 msgstr ""
 
-#: scenes/lan_menu.gd:376
+#: scenes/lan_menu.gd:403
 msgid "  (disconnected)"
 msgstr ""
 
@@ -28,7 +28,7 @@ msgstr ""
 msgid "  (unsaved)"
 msgstr ""
 
-#: scenes/lan_menu.gd:378
+#: scenes/lan_menu.gd:405
 msgid "  - you"
 msgstr ""
 
@@ -44,11 +44,11 @@ msgstr ""
 msgid " with %s"
 msgstr ""
 
-#: scenes/lan_menu.gd:221
+#: scenes/lan_menu.gd:245
 msgid "%d  (blinds %d/%d)"
 msgstr ""
 
-#: scenes/main.gd:344
+#: scenes/main.gd:469
 msgid "%d fps"
 msgstr ""
 
@@ -56,7 +56,7 @@ msgstr ""
 msgid "%d of %d lines recorded"
 msgstr ""
 
-#: scenes/lan_menu.gd:274
+#: scenes/lan_menu.gd:299
 msgid "%d table(s) found. Select one and click Join."
 msgstr ""
 
@@ -64,7 +64,7 @@ msgstr ""
 msgid "%dth"
 msgstr ""
 
-#: scenes/lan_menu.gd:267
+#: scenes/lan_menu.gd:292
 msgid "%s   %d/%d players   blinds %d/%d%s"
 msgstr ""
 
@@ -168,7 +168,7 @@ msgstr ""
 msgid "%s wins %d%s"
 msgstr ""
 
-#: scenes/lan_menu.gd:212, scenes/main.gd:461
+#: scenes/lan_menu.gd:236, scenes/main.gd:592
 msgid "%s's Table"
 msgstr ""
 
@@ -184,11 +184,11 @@ msgstr ""
 msgid "%s-%s suited"
 msgstr ""
 
-#: scenes/updates_panel.gd:118
+#: scenes/updates_panel.gd:124
 msgid "(can't be installed from the editor)"
 msgstr ""
 
-#: scenes/updates_panel.gd:119
+#: scenes/updates_panel.gd:125
 msgid "(installing is off in test mode)"
 msgstr ""
 
@@ -196,7 +196,7 @@ msgstr ""
 msgid "(side pot)"
 msgstr ""
 
-#: scenes/lan_menu.gd:382
+#: scenes/lan_menu.gd:409
 msgid "+ %d bot(s) added at the start"
 msgstr ""
 
@@ -204,7 +204,7 @@ msgstr ""
 msgid "--- Hand %d, button: %s ---"
 msgstr ""
 
-#: scenes/main.gd:379
+#: scenes/main.gd:509
 msgid "16:9 (centred)"
 msgstr ""
 
@@ -212,7 +212,7 @@ msgstr ""
 msgid "1st"
 msgstr ""
 
-#: scenes/main.gd:379
+#: scenes/main.gd:509
 msgid "21:9"
 msgstr ""
 
@@ -244,19 +244,19 @@ msgstr ""
 msgid "Actions only"
 msgstr ""
 
-#: game/game_settings_panel.gd:37, scenes/main.gd:341
+#: game/game_settings_panel.gd:39, scenes/main.gd:466
 msgid "Adaptive"
 msgstr ""
 
-#: game/game_settings_panel.gd:30, scenes/main.gd:367
+#: game/game_settings_panel.gd:32, scenes/main.gd:497
 msgid "After I fold"
 msgstr ""
 
-#: game/hud.gd:495
+#: game/hud.gd:510
 msgid "All your chips"
 msgstr ""
 
-#: game/hud.gd:513, game/hud.gd:1524, game/hud_text.gd:24
+#: game/hud.gd:531, game/hud.gd:1599, game/hud_text.gd:24
 msgid "All-in"
 msgstr ""
 
@@ -264,7 +264,7 @@ msgstr ""
 msgid "All-in %s"
 msgstr ""
 
-#: game/game_settings_panel.gd:24, scenes/main.gd:351
+#: game/game_settings_panel.gd:26, scenes/main.gd:476
 msgid "Ambience (sea, wind)"
 msgstr ""
 
@@ -272,11 +272,11 @@ msgstr ""
 msgid "Applause"
 msgstr ""
 
-#: scenes/lan_menu.gd:396
+#: scenes/lan_menu.gd:423
 msgid "At least 2 players (or bots) are needed."
 msgstr ""
 
-#: scenes/opponents_row.gd:18
+#: scenes/main.gd:393
 msgid "At the table"
 msgstr ""
 
@@ -288,11 +288,11 @@ msgstr ""
 msgid "Automatic (%s)"
 msgstr ""
 
-#: game/hud.gd:409
+#: game/hud.gd:419
 msgid "BET"
 msgstr ""
 
-#: game/game_settings_panel.gd:41, scenes/avatar_screen.gd:211, scenes/lan_menu.gd:150
+#: game/game_settings_panel.gd:46, scenes/avatar_screen.gd:211, scenes/lan_menu.gd:172
 msgid "Back"
 msgstr ""
 
@@ -308,7 +308,7 @@ msgstr ""
 msgid "Bet %s"
 msgstr ""
 
-#: game/hud.gd:512
+#: game/hud.gd:530
 msgid "Bet or raise to the amount shown (R)"
 msgstr ""
 
@@ -328,11 +328,11 @@ msgstr ""
 msgid "Black suit, striped tie"
 msgstr ""
 
-#: game/arrival.gd:82, scenes/main.gd:294
+#: game/arrival.gd:82, scenes/main.gd:409
 msgid "Blinds %d/%d"
 msgstr ""
 
-#: scenes/lan_menu.gd:369
+#: scenes/lan_menu.gd:396
 msgid "Blinds %d/%d, starting stack %d"
 msgstr ""
 
@@ -348,15 +348,15 @@ msgstr ""
 msgid "Bordeaux"
 msgstr ""
 
-#: scenes/main.gd:336
+#: scenes/main.gd:461
 msgid "Borderless Window"
 msgstr ""
 
-#: scenes/main.gd:267
+#: scenes/main.gd:359
 msgid "Bot skill"
 msgstr ""
 
-#: scenes/lan_menu.gd:191, scenes/lan_menu.gd:304
+#: scenes/lan_menu.gd:215, scenes/lan_menu.gd:330
 msgid "Bots (empty seats)"
 msgstr ""
 
@@ -384,7 +384,7 @@ msgstr ""
 msgid "Call any (all-in %s)"
 msgstr ""
 
-#: game/hud.gd:1497
+#: game/hud.gd:1572
 msgid "Call any was paused: calling takes all your chips (%s). Press Call to confirm."
 msgstr ""
 
@@ -392,19 +392,19 @@ msgstr ""
 msgid "Calm"
 msgstr ""
 
-#: game/game_settings_panel.gd:35, scenes/main.gd:364
+#: game/game_settings_panel.gd:37, scenes/main.gd:490
 msgid "Camera breathing (subtle)"
 msgstr ""
 
-#: game/game_settings_panel.gd:36, scenes/main.gd:369
+#: game/game_settings_panel.gd:38, scenes/main.gd:499
 msgid "Camera reacts to all-in"
 msgstr ""
 
-#: game/hud.gd:269
+#: game/hud.gd:272
 msgid "Camera: seat view or overview (C)"
 msgstr ""
 
-#: scenes/updates_panel.gd:123
+#: scenes/updates_panel.gd:129
 msgid "Can't reach the update server. Check your internet connection."
 msgstr ""
 
@@ -416,7 +416,7 @@ msgstr ""
 msgid "Cannot listen for LAN tables on port %d (error %d)"
 msgstr ""
 
-#: scenes/main.gd:376
+#: scenes/main.gd:506
 msgid "Card deck"
 msgstr ""
 
@@ -428,11 +428,11 @@ msgstr ""
 msgid "Character"
 msgstr ""
 
-#: scenes/avatar_screen.gd:191, scenes/main.gd:208
+#: scenes/avatar_screen.gd:191, scenes/main.gd:278
 msgid "Character Creator"
 msgstr ""
 
-#: scenes/main.gd:353
+#: scenes/main.gd:478
 msgid "Character voices"
 msgstr ""
 
@@ -444,31 +444,31 @@ msgstr ""
 msgid "Charcoal pinstripe"
 msgstr ""
 
-#: game/hud.gd:1745
+#: game/hud.gd:1822
 msgid "Chat (press Enter to send)"
 msgstr ""
 
-#: game/hud.gd:511, game/hud.gd:615, game/hud_text.gd:36
+#: game/hud.gd:529, game/hud.gd:633, game/hud_text.gd:36
 msgid "Check"
 msgstr ""
 
-#: scenes/updates_panel.gd:44
+#: scenes/updates_panel.gd:56
 msgid "Check for updates"
 msgstr ""
 
-#: scenes/main.gd:380
+#: scenes/main.gd:480
 msgid "Check for updates on startup"
 msgstr ""
 
-#: game/hud.gd:1455
+#: game/hud.gd:1530
 msgid "Check was cleared because someone bet."
 msgstr ""
 
-#: game/hud.gd:511
+#: game/hud.gd:529
 msgid "Check, or call the current bet (K)"
 msgstr ""
 
-#: game/hud.gd:614
+#: game/hud.gd:632
 msgid "Check/Fold"
 msgstr ""
 
@@ -476,11 +476,11 @@ msgstr ""
 msgid "Checked suit, purple shirt"
 msgstr ""
 
-#: scenes/updates_panel.gd:113
+#: scenes/updates_panel.gd:119
 msgid "Checking…"
 msgstr ""
 
-#: scenes/updates_panel.gd:138
+#: scenes/updates_panel.gd:144
 msgid "Checksum (SHA-256) mismatch. The download was discarded; nothing was installed."
 msgstr ""
 
@@ -488,7 +488,7 @@ msgstr ""
 msgid "Chip trick"
 msgstr ""
 
-#: scenes/main.gd:207
+#: scenes/main.gd:276
 msgid "Choose Character"
 msgstr ""
 
@@ -496,15 +496,15 @@ msgstr ""
 msgid "Choose a character. You can customize it afterwards."
 msgstr ""
 
-#: game/hud.gd:468
+#: game/hud.gd:483
 msgid "Choose your bet (mouse wheel: one big blind per click)"
 msgstr ""
 
-#: game/game_settings_panel.gd:33, scenes/main.gd:362
+#: game/game_settings_panel.gd:35, scenes/main.gd:488
 msgid "Cinematic camera shots"
 msgstr ""
 
-#: game/hud.gd:1717
+#: game/hud.gd:1794
 msgid "Click or press any key to skip"
 msgstr ""
 
@@ -516,15 +516,15 @@ msgstr ""
 msgid "Confident"
 msgstr ""
 
-#: scenes/lan_menu.gd:143
+#: scenes/lan_menu.gd:164
 msgid "Connect"
 msgstr ""
 
-#: scenes/lan_menu.gd:136
+#: scenes/lan_menu.gd:156
 msgid "Connect to IP"
 msgstr ""
 
-#: scenes/lan_menu.gd:385
+#: scenes/lan_menu.gd:412
 msgid "Connecting..."
 msgstr ""
 
@@ -540,7 +540,7 @@ msgstr ""
 msgid "Connection failed (error %d)."
 msgstr ""
 
-#: scenes/lan_menu.gd:387
+#: scenes/lan_menu.gd:414
 msgid "Connection lost, reconnecting..."
 msgstr ""
 
@@ -556,7 +556,7 @@ msgstr ""
 msgid "Could not open the table"
 msgstr ""
 
-#: scenes/updates_panel.gd:140
+#: scenes/updates_panel.gd:146
 msgid "Couldn't replace the game file. The old version was kept."
 msgstr ""
 
@@ -564,7 +564,7 @@ msgstr ""
 msgid "Customize This Character"
 msgstr ""
 
-#: scenes/main.gd:354
+#: scenes/main.gd:479
 msgid "Dealer announces"
 msgstr ""
 
@@ -584,15 +584,15 @@ msgstr ""
 msgid "Disappointed"
 msgstr ""
 
-#: scenes/updates_panel.gd:51, scenes/updates_panel.gd:156
+#: scenes/updates_panel.gd:63, scenes/updates_panel.gd:162
 msgid "Download & install"
 msgstr ""
 
-#: scenes/updates_panel.gd:137
+#: scenes/updates_panel.gd:143
 msgid "Download failed. Nothing was installed."
 msgstr ""
 
-#: scenes/updates_panel.gd:121
+#: scenes/updates_panel.gd:127
 msgid "Downloading v%s… %d%%"
 msgstr ""
 
@@ -600,7 +600,7 @@ msgstr ""
 msgid "Early evening"
 msgstr ""
 
-#: game/game_settings_panel.gd:23, scenes/main.gd:348
+#: game/game_settings_panel.gd:25, scenes/main.gd:473
 msgid "Effects"
 msgstr ""
 
@@ -612,23 +612,23 @@ msgstr ""
 msgid "Eights"
 msgstr ""
 
-#: game/hud.gd:733, scenes/avatar_screen.gd:244
+#: game/hud.gd:751, scenes/avatar_screen.gd:244
 msgid "Emotes"
 msgstr ""
 
-#: scenes/lan_menu.gd:159
+#: scenes/lan_menu.gd:182
 msgid "Enter an IP address, optionally with a port (e.g. 192.168.1.20:%d)."
 msgstr ""
 
-#: game/hud.gd:1018
+#: game/hud.gd:1065
 msgid "Esc opens the table menu. Tab or C switches the camera. G opens the moods and gestures wheel."
 msgstr ""
 
-#: game/hud.gd:858
+#: game/hud.gd:876
 msgid "Esc: back"
 msgstr ""
 
-#: game/hud.gd:817
+#: game/hud.gd:835
 msgid "Esc: back to the game"
 msgstr ""
 
@@ -640,7 +640,7 @@ msgstr ""
 msgid "Everything (cards, actions, winner)"
 msgstr ""
 
-#: game/hud.gd:1365
+#: game/hud.gd:1440
 msgid "FLOP"
 msgstr ""
 
@@ -652,15 +652,15 @@ msgstr ""
 msgid "FSR 2.2 (temporal)"
 msgstr ""
 
-#: game/game_settings_panel.gd:26, scenes/main.gd:27
+#: game/game_settings_panel.gd:28, scenes/main.gd:27
 msgid "Fast"
 msgstr ""
 
-#: scenes/main.gd:368
+#: scenes/main.gd:498
 msgid "Fast animations"
 msgstr ""
 
-#: game/hud.gd:664, game/settings.gd:189
+#: game/hud.gd:682, game/settings.gd:189
 msgid "Fast-forward"
 msgstr ""
 
@@ -672,7 +672,7 @@ msgstr ""
 msgid "Female"
 msgstr ""
 
-#: scenes/lan_menu.gd:135
+#: scenes/lan_menu.gd:153
 msgid "Find Tables"
 msgstr ""
 
@@ -708,15 +708,15 @@ msgstr ""
 msgid "Focused"
 msgstr ""
 
-#: game/hud.gd:510, game/hud.gd:614, game/hud.gd:1517
+#: game/hud.gd:528, game/hud.gd:632, game/hud.gd:1592
 msgid "Fold"
 msgstr ""
 
-#: game/hud.gd:510
+#: game/hud.gd:528
 msgid "Fold and give up this hand (F)"
 msgstr ""
 
-#: game/hud.gd:618
+#: game/hud.gd:636
 msgid "Fold to any bet"
 msgstr ""
 
@@ -736,7 +736,7 @@ msgstr ""
 msgid "Fours"
 msgstr ""
 
-#: scenes/main.gd:345
+#: scenes/main.gd:470
 msgid "Frame rate limit"
 msgstr ""
 
@@ -748,39 +748,39 @@ msgstr ""
 msgid "Full House, %s full of %s"
 msgstr ""
 
-#: scenes/main.gd:379
+#: scenes/main.gd:509
 msgid "Full screen"
 msgstr ""
 
-#: scenes/main.gd:336
+#: scenes/main.gd:461
 msgid "Fullscreen"
 msgstr ""
 
-#: game/hud.gd:740
+#: game/hud.gd:758
 msgid "G: close menu"
 msgstr ""
 
-#: scenes/main.gd:365
+#: scenes/main.gd:495
 msgid "Game"
 msgstr ""
 
-#: game/hud.gd:809
+#: game/hud.gd:827
 msgid "Game menu"
 msgstr ""
 
-#: game/game_settings_panel.gd:27, scenes/main.gd:276, scenes/main.gd:366
+#: game/game_settings_panel.gd:29, scenes/main.gd:369, scenes/main.gd:496
 msgid "Game speed"
 msgstr ""
 
-#: scenes/updates_panel.gd:130
+#: scenes/updates_panel.gd:136
 msgid "GitHub is busy, try again in %d minutes."
 msgstr ""
 
-#: scenes/updates_panel.gd:128
+#: scenes/updates_panel.gd:134
 msgid "GitHub is busy, try again in 1 minute."
 msgstr ""
 
-#: scenes/updates_panel.gd:131
+#: scenes/updates_panel.gd:137
 msgid "GitHub is busy, try again later."
 msgstr ""
 
@@ -792,11 +792,11 @@ msgstr ""
 msgid "Golden hour"
 msgstr ""
 
-#: game/hud.gd:1029
+#: game/hud.gd:1076
 msgid "Got it"
 msgstr ""
 
-#: scenes/main.gd:356
+#: scenes/main.gd:482
 msgid "Graphics quality"
 msgstr ""
 
@@ -804,11 +804,11 @@ msgstr ""
 msgid "Gutshot Straight Draw"
 msgstr ""
 
-#: scenes/main.gd:379
+#: scenes/main.gd:509
 msgid "HUD width"
 msgstr ""
 
-#: game/hud.gd:495
+#: game/hud.gd:510
 msgid "Half the pot"
 msgstr ""
 
@@ -840,15 +840,15 @@ msgstr ""
 msgid "High Card, %s"
 msgstr ""
 
-#: scenes/lan_menu.gd:134, scenes/lan_menu.gd:175
+#: scenes/lan_menu.gd:151, scenes/lan_menu.gd:199
 msgid "Host a Table"
 msgstr ""
 
-#: scenes/main.gd:282
+#: scenes/main.gd:376
 msgid "How long the other players think and how long the table pauses after each action"
 msgstr ""
 
-#: scenes/main.gd:274
+#: scenes/main.gd:367
 msgid "How tough the other players play: Relaxed makes few bluffs and pays little attention, Sharp bluffs and pressures more"
 msgstr ""
 
@@ -876,11 +876,11 @@ msgstr ""
 msgid "Jacks"
 msgstr ""
 
-#: scenes/lan_menu.gd:252
+#: scenes/lan_menu.gd:277
 msgid "Join"
 msgstr ""
 
-#: game/hud.gd:846
+#: game/hud.gd:864
 msgid "Keep playing"
 msgstr ""
 
@@ -892,7 +892,7 @@ msgstr ""
 msgid "Kings"
 msgstr ""
 
-#: scenes/updates_panel.gd:43
+#: scenes/updates_panel.gd:44
 msgid "Last checked"
 msgstr ""
 
@@ -904,15 +904,15 @@ msgstr ""
 msgid "Laurel Royale (green)"
 msgstr ""
 
-#: scenes/lan_menu.gd:321
+#: scenes/lan_menu.gd:347
 msgid "Leave"
 msgstr ""
 
-#: game/hud.gd:815, game/hud.gd:852
+#: game/hud.gd:833, game/hud.gd:870
 msgid "Leave table"
 msgstr ""
 
-#: game/hud.gd:834
+#: game/hud.gd:852
 msgid "Leave table?"
 msgstr ""
 
@@ -920,15 +920,19 @@ msgstr ""
 msgid "Listen"
 msgstr ""
 
-#: scenes/main.gd:371
+#: scenes/main.gd:501
 msgid "Live card camera"
+msgstr ""
+
+#: scenes/lan_menu.gd:134, scenes/lan_menu.gd:198, scenes/lan_menu.gd:264
+msgid "Local network"
 msgstr ""
 
 #: game/settings.gd:220
 msgid "Low"
 msgstr ""
 
-#: game/hud.gd:697
+#: game/hud.gd:715
 msgid "Main Menu"
 msgstr ""
 
@@ -936,11 +940,11 @@ msgstr ""
 msgid "Male"
 msgstr ""
 
-#: game/game_settings_panel.gd:21, scenes/main.gd:346
+#: game/game_settings_panel.gd:23, scenes/main.gd:471
 msgid "Master volume"
 msgstr ""
 
-#: game/hud.gd:495
+#: game/hud.gd:510
 msgid "Max"
 msgstr ""
 
@@ -948,7 +952,7 @@ msgstr ""
 msgid "Medium"
 msgstr ""
 
-#: game/hud.gd:275
+#: game/hud.gd:278
 msgid "Menu (Esc)"
 msgstr ""
 
@@ -956,15 +960,15 @@ msgstr ""
 msgid "Microphone input is not available."
 msgstr ""
 
-#: game/hud.gd:727, scenes/avatar_screen.gd:232
+#: game/hud.gd:745, scenes/avatar_screen.gd:232
 msgid "Mood"
 msgstr ""
 
-#: game/hud.gd:272
+#: game/hud.gd:275
 msgid "Moods and gestures (G)"
 msgstr ""
 
-#: game/game_settings_panel.gd:22, scenes/main.gd:347
+#: game/game_settings_panel.gd:24, scenes/main.gd:472
 msgid "Music"
 msgstr ""
 
@@ -988,11 +992,11 @@ msgstr ""
 msgid "Necklace"
 msgstr ""
 
-#: game/hud.gd:692, scenes/main.gd:237
+#: game/hud.gd:710, scenes/main.gd:326
 msgid "New Session"
 msgstr ""
 
-#: game/hud.gd:1012
+#: game/hud.gd:1059
 msgid "New at the table?"
 msgstr ""
 
@@ -1004,7 +1008,7 @@ msgstr ""
 msgid "Nines"
 msgstr ""
 
-#: scenes/lan_menu.gd:328
+#: scenes/lan_menu.gd:355
 msgid "No connection."
 msgstr ""
 
@@ -1012,31 +1016,31 @@ msgstr ""
 msgid "Nod"
 msgstr ""
 
-#: game/game_settings_panel.gd:26, scenes/main.gd:27, scenes/main.gd:269
+#: game/game_settings_panel.gd:28, scenes/main.gd:27, scenes/main.gd:362
 msgid "Normal"
 msgstr ""
 
-#: scenes/main.gd:238
+#: scenes/main.gd:335
 msgid "Number of bots"
 msgstr ""
 
-#: scenes/lan_menu.gd:182
+#: scenes/lan_menu.gd:206
 msgid "Number of seats"
 msgstr ""
 
-#: game/game_settings_panel.gd:37, game/settings.gd:182, game/settings.gd:185
+#: game/game_settings_panel.gd:39, game/settings.gd:182, game/settings.gd:185
 msgid "Off"
 msgstr ""
 
-#: game/game_settings_panel.gd:37, scenes/main.gd:341
+#: game/game_settings_panel.gd:39, scenes/main.gd:466
 msgid "On"
 msgstr ""
 
-#: scenes/opponents_row.gd:73
+#: scenes/opponents_row.gd:80
 msgid "Open"
 msgstr ""
 
-#: scenes/lan_menu.gd:209
+#: scenes/lan_menu.gd:233
 msgid "Open Table"
 msgstr ""
 
@@ -1044,31 +1048,31 @@ msgstr ""
 msgid "Open-Ended Straight Draw"
 msgstr ""
 
-#: scenes/opponents_row.gd:22
+#: scenes/opponents_row.gd:23
 msgid "Other opponents"
 msgstr ""
 
-#: scenes/lan_menu.gd:203
+#: scenes/lan_menu.gd:227
 msgid "Other players find the table via 'Find Tables' or connect to your IP address."
 msgstr ""
 
-#: scenes/lan_menu.gd:365
+#: scenes/lan_menu.gd:392
 msgid "Others connect with: %s:%d  (or via 'Find Tables')"
 msgstr ""
 
-#: scenes/main.gd:370
+#: scenes/main.gd:500
 msgid "Own cards in the HUD"
 msgstr ""
 
-#: game/hud.gd:235
+#: game/hud.gd:238
 msgid "POT"
 msgstr ""
 
-#: game/hud.gd:575
+#: game/hud.gd:593
 msgid "PRE-SELECT YOUR ACTION"
 msgstr ""
 
-#: game/hud.gd:1365, game/hud.gd:1388
+#: game/hud.gd:1440, game/hud.gd:1463
 msgid "PREFLOP"
 msgstr ""
 
@@ -1084,31 +1088,35 @@ msgstr ""
 msgid "Pink blazer, light blue blouse"
 msgstr ""
 
-#: scenes/voice_panel.gd:146
+#: scenes/main.gd:261, scenes/voice_panel.gd:146
 msgid "Play"
 msgstr ""
 
-#: game/hud.gd:1707
+#: game/hud.gd:1784
 msgid "Play Again"
 msgstr ""
 
-#: scenes/lan_menu.gd:2, scenes/lan_menu.gd:123, scenes/main.gd:206
+#: scenes/lan_menu.gd:2, scenes/lan_menu.gd:135, scenes/main.gd:265
 msgid "Play on LAN"
 msgstr ""
 
-#: game/hud.gd:648
+#: game/hud.gd:666
 msgid "Play out the rest of this hand at once (N)"
 msgstr ""
 
-#: scenes/main.gd:205
+#: scenes/main.gd:262, scenes/main.gd:323
 msgid "Play vs Bots"
 msgstr ""
 
-#: scenes/main.gd:191
+#: scenes/main.gd:266
+msgid "Play with friends on your local network"
+msgstr ""
+
+#: scenes/main.gd:250
 msgid "Play-money poker. No real money."
 msgstr ""
 
-#: scenes/lan_menu.gd:129, scenes/main.gd:458
+#: scenes/lan_menu.gd:141, scenes/main.gd:589
 msgid "Player"
 msgstr ""
 
@@ -1116,7 +1124,7 @@ msgstr ""
 msgid "Pocket %s"
 msgstr ""
 
-#: game/hud.gd:495
+#: game/hud.gd:510
 msgid "Pot"
 msgstr ""
 
@@ -1132,7 +1140,7 @@ msgstr ""
 msgid "Procedural character (legacy style)"
 msgstr ""
 
-#: game/hud.gd:513, game/hud.gd:1525
+#: game/hud.gd:531, game/hud.gd:1600
 msgid "Put all your chips in (A)"
 msgstr ""
 
@@ -1144,15 +1152,15 @@ msgstr ""
 msgid "Queens"
 msgstr ""
 
-#: scenes/main.gd:210
+#: scenes/main.gd:286
 msgid "Quit"
 msgstr ""
 
-#: game/hud.gd:1365
+#: game/hud.gd:1440
 msgid "RIVER"
 msgstr ""
 
-#: game/hud.gd:512, game/hud_text.gd:27
+#: game/hud.gd:530, game/hud_text.gd:27
 msgid "Raise to"
 msgstr ""
 
@@ -1164,7 +1172,7 @@ msgstr ""
 msgid "Randomize"
 msgstr ""
 
-#: scenes/lan_menu.gd:386
+#: scenes/lan_menu.gd:413
 msgid "Ready to start."
 msgstr ""
 
@@ -1180,15 +1188,15 @@ msgstr ""
 msgid "Record each line with your microphone (max. 4 seconds). Amounts and lines you skip are spoken by your automatic voice. Other players hear your automatic voice for now."
 msgstr ""
 
-#: game/game_settings_panel.gd:26, game/avatar/avatar_social.gd:5, scenes/main.gd:27
+#: game/game_settings_panel.gd:28, game/avatar/avatar_social.gd:5, scenes/main.gd:27
 msgid "Relaxed"
 msgstr ""
 
-#: scenes/main.gd:357
+#: scenes/main.gd:483
 msgid "Render scale"
 msgstr ""
 
-#: scenes/main.gd:340
+#: scenes/main.gd:465
 msgid "Resolution (windowed)"
 msgstr ""
 
@@ -1196,11 +1204,11 @@ msgstr ""
 msgid "Restart now"
 msgstr ""
 
-#: scenes/updates_panel.gd:153
+#: scenes/updates_panel.gd:159
 msgid "Restart to update"
 msgstr ""
 
-#: game/hud.gd:812
+#: game/hud.gd:830
 msgid "Resume"
 msgstr ""
 
@@ -1212,7 +1220,7 @@ msgstr ""
 msgid "Royal Flush"
 msgstr ""
 
-#: game/hud.gd:404
+#: game/hud.gd:414
 msgid "STACK"
 msgstr ""
 
@@ -1220,35 +1228,35 @@ msgstr ""
 msgid "Save"
 msgstr ""
 
-#: scenes/main.gd:387
+#: scenes/main.gd:517
 msgid "Save and Back"
 msgstr ""
 
-#: scenes/main.gd:355
+#: scenes/main.gd:481
 msgid "Scene and Camera"
 msgstr ""
 
-#: scenes/lan_menu.gd:260
+#: scenes/lan_menu.gd:285
 msgid "Searching for tables on the network..."
 msgstr ""
 
-#: scenes/lan_menu.gd:272
+#: scenes/lan_menu.gd:297
 msgid "Searching for tables on the network... (nothing found yet)"
 msgstr ""
 
-#: scenes/lan_menu.gd:379
+#: scenes/lan_menu.gd:406
 msgid "Seat %d:  %s%s"
 msgstr ""
 
-#: scenes/lan_menu.gd:279
+#: scenes/lan_menu.gd:304
 msgid "Select a table first."
 msgstr ""
 
-#: game/hud.gd:1703
+#: game/hud.gd:1780
 msgid "Session over"
 msgstr ""
 
-#: game/game_settings_panel.gd:18, game/hud.gd:814, scenes/main.gd:209
+#: game/game_settings_panel.gd:18, game/hud.gd:832, scenes/main.gd:284
 msgid "Settings"
 msgstr ""
 
@@ -1260,15 +1268,15 @@ msgstr ""
 msgid "Sevens"
 msgstr ""
 
-#: scenes/main.gd:269
+#: scenes/main.gd:362
 msgid "Sharp"
 msgstr ""
 
-#: scenes/main.gd:361
+#: scenes/main.gd:487
 msgid "Ship sway"
 msgstr ""
 
-#: game/hud.gd:308
+#: game/hud.gd:315
 msgid "Show or hide the table log (L)"
 msgstr ""
 
@@ -1284,11 +1292,11 @@ msgstr ""
 msgid "Sixes"
 msgstr ""
 
-#: game/hud.gd:647, game/settings.gd:189
+#: game/hud.gd:665, game/settings.gd:189
 msgid "Skip to next hand"
 msgstr ""
 
-#: game/hud.gd:662
+#: game/hud.gd:680
 msgid "Skipping"
 msgstr ""
 
@@ -1308,15 +1316,15 @@ msgstr ""
 msgid "Split pot"
 msgstr ""
 
-#: scenes/lan_menu.gd:322, scenes/main.gd:302
+#: scenes/lan_menu.gd:348, scenes/main.gd:418
 msgid "Start"
 msgstr ""
 
-#: scenes/main.gd:360
+#: scenes/main.gd:486
 msgid "Start time"
 msgstr ""
 
-#: scenes/lan_menu.gd:189, scenes/lan_menu.gd:301, scenes/main.gd:259
+#: scenes/lan_menu.gd:213, scenes/lan_menu.gd:327, scenes/main.gd:350
 msgid "Starting stack"
 msgstr ""
 
@@ -1336,19 +1344,23 @@ msgstr ""
 msgid "Sunset"
 msgstr ""
 
-#: game/hud.gd:349
+#: game/hud.gd:356
 msgid "TABLE LOG"
 msgstr ""
 
-#: game/hud.gd:1365
+#: game/hud.gd:1440
 msgid "TURN"
 msgstr ""
 
-#: scenes/lan_menu.gd:177
+#: scenes/main.gd:334
+msgid "Table"
+msgstr ""
+
+#: scenes/lan_menu.gd:201
 msgid "Table name"
 msgstr ""
 
-#: scenes/lan_menu.gd:240
+#: scenes/lan_menu.gd:265
 msgid "Tables on the Network"
 msgstr ""
 
@@ -1368,7 +1380,7 @@ msgstr ""
 msgid "That action is not available right now."
 msgstr ""
 
-#: game/hud.gd:1017
+#: game/hud.gd:1064
 msgid "The buttons at the lower right are Fold, Check or Call and Raise (shortcuts: F, K, R, A). The slider sets the amount; the mouse wheel moves one big blind per click."
 msgstr ""
 
@@ -1376,11 +1388,11 @@ msgstr ""
 msgid "The connection to the host was lost. The table has stopped."
 msgstr ""
 
-#: scenes/updates_panel.gd:135
+#: scenes/updates_panel.gd:141
 msgid "The game folder isn't writable, so the update can't be installed."
 msgstr ""
 
-#: scenes/lan_menu.gd:388
+#: scenes/lan_menu.gd:415
 msgid "The game is starting."
 msgstr ""
 
@@ -1400,19 +1412,19 @@ msgstr ""
 msgid "The host uses a different protocol version."
 msgstr ""
 
-#: scenes/updates_panel.gd:134
+#: scenes/updates_panel.gd:140
 msgid "The latest release has no download for this platform."
 msgstr ""
 
-#: game/hud.gd:870
+#: game/hud.gd:888
 msgid "The other players keep playing."
 msgstr ""
 
-#: game/hud.gd:495
+#: game/hud.gd:510
 msgid "The size of the pot"
 msgstr ""
 
-#: game/hud.gd:1702
+#: game/hud.gd:1779
 msgid "The table has stopped."
 msgstr ""
 
@@ -1424,19 +1436,19 @@ msgstr ""
 msgid "The table is yours."
 msgstr ""
 
-#: scenes/updates_panel.gd:139
+#: scenes/updates_panel.gd:145
 msgid "The update package is damaged. Nothing was installed."
 msgstr ""
 
-#: scenes/updates_panel.gd:132
+#: scenes/updates_panel.gd:138
 msgid "The update server reported an error (%d). Try again later."
 msgstr ""
 
-#: scenes/updates_panel.gd:133
+#: scenes/updates_panel.gd:139
 msgid "The update server sent an unreadable answer."
 msgstr ""
 
-#: scenes/updates_panel.gd:136
+#: scenes/updates_panel.gd:142
 msgid "The update's checksums are missing. Nothing was installed."
 msgstr ""
 
@@ -1448,7 +1460,7 @@ msgstr ""
 msgid "This table has ended."
 msgstr ""
 
-#: scenes/lan_menu.gd:283
+#: scenes/lan_menu.gd:308
 msgid "This table runs a different version of Velvet Table (protocol %d, you %d). Update to join."
 msgstr ""
 
@@ -1484,11 +1496,11 @@ msgstr ""
 msgid "Time is up: automatic fold"
 msgstr ""
 
-#: scenes/main.gd:359
+#: scenes/main.gd:485
 msgid "Time of day"
 msgstr ""
 
-#: scenes/main.gd:372
+#: scenes/main.gd:502
 msgid "Tips for new players"
 msgstr ""
 
@@ -1496,11 +1508,11 @@ msgstr ""
 msgid "Turn"
 msgstr ""
 
-#: game/game_settings_panel.gd:34, scenes/main.gd:363
+#: game/game_settings_panel.gd:36, scenes/main.gd:489
 msgid "Turn camera"
 msgstr ""
 
-#: scenes/main.gd:381
+#: scenes/main.gd:491
 msgid "Turning off ship sway and camera breathing helps against motion sickness."
 msgstr ""
 
@@ -1520,7 +1532,7 @@ msgstr ""
 msgid "Twos"
 msgstr ""
 
-#: game/hud.gd:477
+#: game/hud.gd:492
 msgid "Type an amount and press Enter"
 msgstr ""
 
@@ -1528,15 +1540,15 @@ msgstr ""
 msgid "Ultra"
 msgstr ""
 
-#: scenes/main.gd:344
+#: scenes/main.gd:469
 msgid "Unlimited"
 msgstr ""
 
-#: scenes/updates_panel.gd:141
+#: scenes/updates_panel.gd:147
 msgid "Update failed. Nothing was installed."
 msgstr ""
 
-#: scenes/updates_panel.gd:116
+#: scenes/updates_panel.gd:122
 msgid "Update v%s available"
 msgstr ""
 
@@ -1548,23 +1560,23 @@ msgstr ""
 msgid "Updates"
 msgstr ""
 
-#: scenes/updates_panel.gd:124
+#: scenes/updates_panel.gd:130
 msgid "Updates are installed automatically on Windows."
 msgstr ""
 
-#: scenes/main.gd:358
+#: scenes/main.gd:484
 msgid "Upscaling"
 msgstr ""
 
-#: scenes/updates_panel.gd:41
+#: scenes/updates_panel.gd:42
 msgid "Version"
 msgstr ""
 
-#: game/game_settings_panel.gd:37, scenes/main.gd:341
+#: game/game_settings_panel.gd:39, scenes/main.gd:466
 msgid "Vertical sync"
 msgstr ""
 
-#: scenes/main.gd:335
+#: scenes/main.gd:460
 msgid "Video and Audio"
 msgstr ""
 
@@ -1572,7 +1584,7 @@ msgstr ""
 msgid "Voice"
 msgstr ""
 
-#: game/game_settings_panel.gd:25, scenes/main.gd:352
+#: game/game_settings_panel.gd:27, scenes/main.gd:477
 msgid "Voices"
 msgstr ""
 
@@ -1580,15 +1592,15 @@ msgstr ""
 msgid "Waistcoat over a grey shirt"
 msgstr ""
 
-#: scenes/lan_menu.gd:291, scenes/lan_menu.gd:360
+#: scenes/lan_menu.gd:317, scenes/lan_menu.gd:387
 msgid "Waiting Room"
 msgstr ""
 
-#: scenes/lan_menu.gd:390
+#: scenes/lan_menu.gd:417
 msgid "Waiting for a second player, or add a bot."
 msgstr ""
 
-#: scenes/lan_menu.gd:386
+#: scenes/lan_menu.gd:413
 msgid "Waiting for the host to start the game..."
 msgstr ""
 
@@ -1600,15 +1612,15 @@ msgstr ""
 msgid "Welcome to the table"
 msgstr ""
 
-#: scenes/main.gd:336
+#: scenes/main.gd:461
 msgid "Window mode"
 msgstr ""
 
-#: scenes/main.gd:336
+#: scenes/main.gd:461
 msgid "Windowed"
 msgstr ""
 
-#: game/hud.gd:641
+#: game/hud.gd:659
 msgid "YOU FOLDED"
 msgstr ""
 
@@ -1628,7 +1640,7 @@ msgstr ""
 msgid "You are out of chips"
 msgstr ""
 
-#: game/hud.gd:1406
+#: game/hud.gd:1481
 msgid "You are out of chips. Keep watching, or leave the table from the menu."
 msgstr ""
 
@@ -1636,7 +1648,7 @@ msgstr ""
 msgid "You are seated at the table (seat %d)."
 msgstr ""
 
-#: game/hud.gd:869
+#: game/hud.gd:887
 msgid "You are the host: the table closes for everyone."
 msgstr ""
 
@@ -1660,11 +1672,11 @@ msgstr ""
 msgid "You fold"
 msgstr ""
 
-#: game/hud.gd:1701
+#: game/hud.gd:1778
 msgid "You have been eliminated"
 msgstr ""
 
-#: net/net_client.gd:165, scenes/lan_menu.gd:401
+#: net/net_client.gd:165, scenes/lan_menu.gd:428
 msgid "You left the table."
 msgstr ""
 
@@ -1696,15 +1708,15 @@ msgstr ""
 msgid "You win %d%s"
 msgstr ""
 
-#: game/hud.gd:1700
+#: game/hud.gd:1777
 msgid "You won all the chips!"
 msgstr ""
 
-#: scenes/updates_panel.gd:114
+#: scenes/updates_panel.gd:120
 msgid "You're up to date (v%s)"
 msgstr ""
 
-#: game/hud.gd:184
+#: game/hud.gd:186
 msgid "You: %s"
 msgstr ""
 
@@ -1712,11 +1724,11 @@ msgstr ""
 msgid "Your character says its actions out loud at the table."
 msgstr ""
 
-#: game/hud.gd:867
+#: game/hud.gd:885
 msgid "Your game ends and you go back to the main menu."
 msgstr ""
 
-#: scenes/lan_menu.gd:125
+#: scenes/lan_menu.gd:137
 msgid "Your name"
 msgstr ""
 
@@ -1724,7 +1736,7 @@ msgstr ""
 msgid "Your turn"
 msgstr ""
 
-#: game/hud.gd:1016
+#: game/hud.gd:1063
 msgid "Your two cards and your stack are in the panel at the bottom. When it is your turn, a gold ring and the timer run around it."
 msgstr ""
 
@@ -1740,7 +1752,7 @@ msgstr ""
 msgid "male"
 msgstr ""
 
-#: scenes/updates_panel.gd:104
+#: scenes/updates_panel.gd:110
 msgid "never"
 msgstr ""
 
@@ -1756,7 +1768,7 @@ msgstr ""
 msgid "strs:6"
 msgstr ""
 
-#: scenes/updates_panel.gd:122
+#: scenes/updates_panel.gd:128
 msgid "v%s is ready. Restart now, or it installs when you quit."
 msgstr ""
 
@@ -1768,7 +1780,7 @@ msgstr ""
 msgid "you"
 msgstr ""
 
-#: game/hud.gd:495
+#: game/hud.gd:510
 msgid "½ Pot"
 msgstr ""
 

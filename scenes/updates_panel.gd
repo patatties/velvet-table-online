@@ -10,9 +10,9 @@ const Settings = preload("res://game/settings.gd")
 const Session = preload("res://game/session.gd")
 const GameLog = preload("res://game/game_log.gd")
 
-const CTRL_W := 220
+const CTRL_W := 210
 const STATUS_W := 300
-const STATUS_H := 52
+const STATUS_H := 46
 
 var manager: Node
 var _status: Label
@@ -22,7 +22,7 @@ var _action_btn: Button
 var _bar: ProgressBar
 
 func _ready() -> void:
-	add_theme_constant_override("separation", 5)
+	add_theme_constant_override("separation", 4)
 	manager = UpdateManager.get_instance(get_tree())
 	_build()
 	manager.changed.connect(_refresh)
@@ -31,35 +31,20 @@ func _ready() -> void:
 		_run_hook.call_deferred()
 
 func _build() -> void:
-	# een compacte rij onder de twee kolommen: kop, versie, laatste controle, knoppen, voortgang, status
+	# een compacte rij onder de drie kolommen: kop, versie, laatste controle, knoppen, voortgang, status
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 22)
+	h.add_theme_constant_override("separation", 20)
 	add_child(h)
-	var head := UiTheme.label(tr("Updates"), 18, UiTheme.GOLD_DIM)
-	head.custom_minimum_size.x = 80
+	var head := UiTheme.overline(tr("Updates"), 13, UiTheme.GOLD_SOFT)
+	head.custom_minimum_size.x = 78
+	head.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(head)
 	h.add_child(_pair(tr("Version"), BuildInfo.version_string(), UiTheme.GOLD, null))
-	_last = UiTheme.label("", 18, UiTheme.GOLD_DIM)
-	h.add_child(_pair(tr("Last checked"), "", UiTheme.GOLD_DIM, _last))
-	_check_btn = _button(h, tr("Check for updates"), _on_check)
-	# De actieknop en de voortgangsbalk delen een vaste plek (nooit allebei zichtbaar): de rij blijft even breed.
-	var slot := VBoxContainer.new()
-	slot.custom_minimum_size = Vector2(CTRL_W, 40)
-	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	slot.alignment = BoxContainer.ALIGNMENT_CENTER
-	h.add_child(slot)
-	_action_btn = _button(slot, tr("Download & install"), _on_action)
-	_bar = ProgressBar.new()
-	_bar.custom_minimum_size = Vector2(120, 14)
-	_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_bar.max_value = 1.0
-	_bar.step = 0.001
-	_bar.show_percentage = false
-	_bar.visible = false
-	slot.add_child(_bar)
+	_last = UiTheme.label("", 16, UiTheme.GOLD_SOFT)
+	h.add_child(_pair(tr("Last checked"), "", UiTheme.GOLD_SOFT, _last))
 	# De statustekst heeft een vaste plek: altijd twee regels hoog en minstens STATUS_W breed, langere tekst wordt
 	# afgekapt. Zo verandert de hoogte van de rij niet, en dus ook niet de schaal van het scherm (_fit_settings).
-	_status = UiTheme.label("", 16, UiTheme.CREAM)
+	_status = UiTheme.label("", 15, UiTheme.CREAM)
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.custom_minimum_size = Vector2(STATUS_W, STATUS_H)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -68,23 +53,44 @@ func _build() -> void:
 	_status.add_theme_constant_override("line_spacing", -4)
 	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	h.add_child(_status)
-	h.move_child(slot, h.get_child_count() - 1)      # de actieknop staat rechts, de status naast "Check for updates"
+	_check_btn = _button(h, tr("Check for updates"), _on_check)
+	# De actieknop en de voortgangsbalk delen een vaste plek (nooit allebei zichtbaar): de rij blijft even breed.
+	var slot := VBoxContainer.new()
+	slot.custom_minimum_size = Vector2(CTRL_W, 38)
+	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slot.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_child(slot)
+	_action_btn = _button(slot, tr("Download & install"), _on_action)
+	_bar = ProgressBar.new()
+	_bar.custom_minimum_size = Vector2(120, 12)
+	_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_bar.max_value = 1.0
+	_bar.step = 0.001
+	_bar.show_percentage = false
+	_bar.visible = false
+	slot.add_child(_bar)
 
 ## Bijschrift + waarde naast elkaar. Is `value_label` gegeven, dan wordt dat label gebruikt (later te vullen).
 func _pair(caption: String, value: String, col: Color, value_label: Label) -> HBoxContainer:
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 12)
-	h.add_child(UiTheme.label(caption, 20))
-	var l := value_label if value_label != null else UiTheme.label(value, 18, col)
-	l.text = value if value_label == null else l.text
+	h.add_theme_constant_override("separation", 10)
+	var cap := UiTheme.label(caption, 16, UiTheme.TEXT_DIM)
+	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(cap)
+	var l := value_label if value_label != null else UiTheme.label(value, 16, col)
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if value_label == null:
+		l.text = value
+	else:
+		l.text = l.text
 	h.add_child(l)
 	return h
 
 func _button(parent: Control, text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.add_theme_font_size_override("font_size", 18)
-	b.custom_minimum_size = Vector2(CTRL_W, 40)
+	b.add_theme_font_size_override("font_size", 15)
+	b.custom_minimum_size = Vector2(CTRL_W, 38)
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b

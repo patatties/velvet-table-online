@@ -10,17 +10,17 @@ func _init(kind: String = "", tip: String = "") -> void:
 	icon_kind = kind
 	tooltip_text = tip
 	focus_mode = Control.FOCUS_NONE
-	custom_minimum_size = Vector2(38, 38)
-	var n := UiTheme.box(Color(UiTheme.PANEL, 0.6), Color(UiTheme.GOLD_DIM, 0.55), 1, 19, 0)
-	var h := UiTheme.glow_box(Color(UiTheme.BUTTON_HOVER, 0.88), UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.2), 6, 1, 19, 0)
+	custom_minimum_size = Vector2(40, 40)
+	var n := UiTheme.glow_box(Color(0.016, 0.038, 0.031, 0.66), Color(UiTheme.GOLD_DIM, 0.5), Color(0, 0, 0, 0.35), 8, 1, 20, 0)
+	var h := UiTheme.glow_box(Color(UiTheme.BUTTON_HOVER, 0.92), UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.22), 8, 1, 20, 0)
 	add_theme_stylebox_override("normal", n)
 	add_theme_stylebox_override("hover", h)
 	add_theme_stylebox_override("pressed", h)
 	add_theme_stylebox_override("hover_pressed", h)
 	add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	modulate.a = 0.82
+	modulate.a = 0.86
 	mouse_entered.connect(func(): modulate.a = 1.0)
-	mouse_exited.connect(func(): modulate.a = 0.82)
+	mouse_exited.connect(func(): modulate.a = 0.86)
 
 func _draw() -> void:
 	var c := size * 0.5

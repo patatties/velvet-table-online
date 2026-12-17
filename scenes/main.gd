@@ -26,7 +26,7 @@ const STACKS := [500, 1000, 2000, 5000, 10000]
 static func tempo_names() -> Array:
 	return [TranslationServer.translate("Relaxed"), TranslationServer.translate("Normal"), TranslationServer.translate("Fast")]
 const LOGO := "res://assets/brand/logo_menu.png"
-const LOGO_H := 236.0
+const LOGO_H := 176.0
 
 static var _args_done := false
 
@@ -38,6 +38,9 @@ var _bots_label: Label
 var _bots_slider: HSlider
 var _stack_option: OptionButton
 var _skill_option: OptionButton
+var _play_btn: Button
+var _setup_start_btn: Button
+var _settings_save_btn: Button
 var _lan: Control
 var _avatar: Control
 
@@ -137,21 +140,71 @@ func _build_background() -> void:
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(tr)
 	move_child(tr, 1)
+	if use_3d:
+		# zachte donkere gradiënt van links naar rechts: het menu staat links, de tafel en zee blijven rechts vrij zichtbaar
+		var g2 := Gradient.new()
+		g2.set_color(0, Color(0.004, 0.014, 0.011, 0.86))
+		g2.add_point(0.38, Color(0.004, 0.014, 0.011, 0.42))
+		g2.set_color(g2.get_point_count() - 1, Color(0.004, 0.014, 0.011, 0.0))
+		var gt2 := GradientTexture2D.new()
+		gt2.gradient = g2
+		gt2.fill = GradientTexture2D.FILL_LINEAR
+		gt2.fill_from = Vector2(0.0, 0.5)
+		gt2.fill_to = Vector2(0.72, 0.5)
+		gt2.width = 512
+		gt2.height = 8
+		var tr2 := TextureRect.new()
+		tr2.name = "MenuShade"
+		tr2.texture = gt2
+		tr2.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tr2.stretch_mode = TextureRect.STRETCH_SCALE
+		tr2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(tr2)
+		move_child(tr2, 2)
 
 func _column() -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.set_anchors_preset(Control.PRESET_CENTER)
 	v.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	v.grow_vertical = Control.GROW_DIRECTION_BOTH
+	v.add_theme_constant_override("separation", 16)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	add_child(v)
+	return v
+
+const MENU_LEFT := 112.0
+const MENU_W := 560.0
+
+## Hoofdmenu links: een verticale kolom tegen de linkerrand, verticaal gecentreerd. Zo blijft de tafel rechts in beeld.
+func _menu_column() -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.anchor_left = 0.0
+	v.anchor_right = 0.0
+	v.anchor_top = 0.0
+	v.anchor_bottom = 1.0
+	v.offset_left = MENU_LEFT
+	v.offset_right = MENU_LEFT + MENU_W
 	v.add_theme_constant_override("separation", 14)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(v)
 	return v
 
-func _title(parent: Control, text: String, size := 84) -> void:
-	var t := UiTheme.heading(text, size, UiTheme.GOLD)
+func _title(parent: Control, text: String, size := 84) -> Label:
+	var t := UiTheme.heading(text, size, UiTheme.GOLD, 700)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(t)
+	return t
+
+## Klein kapitalen-label boven een groep instellingen, met een dunne gouden lijn ernaast.
+func _section(parent: Control, text: String) -> void:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	h.add_child(UiTheme.overline(text, 13, UiTheme.GOLD_SOFT))
+	var line := HSeparator.new()
+	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(line)
+	parent.add_child(h)
 
 ## Logo (embleem + woordmerk) met een langzame lichtglans; valt terug op tekst als de texture ontbreekt.
 func _logo(parent: Control) -> void:
@@ -164,7 +217,7 @@ func _logo(parent: Control) -> void:
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tr.custom_minimum_size = Vector2(LOGO_H * tr.texture.get_width() / tr.texture.get_height(), LOGO_H)
-	tr.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	tr.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var mat := ShaderMaterial.new()
@@ -172,11 +225,11 @@ func _logo(parent: Control) -> void:
 	tr.material = mat
 	parent.add_child(tr)
 
-func _btn(parent: Control, text: String, cb: Callable) -> Button:
+func _btn(parent: Control, text: String, cb: Callable, w := 340.0, h := 54.0, fsize := 24) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(340, 54)
-	b.add_theme_font_size_override("font_size", 24)
+	b.custom_minimum_size = Vector2(w, h)
+	b.add_theme_font_size_override("font_size", fsize)
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
@@ -184,70 +237,160 @@ func _btn(parent: Control, text: String, cb: Callable) -> Button:
 func _show(box: Control) -> void:
 	for b in [_menu_box, _setup_box, _settings_box, _lan, _avatar]:
 		b.visible = (b == box)
+	if box == _menu_box and _play_btn != null and is_inside_tree():
+		_play_btn.grab_focus()
+	elif box == _setup_box and _setup_start_btn != null and is_inside_tree():
+		_setup_start_btn.grab_focus()
+	elif box == _settings_box and _settings_save_btn != null and is_inside_tree():
+		_settings_save_btn.grab_focus()
 
 func _build_menu() -> void:
-	_menu_box = _column()
+	_menu_box = _menu_column()
 	_logo(_menu_box)
-	var sub := UiTheme.label(tr("Play-money poker. No real money."), 18, UiTheme.CREAM)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	# op een smal donker lint: de 3D-achtergrond beweegt, dus schaduw alleen maakt de regel niet altijd leesbaar
+	var sub := UiTheme.label(tr("Play-money poker. No real money."), 15, UiTheme.GOLD_SOFT)
+	sub.add_theme_font_override("font", UiTheme.ui_font(500))
+	# op een smal donker pilletje: de 3D-achtergrond beweegt, dus schaduw alleen maakt de regel niet altijd leesbaar
 	var strip := PanelContainer.new()
-	strip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var sb := UiTheme.glow_box(Color(UiTheme.PANEL, 0.78), Color(UiTheme.GOLD_DIM, 0.5), Color(0, 0, 0, 0.25), 6, 1, 15, 20)
-	sb.content_margin_top = 2
-	sb.content_margin_bottom = 3
-	strip.add_theme_stylebox_override("panel", sb)
+	strip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	strip.add_theme_stylebox_override("panel", UiTheme.pill(Color(UiTheme.PANEL, 0.60), Color(UiTheme.GOLD_DIM, 0.4), 14, 16))
 	strip.add_child(sub)
 	_menu_box.add_child(strip)
 	var gap := Control.new()
-	gap.custom_minimum_size.y = 4
+	gap.custom_minimum_size.y = 8
 	_menu_box.add_child(gap)
-	_btn(_menu_box, tr("Play vs Bots"), func(): _show(_setup_box))
-	_btn(_menu_box, tr("Play on LAN"), func(): _show(_lan))
-	_btn(_menu_box, tr("Choose Character"), func(): _open_avatar(AvatarScreen.MODE_PRESETS))
-	_btn(_menu_box, tr("Character Creator"), func(): _open_avatar(AvatarScreen.MODE_CREATOR))
-	_btn(_menu_box, tr("Settings"), func(): _show(_settings_box))
-	_btn(_menu_box, tr("Quit"), func(): get_tree().quit())
-	_menu_box.add_theme_constant_override("separation", 10)
-	for c in _menu_box.get_children():
-		if c is Button:
-			c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-			c.custom_minimum_size.y = 46
+	_play_btn = _btn(_menu_box, tr("Play"), func(): _show(_setup_box), 372.0, 70.0, 30)
+	_play_btn.tooltip_text = tr("Play vs Bots")
+	UiTheme.primary_button(_play_btn)
+	_play_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var lan := _btn(_menu_box, tr("Play on LAN"), func(): _show(_lan), 372.0, 50.0, 20)
+	lan.tooltip_text = tr("Play with friends on your local network")
+	UiTheme.ghost_button(lan)
+	lan.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var gap2 := Control.new()
+	gap2.custom_minimum_size.y = 2
+	_menu_box.add_child(gap2)
+	var row1 := HBoxContainer.new()
+	row1.add_theme_constant_override("separation", 8)
+	row1.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_menu_box.add_child(row1)
+	var ch := _btn(row1, tr("Choose Character"), func(): _open_avatar(AvatarScreen.MODE_PRESETS), 182.0, 44.0, 16)
+	UiTheme.ghost_button(ch)
+	var cr := _btn(row1, tr("Character Creator"), func(): _open_avatar(AvatarScreen.MODE_CREATOR), 182.0, 44.0, 16)
+	UiTheme.ghost_button(cr)
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 8)
+	row2.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_menu_box.add_child(row2)
+	var st := _btn(row2, tr("Settings"), func(): _show(_settings_box), 182.0, 44.0, 16)
+	UiTheme.ghost_button(st)
+	var q := _btn(row2, tr("Quit"), func(): get_tree().quit(), 182.0, 44.0, 16)
+	UiTheme.ghost_button(q)
+	# zachte entree: van links naar binnen schuiven en infaden
+	_menu_box.modulate.a = 0.0
+	_menu_box.offset_left = MENU_LEFT - 24.0
+	_menu_box.offset_right = MENU_LEFT + MENU_W - 24.0
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(_menu_box, "modulate:a", 1.0, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_menu_box, "offset_left", MENU_LEFT, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_menu_box, "offset_right", MENU_LEFT + MENU_W, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 func _open_avatar(m: int) -> void:
 	_show(_avatar)
 	_avatar.open(m)
 
-func _row(parent: Control, caption: String, cap_w := 300) -> HBoxContainer:
+func _row(parent: Control, caption: String, cap_w := 160) -> HBoxContainer:
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 16)
-	var l := UiTheme.label(caption, 20)
+	h.add_theme_constant_override("separation", 14)
+	var l := UiTheme.label(caption, 17, UiTheme.CREAM)
 	l.custom_minimum_size.x = cap_w
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(l)
 	parent.add_child(h)
 	return h
 
 func _build_setup() -> void:
 	_setup_box = _column()
+	_setup_box.add_theme_constant_override("separation", 18)
 	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiTheme.glass_panel(0.94, 18))
 	_setup_box.add_child(panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 16)
 	panel.add_child(v)
-	_title(v, tr("New Session"), 46)
-	var r1 := _row(v, tr("Number of bots"))
+	var head := VBoxContainer.new()
+	head.add_theme_constant_override("separation", -4)
+	v.add_child(head)
+	var over := UiTheme.overline(tr("Play vs Bots"), 13, UiTheme.GOLD_SOFT)
+	over.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	head.add_child(over)
+	_title(head, tr("New Session"), 42)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 34)
+	v.add_child(cols)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 10)
+	left.custom_minimum_size.x = 372
+	cols.add_child(left)
+	_section(left, tr("Table"))
+	var r1 := _row(left, tr("Number of bots"), 148)
 	_bots_slider = HSlider.new()
 	_bots_slider.min_value = 1
 	_bots_slider.max_value = 5
 	_bots_slider.step = 1
 	var start_bots: int = Session.num_bots if Session.test_mode else clampi(Settings.last_bots, 1, 5)
 	_bots_slider.value = start_bots
-	_bots_slider.custom_minimum_size = Vector2(260, 28)
+	_bots_slider.custom_minimum_size = Vector2(150, 26)
+	_bots_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bots_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	r1.add_child(_bots_slider)
-	_bots_label = UiTheme.label(str(start_bots), 22, UiTheme.GOLD)
+	_bots_label = UiTheme.heading(str(start_bots), 24, UiTheme.GOLD_BRIGHT, 700)
 	_bots_label.custom_minimum_size.x = 30
+	_bots_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	r1.add_child(_bots_label)
+	var r2 := _row(left, tr("Starting stack"), 148)
+	_stack_option = OptionButton.new()
+	_stack_option.add_theme_font_size_override("font_size", 17)
+	for s in STACKS:
+		_stack_option.add_item(str(s))
+	var want_stack: int = Session.start_stack if Session.test_mode else Settings.last_stack
+	_stack_option.select(maxi(0, STACKS.find(want_stack)) if STACKS.has(want_stack) else 1)
+	_stack_option.custom_minimum_size.x = 210
+	r2.add_child(_stack_option)
+	var r4 := _row(left, tr("Bot skill"), 148)
+	_skill_option = OptionButton.new()
+	_skill_option.add_theme_font_size_override("font_size", 17)
+	for n in [tr("Relaxed"), tr("Normal"), tr("Sharp")]:
+		_skill_option.add_item(n)
+	var want_level: int = Session.bot_level if Session.test_mode else Settings.last_level
+	_skill_option.select(clampi(want_level, 0, 2))
+	_skill_option.custom_minimum_size.x = 210
+	_skill_option.tooltip_text = tr("How tough the other players play: Relaxed makes few bluffs and pays little attention, Sharp bluffs and pressures more")
+	r4.add_child(_skill_option)
+	var r3 := _row(left, tr("Game speed"), 148)
+	var tempo := OptionButton.new()
+	tempo.add_theme_font_size_override("font_size", 17)
+	for n in tempo_names():
+		tempo.add_item(n)
+	tempo.select(2 - Settings.tempo_index)
+	tempo.custom_minimum_size.x = 210
+	tempo.tooltip_text = tr("How long the other players think and how long the table pauses after each action")
+	tempo.item_selected.connect(func(i): Settings.tempo_index = 2 - i; Settings.save_settings())
+	r3.add_child(tempo)
+	var info := UiTheme.label("", 15, UiTheme.GOLD)
+	var pill := PanelContainer.new()
+	pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	pill.add_theme_stylebox_override("panel", UiTheme.pill(Color(UiTheme.EMERALD, 0.30), Color(UiTheme.GOLD_DIM, 0.55), 12, 14))
+	pill.add_child(info)
+	left.add_child(pill)
+	var sep := VSeparator.new()
+	sep.add_theme_stylebox_override("separator", UiTheme.box(Color(UiTheme.GOLD_DIM, 0.28), Color(UiTheme.GOLD_DIM, 0.28), 0, 0, 0))
+	sep.custom_minimum_size.x = 1
+	cols.add_child(sep)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 8)
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(right)
+	_section(right, tr("At the table"))
 	_opponents = OpponentsRow.new(start_bots)
 	_opponents.names = Session.opponents.duplicate()
 	_bots_slider.value_changed.connect(func(v2):
@@ -256,35 +399,7 @@ func _build_setup() -> void:
 	_setup_box.visibility_changed.connect(func():
 		if _setup_box.visible:
 			_opponents.reopen())
-	var r2 := _row(v, tr("Starting stack"))
-	_stack_option = OptionButton.new()
-	for s in STACKS:
-		_stack_option.add_item(str(s))
-	var want_stack: int = Session.start_stack if Session.test_mode else Settings.last_stack
-	_stack_option.select(maxi(0, STACKS.find(want_stack)) if STACKS.has(want_stack) else 1)
-	_stack_option.custom_minimum_size.x = 260
-	r2.add_child(_stack_option)
-	var r4 := _row(v, tr("Bot skill"))
-	_skill_option = OptionButton.new()
-	for n in [tr("Relaxed"), tr("Normal"), tr("Sharp")]:
-		_skill_option.add_item(n)
-	var want_level: int = Session.bot_level if Session.test_mode else Settings.last_level
-	_skill_option.select(clampi(want_level, 0, 2))
-	_skill_option.custom_minimum_size.x = 260
-	_skill_option.tooltip_text = tr("How tough the other players play: Relaxed makes few bluffs and pays little attention, Sharp bluffs and pressures more")
-	r4.add_child(_skill_option)
-	var r3 := _row(v, tr("Game speed"))
-	var tempo := OptionButton.new()
-	for n in tempo_names():
-		tempo.add_item(n)
-	tempo.select(2 - Settings.tempo_index)
-	tempo.custom_minimum_size.x = 260
-	tempo.tooltip_text = tr("How long the other players think and how long the table pauses after each action")
-	tempo.item_selected.connect(func(i): Settings.tempo_index = 2 - i; Settings.save_settings())
-	r3.add_child(tempo)
-	var info := UiTheme.label("", 16, UiTheme.CREAM)
-	v.add_child(info)
-	v.add_child(_opponents)
+	right.add_child(_opponents)
 	var upd := func():
 		var st: int = STACKS[_stack_option.selected]
 		var old: int = Session.start_stack
@@ -295,11 +410,13 @@ func _build_setup() -> void:
 	_stack_option.item_selected.connect(func(_i): upd.call())
 	upd.call()
 	var bx := HBoxContainer.new()
-	bx.add_theme_constant_override("separation", 14)
+	bx.add_theme_constant_override("separation", 12)
 	bx.alignment = BoxContainer.ALIGNMENT_CENTER
 	_setup_box.add_child(bx)
-	_btn(bx, tr("Back"), func(): _show(_menu_box)).custom_minimum_size.x = 200
-	_btn(bx, tr("Start"), _start_game).custom_minimum_size.x = 200
+	var back := _btn(bx, tr("Back"), func(): _show(_menu_box), 200.0, 48.0, 19)
+	UiTheme.ghost_button(back)
+	_setup_start_btn = _btn(bx, tr("Start"), _start_game, 260.0, 58.0, 26)
+	UiTheme.primary_button(_setup_start_btn)
 
 func _start_game() -> void:
 	Session.num_bots = int(_bots_slider.value)
@@ -317,22 +434,30 @@ func _start_game() -> void:
 
 func _build_settings() -> void:
 	_settings_box = _column()
-	_title(_settings_box, tr("Settings"), 46)
+	_settings_box.add_theme_constant_override("separation", 14)
+	_title(_settings_box, tr("Settings"), 40)
 	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiTheme.glass_panel(0.95, 18))
 	_settings_box.add_child(panel)
 	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 10)
+	body.add_theme_constant_override("separation", 14)
 	panel.add_child(body)
 	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 44)
+	cols.add_theme_constant_override("separation", 32)
 	body.add_child(cols)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 5)
+	v.custom_minimum_size.x = SET_CAP_W + 14 + SET_CTRL_W
 	cols.add_child(v)
 	var v2 := VBoxContainer.new()
 	v2.add_theme_constant_override("separation", 5)
+	v2.custom_minimum_size.x = SET_CAP_W + 14 + SET_CTRL_W
 	cols.add_child(v2)
-	v.add_child(UiTheme.label(tr("Video and Audio"), 18, UiTheme.GOLD_DIM))
+	var v3 := VBoxContainer.new()
+	v3.add_theme_constant_override("separation", 5)
+	v3.custom_minimum_size.x = SET_CAP_W + 14 + SET_CTRL_W
+	cols.add_child(v3)
+	_section(v, tr("Video and Audio"))
 	_option(v, tr("Window mode"), [tr("Windowed"), tr("Borderless Window"), tr("Fullscreen")], Settings.window_mode, func(i): Settings.window_mode = i)
 	var res_names: Array = []
 	for r in Settings.RESOLUTIONS:
@@ -352,7 +477,8 @@ func _build_settings() -> void:
 	_volume(v, tr("Voices"), Settings.voice_volume, func(x): Settings.voice_volume = x)
 	_option(v, tr("Character voices"), Settings.voice_mode_names(), Settings.voice_mode, func(i): Settings.voice_mode = i)
 	_option(v, tr("Dealer announces"), Settings.dealer_mode_names(), Settings.dealer_mode, func(i): Settings.dealer_mode = i)
-	v2.add_child(UiTheme.label(tr("Scene and Camera"), 18, UiTheme.GOLD_DIM))
+	_check(v, tr("Check for updates on startup"), Settings.check_on_startup, func(on): Settings.check_on_startup = on)
+	_section(v2, tr("Scene and Camera"))
 	_option(v2, tr("Graphics quality"), Settings.quality_names(), Settings.quality_index, func(i): Settings.quality_index = i)
 	_option(v2, tr("Render scale"), Settings.render_scale_names(), Settings.render_scale_index, func(i): Settings.render_scale_index = i)
 	_option(v2, tr("Upscaling"), Settings.upscaler_names(), Settings.upscaler_index, func(i): Settings.upscaler_index = i)
@@ -362,47 +488,52 @@ func _build_settings() -> void:
 	_check(v2, tr("Cinematic camera shots"), Settings.cinematic, func(on): Settings.cinematic = on)
 	_option(v2, tr("Turn camera"), Settings.turn_camera_names(), Settings.turn_camera, func(i): Settings.turn_camera = i)
 	_check(v2, tr("Camera breathing (subtle)"), Settings.breathing, func(on): Settings.breathing = on)
-	v2.add_child(UiTheme.label(tr("Game"), 18, UiTheme.GOLD_DIM))
-	_option(v2, tr("Game speed"), tempo_names(), 2 - Settings.tempo_index, func(i): Settings.tempo_index = 2 - i)
-	_option(v2, tr("After I fold"), Settings.after_fold_names(), Settings.after_fold, func(i): Settings.after_fold = i)
-	_check(v2, tr("Fast animations"), Settings.fast_anim, func(on): Settings.fast_anim = on)
-	_check(v2, tr("Camera reacts to all-in"), Settings.camera_shake, func(on): Settings.camera_shake = on)
-	_check(v2, tr("Own cards in the HUD"), Settings.card_preview, func(on): Settings.card_preview = on)
-	_check(v2, tr("Live card camera"), Settings.card_camera, func(on): Settings.card_camera = on)
-	_check(v2, tr("Tips for new players"), Settings.show_tips, func(on):
+	var hint := UiTheme.label(tr("Turning off ship sway and camera breathing helps against motion sickness."), 13, UiTheme.GOLD_SOFT)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size.x = SET_CAP_W + 14 + SET_CTRL_W
+	v2.add_child(hint)
+	_section(v3, tr("Game"))
+	_option(v3, tr("Game speed"), tempo_names(), 2 - Settings.tempo_index, func(i): Settings.tempo_index = 2 - i)
+	_option(v3, tr("After I fold"), Settings.after_fold_names(), Settings.after_fold, func(i): Settings.after_fold = i)
+	_check(v3, tr("Fast animations"), Settings.fast_anim, func(on): Settings.fast_anim = on)
+	_check(v3, tr("Camera reacts to all-in"), Settings.camera_shake, func(on): Settings.camera_shake = on)
+	_check(v3, tr("Own cards in the HUD"), Settings.card_preview, func(on): Settings.card_preview = on)
+	_check(v3, tr("Live card camera"), Settings.card_camera, func(on): Settings.card_camera = on)
+	_check(v3, tr("Tips for new players"), Settings.show_tips, func(on):
 		Settings.show_tips = on
 		if on:
 			Settings.tips_seen = false)
-	_option(v2, tr("Card deck"), Settings.card_deck_names(), Settings.card_deck, func(i):
+	_option(v3, tr("Card deck"), Settings.card_deck_names(), Settings.card_deck, func(i):
 		Settings.card_deck = i
 		CardArt.apply_deck())
-	_option(v2, tr("HUD width"), [tr("16:9 (centred)"), tr("21:9"), tr("Full screen")], Settings.hud_width, func(i): Settings.hud_width = i)
-	_check(v, tr("Check for updates on startup"), Settings.check_on_startup, func(on): Settings.check_on_startup = on)
-	var hint := UiTheme.label(tr("Turning off ship sway and camera breathing helps against motion sickness."), 14, UiTheme.GOLD_DIM)
-	v2.add_child(hint)
-	body.add_child(UpdatesPanel.new())
+	_option(v3, tr("HUD width"), [tr("16:9 (centred)"), tr("21:9"), tr("Full screen")], Settings.hud_width, func(i): Settings.hud_width = i)
+	var up_wrap := PanelContainer.new()
+	up_wrap.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.PANEL_SOLID, 0.55), Color(UiTheme.GOLD_DIM, 0.32), 1, 10, 12))
+	up_wrap.add_child(UpdatesPanel.new())
+	body.add_child(up_wrap)
 	var bx := HBoxContainer.new()
 	bx.alignment = BoxContainer.ALIGNMENT_CENTER
 	_settings_box.add_child(bx)
-	_btn(bx, tr("Save and Back"), func():
+	_settings_save_btn = _btn(bx, tr("Save and Back"), func():
 		Settings.save_settings()
-		_show(_menu_box)).custom_minimum_size.x = 260
+		_show(_menu_box), 300.0, 54.0, 22)
+	UiTheme.primary_button(_settings_save_btn)
 	_settings_box.resized.connect(_fit_settings)
 	resized.connect(_fit_settings)
 	_fit_settings.call_deferred()
 
-## Het instellingenscherm past bij elk formaat: is het hoger dan het scherm, dan wordt het (alleen dan) iets verkleind.
+## Het instellingenscherm past bij elk formaat: is het hoger of breder dan het scherm, dan wordt het (alleen dan) iets verkleind.
 func _fit_settings() -> void:
 	if _settings_box == null:
 		return
-	var h := _settings_box.get_combined_minimum_size().y
-	var s := minf(1.0, (size.y - 16.0) / maxf(h, 1.0))
+	var ms := _settings_box.get_combined_minimum_size()
+	var s := minf(1.0, minf((size.y - 16.0) / maxf(ms.y, 1.0), (size.x - 28.0) / maxf(ms.x, 1.0)))
 	_settings_box.pivot_offset = _settings_box.size / 2.0
 	_settings_box.scale = Vector2(s, s)
 
 
-const SET_CAP_W := 250
-const SET_CTRL_W := 230
+const SET_CAP_W := 232
+const SET_CTRL_W := 236
 
 func _volume(parent: Control, caption: String, value: float, on_change: Callable) -> void:
 	var r := _row(parent, caption, SET_CAP_W)
@@ -430,7 +561,7 @@ func _check(parent: Control, caption: String, value: bool, on_change: Callable) 
 func _option(parent: Control, caption: String, items: Array, selected: int, on_change: Callable) -> void:
 	var r := _row(parent, caption, SET_CAP_W)
 	var o := OptionButton.new()
-	o.add_theme_font_size_override("font_size", 18)
+	o.add_theme_font_size_override("font_size", 16)
 	for it in items:
 		o.add_item(it)
 	o.select(selected)

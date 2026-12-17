@@ -320,6 +320,23 @@ func test_vasthoudtijd_laat_niet_vasthouden_op_plek_die_niet_vrij_meer_is() -> v
 	c.free()
 	np.free()
 
+# ------------------------------------------------------------------ kaartpaneel onder het bord (A8)
+
+const Hud = preload("res://game/hud.gd")
+
+## 1920x1080 met 2 bots: bordkaarten laag in beeld. Het kaartpaneel moet krimpen zodat het er niet overheen valt, maar
+## niet onnodig klein worden; zonder bordkaarten blijft het vol.
+func test_kaartpaneel_blijft_onder_de_bordkaarten() -> void:
+	var h := 191.0
+	var end := 710.0
+	var b := 520.6
+	var s := Hud.panel_fit_scale(b, end, h)
+	assert_true(s < 1.0 and s > 0.85, "iets kleiner dan vol, niet onnodig klein: %s" % str(s))
+	assert_true(end - h * s >= b + 10.0 - 0.001, "paneeltop blijft minstens 10 px onder de bordkaarten")
+	assert_eq(Hud.panel_fit_scale(0.0, end, h), 1.0, "geen bordkaarten: vol")
+	assert_eq(Hud.panel_fit_scale(300.0, end, h), 1.0, "bord hoog in beeld: vol")
+	assert_eq(Hud.panel_fit_scale(700.0, end, h), 0.58, "nooit kleiner dan de minimumschaal")
+
 # ------------------------------------------------------------------ punt 9: plaatjes bij de juiste speler, in beeld
 
 func _vis_entry(c: Control, id: int) -> Array:

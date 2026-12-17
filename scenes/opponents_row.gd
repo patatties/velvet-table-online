@@ -1,10 +1,11 @@
 extends VBoxContainer
 ## "At the table": de tegenstanders van de nieuwe sessie met portret en naam, en een knop voor andere gezichten.
+## Alleen de rij kaarten en de knop; de sectiekop staat in het menu zelf.
 
 const UiTheme = preload("res://game/ui_theme.gd")
 const Lineup = preload("res://game/lineup.gd")
 
-const CARD := Vector2(104, 112)
+const CARD := Vector2(112, 122)
 var names: Array = []
 var _n := 3
 var _cards: Array = []
@@ -15,24 +16,29 @@ func _init(count := 3) -> void:
 
 func _ready() -> void:
 	var top := HBoxContainer.new()
-	var l := UiTheme.label(tr("At the table"), 20)
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(l)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(spacer)
 	var b := Button.new()
 	b.text = tr("Other opponents")
-	b.add_theme_font_size_override("font_size", 16)
+	b.add_theme_font_size_override("font_size", 14)
+	b.custom_minimum_size = Vector2(150, 32)
+	UiTheme.ghost_button(b)
 	b.pressed.connect(reshuffle)
 	top.add_child(b)
 	add_child(top)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	add_child(row)
 	for i in Lineup.MAX:
 		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.INK, 0.9), UiTheme.GOLD_DIM, 1, 6, 3))
+		var psb := UiTheme.glow_box(Color(UiTheme.INK, 0.92), Color(UiTheme.GOLD_DIM, 0.75), Color(0, 0, 0, 0.35), 6, 1, 10, 3)
+		psb.content_margin_top = 3
+		psb.content_margin_bottom = 5
+		p.add_theme_stylebox_override("panel", psb)
 		var v := VBoxContainer.new()
-		v.add_theme_constant_override("separation", 1)
+		v.add_theme_constant_override("separation", 2)
 		p.add_child(v)
 		var pic := TextureRect.new()
 		pic.custom_minimum_size = CARD
@@ -41,7 +47,8 @@ func _ready() -> void:
 		pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		pic.clip_contents = true
 		v.add_child(pic)
-		var nm := UiTheme.label("", 17, UiTheme.CREAM)
+		var nm := UiTheme.label("", 16, UiTheme.CREAM)
+		nm.add_theme_font_override("font", UiTheme.ui_font(500))
 		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(nm)
 		row.add_child(p)
