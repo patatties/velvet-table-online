@@ -3620,7 +3620,7 @@ msgstr ""
 msgid "Your character could not be saved."
 msgstr ""
 
-#: scenes/lan_menu.gd:435, scenes/main.gd:571
+#: scenes/lan_menu.gd:436, scenes/main.gd:571
 msgid "Your character is still loading. Please try again."
 msgstr ""
 
