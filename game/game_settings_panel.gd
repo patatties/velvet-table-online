@@ -32,6 +32,9 @@ func _ready() -> void:
 	_option(v, tr("After I fold"), Settings.after_fold_names(), Settings.after_fold, func(i):
 		Settings.after_fold = i
 		changed.emit("after_fold"))
+	_option(v, tr("Social intensity"), Settings.social_intensity_names(), Settings.social_intensity, func(i):
+		Settings.social_intensity = i
+		changed.emit("social_intensity"))
 	_check(v, tr("Cinematic camera shots"), Settings.cinematic, func(on): Settings.cinematic = on)
 	_option(v, tr("Turn camera"), Settings.turn_camera_names(), Settings.turn_camera, func(i): Settings.turn_camera = i)
 	_check(v, tr("Camera breathing (subtle)"), Settings.breathing, func(on): Settings.breathing = on)

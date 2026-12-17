@@ -168,6 +168,8 @@ func bloom(i: int, strength: float) -> void:
 
 ## Gevouwen of uitgezeten plaatjes zijn gedimd, maar de tekst ("Fold", "Sitting out") moet leesbaar blijven.
 const FADE_DIM := 0.8
+const FOLD_DIM := 0.55       # gevouwen: ingeklapte naamstrook, duidelijk minder aanwezig dan wie nog meedoet
+const OUT_DIM := 0.5         # uitgeschakeld: idem
 
 ## Werkt de inhoud bij. state: "normal", "turn", "folded", "out", "win". kind: soort actie (fold, call, raise, allin, ...)
 ## voor de kleur van het label.
@@ -182,9 +184,10 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 	p["name"].text = name
 	p["stack_val"] = stack_val
 	var sitting := state == "out"
-	# een uitgeschakelde speler: klein en stil plaatje (leesbaar, maar het neemt geen ruimte in)
-	p["name"].add_theme_font_size_override("font_size", 13 if sitting else 17)
-	(p["panel"] as Control).custom_minimum_size.x = 0 if sitting else 104
+	var folded := state == "folded"
+	# een uitgeschakelde of gevouwen speler: klein en stil plaatje (leesbaar, maar het neemt geen ruimte in)
+	p["name"].add_theme_font_size_override("font_size", 13 if (sitting or folded) else 17)
+	(p["panel"] as Control).custom_minimum_size.x = 0 if (sitting or folded) else 104
 	var sl: Label = p["stack"]
 	if sitting:
 		# geen fiches meer: geen "0" maar een rustig, gedimd "Sitting out"
@@ -192,6 +195,13 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		sl.add_theme_font_size_override("font_size", 12)
 		sl.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.92))
 		sl.add_theme_constant_override("outline_size", 0)
+	elif folded:
+		# gevouwen: discrete naamstrook; saldo klein en gedimd (blijft afleesbaar)
+		sl.add_theme_font_size_override("font_size", 11)
+		sl.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.55))
+		sl.add_theme_constant_override("outline_size", 0)
+		if not p["counting"]:
+			sl.text = stack_text
 	else:
 		sl.add_theme_font_size_override("font_size", 17)
 		sl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
@@ -206,15 +216,23 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		bsb.bg_color = Color(0.95, 0.91, 0.80) if badge.begins_with("D") else (Color(0.62, 0.74, 0.92) if badge == "SB" else Color(0.92, 0.62, 0.30))
 	p["turn"] = state == "turn"
 	p["win"] = state == "win"
-	p["fade_to"] = FADE_DIM if (state == "folded" or state == "out") else 1.0
+	p["fade_to"] = FOLD_DIM if folded else (OUT_DIM if sitting else 1.0)
 	var act := (action if action != "" else status) if not sitting else ""
+	# aan de beurt: niet de vorige actie laten staan (bv. "Check" terwijl er inmiddels een inzet ligt), maar
+	# "To act" of de prijs die je moet betalen (review VT-019).
+	if state == "turn" and not sitting:
+		act = _turn_text(i)
+		kind = "turn"
 	if act != p["last_act"] or p.get("pop", false):
 		p["last_act"] = act
 		p["pill"].visible = act != ""
 		if act != "":
 			p["act"].text = act
 			# een lange handnaam met kickers ("Two Pair, Jacks and Threes, Queen kicker") iets kleiner, zodat het plaatje niet te breed wordt
-			p["act"].add_theme_font_size_override("font_size", 14 if act.length() <= 32 else 12)
+			var fs := 14 if act.length() <= 32 else 12
+			if folded:
+				fs = 11
+			p["act"].add_theme_font_size_override("font_size", fs)
 			var pill: Control = p["pill"]
 			pill.modulate.a = 0.0
 			var tw := pill.create_tween()
@@ -228,6 +246,10 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		psb.bg_color = Color(0.80, 0.62, 0.26, 0.95)
 		psb.border_color = UiTheme.GOLD_BRIGHT
 		p["act"].add_theme_color_override("font_color", UiTheme.INK)
+	elif kind == "turn":
+		psb.bg_color = Color(0.16, 0.10, 0.05, 0.94)
+		psb.border_color = UiTheme.GOLD
+		p["act"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 	elif kind == "allin" or act.to_lower().begins_with("all-in"):
 		psb.bg_color = Color(UiTheme.DANGER, 0.95)
 		psb.border_color = UiTheme.GOLD
@@ -245,7 +267,22 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		psb.bg_color = Color(UiTheme.BUTTON, 0.92)
 		psb.border_color = Color(UiTheme.GOLD_DIM, 0.7)
 		p["act"].add_theme_color_override("font_color", UiTheme.CREAM)
-	p["name"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if state == "win" else UiTheme.CREAM)
+	p["name"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if state == "win" else (Color(UiTheme.CREAM, 0.75) if folded else UiTheme.CREAM))
+
+## Tekst onder een plaatje als die speler aan de beurt is: "To act", of de prijs die hij moet betalen.
+func _turn_text(i: int) -> String:
+	var to_call := 0
+	var c = view.ctrl if view != null else null
+	if c != null and c.get("disp_bet") != null:
+		var db: Array = c.disp_bet
+		var hi := 0
+		for b in db:
+			hi = maxi(hi, int(b))
+		var mine: int = int(db[i]) if i >= 0 and i < db.size() else 0
+		to_call = maxi(0, hi - mine)
+	if to_call > 0:
+		return TranslationServer.translate("To call %s") % ChipStack.format_amount(to_call)
+	return TranslationServer.translate("To act")
 
 ## Het ontwijken (gezichten, lijven, ringzoeken; in het bovenaanzicht ook de tafel-polygoon) kost tot enkele ms CPU per frame; het draait daarom
 ## om de AVOID_EVERY frames. Tussendoor krijgen de plaatjes hun vorige plek, zolang hun eigen plek nauwelijks verschoof.
@@ -353,6 +390,11 @@ func _process(delta: float) -> void:
 		var ring: Control = p["ring"]
 		ring.position = Vector2(pad - 4.0, -4)
 		ring.size = sz + Vector2(8, 8)
+		# de ring (focusrand) moet om het hele blok heen: plaatje én het actielabel eronder, met ruimte voor de gloed.
+		# Anders snijdt de onderrand door de actietekst (review VT-018).
+		var rr := ring_rect(sz, pill_sz, p["pill"].visible)
+		ring.position = rr.position
+		ring.size = rr.size
 		if p["turn"]:
 			# aan de beurt: warmer glas, gouden gloed; de ring eromheen telt de tijd af (of pulseert)
 			var pulse := 0.5 + 0.5 * sin(_t * 3.6)
@@ -728,6 +770,13 @@ static func _snap(hd: Control, pd: Dictionary, to: Vector2) -> void:
 static func _pill_text(act: String, over: bool) -> String:
 	var at := act.find(", ")
 	return act if not over or at < 0 else act.substr(0, at + 1) + "\n" + act.substr(at + 2)
+
+## Rechthoek van de focusring rond het hele blok (naamplaatje + actiepil eronder), in holder-coördinaten.
+## Zo snijdt de gouden rand nooit door de actietekst (review VT-018).
+static func ring_rect(sz: Vector2, pill_sz: Vector2, pill_visible: bool) -> Rect2:
+	var w: float = maxf(sz.x, pill_sz.x if pill_visible else 0.0)
+	var h: float = sz.y + ((maxf(0.0, pill_sz.y - 3.0)) if pill_visible else 0.0)
+	return Rect2(Vector2(-4.0, -4.0), Vector2(w + 8.0, h + 8.0))
 
 func _draw_leaders() -> void:
 	for l in _leaders:

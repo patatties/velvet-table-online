@@ -80,6 +80,19 @@ var tips_panel: PanelContainer
 var _tips_t := 0.0
 var _tips_shown := false
 var me_ring: Control
+var turn_badge: PanelContainer
+var turn_badge_label: Label
+var my_pos_badge: PanelContainer
+var my_pos_label: Label
+var log_ctx: Label
+var quick_bar: PanelContainer
+var quick_buttons: Array = []
+var reply_btn: Button
+var _reply_to: Dictionary = {}
+var _reply_until := 0
+var _quiet_seats: Dictionary = {}
+var _my_bet_is_blind := false
+var _bet_cancel := false
 var hint_label: Label
 var draw_label: Label
 var end_panel: PanelContainer
@@ -147,12 +160,14 @@ func setup(controller) -> void:
 	root.resized.connect(_layout_safe)
 	_build_top()
 	_build_icons()
+	_build_quick_bar()
 	_build_log()
 	_build_me()
 	_build_actions()
 	_build_pre_actions()
 	_build_ff_panel()
 	_build_end_panel()
+	_load_quiet()
 	_build_emote_menu()
 	_build_note()
 	_build_menu()
@@ -187,7 +202,9 @@ func setup(controller) -> void:
 	if ctrl.has_signal("emote_played"):
 		ctrl.emote_played.connect(func(seat: int, e: int):
 			if seat == ctrl.human_seat and view != null and view.own_body != null and not view.own_body.hands_seen():
-				_show_note(tr("You: %s") % AvatarSocial.emote_names()[clampi(e, 0, AvatarSocial.emote_names().size() - 1)], 2.0))
+				_show_note(tr("You: %s") % AvatarSocial.emote_names()[clampi(e, 0, AvatarSocial.emote_names().size() - 1)], 2.0)
+			elif seat != ctrl.human_seat:
+				_on_neighbour_emote(seat, e))
 	ctrl.log_line.connect(_on_log)
 	if _follows():
 		view.revealed.connect(_on_revealed)
@@ -276,12 +293,154 @@ func _build_icons() -> void:
 	var cam := IconButton.new("camera", tr("Camera: seat view or overview (C)"))
 	cam.pressed.connect(func(): camera_requested.emit())
 	box.add_child(cam)
-	var emo := IconButton.new("gestures", tr("Moods and gestures (G)"))
+	var emo := IconButton.new("gestures", tr("Moods and gestures (G or E)"))
 	emo.pressed.connect(_toggle_emotes)
+	# altijd zichtbare E-toetshint bij het gezichtje (review VT-028): de hint verdwijnt niet meer met het log
+	var ekey := UiTheme.label("E", 10, UiTheme.GOLD_BRIGHT)
+	ekey.add_theme_font_override("font", Mats.ui(700))
+	ekey.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	ekey.add_theme_constant_override("shadow_offset_y", 1)
+	ekey.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ekey.position = Vector2(27, 22)
+	emo.add_child(ekey)
 	box.add_child(emo)
 	var menu := IconButton.new("menu", tr("Menu (Esc)"))
 	menu.pressed.connect(toggle_menu)
 	box.add_child(menu)
+
+## Snelreacties altijd binnen bereik (review VT-136): drie zelfgekozen reacties met één toets (6/7/8), plus een
+## "Reply"-knop zodra een buur iets reageerde (VT-137). Linksboven, waar niets anders staat; naamplaatjes ontwijken hem.
+func _build_quick_bar() -> void:
+	quick_bar = PanelContainer.new()
+	quick_bar.name = "QuickBar"
+	quick_bar.add_to_group("plate_avoid")
+	quick_bar.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	quick_bar.position = Vector2(12, 12)
+	var sb := _panel_style(0.72)
+	sb.content_margin_left = 8
+	sb.content_margin_right = 8
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	sb.set_corner_radius_all(12)
+	quick_bar.add_theme_stylebox_override("panel", sb)
+	safe.add_child(quick_bar)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	quick_bar.add_child(row)
+	var keys := ["6", "7", "8"]
+	var emotes := [AvatarSocial.NOD, AvatarSocial.THUMB, AvatarSocial.APPLAUD]
+	for k in emotes.size():
+		var b := Button.new()
+		b.text = "%s  %s" % [keys[k], AvatarSocial.emote_names()[emotes[k]]]
+		b.tooltip_text = tr("Send a quick reaction (key %s)") % keys[k]
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 12)
+		b.custom_minimum_size = Vector2(0, 26)
+		b.add_theme_stylebox_override("normal", UiTheme.box(Color(UiTheme.BUTTON, 0.9), Color(UiTheme.GOLD_DIM, 0.45), 1, 8, 8))
+		b.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.16), 6, 1, 8, 8))
+		b.add_theme_stylebox_override("pressed", UiTheme.box(UiTheme.EMERALD, UiTheme.GOLD, 1, 8, 8))
+		var ee: int = emotes[k]
+		b.pressed.connect(func(): _quick_emote(ee))
+		row.add_child(b)
+		quick_buttons.append(b)
+	reply_btn = Button.new()
+	reply_btn.text = tr("Reply")
+	reply_btn.tooltip_text = tr("Reply to the last reaction from your neighbour")
+	reply_btn.focus_mode = Control.FOCUS_NONE
+	reply_btn.visible = false
+	reply_btn.add_theme_font_size_override("font_size", 12)
+	reply_btn.custom_minimum_size = Vector2(0, 26)
+	reply_btn.add_theme_stylebox_override("normal", UiTheme.box(Color(0.16, 0.10, 0.05, 0.94), UiTheme.GOLD, 1, 8, 8))
+	reply_btn.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.2), 6, 1, 8, 8))
+	reply_btn.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+	reply_btn.pressed.connect(_reply_emote)
+	row.add_child(reply_btn)
+
+## Eén bewuste klik/toets: stuur de reactie en ruim een eventuele "Reply"-vraag op.
+func _quick_emote(e: int) -> void:
+	_clear_reply()
+	emote_requested.emit(e)
+
+func _clear_reply() -> void:
+	_reply_to = {}
+	_reply_until = 0
+	if reply_btn != null:
+		reply_btn.visible = false
+
+## Een buur reageerde: toon één "Reply"-knop voor die buur (review VT-137). Geen automatische antwoorden, geen keten;
+## wie rustig is gezet (VT-138) of te snel achter elkaar reageert, krijgt geen prompt.
+func _on_neighbour_emote(seat: int, e: int) -> void:
+	if _quiet_seats.has(seat) or reply_btn == null:
+		return
+	var now := Time.get_ticks_msec()
+	if not _reply_to.is_empty() and int(_reply_to.get("seat", -1)) == seat and now - int(_reply_to.get("t", 0)) < 4000:
+		return
+	var reply: int = [AvatarSocial.NOD, AvatarSocial.THUMB, AvatarSocial.APPLAUD, AvatarSocial.NOD, AvatarSocial.THUMB][clampi(e, 0, 4)]
+	_reply_to = {"seat": seat, "emote": e, "reply": reply, "t": now}
+	_reply_until = now + 6000
+	reply_btn.text = tr("Reply to %s") % ctrl.seat_name(seat)
+	reply_btn.tooltip_text = tr("Reply to %s with %s") % [ctrl.seat_name(seat), AvatarSocial.emote_names()[reply]]
+	reply_btn.visible = true
+
+func _reply_emote() -> void:
+	if _reply_to.is_empty():
+		return
+	var r: int = int(_reply_to.get("reply", AvatarSocial.NOD))
+	_clear_reply()
+	emote_requested.emit(r)
+
+func _load_quiet() -> void:
+	_quiet_seats = {}
+	for part in Settings.social_quiet.split(",", false):
+		var s := part.strip_edges()
+		if s.is_valid_int():
+			_quiet_seats[int(s)] = true
+
+func _save_quiet() -> void:
+	var ids: Array = _quiet_seats.keys()
+	ids.sort()
+	var parts: Array = []
+	for i in ids:
+		parts.append(str(i))
+	Settings.social_quiet = ",".join(parts)
+
+func _set_quiet(seat: int, on: bool) -> void:
+	if on:
+		_quiet_seats[seat] = true
+	else:
+		_quiet_seats.erase(seat)
+	if not _reply_to.is_empty() and int(_reply_to.get("seat", -1)) == seat:
+		_clear_reply()
+	_save_quiet()
+	if not Session.test_mode:
+		Settings.save_settings()
+	_apply_social()
+
+## Sociale intensiteit (VT-138): rustig/neutraal/expressief per tafel, en per buur dempen. Past de rust van de
+## personages aan via hun publieke actor-API (set_calm); de pokeracties en naamplaatjes blijven ongewijzigd.
+func _apply_social() -> void:
+	if view == null or ctrl == null:
+		return
+	var level: int = Settings.social_intensity
+	for i in view.seats.size():
+		if i == ctrl.human_seat:
+			continue
+		var a = view.seats[i].get("actor")
+		if a == null or not is_instance_valid(a):
+			continue
+		var quiet: bool = _quiet_seats.has(i)
+		var calm := 0.0
+		var speed := 1.0
+		if quiet or level == 0:
+			calm = 0.9
+			speed = 0.7
+		elif level == 2:
+			calm = -0.35
+			speed = 1.25
+		if a.has_method("set_calm"):
+			a.set_calm(calm, 3600.0)
+		if a.has_method("next_gesture_speed"):
+			a.next_gesture_speed(speed)
 
 ## Actielog linksonder: inklapbaar (klik op de kop of L), nette regels met kleur per actie.
 func _build_log() -> void:
@@ -319,6 +478,12 @@ func _build_log() -> void:
 	log_toggle.tooltip_text = tr("Show or hide the table log (L)")
 	log_toggle.pressed.connect(_toggle_log)
 	v.add_child(log_toggle)
+	# vaste handcontext in de kop van het log (review VT-027): handnummer, blinds en button blijven staan,
+	# ook als de regel bovenaan de geschiedenis is weggescrold.
+	log_ctx = UiTheme.label("", 11, Color(UiTheme.GOLD_DIM, 0.95))
+	log_ctx.add_theme_font_override("font", Mats.ui(600))
+	log_ctx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(log_ctx)
 	last_action = RichTextLabel.new()
 	last_action.name = "LastAction"
 	last_action.bbcode_enabled = true
@@ -387,6 +552,24 @@ func _build_me() -> void:
 	me_panel.add_child(v)
 	# eigen kaarten: twee haarscherpe 2D-kaarten (PKR-stijl), licht gefand en overlappend, met slagschaduw.
 	# Geen live kaartcamera meer: dit is altijd scherp, op elke resolutie.
+	# beurt-indicatie bij de hand zelf (review VT-017): een rustige gouden "YOUR TURN"-pil boven de eigen kaarten,
+	# met vaste hoogte zodat het paneel niet springt.
+	var turn_row := CenterContainer.new()
+	turn_row.custom_minimum_size = Vector2(0, 20)
+	turn_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(turn_row)
+	turn_badge = PanelContainer.new()
+	turn_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tb := UiTheme.glow_box(Color(0.16, 0.10, 0.05, 0.94), UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.22), 8, 1, 10, 3)
+	tb.content_margin_top = 0
+	tb.content_margin_bottom = 1
+	turn_badge.add_theme_stylebox_override("panel", tb)
+	turn_badge_label = UiTheme.label(tr("YOUR TURN"), 12, UiTheme.GOLD_BRIGHT)
+	turn_badge_label.add_theme_font_override("font", Mats.ui(700))
+	turn_badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	turn_badge.add_child(turn_badge_label)
+	turn_badge.visible = false
+	turn_row.add_child(turn_badge)
 	preview = Control.new()
 	preview.name = "HoleCards"
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -413,6 +596,21 @@ func _build_me() -> void:
 	st.alignment = BoxContainer.ALIGNMENT_CENTER
 	st.add_theme_constant_override("separation", 6)
 	v.add_child(st)
+	# eigen positie (D / SB / BB) blijft de hele hand staan (review VT-020)
+	my_pos_badge = PanelContainer.new()
+	my_pos_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	my_pos_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var pbs := UiTheme.box(Color(0.95, 0.91, 0.80), Color(UiTheme.GOLD, 1.0), 1, 9, 5)
+	pbs.content_margin_top = 0
+	pbs.content_margin_bottom = 0
+	my_pos_badge.add_theme_stylebox_override("panel", pbs)
+	my_pos_label = Label.new()
+	my_pos_label.add_theme_font_override("font", Mats.ui(700))
+	my_pos_label.add_theme_font_size_override("font_size", 11)
+	my_pos_label.add_theme_color_override("font_color", UiTheme.INK)
+	my_pos_badge.add_child(my_pos_label)
+	my_pos_badge.visible = false
+	st.add_child(my_pos_badge)
 	var sc := _caption(tr("STACK"))
 	sc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	st.add_child(sc)
@@ -426,8 +624,8 @@ func _build_me() -> void:
 	my_bet_label.visible = false
 	st.add_child(my_bet_label)
 	me_ring = TurnRing.new()
-	me_ring.radius = 15.0
-	me_ring.width = 3.2
+	me_ring.radius = 17.0
+	me_ring.width = 4.0
 	safe.add_child(me_ring)      # naast het paneel (niet erin): de ring ligt precies op de rand, zie _process
 	_set_preview([])
 
@@ -482,9 +680,17 @@ func _build_actions() -> void:
 			bet_edit.caret_column = mini(caret, digits.length()))
 	bet_edit.gui_input.connect(func(e: InputEvent):
 		if e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE:
+			# Escape sluit de invoer zonder het bedrag te wijzigen of chips te verplaatsen (review VT-016)
+			_bet_cancel = true
+			bet_edit.text = str(_bet_to)
 			bet_edit.release_focus()
 			bet_edit.accept_event())
-	bet_edit.focus_exited.connect(func(): _on_bet_typed(bet_edit.text))
+	bet_edit.focus_exited.connect(func():
+		if _bet_cancel:
+			_bet_cancel = false
+			bet_edit.text = str(_bet_to)
+			return
+		_on_bet_typed(bet_edit.text))
 	row2.add_child(bet_edit)
 	action_panel.gui_input.connect(_on_action_panel_input)
 	for p in [[tr("½ Pot"), 0.5, tr("Half the pot")], [tr("Pot"), 1.0, tr("The size of the pot")], [tr("Max"), -1.0, tr("All your chips")]]:
@@ -916,6 +1122,8 @@ func _on_settings_changed(key: String) -> void:
 		"after_fold":
 			if ctrl.get("after_fold") != null:
 				ctrl.after_fold = Settings.after_fold
+		"social_intensity":
+			_apply_social()
 
 func _arm_close_intercept() -> void:
 	if _intercept_close and is_inside_tree():
@@ -1212,6 +1420,9 @@ func _process(dt: float) -> void:
 	var dim := 0.55 if _locked() else 1.0
 	pre_panel.modulate.a = dim
 	action_panel.modulate.a = dim
+	# een "Reply"-vraag blijft niet eindeloos staan
+	if reply_btn != null and reply_btn.visible and _reply_until > 0 and Time.get_ticks_msec() > _reply_until:
+		_clear_reply()
 
 var _fit_t := 0.0
 
@@ -1256,6 +1467,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if not root.visible:
 		return      # aankomst of filmisch shot: elke toets slaat dat alleen over (Cinematic, Arrival), je speelt of opent niets onzichtbaars
+	if (bet_edit != null and bet_edit.has_focus()) or (chat_input != null and chat_input.has_focus()):
+		return      # aan het typen: geen sneltoetsen (en dus nooit per ongeluk een inzet of reactie)
 	if flow.is_open():
 		# menu open: alleen Esc (een stap terug naar het spel); de rest van de sneltoetsen doet niets
 		if event.keycode == KEY_ESCAPE:
@@ -1281,7 +1494,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_L: _toggle_log()
 		_:
 			if not emote_panel.key(event.keycode):
+				mood_requested.emit(event.keycode - KEY_1)
+		KEY_6, KEY_7, KEY_8:
+			# snelreacties altijd met één toets (review VT-136); nooit een inzet bevestigen
+			_quick_emote(event.keycode - KEY_6)
+		KEY_9:
+			if not emote_panel.visible:
 				return
+			emote_requested.emit(3)
+		KEY_0:
+			if not emote_panel.visible:
+				return
+			emote_requested.emit(4)
+		_: return
 	get_viewport().set_input_as_handled()
 
 ## Sneltoets: dezelfde klik-animatie en hetzelfde geluid als met de muis.
@@ -1354,10 +1579,51 @@ func _show_own() -> void:
 func _update_pot() -> void:
 	pot_label.text = ChipStack.format_amount(view.shown_pot() if _follows() else ctrl.pot_display_total())
 	stack_label.text = ChipStack.format_amount(_my_stack())
-	var mine := _my_bet()
-	my_bet_cap.visible = mine > 0
-	my_bet_label.visible = mine > 0
-	my_bet_label.text = ChipStack.format_amount(mine)
+	_update_me_status(_my_bet())
+
+## Eigen positie (D / SB / BB) en de inzetregel van het eigen paneel (review VT-020/021):
+##   blind  -> "BLIND 10" (niet "BET 10")
+##   bet    -> "BET 25"
+##   fold   -> "FOLDED" (+ "10 in" zolang de ingelegde fiches nog op het vilt liggen)
+func _update_me_status(mine: int) -> void:
+	if my_pos_badge != null:
+		var pos := _my_position()
+		my_pos_badge.visible = pos != "" and _hand_on
+		if pos != "":
+			my_pos_label.text = pos
+	if my_bet_cap == null:
+		return
+	if _folded:
+		my_bet_cap.visible = true
+		my_bet_cap.text = tr("FOLDED")
+		my_bet_cap.add_theme_color_override("font_color", Color(UiTheme.GOLD_DIM, 0.95))
+		my_bet_label.visible = mine > 0
+		my_bet_label.text = (tr("%s in") % ChipStack.format_amount(mine)) if mine > 0 else ""
+		my_bet_label.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.65))
+	else:
+		my_bet_cap.visible = mine > 0
+		my_bet_label.visible = mine > 0
+		my_bet_cap.text = tr("BLIND") if _my_bet_is_blind else tr("BET")
+		my_bet_cap.add_theme_color_override("font_color", UiTheme.GOLD_DIM)
+		my_bet_label.text = ChipStack.format_amount(mine)
+		my_bet_label.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+
+func _my_position() -> String:
+	if ctrl == null or ctrl.hand == null:
+		return ""
+	var h = ctrl.hand
+	var s: int = ctrl.human_seat
+	if s < 0 or s >= h.seats.size() or not h.seats[s].in_hand:
+		return ""
+	var sb: int = int(h.sb_seat) if "sb_seat" in h else -1
+	var bb: int = int(h.bb_seat) if "bb_seat" in h else -1
+	if s == h.button:
+		return "D/SB" if sb == s else "D"
+	if s == sb:
+		return "SB"
+	if s == bb:
+		return "BB"
+	return ""
 
 var _told_out := false
 func _on_hand_started(hand) -> void:
@@ -1372,11 +1638,20 @@ func _on_hand_started(hand) -> void:
 	_own_shown = false
 	preview.visible = false
 	_hand_on = true
+	pot_panel.visible = true
+	pot_panel.modulate.a = 1.0
+	if turn_badge != null:
+		turn_badge.visible = false
 	fade_banner()
 	_folded = false
+	_my_bet_is_blind = false
+	_clear_reply()
 	pre.new_hand()
 	var hs = hand.seats[ctrl.human_seat] if hand != null and hand.seats.size() > ctrl.human_seat else null
 	_me_in = hs != null and hs.in_hand and ctrl.human_controlled
+	_my_bet_is_blind = _my_position() in ["SB", "BB", "D/SB"]
+	_update_log_ctx()
+	_apply_social()
 	if hs != null and not hs.in_hand and hs.stack == 0 and ctrl.get("is_network") == true and not _told_out:
 		_told_out = true
 		_show_note(tr("You are out of chips. Keep watching, or leave the table from the menu."), 8.0)
@@ -1410,6 +1685,7 @@ func mark_folded() -> void:
 	for c in _preview_cards:
 		c.modulate = FOLD_DIM
 	_update_hint()
+	_update_pot()
 	_refresh_pre()
 	_refresh_ff()
 
@@ -1423,6 +1699,10 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 		_gates = [func(): return id < 0 or view.act_seen(seat, id)]
 	if seat == ctrl.human_seat:
 		var t: String = entry.get("t", "")
+		if t.begins_with("post_"):
+			_my_bet_is_blind = true
+		elif t in ["call", "bet", "raise", "allin", "check", "fold"]:
+			_my_bet_is_blind = false
 		if t == "fold" or t == "allin" or ctrl.disp_stack[seat] == 0:
 			_me_in = false
 			pre.new_hand()
@@ -1451,6 +1731,8 @@ func _on_showdown(hands: Dictionary) -> void:
 	_refresh_pre()
 	turn_cap.clear()
 	turn_label.text = ""
+	if turn_badge != null:
+		turn_badge.visible = false
 	_gates = []
 	if _follows():
 		for i in hands:
@@ -1461,12 +1743,16 @@ func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
 	_update_turn_label()
 	if not is_human:
 		_human_turn = false
+		if turn_badge != null:
+			turn_badge.visible = false
 		_set_buttons_enabled(false)
 		return
 	_human_turn = true
 	_maybe_show_tips()
 	emote_panel.close()
 	me_ring.start(seconds)
+	if turn_badge != null:
+		turn_badge.visible = true
 	_lg = ctrl.hand.legal_actions(seat)
 	var my_stack: int = ctrl.hand.seats[seat].stack
 	var auto := pre.decide(_lg, my_stack)
@@ -1495,6 +1781,13 @@ func _enable_turn(_seat: int) -> void:
 	_set_money(btn_fold, tr("Fold"), "")
 	_set_money(btn_call, cp[0], cp[1])
 	btn_call.disabled = not (_lg["can_check"] or _lg["can_call"])
+	if not _lg.get("can_check", false) and _lg.get("can_call", false):
+		# de prijs van een call staat ook in de tooltip, met de pot ernaast (review VT-014)
+		var call_amt: int = int(_lg.get("call_amount", 0))
+		var pot_now: int = ctrl.hand.pot_total() + call_amt
+		btn_call.tooltip_text = tr("Call %s into a pot of %s (K)") % [ChipStack.format_amount(call_amt), ChipStack.format_amount(pot_now)]
+	else:
+		btn_call.tooltip_text = tr("Check, or call the current bet (K)")
 	var can_raise: bool = _lg["can_raise"] and _lg["max_raise_to"] > ctrl.hand.current_bet
 	btn_raise.disabled = not can_raise
 	btn_raise.visible = can_raise
@@ -1522,6 +1815,8 @@ func _on_turn_ended(seat: int) -> void:
 	_update_turn_label()
 	if seat == ctrl.human_seat:
 		_human_turn = false
+		if turn_badge != null:
+			turn_badge.visible = false
 		pre.after_turn()
 		_demo_pre()      # testmodus: preflop ook na een raise weer "Call any", anders foldt de demo op tijd
 		_set_buttons_enabled(false)
@@ -1614,8 +1909,14 @@ func _on_hand_finished(result: Dictionary) -> void:
 	stack_label.text = ChipStack.format_amount(_my_stack())
 	turn_cap.clear()
 	turn_label.text = ""
+	if turn_badge != null:
+		turn_badge.visible = false
+	# geen actieve pot/straat meer na de afrekening (review VT-008): de uitslag-banner toont het resultaat
+	pot_panel.visible = false
+	street_label.text = ""
 	_hand_on = false
 	_me_in = false
+	_clear_reply()
 	_refresh_pre()
 	_refresh_ff()
 	var names: Array = []
@@ -1640,10 +1941,27 @@ func _on_log(text: String) -> void:
 	var kind := HudText.classify(text)
 	if kind == "header":
 		_drain(true)          # nieuwe hand: alles van de vorige staat er
+		_update_log_ctx()
 	elif LAST_KINDS.has(kind) or kind == "returned":
 		_queue(_gates.pop_front() if not _gates.is_empty() else func(): return true, func(): _add_log(text))
 		return
 	_add_log(text)
+
+## Vaste handcontext in de logkop: handnummer, blinds en button (review VT-027).
+func _update_log_ctx() -> void:
+	if log_ctx == null or ctrl == null:
+		return
+	var parts: Array = []
+	var hand_no: int = int(ctrl.hands_played) if ctrl.get("hands_played") != null else 0
+	if hand_no > 0:
+		parts.append(tr("HAND %d") % hand_no)
+	var bb: int = int(ctrl.big_blind) if ctrl.get("big_blind") != null else 0
+	var sb: int = int(ctrl.small_blind) if ctrl.get("small_blind") != null else 0
+	if bb > 0:
+		parts.append(tr("BLINDS %d/%d") % [sb, bb])
+	if ctrl.hand != null and ctrl.hand.seats.size() > ctrl.hand.button:
+		parts.append(tr("BUTTON: %s") % ctrl.seat_name(ctrl.hand.button).to_upper())
+	log_ctx.text = "  ·  ".join(parts)
 
 func _add_log(text: String) -> void:
 	log_box.append_text(HudText.log_bbcode(text) + "\n")
@@ -1656,13 +1974,15 @@ func _show_last(text: String) -> void:
 		return
 	var kind := HudText.classify(text)
 	if kind == "header":
-		last_action.visible = false
+		# nieuwe hand: de vorige actie blijft staan tot de eerste regel van de nieuwe hand hem vervangt
+		# (review VT-006: de kop verdween anders even bij elke handstart)
 		return
 	if not LAST_KINDS.has(kind):
 		return
 	last_action.text = HudText.log_bbcode(text, kind)
 	last_action.visible = true
-	last_action.modulate = Color(1.6, 1.4, 1.0, 0.0)
+	# meteen leesbaar (alpha 1), alleen een korte kleur-flits; niet meer vanaf alpha 0 infaden
+	last_action.modulate = Color(1.6, 1.4, 1.0, 1.0)
 	var tw := last_action.create_tween()
 	tw.tween_property(last_action, "modulate", Color(1, 1, 1, 1), 0.35)
 

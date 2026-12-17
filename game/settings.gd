@@ -54,6 +54,8 @@ static var last_stack := 1000          # laatst gekozen startstack in New Sessio
 static var last_level := 1             # laatst gekozen tafelniveau van de bots (0 gezellig, 1 normaal, 2 scherp)
 static var show_tips := true           # korte tips voor nieuwe spelers aan tafel
 static var tips_seen := false          # de tips zijn al eens getoond (en weggeklikt)
+static var social_intensity := 1       # sociale intensiteit aan tafel: 0 rustig, 1 neutraal, 2 expressief (review VT-138)
+static var social_quiet := ""          # stoelen die de speler rustiger wil (komma-gescheiden, bv. "2,4")
 
 static func load_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -104,6 +106,8 @@ static func load_settings() -> void:
 	last_level = clampi(int(cfg.get_value("game", "last_level", last_level)), 0, 2)
 	show_tips = bool(cfg.get_value("game", "show_tips", show_tips))
 	tips_seen = bool(cfg.get_value("game", "tips_seen", tips_seen))
+	social_intensity = clampi(int(cfg.get_value("game", "social_intensity", social_intensity)), 0, 2)
+	social_quiet = str(cfg.get_value("game", "social_quiet", social_quiet)).left(64)
 
 static func save_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -147,6 +151,8 @@ static func save_settings() -> void:
 	cfg.set_value("game", "last_level", last_level)
 	cfg.set_value("game", "show_tips", show_tips)
 	cfg.set_value("game", "tips_seen", tips_seen)
+	cfg.set_value("game", "social_intensity", social_intensity)
+	cfg.set_value("game", "social_quiet", social_quiet)
 	var err := cfg.save(Paths.config_file())
 	if err != OK:
 		GameLog.warn("instellingen opslaan mislukt (%d)" % err)
@@ -202,6 +208,10 @@ static func card_deck_names() -> Array:
 
 static func voice_mode_names() -> Array:
 	return [TranslationServer.translate("Actions and table talk"), TranslationServer.translate("Actions only"), TranslationServer.translate("Off")]
+
+## "Social intensity" (review VT-138): hoe uitbundig de personages aan tafel reageren.
+static func social_intensity_names() -> Array:
+	return [TranslationServer.translate("Calm"), TranslationServer.translate("Neutral"), TranslationServer.translate("Expressive")]
 
 ## Factor voor de duur van tafelanimaties (snelle animaties = korter).
 static func anim_factor() -> float:
