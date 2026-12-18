@@ -63,6 +63,7 @@ const FROM_CLIENT := {
 	"chat": {"text": "str:400"},
 	"mood": {"m": "int"},
 	"emote": {"e": "int", "lv": "?int"},       # lv: beheersing 1-3 (ontbreekt = 1)
+	"peek": {},                                   # bewust opnieuw kijken (review VT-044/133): openbaar kijkgebaar
 	"bye": {},
 }
 
@@ -70,7 +71,7 @@ const FROM_HOST := {
 	"welcome": {"proto": "int", "seat": "int", "token": "str:64", "table": "str:40", "max": "int"},
 	"reject": {"code": "str:20", "reason": "str:200"},
 	"lobby": {"name": "str:40", "max": "int", "sb": "int", "bb": "int", "stack": "int", "bots": "int",
-		"started": "bool", "players": "list:6:player", "level": "?int", "blind_every": "?int"},
+		"started": "bool", "players": "list:6:player", "level": "?int", "blind_every": "?int", "peek": "?bool"},
 	"state": {"you": "int", "hand_no": "int", "active": "bool", "button": "int", "sb": "int", "bb": "int",
 		"board": "ints:5", "hole": "ints:2", "current": "int", "cur_bet": "int", "last_raise": "int",
 		"seats": "list:6:pseat"},
@@ -85,6 +86,7 @@ const FROM_HOST := {
 	"chat": {"s": "int", "name": "str:40", "text": "str:400"},
 	"mood": {"s": "int", "m": "int"},
 	"emote": {"s": "int", "e": "int", "lv": "?int"},
+	"peek": {"s": "int"},
 	"info": {"text": "str:200"},
 	"end": {"reason": "str:40", "hands": "int", "stacks": "ints:6"},
 	"closed": {"reason": "str:200"},

@@ -28,6 +28,7 @@ enum State { LOBBY, PLAYING, FINISHED, CLOSED }
 const LOCAL_PEER := 1
 const EMOTE_MIN := 1.0        # seconden tussen twee emotes van dezelfde speler
 const MOOD_MIN := 1.5
+const PEEK_MIN := 0.9         # seconden tussen twee bewuste kijkgebaar-berichten (review VT-044/133)
 const HELLO_TIMEOUT := 5.0
 const RATE_WINDOW := 1.0
 const RATE_MAX := 30          # berichten per seconde per peer; daarboven: verbinding verbroken
@@ -49,6 +50,7 @@ var tempo: int = Pacing.Speed.NORMAL   # "Game speed" van de host: denktijd van 
 var max_hands := 0
 var bot_level := 1             # tafelniveau van de bots: 0 Relaxed, 1 Normal, 2 Sharp
 var blind_every := 0           # oplopende blinds: elke zoveel handen x2 (0 = uit)
+var peek_public := true        # bewust spieken (P) is voor de hele tafel te zien (review VT-044/133)
 var rng_seed := -1
 var version := ""
 var record := false            # tests: bewaar per hand alle gatkaarten in history
@@ -109,7 +111,7 @@ func open(p_transport) -> String:
 	return ""
 
 func _empty_meta() -> Dictionary:
-	return {"kind": "empty", "name": "", "peer": 0, "token": "", "conn": false, "dc_at": 0.0, "last_seq": 0, "leaving": false, "app": {}, "buy": -1, "given": false, "last_emote": -99.0, "last_mood": -99.0}
+	return {"kind": "empty", "name": "", "peer": 0, "token": "", "conn": false, "dc_at": 0.0, "last_seq": 0, "leaving": false, "app": {}, "buy": -1, "given": false, "last_emote": -99.0, "last_mood": -99.0, "last_peek": -99.0}
 
 ## Koppelt de speler op deze pc (NetClient) zonder netwerk.
 func attach_local(client) -> void:
@@ -350,6 +352,7 @@ func _on_message(p: int, raw: Dictionary) -> void:
 		"chat": _on_chat(p, msg)
 		"mood": _on_social(p, msg)
 		"emote": _on_social(p, msg)
+		"peek": _on_peek(p)
 		"bye": _on_bye(p)
 
 func _rate_ok(p: int) -> bool:
@@ -459,6 +462,18 @@ func _on_chat(p: int, msg: Dictionary) -> void:
 		return
 	var seat: int = _peer_seat[p]
 	_to_all({"t": "chat", "s": seat, "name": meta[seat]["name"], "text": text})
+
+## Bewust opnieuw kijken (review VT-044): openbaar kijkgebaar, net als stemming en emote per speler gelimiteerd.
+## Alleen als de tafelregel publiek spieken zegt (VT-133); de host ziet nooit kaarten van deze handeling.
+func _on_peek(p: int) -> void:
+	if not _peer_seat.has(p) or state != State.PLAYING or not peek_public:
+		return
+	var seat: int = _peer_seat[p]
+	var m: Dictionary = meta[seat]
+	if clock - m["last_peek"] < PEEK_MIN:
+		return
+	m["last_peek"] = clock
+	_to_all({"t": "peek", "s": seat})
 
 ## Stemming of emote van een speler: gevalideerd, per speler gelimiteerd (te snel = stilzwijgend genegeerd) en doorgestuurd.
 func _on_social(p: int, msg: Dictionary) -> void:
@@ -900,7 +915,7 @@ func lobby_msg() -> Dictionary:
 		players.append({"seat": i, "name": m["name"], "kind": m["kind"], "conn": m["conn"], "stack": st}.merged(_app_field(i)))
 	return {"t": "lobby", "name": table_name, "max": max_players, "sb": small_blind, "bb": big_blind,
 		"stack": start_stack, "bots": num_bots, "started": state != State.LOBBY, "players": players,
-		"level": bot_level, "blind_every": blind_every}
+		"level": bot_level, "blind_every": blind_every, "peek": peek_public}
 
 func _broadcast_lobby() -> void:
 	_to_all(lobby_msg())

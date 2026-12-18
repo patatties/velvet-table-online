@@ -63,6 +63,7 @@ static func host_table(tree: SceneTree, cfg: Dictionary) -> String:
 	h.hand_pause = float(cfg.get("hand_pause", 3.0))
 	h.bot_level = clampi(int(cfg.get("level", Settings.last_level)), 0, 2)
 	h.blind_every = clampi(int(cfg.get("blind_every", 0)), 0, 100)
+	h.peek_public = bool(cfg.get("peek_public", true))
 	h.log_line.connect(func(t): GameLog.info("[host] " + t))
 	h.lobby_changed.connect(func(): s.changed.emit())
 	var err: String = h.open(s._transport_factory().call())
