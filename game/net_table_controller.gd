@@ -39,6 +39,7 @@ signal invalid_action(message: String)
 signal appearance_changed(seat: int)
 signal mood_changed(seat: int, mood: int)
 signal emote_played(seat: int, emote: int, level: int)
+signal peek_requested(seat: int)                  # bewust opnieuw kijken van een stoel (review VT-044)
 signal _left_table                                       # wordt nooit gegeven, zie _frame
 signal fast_forward_changed(mult: float)        # zie TableController: na een eigen fold de weergave versnellen
 
@@ -148,7 +149,9 @@ func _on_social(msg: Dictionary) -> void:
 	var i: int = table.d(msg["s"])
 	if i < 0 or i >= table.seats.size():
 		return
-	if msg["t"] == "mood":
+	if msg["t"] == "peek":
+		peek_requested.emit(i)
+	elif msg["t"] == "mood":
 		mood_changed.emit(i, msg["m"])
 	else:
 		if i == human_seat:
@@ -158,6 +161,11 @@ func _on_social(msg: Dictionary) -> void:
 ## Stemming/emote van de eigen speler: naar de host; die stuurt het terug naar iedereen (ook naar ons).
 func human_mood(m: int) -> void:
 	client.send_mood(m)
+
+## Bewust opnieuw kijken (review VT-044): de client stuurt het openbare kijkgebaar; de host geeft het aan iedereen door
+## (ook aan ons terug), en dan speelt de tafel hetzelfde gebaar af als bij iedereen.
+func human_peek() -> void:
+	client.send_peek()
 
 func human_emote(e: int) -> void:
 	var level: int = Profile.current().emote_level(e)      # 0 = onbekend of niet van de speler

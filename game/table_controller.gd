@@ -45,6 +45,7 @@ signal human_decided(choice: Dictionary)
 signal appearance_changed(seat: int)
 signal mood_changed(seat: int, mood: int)
 signal emote_played(seat: int, emote: int, level: int)
+signal peek_requested(seat: int)                  # bewust opnieuw kijken van een stoel (review VT-044)
 signal _left_table                                       # wordt nooit gegeven, zie _frame
 signal fast_forward_changed(mult: float)                # na een eigen fold: weergave versneld (1.0 = normaal)
 
@@ -179,8 +180,12 @@ func human_emote(e: int) -> void:
 	if now - _last_social < 0.8:
 		return
 	_last_social = now
-	emote_played.emit(human_seat, e, level)
 	Profile.current().count_emote(e)
+	emote_played.emit(human_seat, e, level)
+
+## Bewust opnieuw kijken (review VT-044): de eigen stoel geeft het openbare kijkgebaar (lokaal: aan de tafel).
+func human_peek() -> void:
+	peek_requested.emit(human_seat)
 
 func is_human(i: int) -> bool:
 	return human_controlled and i == human_seat

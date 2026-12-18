@@ -13,6 +13,9 @@ const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Fade = preload("res://game/fade.gd")
 const SceneSwitch = preload("res://game/scene_switch.gd")
 const Arrival = preload("res://game/arrival.gd")
+const ArrivalHints = preload("res://game/arrival_hints.gd")
+const PaceRules = preload("res://game/pace_rules.gd")
+const PeekRules = preload("res://game/peek_rules.gd")
 const Pacing = preload("res://core/pacing.gd")
 const HandAwards = preload("res://game/store/hand_awards.gd")
 const RewardToast = preload("res://game/store/reward_toast.gd")
@@ -21,6 +24,7 @@ const Bankroll = preload("res://game/store/bankroll.gd")
 var ctrl
 var view
 var hud
+var hints                       # ArrivalHints: één uitleg per moment voor nieuwe spelers (VT-116)
 var _shot_done := false
 
 func _ready() -> void:
@@ -64,10 +68,22 @@ func _ready() -> void:
 	hud.restart_requested.connect(_play_again)
 	hud.camera_requested.connect(view.toggle_camera)
 	hud._on_log(tr("Press E for moods and emotes."))
+	# tafelregel voor spieken (review VT-133): bij de start voor iedereen gelijk uitgelegd
+	var peek_rule: bool = Session.peek_public
+	if ctrl.get("is_network") == true and ctrl.get("client") != null:
+		peek_rule = bool(ctrl.client.lobby.get("peek", true))
+	hud._on_log(PeekRules.table_note(peek_rule))
 	if Bankroll.uncounted and ctrl.get("is_network") != true:
 		hud._on_log(tr("Your chips cannot be saved right now. This session does not count."))
 	hud.mood_requested.connect(ctrl.human_mood)
 	hud.emote_requested.connect(ctrl.human_emote)
+	if ctrl.has_signal("peek_requested"):
+		ctrl.peek_requested.connect(func(seat): view.director.request_peek(seat))
+	hints = ArrivalHints.new()
+	hints.name = "ArrivalHints"
+	add_child(hints)
+	ctrl.hand_started.connect(func(_h): hints.show_step("look"))
+	ctrl.hand_finished.connect(func(_r): hints.show_step("react"))
 	view.cinema.state_changed.connect(hud.set_cinematic)
 	ctrl.session_finished.connect(_on_session_finished)
 	if Session.rest_demo != "":
@@ -143,6 +159,8 @@ func _ready() -> void:
 		add_child(arrival)
 		arrival.finished.connect(ctrl.start)
 		arrival.begin(view, hud)
+		if arrival.full:
+			hints.show_step("seat")
 
 func _make_local_controller() -> void:
 	ctrl = TableController.new()
@@ -170,6 +188,9 @@ func _make_local_controller() -> void:
 		ctrl.speed = Session.speed_override
 	ctrl.wait_for_presentation = (Session.autoplay == 0 or Session.paced) and ctrl.speed < 4.0
 	ctrl.log_tempo = Session.test_mode
+	if Session.autoplay == 0 and not Session.fast:
+		# adempauze tussen twee handen (review VT-120): kaartspel terug, button doorschuiven; snel/autoplay niet
+		ctrl.hand_pause = PaceRules.hand_pause(Settings.tempo_index, Settings.fast_anim, Session.fast)
 	_apply_after_fold()
 
 ## LAN-tafel: dezelfde HUD en TableView, maar de host bepaalt wat er gebeurt (zie net/).
@@ -400,6 +421,26 @@ func _on_overview_shot(reason: String) -> void:
 	get_tree().quit(0)
 
 ## "After I fold" (Settings.after_fold, of --after-fold voor een testrun; dan ook bij autoplay).
+## In de sociale stand (Relaxed) en op LAN blijft kijken de standaard; wie sneller wil, kiest het in Settings of drukt op
+## doorspoelen (review VT-119).
 func _apply_after_fold() -> void:
-	ctrl.after_fold = Session.after_fold if Session.after_fold >= 0 else Settings.after_fold
+	ctrl.after_fold = PaceRules.after_fold_effective(Session.after_fold, Settings.after_fold, Settings.tempo_index, ctrl.get("is_network") == true)
 	ctrl.ff_in_autoplay = Session.after_fold >= 0 and Session.autoplay > 0
+
+## Toetsen die bij de aankomst horen (review VT-044/119). HUD, tafel en menu hebben hun eigen toetsen (C, F, K, N, ...).
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus != null and (focus is LineEdit or focus is TextEdit):
+		return
+	if event.keycode == PeekRules.KEY:
+		# bewust opnieuw kijken: dezelfde openbare handeling, de tafel ziet dat je kijkt (VT-044/133)
+		if ctrl != null and ctrl.has_method("human_peek"):
+			ctrl.human_peek()
+		get_viewport().set_input_as_handled()
+	elif event.keycode == KEY_T:
+		# tijdelijke doorspoeltoets na een eigen fold (naast de knop in de HUD)
+		if ctrl != null and ctrl.has_method("can_skip") and ctrl.can_skip():
+			ctrl.skip_hand()
+			get_viewport().set_input_as_handled()

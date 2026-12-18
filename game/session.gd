@@ -67,6 +67,8 @@ static var angle_deg := 0.0
 static var mood_demo := -1
 static var opponents: Array = []   # namen die het menu al heeft laten zien (Lineup); leeg = de tafel schudt zelf
 static var arrive := false         # aankomst aan tafel voor de eerste hand (Arrival): gezet door het menu, of met --arrival
+static var seat_left := ""        # gekozen linkerbuur (naam) in een botsessie: wie naast de speler zit (review VT-113)
+static var peek_public := true    # bewust opnieuw kijken (P) is zichtbaar voor de tafel (review VT-044/133)
 static var hud_demo := false      # --hud-demo: tafel met menselijke stoel (geen autoplay), preflop vanzelf "Call any"
 static var voice_test := false    # --voice-test: stemmen ook headless "afspelen" en loggen (tests)
 static var turn_time := 0.0          # --turn-time SEC: beurttijd van de mens (testmodus; 0 = standaard 30 s). In --hud-demo speelt de mens dan niet vanzelf
@@ -146,6 +148,8 @@ static func parse_args(args: PackedStringArray) -> void:
 			"--angle": angle_deg = float(_str_arg(args, i)); i += 1
 			"--mood": mood_demo = _int_arg(args, i); i += 1
 			"--arrival": arrive = true
+			"--seat-left": seat_left = _str_arg(args, i); i += 1
+			"--peek-public": peek_public = _int_arg(args, i) != 0; i += 1
 			"--hud-demo": hud_demo = true
 			"--shot-turn": shot_turn = _str_arg(args, i); i += 1
 			"--metahuman-seat": metahuman_seat = _int_arg(args, i); i += 1

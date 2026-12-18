@@ -55,6 +55,8 @@ var _leave_at := -1.0
 var _transport_factory: Callable
 var _last_mood_at := -99.0
 var _last_emote_at := -99.0
+var _last_peek_at := -99.0
+const PEEK_MIN := 0.9       # seconden tussen twee bewuste kijkgebaar-berichten van dezelfde client
 
 func _init() -> void:
 	model = TableMirror.new()
@@ -157,6 +159,15 @@ func send_chat(text: String) -> void:
 	if text != "":
 		_send({"t": "chat", "text": text})
 
+## Bewust opnieuw kijken (review VT-044): één openbaar kijkgebaar. Alleen de expliciete kijkactie stuurt dit; de
+## kaartweergave (groot/klein, live kaartcamera) heeft er niets mee te maken (VT-133).
+func send_peek() -> bool:
+	if clock - _last_peek_at < PEEK_MIN:
+		return false
+	_last_peek_at = clock
+	_send({"t": "peek"})
+	return true
+
 ## Netjes vertrekken.
 ## Nog bezig met afscheid nemen?
 func is_leaving() -> bool:
@@ -235,7 +246,7 @@ func _on_message(_from: int, raw: Dictionary) -> void:
 		"lobby":
 			lobby = msg
 			lobby_updated.emit(msg)
-		"mood", "emote":
+		"mood", "emote", "peek":
 			if started:
 				social.emit(msg)
 		_:

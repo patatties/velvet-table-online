@@ -23,6 +23,7 @@ const Fade = preload("res://game/fade.gd")
 const SceneSwitch = preload("res://game/scene_switch.gd")
 const CardArt = preload("res://game/card_art.gd")
 const OpponentsRow = preload("res://scenes/opponents_row.gd")
+const SeatPlace = preload("res://game/seat_place.gd")
 const Stages = preload("res://game/stages.gd")
 const UpdatesPanel = preload("res://scenes/updates_panel.gd")
 const MenuCharacter = preload("res://scenes/menu_character.gd")
@@ -46,6 +47,7 @@ var _settings_box: Control
 var _bots_label: Label
 var _bots_slider: HSlider
 var _stack_option: OptionButton
+var _seat_option: OptionButton       # wie er links van je zit (review VT-113)
 var _skill_option: OptionButton
 var _stage_option: OptionButton
 var _play_btn: Button
@@ -490,11 +492,25 @@ func _build_setup() -> void:
 	_opponents.names = Session.opponents.duplicate()
 	_bots_slider.value_changed.connect(func(v2):
 		_bots_label.text = str(int(v2))
-		_opponents.set_count(int(v2)))
+		_opponents.set_count(int(v2))
+		_refresh_seat_option())
 	_setup_box.visibility_changed.connect(func():
 		if _setup_box.visible:
-			_opponents.reopen())
+			_opponents.reopen()
+			_refresh_seat_option())
 	right.add_child(_opponents)
+	# sociale plek (review VT-113): kies wie er links (en rechts) van je komt te zitten
+	var r6 := _row(left, tr("Left-hand neighbour"), 148)
+	_seat_option = OptionButton.new()
+	_seat_option.add_theme_font_size_override("font_size", 17)
+	_seat_option.custom_minimum_size.x = 210
+	_seat_option.tooltip_text = tr("Who sits directly to your left at the table; the others take the remaining seats")
+	if _seat_option.get_popup() != null:
+		_seat_option.get_popup().about_to_popup.connect(_refresh_seat_option)
+	_seat_option.item_selected.connect(func(i):
+		Session.seat_left = "" if i <= 0 or i - 1 >= _opponents.names.size() else String(_opponents.names[i - 1]))
+	r6.add_child(_seat_option)
+	_refresh_seat_option()
 	var upd := func():
 		var st: int = STACKS[_stack_option.selected]
 		var old: int = Session.start_stack
@@ -531,12 +547,40 @@ func _build_setup() -> void:
 func _start_game() -> void:
 	_when_built(_to_table)
 
+## Vul de keuzelijst voor de linkerbuur opnieuw (namen kunnen wisselen met het aantal bots of "Other opponents").
+func _refresh_seat_option() -> void:
+	if _seat_option == null or _opponents == null:
+		return
+	var cur := Session.seat_left
+	_seat_option.clear()
+	_seat_option.add_item(tr("Anyone"))
+	for n in _opponents.names:
+		var nm := String(n)
+		if not _has_item(_seat_option, nm):
+			_seat_option.add_item(nm)
+	_seat_option.select(_find_item(_seat_option, cur))
+
+func _find_item(o: OptionButton, text: String) -> int:
+	if text == "":
+		return 0
+	for i in o.item_count:
+		if o.get_item_text(i) == text:
+			return i
+	return 0
+
+func _has_item(o: OptionButton, text: String) -> bool:
+	for i in o.item_count:
+		if o.get_item_text(i) == text:
+			return true
+	return false
+
 func _to_table() -> void:
 	Session.num_bots = int(_bots_slider.value)
 	Session.start_stack = STACKS[_stack_option.selected]
 	Session.bot_level = _skill_option.selected
 	Session.stage_id = Stages.ids()[clampi(_stage_option.selected, 0, Stages.ids().size() - 1)]
-	Session.opponents = _opponents.names.duplicate()
+	# gekozen linkerbuur vooraan: die zit op stoel 1 naast de speler; de rest draait rond (review VT-113)
+	Session.opponents = SeatPlace.arrange(_opponents.names.duplicate(), Session.seat_left)
 	if not Session.test_mode:
 		Settings.last_bots = Session.num_bots
 		Settings.last_stack = Session.start_stack
@@ -710,6 +754,7 @@ func _start_cmdline_net() -> void:
 			"player_name": name, "port": Session.net_port, "bind": Session.net_bind, "autoplay": Session.autoplay > 0,
 			"max_hands": Session.autoplay, "seed": Session.rng_seed, "speed": 25.0 if Session.fast else 1.0,
 			"tempo": 0 if Session.autoplay > 0 else Settings.tempo_index,
+			"peek_public": Session.peek_public,
 			"hand_pause": 1.2 if Session.autoplay > 0 else 3.0}
 		err = NetSession.host_table(get_tree(), cfg)
 		if err == "" and Session.min_players > 0 and (Session.autoplay > 0 or Session.test_mode):

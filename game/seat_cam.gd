@@ -25,16 +25,25 @@ static func arc_of(k: int, side: int, gap_m: float) -> float:
 		return gap_m * k
 	return gap_m * k + OUTER_EXTRA if k >= 3 else (gap_m - INNER_LESS) * k
 
-## Verticale beeldhoek bij 16:9. Bij meer spelers iets wijder; horizontaal blijft dat onder de 96 graden die op ultrawide
-## al gold, dus de randen rekken niet uit.
+## Rustige stoelcamera (review VT-117): de camera staat iets verder naar achteren en hoger, met een kleinere beeldhoek.
+## De terugschuif in TableView._seat_dolly volgt de beeldhoek (t.o.v. SEAT_CAM_FOV 54°), zodat het bord even groot blijft
+## en de dichtstbijzijnde buur minder gewicht krijgt. Zie `comfort_check` voor de rekening.
 static func lens(players: int) -> float:
 	match clampi(players, 2, 6):
 		2, 3: return 54.0
-		4, 5: return 60.0
-		_: return 63.0
+		4, 5: return 49.0
+		_: return 51.0
 
-const FIT_EDGE := 0.86           # hoofd en schouders blijven binnen dit deel van de halve beeldbreedte (ruimte aan de rand)
-const FIT_MAX := 1.45            # nooit verder dan dit naar achteren (m)
+## Terugschuif (m) die TableView._seat_dolly voor deze beeldhoek geeft (zelfde formule als daar, met een globale afstand
+## van de stoelcamera tot de overkant). Puur voor uitleg en tests.
+const REF_DIST := 2.6
+static func comfortable_back(players: int) -> float:
+	var t := tan(deg_to_rad(54.0) * 0.5)
+	var t2 := tan(deg_to_rad(lens(players)) * 0.5)
+	return 0.16 + maxf(0.0, REF_DIST * (t / maxf(t2, 0.01) - 1.0))
+
+const FIT_EDGE := 0.80           # hoofd en schouders blijven binnen dit deel van de halve beeldbreedte (ruimte aan de rand)
+const FIT_MAX := 1.65            # nooit verder dan dit naar achteren (m)
 
 ## Kleinste extra terugschuif (m) langs `back_dir` waarbij alle `heads` binnen beeld vallen. `eye`: camera zonder die
 ## schuif, `tan_h`: tangens van de halve horizontale beeldhoek.
@@ -50,10 +59,12 @@ static func fit_back(heads: Array, eye: Vector3, back_dir: Vector3, tan_h: float
 ## Bij meer spelers staat de camera iets verder weg: de bordkaarten groeien mee, zodat ze even goed te lezen blijven.
 static func board_scale(players: int) -> float:
 	# review VT-029: de bordkaarten waren op 1080p te klein; ~26% groter, met dezelfde verhouding per aantal spelers
+	# review VT-117: met de kleinere beeldhoek (lens) staat de camera verder terug; de kaarten groeien mee zodat het bord
+	# op het scherm even groot blijft (factor = oude tan(hoek/2) / nieuwe, zie tests/test_arrival_review.gd)
 	match clampi(players, 2, 6):
 		2, 3: return 1.85
-		4, 5: return 2.20
-		_: return 2.45
+		4, 5: return 2.51
+		_: return 2.90
 
 ## Hoe ver een speler hooguit voorover buigt om ergens bij te kunnen (rad). De stoelen het dichtst bij de camera buigen
 ## minder diep: anders hangt hun hoofd voor dat van de buurman.

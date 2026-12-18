@@ -40,6 +40,9 @@ var _recap_hand := 0
 var _recap_t0 := 0.0
 var last_recap: Dictionary = {}   # samenvatting van de laatste hand (openbaar; voor terugblik/log)
 var _emote_react_until := {}  # stoel -> tijdstip tot wanneer geen automatisch antwoord (VT-057)
+var _welcomed := false         # één klein welkom per aanschuiven (review VT-115): nooit herhalen
+var welcomed_seat := -1        # wie er knikte (voor log/tests)
+var last_arrival_life: Array = []   # wat er al liep bij het binnenkomen (review VT-114): [[stoel, soort, vertraging], ...]
 
 func setup(p_view) -> void:
 	view = p_view
@@ -285,7 +288,8 @@ func _peek(i: int, hand, tries := 12) -> void:
 	_recap_add(i, "peek")
 
 ## Zichtbaar opnieuw kijken (VT-044): dezelfde afschermende kijkbeweging, voor de eigen stoel en voor anderen.
-## In LAN moet de host dit als openbaar "peek"-gebaar doorgeven; dat zit in net/** (buiten deze werkstroom).
+## In LAN stuurt de client hiervoor het openbare "peek"-bericht en geeft de host het door; de client speelt hetzelfde
+## gebaar af zodra het bericht terugkomt (net/**), zodat iedereen hetzelfde ziet.
 func request_peek(seat: int) -> void:
 	var a = actor(seat)
 	if a == null or not gestures_on() or not _visible(seat):
@@ -297,6 +301,85 @@ func request_peek(seat: int) -> void:
 	idle.cancel(seat, _t)
 	a.gesture_peek(_local(seat, _own_cards_point(seat)))
 	_recap_add(seat, "peek")
+
+## Eén klein welkom bij het aanschuiven (review VT-115): de dichtstbijzijnde tafelgenoot maakt kort oogcontact en
+## knikt één keer; de rest blijft doen waar hij mee bezig was. Nooit een tweede keer (cameraswitch, nieuwe hand,
+## netwerkonderbreking): `_welcomed` blijft staan voor de hele tafel. Geeft true als er gegroet is.
+func welcome(seat: int) -> bool:
+	if _welcomed or seat <= 0 or seat >= view.seats.size():
+		return false
+	var a = actor(seat)
+	if a == null or not _visible(seat):
+		return false
+	_welcomed = true
+	welcomed_seat = seat
+	_look(seat, _seat_head(0), 1.8, 2)
+	a.play_emote(Social.NOD)
+	_recap_add(seat, "welcome", 0)
+	_log("WELCOME stoel %d %s" % [seat, _seat_name(seat)])
+	return true
+
+## Al lopende bezigheden als de zaal verschijnt (review VT-114): twee verschillende tafelgenoten zijn al iets aan het
+## doen (slokje, stapel ordenen, tellen, friemelen), met verschillende beginfasen en vertragingen, zodat het niet lijkt
+## of iedereen alleen op de speler zat te wachten. De dealer doet gewoon zijn eigen werk.
+func arrival_life(seed_value := -1) -> Array:
+	last_arrival_life = []
+	var rng2 := RandomNumberGenerator.new()
+	if seed_value >= 0:
+		rng2.seed = seed_value
+	else:
+		rng2.randomize()
+	var cands: Array = []
+	for i in range(1, view.seats.size()):
+		var a = actor(i)
+		if a != null and _visible(i):
+			cands.append(i)
+	if cands.is_empty():
+		return last_arrival_life
+	cands.shuffle()
+	# twee verschillende, al lopende bezigheden; nooit twee keer hetzelfde voorwerp
+	var kinds := ["drink", "stack", "count", "riffle"]
+	kinds.shuffle()
+	var n := mini(2, cands.size())
+	var used: Array = []
+	for k in n:
+		var seat: int = cands[k]
+		var kind: String = ""
+		for cand in kinds:
+			if not used.has(cand):
+				kind = cand
+				break
+		if kind == "":
+			continue
+		used.append(kind)
+		var delay: float = 0.0 if k == 0 else rng2.randf_range(0.25, 0.7)
+		var st: int = seat
+		_later(delay, func(): _start_arrival_act(st, kind, rng2.randf_range(0.15, 0.55)))
+		last_arrival_life.append([seat, kind, snappedf(delay, 0.01)])
+		_log("AANKOMST leven stoel %d %s +%.2f s" % [seat, kind, delay])
+	return last_arrival_life
+
+## Start één al lopende bezigheid (beginfase willekeurig: het gebaar is al bezig als het beeld verschijnt).
+func _start_arrival_act(seat: int, kind: String, _phase: float) -> void:
+	var a = actor(seat)
+	if a == null or not is_instance_valid(a) or not _visible(seat) or _busy(seat):
+		return
+	match kind:
+		"drink":
+			if a.gesture_drink():
+				idle.started(seat, "drink", _t)
+		"stack":
+			if a.stack_local != null:
+				a.gesture_stack(a.stack_local)
+				idle.started(seat, "stack", _t)
+		"count":
+			if a.stack_local != null and a.has_method("gesture_count"):
+				a.gesture_count(a.stack_local)
+				idle.started(seat, "count", _t)
+		"riffle":
+			if a.stack_local != null:
+				a.gesture_riffle(a.stack_local)
+				idle.started(seat, "riffle", _t)
 
 ## De stapel van stoel i is veranderd: geef iedereen die er met de handen bij kan de kolommen door (zijn eigen fiches en
 ## die van zijn buren), zodat rustende handen ernaast liggen (HandGuard.aside).
