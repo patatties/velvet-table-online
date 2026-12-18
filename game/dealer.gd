@@ -133,6 +133,9 @@ static func dress(av: Node3D, idx: int) -> void:
 		if mat is ShaderMaterial:
 			(mat as ShaderMaterial).set_shader_parameter("albedo_tex", load(p))
 			(mat as ShaderMaterial).set_shader_parameter("cloth_rough_spec", 0.32)   # zwart vest met een lichte glans
+			# review R2-061: het rugembleem in de gebakken textuur staat gespiegeld (TV); de shader overschrijft
+			# de rug met een leesbaar VT in dezelfde borduurstreken (de rest van het vest blijft ongemoeid)
+			(mat as ShaderMaterial).set_shader_parameter("emblem_back_on", 1.0)
 
 
 func gestures_on() -> bool:
@@ -216,6 +219,16 @@ func sweep(points: Array) -> void:
 	for p in points:
 		loc.append(local(p))
 	actor.gesture_sweep(loc, local(view.POT_POS))
+
+## Verzamelpunten van het vegen in scheepsruimte (review R2-055): [rechts, links]; de inzetten schuiven daar eerst heen.
+func sweep_gather_points() -> Array:
+	if actor == null:
+		return [view.POT_POS, view.POT_POS]
+	var out: Array = []
+	for k in ["R", "L"]:
+		var p: Vector3 = actor.sweep_gather[k]
+		out.append(root.transform * p)        # root hangt onder ship: local -> scheepsruimte
+	return out
 
 func push(to: Vector3) -> void:
 	if not _prep():

@@ -3268,7 +3268,7 @@ msgstr ""
 msgid "Sitting"
 msgstr ""
 
-#: game/name_plates.gd:210, game/table_view.gd:1357
+#: game/name_plates.gd:210, game/table_view.gd:1381
 msgid "Sitting out"
 msgstr ""
 
@@ -4388,7 +4388,7 @@ msgstr ""
 msgid "out of chips"
 msgstr ""
 
-#: game/table_view.gd:2143
+#: game/table_view.gd:2195
 msgid "returned %s"
 msgstr ""
 
@@ -4400,7 +4400,7 @@ msgstr ""
 msgid "v%s is ready. Restart now, or it installs when you quit."
 msgstr ""
 
-#: game/table_view.gd:2137
+#: game/table_view.gd:2189
 msgid "wins %s"
 msgstr ""
 

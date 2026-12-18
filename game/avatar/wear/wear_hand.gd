@@ -315,7 +315,7 @@ static func laurel(geo, xf: Transform3D, r: float, sp: Array, bind, pairs := 7, 
 
 # ------------------------------------------------------------------ handschoenen
 
-const GLOVE := 0.0011              # dikte van het leer
+const GLOVE := 0.0020              # dikte van het leer (review R2-044: ruim boven de huid, ook bij de grovere stand)
 
 static func gloves(geo, fit, look: String) -> void:
 	var sp: Array
@@ -360,7 +360,7 @@ static func _glove(geo, fit, s: String, sp: Array) -> void:
 		var l := _pick(lods[k], keep)
 		if hi.size() > 12000 and l.size() > 4500:
 			hi = l
-			thick = 0.0021             # grover dan de huid eronder: iets meer ruimte
+			thick = 0.0028             # grover dan de huid eronder: iets meer ruimte (review R2-044)
 		elif l.size() > 1800 or lo.is_empty():
 			lo = l
 	# normalen samen over dubbele punten: geen kieren op de naden van de textuur

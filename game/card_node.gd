@@ -82,7 +82,8 @@ func _process(_delta: float) -> void:
 	if not on:
 		return
 	var b := Basis(Vector3.UP, rotation.y).scaled(scale)
-	_shadow.global_transform = p.global_transform * Transform3D(b, Vector3(position.x, Dims.TOP_Y + 0.0006, position.z))
+	# review R2-046: 1,3 mm boven het vilt, boven de vlakke matten (top 0,9 mm) en onder de kaart (2 mm)
+	_shadow.global_transform = p.global_transform * Transform3D(b, Vector3(position.x, Dims.TOP_Y + 0.0013, position.z))
 	_shadow.set_instance_shader_parameter("fade", clampf(1.0 - h / SHADOW_LIFT, 0.0, 1.0))
 
 func set_card(c: int) -> void:

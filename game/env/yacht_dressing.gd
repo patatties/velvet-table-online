@@ -636,6 +636,8 @@ func _build_extra_details() -> void:
 func _glass(parent: Node3D, kind: String, pos: Vector3, drink: Color, level: float, ice := false) -> void:
 	var g := P.mi(parent, P.glass_mesh(kind), EM.clear_glass(), pos, Vector3.ZERO, Vector3.ONE, false)
 	g.name = "Glass"
+	# review R2-052: dunne lichte rand boven op het glas, zodat de rand te volgen is als het glas meegaat
+	P.mi(parent, P.rim_mesh(kind), EM.clear_glass(Color(0.94, 0.97, 1.0, 0.42)), pos, Vector3.ZERO, Vector3.ONE, false)
 	if level > 0.0 and drink.a > 0.0:
 		P.mi(parent, P.fill_mesh(kind, level), EM.liquid(drink), pos, Vector3.ZERO, Vector3.ONE, false)
 		if ice:

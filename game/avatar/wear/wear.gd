@@ -91,6 +91,20 @@ static func put(root: Node3D, w: Dictionary, old := {}) -> MeshInstance3D:
 		var sg = rig._sg if rig.get("_sg") != null else null
 		if sg != null and made["head"] >= 0 and made["head"] < sg.size() and sg[made["head"]] != null:
 			head.transform = sg[made["head"]]
+	rig.dims["hat_on"] = made["hat"] != null      # review R2-053: raakvlak van hand bij hoofd is dan de hoed
+	if w.has("gloves"):
+		# review R2-044: de huid onder de handschoen iets naar binnen (shader), zodat er op afstand en bij elke
+		# detailstand geen huidvlekken door het leer heen komen. Alleen op materialen die de regel kennen.
+		for mmi: MeshInstance3D in skel.find_children("*", "MeshInstance3D", true, false):
+			if mmi.mesh == null:
+				continue
+			for s in mmi.mesh.get_surface_count():
+				var sm = mmi.get_surface_override_material(s)
+				if sm is ShaderMaterial and (sm as ShaderMaterial).shader != null:
+					var sc: String = (sm as ShaderMaterial).shader.code
+					# de shaders die de huid van het lichaam tekenen: rocketbox_common (via skin) en metahuman_skin
+					if sc.contains("glove_hide") or sc.contains("rocketbox_common"):
+						(sm as ShaderMaterial).set_shader_parameter("glove_hide", 0.0022)
 	if made["mesh"] == null:
 		return hat
 	var mi := _instance(root, "Wear", made["mesh"])
