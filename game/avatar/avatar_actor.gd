@@ -32,11 +32,11 @@ signal gesture_event(kind: String)      # "chips_grab", "chips_release", "peek_l
 # stemmingsparameters: lean (romp voorover), hp (kop-pitch), hr (kop-roll), smile, asym, press, lid, bi (brauw binnen),
 # br (brauw omhoog), sh (schouder), br_amp/br_rate (ademhaling), fid (friemelen), blink (seconden), ped (kop-yaw)
 const MOODS := [
-	{"lean": 0.0, "hp": 0.0, "hr": 0.0, "smile": 0.28, "asym": 0.0, "press": 0.0, "lid": 0.90, "bi": 0.0, "br": 0.0, "sh": 0.0, "amp": 1.0, "rate": 0.21, "fid": 0.0, "blink": 4.2},
-	{"lean": 0.09, "hp": -0.05, "hr": 0.0, "smile": 0.0, "asym": 0.0, "press": 0.45, "lid": 0.80, "bi": -0.3, "br": -0.15, "sh": 0.0, "amp": 0.7, "rate": 0.19, "fid": 0.0, "blink": 6.0},
-	{"lean": -0.09, "hp": 0.07, "hr": 0.05, "smile": 0.5, "asym": 1.0, "press": 0.0, "lid": 0.80, "bi": 0.0, "br": 0.25, "sh": 0.0, "amp": 1.0, "rate": 0.18, "fid": 0.0, "blink": 4.8},
-	{"lean": 0.05, "hp": -0.03, "hr": -0.03, "smile": -0.4, "asym": 0.0, "press": 0.85, "lid": 0.70, "bi": -0.85, "br": -0.3, "sh": 0.016, "amp": 1.5, "rate": 0.36, "fid": 1.0, "blink": 2.8},
-	{"lean": 0.08, "hp": -0.17, "hr": -0.05, "smile": -0.6, "asym": 0.0, "press": 0.1, "lid": 0.68, "bi": 0.75, "br": -0.1, "sh": -0.018, "amp": 0.6, "rate": 0.16, "fid": 0.0, "blink": 3.6},
+	{"lean": 0.0, "hp": 0.0, "hr": 0.0, "smile": 0.28, "asym": 0.0, "press": 0.0, "lid": 0.90, "bi": 0.0, "br": 0.0, "sh": 0.0, "amp": 1.0, "rate": 0.21, "fid": 0.0, "blink": 4.2, "loose": 0.0},
+	{"lean": 0.09, "hp": -0.05, "hr": 0.0, "smile": 0.0, "asym": 0.0, "press": 0.45, "lid": 0.80, "bi": -0.3, "br": -0.15, "sh": 0.0, "amp": 0.7, "rate": 0.19, "fid": 0.0, "blink": 6.0, "loose": 0.0},
+	{"lean": -0.09, "hp": 0.07, "hr": 0.05, "smile": 0.5, "asym": 1.0, "press": 0.0, "lid": 0.80, "bi": 0.0, "br": 0.25, "sh": 0.0, "amp": 1.0, "rate": 0.18, "fid": 0.0, "blink": 4.8, "loose": 1.0},
+	{"lean": 0.05, "hp": -0.03, "hr": -0.03, "smile": -0.4, "asym": 0.0, "press": 0.85, "lid": 0.70, "bi": -0.85, "br": -0.3, "sh": 0.016, "amp": 1.5, "rate": 0.36, "fid": 1.0, "blink": 2.8, "loose": 0.0},
+	{"lean": 0.08, "hp": -0.17, "hr": -0.05, "smile": -0.6, "asym": 0.0, "press": 0.1, "lid": 0.68, "bi": 0.75, "br": -0.1, "sh": -0.018, "amp": 0.6, "rate": 0.16, "fid": 0.0, "blink": 3.6, "loose": 0.0},
 ]
 
 const SEAT_BASE_LEAN := 0.13
@@ -846,7 +846,16 @@ func gesture_fold(card_local: Vector3) -> void:
 	var hp := "hand_r" if side == "R" else "hand_l"
 	var fp := "flex_r" if side == "R" else "flex_l"
 	var pp := "pron_r" if side == "R" else "pron_l"
-	var tw := _new_gesture(side)
+	# R2-073: de niet-spelende arm neemt het gebaar over ("RL") en blijft als steun op de rail liggen in plaats van
+	# de mocap te volgen; anders komen bij een fold twee armen tegelijk los (VT-062). De speelarm schuift de kaarten
+	# kort weg, de andere hand blijft op zijn eigen rustplek aan de buitenkant.
+	var other := "L" if side == "R" else "R"
+	var oh := "hand_l" if other == "L" else "hand_r"
+	var op := "pron_l" if other == "L" else "pron_r"
+	var of := "flex_l" if other == "L" else "flex_r"
+	var other_rail: Vector3 = rest_target(other)      # altijd de rail, ook als de gekozen rustvorm 'lap' of 'cards' is
+	var tw := _new_gesture("RL")
+	rig.set_hand_pose(other, "rest")
 	_must = ["fold_push"]
 	_glance_local(c, 0.8)
 	var fs := String(_style.get("fold", "still"))
@@ -854,6 +863,9 @@ func gesture_fold(card_local: Vector3) -> void:
 	# de officiële fold-actie (kaarten wegschuiven) duurt voor iedereen even lang; de stemming/het karakter zit
 	# in de uitloop erna, niet in het moment dat de kaarten de hand verlaten (VT-131)
 	tw.set_speed_scale(sqrt(_tempo()) * own_speed)
+	tw.tween_property(self, oh, other_rail, 0.35).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(self, op, 0.92, 0.35)
+	tw.parallel().tween_property(self, of, 0.0, 0.35)
 	# review C63/C84: hand en pols boven de kaarten (3-4 cm speling) en een korte duw die de kaarten raakt zonder
 	# door het vilt of de kaartstapel te strijken
 	tw.tween_property(self, hp, c + Vector3(0.0, 0.055, 0.09), push_dur)
@@ -988,39 +1000,56 @@ func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 	tw.tween_interval(0.6)
 	_finish_to_rest(tw, 0.6)
 
-## Check: met de knokkels van de voorkeurshand twee keer duidelijk op een vrij stuk vilt tikken (VT-053).
-## Duidelijk anders dan fiches pakken (bij de stapel) of kaarten wegschuiven (bij de kaarten).
+## Check: met één tot twee vingertoppen kort op een vrij stuk vilt tikken (R2-075). De wijsvinger (handhouding
+## `point`, de andere vingers licht gekruld) raakt de eerste keer binnen 0,12 s het vilt, zodat de tik samenvalt met de
+## actie-indicator; daarna volgt nog een korte tweede tik. De andere hand wordt door guard.park op zijn eigen rustplek
+## aan de andere kant vastgehouden (niet ernaast/over de vingers).
 func gesture_check() -> void:
 	var side := _arm_side(_hand_pref)
 	var sg := -1.0 if side == "L" else 1.0
-	# review C63 + R2-048: klop naast het eigen kaartpaar, maar dichter bij de speler en lager boven het vilt; de
-	# beweging komt uit schouder, elleboog en onderarmdraai samen in plaats van een haakse pols. De andere hand
-	# wordt door guard.park op zijn eigen rustplek aan de andere kant vastgehouden (niet ernaast/over de knokkels).
 	var x := sg * 0.115
-	var spot := Vector3(x, felt_y - 0.006, -(rim_at(x) + 0.048))
+	# de pols ligt net voorbij de binnenrand op het vilt (z=-rim-0.062), zodat de gestrekte vinger op het vilt
+	# landt en niet op de hoge leren rand blijft haken
+	var z_touch := -(rim_at(x) + 0.062)
+	# polshoogte zó dat de gestrekte wijsvinger het vilt net raakt: felt_y ligt 0,038 m boven het vilt (TOP_Y)
+	var touch := Vector3(x, felt_y + 0.014, z_touch)
+	var over := touch + Vector3(0.0, 0.036, 0.032)
 	var hp := "hand_r" if side == "R" else "hand_l"
 	var pp := "pron_r" if side == "R" else "pron_l"
 	var fp := "flex_r" if side == "R" else "flex_l"
 	var tw := _new_gesture(side)
-	_glance_local(spot, 1.0)
-	var over := spot + Vector3(0.0, 0.038, 0.085)
-	var touch := spot + Vector3(0.0, 0.008, 0.085)
-	tw.tween_property(self, hp, over, 0.24)
-	tw.parallel().tween_property(self, pp, 0.72, 0.24)
-	tw.parallel().tween_property(self, fp, -0.52, 0.24)
-	tw.parallel().tween_property(self, "lean_add", 0.04, 0.24)
-	tw.parallel().tween_property(self, "roll_add", -sg * 0.05, 0.24)
-	tw.parallel().tween_property(self, "spine_yaw_add", -sg * 0.04, 0.24)
-	tw.tween_callback(func(): rig.set_hand_pose(side, "fist"))
-	tw.tween_property(self, hp, touch, 0.10).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(self, fp, -0.62, 0.10)
+	_glance_local(Vector3(x, felt_y, z_touch), 1.0)
+	rig.set_hand_pose(side, "point")
+	# eerste contact <= 0,12 s na de actie, ook als het stemmingstempo het gebaar iets langzamer maakt:
+	# de nominale tijd schaalt mee met de tween-snelheid (traag tempo -> kortere nominale tijd, zelfde kloktijd)
+	# en de arm neemt het gebaar sneller over (0,28 s -> ~0,08 s), anders is de hand pas na die overgang bij het vilt.
+	if _w_tween != null and _w_tween.is_valid():
+		_w_tween.set_speed_scale(3.5)
+	var sc := maxf(last_gesture_speed, 0.25)
+	var t_first := clampf(0.100 * minf(sc, 1.0), 0.02, 0.100)
+	var t_up := t_first * 0.62
+	var t_down := t_first * 0.38
+	tw.tween_property(self, hp, over, t_up).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(self, pp, 0.72, t_up)
+	tw.parallel().tween_property(self, fp, -0.22, t_up)
+	tw.parallel().tween_property(self, "lean_add", 0.04, t_up)
+	tw.parallel().tween_property(self, "roll_add", -sg * 0.04, t_up)
+	tw.parallel().tween_property(self, "spine_yaw_add", -sg * 0.03, t_up)
+	tw.tween_property(self, hp, touch, t_down).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(self, fp, -0.30, t_down)
 	tw.tween_callback(func(): _ev("knock"))
-	tw.tween_property(self, hp, over, 0.13)
-	tw.parallel().tween_property(self, fp, -0.46, 0.13)
-	tw.tween_property(self, hp, touch, 0.10).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(self, fp, -0.62, 0.10)
+	# vinger even op het vilt, dan opnieuw omhoog en de tweede korte tik
+	tw.tween_interval(0.06)
+	tw.tween_property(self, hp, over, 0.10).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(self, fp, -0.22, 0.10)
+	tw.tween_property(self, hp, touch, 0.06).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(self, fp, -0.30, 0.06)
 	tw.tween_callback(func(): _ev("knock"))
-	tw.tween_property(self, hp, over + Vector3(0.0, 0.015, 0.02), 0.16)
+	# de vingers rusten even op het vilt en gaan dan terug; de totale duur blijft gelijk aan de oude check, zodat
+	# de mocap-klok (en de willekeurige vingerstand in de rust) op hetzelfde moment verder loopt als voorheen
+	var hold_tail: float = maxf(0.05, 1.21 - (t_first + 0.06 + 0.10 + 0.06 + 0.13 + 0.48))
+	tw.tween_interval(hold_tail)
+	tw.tween_property(self, hp, over + Vector3(0.0, 0.012, 0.018), 0.13)
 	_finish_to_rest(tw, 0.32)
 
 ## Twijfelen: met een paar fiches van de eigen stapel spelen (optillen en laten vallen).
@@ -1855,8 +1884,22 @@ func _lay_hand(side: String, wrist_xz: Vector2, dir: Vector3, lift := 0.0, curl_
 	var palm := Vector3.DOWN - f * Vector3.DOWN.dot(f)
 	return [wrist, hand_basis(side, f, palm)]
 
-## Rustdoel van een hand: [pols, Basis, vingerhouding] in avatar-ruimte.
+## Rustdoel van een hand, met de stemming erbovenop (R2-081): Confident krijgt een lossere pols en een ontspannen
+## handdoel (iets verder naar buiten, losjes open vingers), Focused blijft zoals hij was.
 func _rest_target(side: String) -> Array:
+	var r: Array = _rest_target_base(side)
+	var loose: float = clampf(float(_p.get("loose", 0.0)), 0.0, 1.0)
+	if loose > 0.01 and seated:
+		var sg := -1.0 if side == "L" else 1.0
+		r = r.duplicate()
+		r[0] = (r[0] as Vector3) + Vector3(sg * 0.018, 0.004, 0.010) * loose
+		r[1] = (r[1] as Basis) * Basis(Vector3.UP, -sg * 0.16 * loose)
+		var pose: String = String(r[2])
+		if pose in ["rest", "rest_curl", "rest_flat"]:
+			r[2] = "rest_loose"
+	return r
+
+func _rest_target_base(side: String) -> Array:
 	var sg := -1.0 if side == "L" else 1.0
 	var kind := rest_kind
 	if Posture.IDS.has(kind):

@@ -92,7 +92,9 @@ var SEAT_CAM_POS := Vector3(0.0, SEAT_CAM_EYE_Y, 0.9)
 var SEAT_CAM_TARGET := Vector3(0.0, SEAT_CAM_LOOK_Y, -0.45)
 const OVERVIEW_FULL := Vector3(0.0, 3.0, 1.8)    # hoog en ver genoeg voor alle stoelen (ook de voorste, review C65); de hanglamp blijft net buiten beeld
 var OVERVIEW_POS := OVERVIEW_FULL      # voor de 6-max-tafel; kleinere tafels: dichterbij (zie _build_camera)
-const OVERVIEW_TARGET := Vector3(0.0, 0.6, 0.06)
+# review R2-092: richtpunt iets richting de overkant en hoger, zodat kruin/hoed van iedereen binnen beeld valt en er
+# onderin minder tapijt staat; de vijf bordkaarten blijven op dezelfde plek en grootte leesbaar.
+const OVERVIEW_TARGET := Vector3(0.0, 0.70, -0.04)
 const AVATAR_COLORS := [Color(0.16, 0.19, 0.30), Color(0.34, 0.14, 0.14), Color(0.13, 0.27, 0.22), Color(0.30, 0.24, 0.12), Color(0.24, 0.14, 0.30), Color(0.14, 0.22, 0.30)]
 const SKIN_COLORS := [Color(0.78, 0.60, 0.50), Color(0.55, 0.38, 0.28), Color(0.86, 0.70, 0.60), Color(0.42, 0.28, 0.2), Color(0.72, 0.55, 0.42), Color(0.9, 0.75, 0.65)]
 
@@ -1234,6 +1236,20 @@ static func attn_points(seat_tf: Transform3D) -> Array:
 		[seat_tf * Vector3(-0.23, 1.15, 0.05), ATTN_HEAD_EDGE], [seat_tf * Vector3(0.23, 1.15, 0.05), ATTN_HEAD_EDGE],
 		[seat_tf * Vector3(-0.2, TOP_Y + 0.03, -0.26), ATTN_HAND_EDGE], [seat_tf * Vector3(0.2, TOP_Y + 0.03, -0.26), ATTN_HAND_EDGE]]
 
+## R2-078: punten die bij de uitslag in de runout-kadrering horen: kruin en hoofd van elke winnaar. Bij de eigen
+## first-person winst niet: het eigen hoofd is dan verborgen en de camera kijkt over de eigen kaarten heen.
+func winner_frame_points(winners: Array) -> Array:
+	var out: Array = []
+	for i in winners:
+		if i < 0 or i >= seats.size():
+			continue
+		if i == 0 and own_body != null and not own_body.full():
+			continue
+		var pts: Array = attn_points(seats[i]["root"].transform)
+		for k in 4:
+			out.append(pts[k][0])
+	return out
+
 ## De draai die het dichtst bij `yaw` ligt en alle punten binnen beeld houdt (camera op `eye`, SEAT_CAM_PITCH omlaag,
 ## tan_h = tangens van de halve horizontale beeldhoek). Past het niet allemaal, dan wint het hoofd (eerste punt).
 static func frame_yaw(pts: Array, eye: Vector3, tan_h: float, yaw: float) -> float:
@@ -1635,9 +1651,21 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 			var own_chip: bool = seat == 0 and CHIP_KINDS.has(entry["t"]) and not all_in
 			if own_chip:
 				d["bet"].mute_label()
-			var move_dur := 0.38 if own_chip else 0.3
+			var move_dur := 0.40 if own_chip else 0.3
 			var t2 := _tween()
-			t2.tween_property(d["bet"], "position", d["bet_pos"], move_dur).set_trans(Tween.TRANS_CUBIC if own_chip else Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			if own_chip:
+				# review R2-070: de eigen inzet vertrekt met een korte duw-impuls vanaf de eigen stapel: eerst de
+				# eerste centimeters langzaam op gang (alsof duim en wijsvinger hem wegduwen), daarna rolt hij
+				# uit naar de inzetplek. Geen sprong/teleport. De eigen arm blijft uit de stoelcamera: bij de
+				# teruggeschoven camera (4-6 spelers) komt de uitgerekte mouw als een grote kegel voor de lens
+				# (VT-039); de golf A-guards (avatar_actor) en own_bet_spot houden rust- en gebaararmen buiten
+				# tafel en fiches. De duw-impuls is in stoel- en bovenaanzicht zichtbaar.
+				var stack_now: Vector3 = d["bet"].position
+				var spur: Vector3 = (d["bet_pos"] - stack_now).normalized() * 0.065
+				t2.tween_property(d["bet"], "position", stack_now + spur, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+				t2.tween_property(d["bet"], "position", d["bet_pos"], 0.29).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			else:
+				t2.tween_property(d["bet"], "position", d["bet_pos"], move_dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 			_landing(move_dur / maxf(spd(), 0.1), all_in)
 			t2.tween_callback(func():
 				_bet_landed(seat, entry, all_in)
@@ -2111,7 +2139,32 @@ func _flatten_own_cards() -> void:
 		c.remove_meta("lifted")
 		_present_step(_tween_on(c), c, 0, r)
 
-## Winnende vijf kaarten (van alle winnaars bij de showdown) laten oplichten; de rest iets dimmen.
+## R2-040: welke kaarten van de winnende vijf horen bij een groep (paar/drie/vier) en welke zijn de rustigere
+## kicker(s)? Geeft {kaart: gloedfactor}: gegroepeerde kaarten 1,0, losse kickers 0,48; bij straat/flush/hoog
+## (geen groepen) allemaal 0,9. Zo licht de goudmarkering op het vilt de paren sterker op dan de kicker.
+static func five_glow(five: Array) -> Dictionary:
+	var cnt := {}
+	for c in five:
+		if int(c) < 0:
+			continue
+		var r: int = int(c) % 13 + 2
+		cnt[r] = int(cnt.get(r, 0)) + 1
+	var has_group := false
+	for r in cnt:
+		if int(cnt[r]) >= 2:
+			has_group = true
+	var out := {}
+	for c in five:
+		if int(c) < 0:
+			out[c] = 0.8
+			continue
+		var r2: int = int(c) % 13 + 2
+		out[c] = (1.0 if int(cnt[r2]) >= 2 else 0.48) if has_group else 0.9
+	return out
+
+## Winnende vijf kaarten (van alle winnaars bij de showdown) laten oplichten; de rest iets dimmen. R2-040: de vijf
+## blijven bij elkaar horen (de winnaar zijn hole cards doen mee) en zijn gegroepeerd: paren/drie/vier branden
+## sterker dan de losse kicker, die rustiger oplicht en minder optilt.
 func _highlight_winners(winners: Array) -> void:
 	var board := _board_ints()
 	var holes := {}
@@ -2122,26 +2175,36 @@ func _highlight_winners(winners: Array) -> void:
 		holes[i] = hole
 	var fives := Showdown.winning_fives(holes, board, winners)
 	var lit_board := Showdown.lit_board(fives, board)
+	var board_glow := {}
+	var seat_glow := {}
+	for i in fives:
+		var sg: Dictionary = five_glow(fives[i])
+		seat_glow[i] = sg
+		for c in fives[i]:
+			board_glow[c] = maxf(float(board_glow.get(c, 0.0)), float(sg.get(c, 0.9)))
 	var lit: Array = []
 	for c in board_cards:
-		lit.append([c, lit_board.has(c.card)])
+		lit.append([c, lit_board.has(c.card), float(board_glow.get(c.card, 1.0))])
 	for i in seats.size():
 		if seats[i]["folded"]:
 			continue
 		for c in seats[i]["cards"]:
 			if c.visible and c.is_open():
-				lit.append([c, fives.has(i) and fives[i].has(c.card)])
+				var on_hole: bool = seat_glow.has(i) and (seat_glow[i] as Dictionary).has(c.card)
+				lit.append([c, on_hole, float((seat_glow[i] as Dictionary).get(c.card, 1.0)) if on_hole else 1.0])
 	for pair in lit:
 		var c = pair[0]
 		var on: bool = pair[1]
+		var k: float = pair[2]
 		var t := _tween_on(c)
 		if on:
 			_win_cards.append(c)
-			t.tween_method(func(g: float): c.set_glow(g), 0.0, 1.0, 0.5).set_trans(Tween.TRANS_SINE)
+			t.tween_method(func(g: float): c.set_glow(g), 0.0, k, 0.5).set_trans(Tween.TRANS_SINE)
 			if not c.has_meta("lifted"):
-				t.parallel().tween_property(c, "position:y", c.position.y + 0.02, 0.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+				# gegroepeerde kaarten (k = 1) tillen iets meer op dan de rustige kicker (k = 0,48)
+				t.parallel().tween_property(c, "position:y", c.position.y + 0.010 + 0.010 * k, 0.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 				if board_cards.has(c):
-					t.parallel().tween_property(c, "position:z", c.position.z + 0.025, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+					t.parallel().tween_property(c, "position:z", c.position.z + 0.012 + 0.013 * k, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		else:
 			t.tween_method(func(g: float): c.set_dim(g), 0.0, 1.0, 0.5)
 
@@ -2212,6 +2275,16 @@ func _on_hand_finished(result: Dictionary) -> void:
 	for i in won.size():
 		if won[i] > won[best]:
 			best = i
+	# R2-078: het gezicht van de winnaar bij de uitslag in kader. In de stoelcamera kijkt de aandacht naar de winnaar
+	# (behalve bij eigen first-person winst: dan blijft de camera recht vooruit); in het bovenaanzicht/close-runout
+	# nemen we zijn kruin/hoofd mee in de kadrering, zodat de vijf bordkaarten binnen CLOSE_SAFE leesbaar blijven.
+	if best < seats.size() and best < won.size() and won[best] > 0:
+		_focus_seat = best
+	if _close_to and not winners.is_empty():
+		var extra: Array = winner_frame_points(winners)
+		if not extra.is_empty():
+			_close_pts.append_array(extra)
+			_close_for = Vector2.ZERO      # kadrering opnieuw berekenen met het gezicht erbij
 	reward.start(result)
 	if not reward.running and won[best] > 0 and not showdown and float(ctrl.get("ff_mult") if ctrl.get("ff_mult") != null else 1.0) <= 1.0:
 		cinema.request_win(best, won[best])
