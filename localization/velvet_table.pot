@@ -644,7 +644,7 @@ msgstr ""
 msgid "Blend with"
 msgstr ""
 
-#: game/arrival.gd:186
+#: game/arrival.gd:321
 msgid "Blinds %d/%d"
 msgstr ""
 
@@ -1232,7 +1232,7 @@ msgstr ""
 msgid "Dealer's visor"
 msgstr ""
 
-#: game/arrival.gd:237
+#: game/arrival.gd:404
 msgid "Deals as soon as you confirm"
 msgstr ""
 
@@ -1888,7 +1888,7 @@ msgstr ""
 msgid "Hat"
 msgstr ""
 
-#: scenes/store_detail.gd:86
+#: game/arrival.gd:397, scenes/store_detail.gd:86
 msgid "Have a look around"
 msgstr ""
 
@@ -1968,7 +1968,7 @@ msgstr ""
 msgid "House"
 msgstr ""
 
-#: scenes/avatar_screen.gd:482
+#: game/arrival.gd:378, scenes/avatar_screen.gd:482
 msgid "How are you sitting?"
 msgstr ""
 
@@ -1984,7 +1984,7 @@ msgstr ""
 msgid "Hush"
 msgstr ""
 
-#: game/arrival.gd:219
+#: game/arrival.gd:354
 msgid "I'm ready"
 msgstr ""
 
@@ -2476,11 +2476,11 @@ msgstr ""
 msgid "Nod"
 msgstr ""
 
-#: game/arrival.gd:228
+#: game/arrival.gd:364, game/arrival.gd:364
 msgid "Nod back"
 msgstr ""
 
-#: game/arrival.gd:229
+#: game/arrival.gd:365
 msgid "Nod back to the player who welcomed you (N)"
 msgstr ""
 
@@ -3136,7 +3136,7 @@ msgstr ""
 msgid "Seat %d:  %s%s"
 msgstr ""
 
-#: scenes/avatar_screen.gd:494
+#: game/arrival.gd:396, scenes/avatar_screen.gd:494
 msgid "Seated preview"
 msgstr ""
 
@@ -4024,7 +4024,7 @@ msgstr ""
 msgid "Welcome"
 msgstr ""
 
-#: game/arrival.gd:183
+#: game/arrival.gd:318
 msgid "Welcome to the table"
 msgstr ""
 
@@ -4314,10 +4314,6 @@ msgstr ""
 
 #: scenes/lan_menu.gd:206
 msgid "Your name"
-msgstr ""
-
-#: game/arrival.gd:160
-msgid "Your seat"
 msgstr ""
 
 #: game/turn_caption.gd:29
