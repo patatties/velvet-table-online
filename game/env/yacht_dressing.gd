@@ -422,9 +422,10 @@ func _build_stern() -> void:
 	var flag := P.mi(self, fm, flag_mat, Vector3(FLAG_X - 0.34, FLAG_TOP_Y - 0.52, STERN_Z - 0.72), Vector3(0, 90, 0), Vector3.ONE, false)
 	flag.name = "Flag"
 	# reddingsboei aan de buitenzijde van de hekreling (los van de hoofdgroep), de tweede buiten beeld aan de andere kant
-	var buoy_l := P.place(self, P.model("lifebuoy"), Vector3(-4.75, 0.62, STERN_Z + 0.04), 180.0, 0.82)
+	# (review VT-086): in de standaardcamera staan ze niet meer achter hoofden/schouders maar aan de uiterste randen.
+	var buoy_l := P.place(self, P.model("lifebuoy"), Vector3(-5.75, 0.62, STERN_Z + 0.04), 180.0, 0.82)
 	buoy_l.name = "LifebuoyPort"
-	var buoy_r := P.place(self, P.model("lifebuoy"), Vector3(5.95, 0.62, STERN_Z + 0.04), 180.0, 0.82)
+	var buoy_r := P.place(self, P.model("lifebuoy"), Vector3(6.95, 0.58, STERN_Z + 0.04), 180.0, 0.82)
 	buoy_r.name = "LifebuoyStarboard"
 
 # ------------------------------------------------------------------ lichtsnoeren

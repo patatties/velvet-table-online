@@ -29,8 +29,9 @@ func build() -> void:
 	_build_decor()
 	_build_dressing("classic")
 	_build_outside()
-	# stofdeeltjes alleen hoog achter de spelers bij de ramen, nooit tussen camera en vilt (review VT-092)
-	StageKit.dust(world, Vector3(0, 2.35, -3.0), Vector3(10.0, 1.6, 2.0), 34, Color(1.0, 0.87, 0.68), 0.010, 0.45)
+	# stofdeeltjes alleen hoog achter de spelers bij de ramen, nooit tussen camera en vilt (review VT-092):
+	# klein en gedempt, zodat ze geen losse lichtbol boven het tafelbeeld worden.
+	StageKit.dust(world, Vector3(0, 2.45, -3.2), Vector3(10.0, 1.4, 1.8), 26, Color(1.0, 0.87, 0.68), 0.005, 0.20)
 	apply_tod(tod)
 
 # ------------------------------------------------------------------ lucht en omgeving
@@ -306,14 +307,15 @@ func _build_windows_and_curtains() -> void:
 		_mi(ship, _cyl(0.03, ww + 1.4, 12), gold, Vector3(cx, wy1 + 0.22, wall_z + 0.2), Vector3(0, 0, 90))
 		_mi(ship, SphereMesh.new(), gold, Vector3(cx - (ww * 0.5 + 0.72), wy1 + 0.22, wall_z + 0.2), Vector3.ZERO, Vector3.ONE * 0.08)
 		_mi(ship, SphereMesh.new(), gold, Vector3(cx + (ww * 0.5 + 0.72), wy1 + 0.22, wall_z + 0.2), Vector3.ZERO, Vector3.ONE * 0.08)
-	# zacht strijklicht langs de achterwand: scheidt houtwerk, plint en vloer zonder de speelzone te storen
-	for lx in [-5.2, -2.1, 2.1, 5.2]:
+	# zacht strijklicht langs de achterwand: scheidt houtwerk, plint en vloer zonder de speelzone te storen.
+	# Ook in het midden (achter de dealer), zodat de strook onder de ramen nergens dichtklapt (review VT-091).
+	for lx in [-5.2, -2.6, 0.0, 2.6, 5.2]:
 		var wl := OmniLight3D.new()
 		wl.position = Vector3(lx, 0.5, wall_z + 0.62)
 		wl.light_color = Color(1.0, 0.8, 0.58)
-		wl.light_energy = 0.38
-		wl.omni_range = 2.8
-		wl.omni_attenuation = 1.5
+		wl.light_energy = 0.46
+		wl.omni_range = 3.0
+		wl.omni_attenuation = 1.45
 		wl.shadow_enabled = false
 		wl.light_specular = 0.12
 		ship.add_child(wl)
@@ -612,18 +614,18 @@ func _build_outside() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
 	var water := StandardMaterial3D.new()
-	water.albedo_color = Color(0.03, 0.05, 0.085)
-	water.roughness = 0.08
-	water.metallic = 0.55
-	water.metallic_specular = 0.8
+	water.albedo_color = Color(0.075, 0.10, 0.16)
+	water.roughness = 0.06
+	water.metallic = 0.65
+	water.metallic_specular = 0.85
 	var bay := PlaneMesh.new()
 	bay.size = Vector2(900.0, 900.0)
 	var bay_mi := _mi(world, bay, water, Vector3(0, -2.8, -260.0))
 	bay_mi.name = "BayWater"
 	bay_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# gebogen kade (boog om de baai) met lantaarns en zachte reflectiestrepen op het water
-	var quay_mat := EM.plain(Color(0.075, 0.07, 0.065), 0.92, 0.0, "mc_quay")
-	var lamp_mat := EM.emissive(Color(1.0, 0.76, 0.42), 3.6, "mc_quay_lamp")
+	var quay_mat := EM.plain(Color(0.1, 0.09, 0.08), 0.9, 0.0, "mc_quay")
+	var lamp_mat := EM.emissive(Color(1.0, 0.76, 0.42), 4.4, "mc_quay_lamp")
 	lamp_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var streak_mat := StandardMaterial3D.new()
 	streak_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -633,14 +635,14 @@ func _build_outside() -> void:
 	streak_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var streak_mesh := QuadMesh.new()
 	streak_mesh.size = Vector2(0.7, 8.5)
-	var quay_r := 120.0
+	var quay_r := 104.0
 	var quay_n := 42
 	var a0 := deg_to_rad(-54.0)
 	var a1 := deg_to_rad(54.0)
 	var seg_len := quay_r * (a1 - a0) / quay_n + 0.35
 	var lamp_sphere := SphereMesh.new()
-	lamp_sphere.radius = 0.68
-	lamp_sphere.height = 1.36
+	lamp_sphere.radius = 0.78
+	lamp_sphere.height = 1.56
 	lamp_sphere.radial_segments = 10
 	lamp_sphere.rings = 5
 	for i in quay_n:
@@ -649,7 +651,7 @@ func _build_outside() -> void:
 		var seg := _mi(world, _box(Vector3(seg_len, 1.6, 3.4)), quay_mat, p, Vector3(0, -rad_to_deg(a), 0))
 		seg.name = "Quay"
 		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if i % 3 == 1:
+		if i % 2 == 1:
 			var lp := Vector3(sin(a) * (quay_r - 0.8), -0.55, -cos(a) * (quay_r - 0.8))
 			_mi(world, _cyl(0.07, 1.3, 8), quay_mat, lp + Vector3(0, -0.65, 0), Vector3.ZERO, Vector3.ONE, false)
 			var lm := _mi(world, lamp_sphere, lamp_mat, lp, Vector3.ZERO, Vector3.ONE * 0.9, false)
@@ -697,13 +699,27 @@ func _build_outside() -> void:
 		var ml := _mi(world, mast_sphere, mast_light, top, Vector3.ZERO, Vector3.ONE * 0.85, false)
 		ml.name = "MastLight"
 		_mi(world, streak_mesh, streak_mat, Vector3(bx, -2.4, bz + 1.6), Vector3.ZERO, Vector3.ONE * 0.8, false)
-	# lage kustbebouwing ver achter de baai: spaarzame lichtjes, geen dicht raster
-	var haze := Color(0.16, 0.11, 0.12)
-	var mats := [
-		StageKit.city_material(0.10, 0.75, 3.0, Color(0.015, 0.013, 0.014), 3.2, 2.4, haze, 120.0, 330.0),
-		StageKit.city_material(0.08, 0.7, 11.0, Color(0.02, 0.015, 0.014), 3.4, 2.6, haze, 120.0, 330.0),
-		StageKit.city_material(0.12, 0.8, 19.0, Color(0.01, 0.01, 0.016), 3.0, 2.2, haze, 120.0, 330.0),
-	]
+	# lage kustbebouwing ver achter de baai: donkere silhouetten zonder raamraster (dat maakte van de baai weer
+	# een stad, review VT-089), met een handvol losse kustlampjes.
+	for i in 5:
+		var bx2 := rng.randf_range(-16.0, 16.0)
+		var bz2 := rng.randf_range(-46.0, -24.0)
+		var bl2 := rng.randf_range(5.5, 9.0)
+		var bw2 := rng.randf_range(1.6, 2.4)
+		var yaw2 := rng.randf_range(-24.0, 24.0)
+		var hull2 := _mi(world, MeshUtil.rounded_box(Vector3(bl2, 0.95, bw2), 0.15, 2), hull_mat, Vector3(bx2, -2.4, bz2), Vector3(0, yaw2, 0))
+		hull2.name = "Boat"
+		hull2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_mi(world, _box(Vector3(bl2 * 0.3, 0.55, bw2 * 0.6)), hull_mat, Vector3(bx2 + 0.4, -1.9, bz2), Vector3(0, yaw2, 0), Vector3.ONE, false)
+		var mh2 := rng.randf_range(8.0, 13.0)
+		_mi(world, _cyl(0.07, mh2, 6), mast_mat, Vector3(bx2, -2.75 + mh2 * 0.5, bz2), Vector3.ZERO, Vector3.ONE, false)
+		var sm2 := _mi(world, sail_mesh, sail_mat, Vector3(bx2, -1.85, bz2), Vector3(0, yaw2 + 90.0, 0), Vector3.ONE * 1.35, false)
+		sm2.name = "Sail"
+		var top2 := Vector3(bx2, -2.75 + mh2 + 0.15, bz2)
+		var ml2 := _mi(world, mast_sphere, mast_light, top2, Vector3.ZERO, Vector3.ONE * 1.1, false)
+		ml2.name = "MastLight"
+		_mi(world, streak_mesh, streak_mat, Vector3(bx2, -2.4, bz2 + 1.7), Vector3.ZERO, Vector3.ONE, false)
+	var coast_mat := EM.plain(Color(0.024, 0.022, 0.032), 1.0, 0.0, "mc_coast_silhouette")
 	for i in 18:
 		var a2 := deg_to_rad(lerpf(-68.0, 68.0, float(i) / 17.0) + rng.randf_range(-3.0, 3.0))
 		var dist := rng.randf_range(230.0, 320.0)
@@ -712,9 +728,22 @@ func _build_outside() -> void:
 		if i % 8 == 0:
 			h *= 1.5
 		var pos := Vector3(sin(a2) * dist, -4.5, -cos(a2) * dist)
-		var mi := _mi(world, StageKit.uv_box(Vector3(w, h, rng.randf_range(8.0, 14.0))), mats[i % mats.size()], pos, Vector3(0, rng.randf_range(0, 25), 0))
+		var mi := _mi(world, StageKit.uv_box(Vector3(w, h, rng.randf_range(8.0, 14.0))), coast_mat, pos, Vector3(0, rng.randf_range(0, 25), 0))
 		mi.name = "CoastBlock"
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# losse kustlampjes langs de kustlijn
+	var shore_lamp := EM.emissive(Color(1.0, 0.78, 0.46), 3.0, "mc_shore_lamp")
+	shore_lamp.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var shore_sphere := SphereMesh.new()
+	shore_sphere.radius = 0.55
+	shore_sphere.height = 1.1
+	shore_sphere.radial_segments = 8
+	shore_sphere.rings = 4
+	for i in 14:
+		var al := deg_to_rad(lerpf(-64.0, 64.0, float(i) / 13.0) + rng.randf_range(-2.5, 2.5))
+		var dl := rng.randf_range(225.0, 280.0)
+		var pl := Vector3(sin(al) * dl, -1.6 + rng.randf_range(0.0, 1.2), -cos(al) * dl)
+		_mi(world, shore_sphere, shore_lamp, pl, Vector3.ZERO, Vector3.ONE, false)
 	# donkere heuvelrand achter de kust: vult de gaten tussen de gebouwen en geeft diepte
 	var hill_m := EM.plain(Color(0.022, 0.022, 0.035), 1.0, 0.0, "mc_hill")
 	for i in 22:
