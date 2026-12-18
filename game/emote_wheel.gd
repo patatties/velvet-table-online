@@ -172,9 +172,15 @@ func refresh() -> void:
 		var id: String = str(it.get("id", ""))
 		if id != "" and not used.has(id) and Profile.current().owns(id):
 			pool.append(id)
-	for i in slots.size():
+	for i in mini(5, slots.size()):
 		if str(slots[i]) == "" and not pool.is_empty():
 			slots[i] = pool.pop_front()
+	# R2-011: aan tafel alleen de gevulde vakken als gelijke sectoren (standaard 5); lege plekken horen in de bewerker.
+	var last := -1
+	for i in slots.size():
+		if str(slots[i]) != "":
+			last = i
+	dial.shown = clampi(last + 1, 1, slots.size())
 	dial.slots = slots
 	if dial.empty_text == "":
 		dial.empty_text = "—"
@@ -211,7 +217,7 @@ func _refresh_center() -> void:
 
 ## Wire-nummer van plek i, of -1 (leeg of onbekend).
 func emote_at(i: int) -> int:
-	var id: String = dial.slots[i] if i >= 0 and i < dial.slots.size() else ""
+	var id: String = dial.slots[i] if i >= 0 and i < mini(dial.slots.size(), dial.shown) else ""
 	return Social.emote_index(Items.by_id(id).get("data", {}).get("emote", "")) if id != "" else -1
 
 ## Speelt plek i, als er niet net een emote was. true = gespeeld.
@@ -279,7 +285,7 @@ func _input(event: InputEvent) -> void:
 		if over >= 0:
 			dial._set_hot(over)
 		elif _pull.length() > PULL:
-			dial._set_hot(Dial.slot_of(_pull))
+			dial._set_hot(Dial.slot_of(_pull, dial.shown))
 			_pull = _pull.limit_length(PULL * 2.5)       # van richting wisselen kan snel
 	elif event is InputEventKey and ARROWS.has(event.keycode):
 		if event.pressed:
@@ -290,7 +296,7 @@ func _input(event: InputEvent) -> void:
 		for k in _arrows:
 			d += ARROWS[k]
 		if event.pressed and d != Vector2.ZERO:
-			dial._set_hot(Dial.slot_of(d))
+			dial._set_hot(Dial.slot_of(d, dial.shown))
 		get_viewport().set_input_as_handled()
 	elif event is InputEventKey and event.keycode == _held and not event.pressed:
 		_release()

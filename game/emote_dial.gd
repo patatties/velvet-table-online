@@ -16,6 +16,7 @@ const GAP := 0.018                          # halve voeg tussen twee vakken (rad
 var radius := 148.0
 var inner := 50.0
 var slots: Array = ["", "", "", "", "", "", "", ""]      # item-id's, "" = leeg
+var shown := N                               # R2-011: aantal zichtbare vakken (5 aan tafel; de bewerker toont alle 8)
 var hints: Array = []                       # sneltoets per vak (leeg = geen)
 var hot := -1                               # vak onder de muis of de gekozen richting
 var picked := -1                            # gekozen vak (bewerker)
@@ -35,15 +36,16 @@ func _center() -> Vector2:
 	return size * 0.5
 
 ## Vak bij een richting vanuit het midden.
-static func slot_of(dir: Vector2) -> int:
-	return posmod(roundi((dir.angle() + PI * 0.5) / (TAU / N)), N)
+static func slot_of(dir: Vector2, count: int = N) -> int:
+	count = clampi(count, 1, N)
+	return posmod(roundi((dir.angle() + PI * 0.5) / (TAU / count)), count)
 
-static func direction(i: int) -> Vector2:
-	return Vector2.UP.rotated(i * TAU / N)
+static func direction(i: int, count: int = N) -> Vector2:
+	return Vector2.UP.rotated(i * TAU / clampi(count, 1, N))
 
 func slot_at(p: Vector2) -> int:
 	var d := p - _center()
-	return slot_of(d) if d.length() >= inner and d.length() <= radius else -1
+	return slot_of(d, shown) if d.length() >= inner and d.length() <= radius else -1
 
 func _has_point(p: Vector2) -> bool:
 	return (p - _center()).length() <= radius
@@ -75,7 +77,7 @@ func _draw() -> void:
 	var c := _center()
 	draw_circle(c, radius + 4.0, Color(UiTheme.PANEL, 0.78), true, -1.0, true)
 	draw_arc(c, radius + 4.0, 0, TAU, 96, Color(UiTheme.GOLD_DIM, 0.8), 1.2, true)
-	for i in N:
+	for i in clampi(shown, 1, N):
 		_sector(c, i)
 	draw_circle(c, inner - 4.0, Color(UiTheme.INK, 0.92), true, -1.0, true)
 	draw_arc(c, inner - 4.0, 0, TAU, 64, Color(UiTheme.GOLD_DIM, 0.7), 1.0, true)
@@ -85,9 +87,10 @@ func _draw() -> void:
 	_text(center_sub, c + Vector2(0, 11), 11, (inner - 10.0) * 1.8, Color(UiTheme.CREAM, 0.65), 400)
 
 func _sector(c: Vector2, i: int) -> void:
-	var mid := -PI * 0.5 + i * TAU / N
-	var a0 := mid - PI / N + GAP
-	var a1 := mid + PI / N - GAP
+	var count := clampi(shown, 1, N)
+	var mid := -PI * 0.5 + i * TAU / count
+	var a0 := mid - PI / count + GAP
+	var a1 := mid + PI / count - GAP
 	var filled: bool = slots[i] != ""
 	var bg := UiTheme.BUTTON
 	if i == picked:

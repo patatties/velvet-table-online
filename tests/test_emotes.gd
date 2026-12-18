@@ -283,11 +283,13 @@ func test_wiel_vasthouden_en_loslaten() -> void:
 	w.key(KEY_G)
 	w._held_at -= 1.0
 	w._input(mv)
-	assert_eq(w.dial.hot, 2, "naar rechts")
+	# R2-011: aan tafel vijf gelijke sectoren; naar rechts is dan vak 1 (was 2 bij acht).
+	assert_eq(w.dial.shown, 5, "vijf sectoren aan tafel")
+	assert_eq(w.dial.hot, 1, "naar rechts")
 	var up := InputEventKey.new()
 	up.keycode = KEY_G
 	w._input(up)
-	assert_eq(got, [2])
+	assert_eq(got, [1])
 	assert_eq(w.visible, false, "na loslaten dicht")
 	# zonder richting: blijft open
 	w._cool_until = 0.0
@@ -295,7 +297,7 @@ func test_wiel_vasthouden_en_loslaten() -> void:
 	w._held_at -= 1.0
 	w.dial._set_hot(-1)
 	w._input(up)
-	assert_eq(got, [2])
+	assert_eq(got, [1])
 	assert_true(w.visible)
 	# beurt begint tijdens het kiezen
 	w.close()
@@ -304,7 +306,7 @@ func test_wiel_vasthouden_en_loslaten() -> void:
 	w._input(mv)
 	w.close()
 	w._input(up)
-	assert_eq(got, [2], "beurt: keuze vervalt")
+	assert_eq(got, [1], "beurt: keuze vervalt")
 	w.queue_free()
 	_no_profile()
 
