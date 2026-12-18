@@ -23,6 +23,9 @@ const Social = preload("res://game/avatar/avatar_social.gd")
 const SocialEmotes = preload("res://game/avatar/emotes/social.gd")
 const Tricks = preload("res://game/avatar/emotes/tricks.gd")
 const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
+const Posture = preload("res://game/avatar/posture.gd")
+const Settings = preload("res://game/settings.gd")
+const Dims = preload("res://game/table_dims.gd")
 const VoicePanel = preload("res://scenes/voice_panel.gd")
 
 signal back
@@ -67,6 +70,10 @@ var _cam_tween: Tween
 var _lamps := {}                 # lamp -> sterkte zoals de studio hem zet
 var _mood_idx := 0
 var _angle := 0.0
+var _seated := false                # zittende voorvertoning met de echte stoel en tafelrand (review VT-130)
+var _seat_geo: Node3D
+var _choice_label: Label            # toont de twee blijvende keuzes klein bij het profiel (VT-125)
+var _posture_btns := {}
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -91,9 +98,11 @@ func open(p_mode: int) -> void:
 	saved_key = current.key()
 	_undo.clear()
 	_eye_y = 1.56
+	_mood_idx = clamp(Settings.mood, 0, Social.MOOD_COUNT - 1)
 	_set_mode(p_mode)
 	_sync_controls()
 	_rebuild_actor()
+	_sync_choices()
 	_render_portraits_once()
 
 ## Terug uit de store: wat de speler aan het maken was blijft staan; daar gekocht of aangetrokken telt mee.
@@ -129,11 +138,92 @@ func _build_stage() -> void:
 	_studio = Studio.new()
 	_viewport.add_child(_studio)
 	_studio.build(true)
+	_build_seat_preview()
 	_studio.camera.fov = 28.0
 	for l in [_studio.key, _studio.fill, _studio.rim_l, _studio.rim_r]:
 		_lamps[l] = l.light_energy
 	_apply_frame(false)
 	_container.gui_input.connect(_on_stage_input)
+
+## Echte stoel en leren rand rond de babbel (review VT-130): dezelfde maten als aan tafel (table_dims.gd), zodat
+## de pasvorm van een gekozen zithouding al in de voorvertoning klopt. Alleen zichtbaar in de zittende voorvertoning.
+func _build_seat_preview() -> void:
+	_seat_geo = Node3D.new()
+	_seat_geo.name = "SeatPreview"
+	_seat_geo.visible = false
+	_studio.turntable.add_child(_seat_geo)
+	var leather := StandardMaterial3D.new()
+	leather.albedo_color = Color(0.17, 0.055, 0.07)
+	leather.roughness = 0.5
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.06, 0.035, 0.025)
+	wood.roughness = 0.4
+	var box := func(sz: Vector3, pos: Vector3, mat: Material):
+		var m := MeshInstance3D.new()
+		var b := BoxMesh.new()
+		b.size = sz
+		m.mesh = b
+		m.material_override = mat
+		m.position = pos
+		_seat_geo.add_child(m)
+		return m
+	var sh: float = Dims.SEAT_TOP - 0.055
+	box.call(Vector3(0.54, 0.11, 0.52), Vector3(0, sh, 0.1), leather)           # zitting
+	box.call(Vector3(0.52, 0.6, 0.1), Vector3(0, sh + 0.355, 0.36), leather)   # rugleuning
+	box.call(Vector3(0.06, 0.045, 0.4), Vector3(0.29, 0.64, 0.15), leather)    # armlegger rechts
+	box.call(Vector3(0.06, 0.045, 0.4), Vector3(-0.29, 0.64, 0.15), leather)   # armlegger links
+	# de leren rand van de tafel, op dezelfde afstand en hoogte als aan tafel
+	var rail := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = Dims.RAIL_R
+	cyl.bottom_radius = Dims.RAIL_R
+	cyl.height = 1.2
+	cyl.radial_segments = 24
+	rail.mesh = cyl
+	rail.material_override = wood
+	rail.rotation.z = PI * 0.5
+	rail.position = Vector3(0, Dims.RAIL_Y, -Dims.SEAT_RIM)
+	_seat_geo.add_child(rail)
+	# vloer onder de stoel (de vloer van de studio staat op y = 0)
+	box.call(Vector3(1.6, 0.02, 1.6), Vector3(0, -0.01, 0.08), wood)
+
+## Zittende voorvertoning aan/uit (review VT-121/130). Met de echte stoel en rand; het personage zit in de gekozen houding.
+func _set_seated_preview(on: bool) -> void:
+	_seated = on
+	if _seat_geo != null:
+		_seat_geo.visible = on
+	if on:
+		_auto_spin = false
+		_turn_to(0.55)
+	_rebuild_actor()
+	_apply_frame(true)
+	_sync_choices()
+
+## Kiest een zithouding in de voorvertoning en bewaart hem bij het profiel (Settings, review VT-121/125/130).
+func _pick_posture(id: String) -> void:
+	Settings.posture = Posture.clean(id)
+	if not _seated:
+		_set_seated_preview(true)
+	elif _actor != null:
+		_actor.set_posture(Settings.posture, true)
+	_sync_choices()
+	Settings.save_settings()
+
+func _pick_mood(m: int) -> void:
+	_mood_idx = clampi(m, 0, Social.MOOD_COUNT - 1)
+	Settings.mood = _mood_idx
+	if _actor != null:
+		_actor.set_mood(_mood_idx)
+	_sync_choices()
+	Settings.save_settings()
+
+## Kleine regel met de twee blijvende keuzes (zithouding en stemming) naast de voorvertoning; een emote is eenmalig.
+func _sync_choices() -> void:
+	if _choice_label != null:
+		_choice_label.text = "%s: %s  ·  %s: %s" % [tr("Sitting"), tr(Posture.title(Settings.posture)),
+			tr("Mood"), Social.mood_names()[clampi(Settings.mood, 0, Social.MOOD_COUNT - 1)]]
+	for k in _posture_btns:
+		_posture_btns[k].set_pressed_no_signal(k == Settings.posture)
 
 func _on_stage_input(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton:
@@ -163,7 +253,9 @@ func _apply_frame(animate := true) -> void:
 		l.light_energy = _lamps[l] * (0.6 if _frame == 3 else 1.0)
 	var cam: Camera3D = _studio.camera
 	var tgt := _cam_target()
-	var pos: Vector3 = [Vector3(0, 1.1, -5.0), Vector3(0, 1.5, -2.2), tgt + Vector3(0, 0.02, -1.02), tgt + Vector3(0, 0.42, -0.62)][_frame]
+	var standing := [Vector3(0, 1.1, -5.0), Vector3(0, 1.5, -2.2), tgt + Vector3(0, 0.02, -1.02), tgt + Vector3(0, 0.42, -0.62)]
+	var sitting := [Vector3(0, 0.95, -4.3), Vector3(0, 1.15, -2.2), tgt + Vector3(0, 0.02, -1.02), tgt + Vector3(0, 0.42, -0.62)]
+	var pos: Vector3 = (sitting if _seated else standing)[_frame]
 	if _cam_tween != null:
 		_cam_tween.kill()
 	if not animate:
@@ -187,6 +279,8 @@ func _cam_target() -> Vector3:
 		return Vector3(0, _eye_y - 0.03, 0)
 	if _frame == 3:
 		return _hand_at()
+	if _seated:
+		return Vector3(0, 0.78, 0) if _frame == 0 else Vector3(0, 1.05, 0)
 	return Vector3(0, 0.93, 0) if _frame == 0 else Vector3(0, 1.43, 0)
 
 ## Hand voor de borst, rug naar boven: zo zie je nagels, horloge en ring (staand hangen de armen deels in de kleding).
@@ -257,10 +351,18 @@ func _rebuild_actor(live := false) -> void:
 		_actor = null
 	var a := Actor.new()
 	_studio.turntable.add_child(a)
-	a.setup(_builder.build(current), false, 77)
+	a.setup(_builder.build(current), _seated, 77)
+	if _seated:
+		var rim := PackedFloat32Array()
+		for k in 13:
+			rim.append(Dims.SEAT_RIM)
+		a.set_rim(rim)
+		a.set_posture(Settings.posture, true)
+		a.set_mood(Settings.mood)
 	_builder.wear_made = {}
 	a.set_rest_gaze(_studio.camera.global_position + Vector3(0, 0.0, 0))
-	a.set_mood(_mood_idx)
+	if not _seated:
+		a.set_mood(_mood_idx)
 	_actor = a
 	if _hand_up:
 		_raise_hand(true, 0.0)
@@ -373,11 +475,30 @@ func _build_left() -> void:
 		mb.focus_mode = Control.FOCUS_NONE
 		CreatorPanel.slim(mb, 15, 12)
 		var mi: int = m
-		mb.pressed.connect(func():
-			_mood_idx = mi
-			if _actor != null:
-				_actor.set_mood(mi))
+		mb.pressed.connect(func(): _pick_mood(mi))
 		mh.add_child(mb)
+	# zithouding (review VT-121/125/130): drie duidelijke silhouetten, apart van stemming en emote
+	mh.add_child(UiTheme.label(tr("How are you sitting?"), 14, UiTheme.GOLD_DIM))
+	for pid in Posture.IDS:
+		var pb := Button.new()
+		pb.text = tr(Posture.title(pid))
+		pb.toggle_mode = true
+		pb.focus_mode = Control.FOCUS_NONE
+		CreatorPanel.slim(pb, 15, 12)
+		var pi: String = pid
+		pb.pressed.connect(func(): _pick_posture(pi))
+		mh.add_child(pb)
+		_posture_btns[pid] = pb
+	var sb := Button.new()
+	sb.text = tr("Seated preview")
+	sb.toggle_mode = true
+	sb.focus_mode = Control.FOCUS_NONE
+	sb.pressed.connect(func(): _set_seated_preview(not _seated))
+	CreatorPanel.slim(sb, 14, 10)
+	mh.add_child(sb)
+	_choice_label = UiTheme.label("", 13, UiTheme.CREAM)
+	mh.add_child(_choice_label)
+	_sync_choices()
 	mh.add_child(UiTheme.label(tr("Your wheel"), 14, UiTheme.GOLD_DIM))
 	_moves_box = VBoxContainer.new()
 	_moves_box.add_theme_constant_override("separation", 5)

@@ -60,6 +60,8 @@ static var show_tips := true           # korte tips voor nieuwe spelers aan tafe
 static var tips_seen := false          # de tips zijn al eens getoond (en weggeklikt)
 static var social_intensity := 1       # sociale intensiteit aan tafel: 0 rustig, 1 neutraal, 2 expressief (review VT-138)
 static var social_quiet := ""          # stoelen die de speler rustiger wil (komma-gescheiden, bv. "2,4")
+static var posture := "social"         # eigen zithouding (review VT-121 e.v.): "recline" | "social" | "attentive"
+static var mood := 0                   # eigen blijvende stemming (review VT-125): index in Social.mood_names()
 
 static func load_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -129,6 +131,9 @@ static func load_settings() -> void:
 	tips_seen = bool(cfg.get_value("game", "tips_seen", tips_seen))
 	social_intensity = clampi(int(cfg.get_value("game", "social_intensity", social_intensity)), 0, 2)
 	social_quiet = str(cfg.get_value("game", "social_quiet", social_quiet)).left(64)
+	var post: String = str(cfg.get_value("game", "posture", posture))
+	posture = post if ["recline", "social", "attentive"].has(post) else "social"
+	mood = clampi(int(cfg.get_value("game", "mood", mood)), 0, 4)
 
 static func save_settings() -> void:
 	if session_tempo < 0 and tempo_index != tempo_pref:
@@ -184,6 +189,8 @@ static func save_settings() -> void:
 	cfg.set_value("game", "tips_seen", tips_seen)
 	cfg.set_value("game", "social_intensity", social_intensity)
 	cfg.set_value("game", "social_quiet", social_quiet)
+	cfg.set_value("game", "posture", posture)
+	cfg.set_value("game", "mood", mood)
 	var err := cfg.save(Paths.config_file())
 	if err != OK:
 		GameLog.warn("instellingen opslaan mislukt (%d)" % err)
