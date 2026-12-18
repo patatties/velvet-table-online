@@ -218,6 +218,8 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_noise.frequency = 1.0
 	_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
+	_foot_next = rng.randf_range(8.0, 26.0)
+	_breath_jit = rng.randf_range(0.9, 1.1)
 	_phase = rng.randf() * 10.0
 	_person = String(avatar.get_meta("person", ""))
 	_style = Temperament.style_for(_person)
@@ -268,9 +270,13 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	if seated:
 		rig.set_hips(rig.dims["hips_seated"], SEAT_HIPS_Z)
 	_update(0.0)
-	# nieuwe trekjes van het natuurlijker leven: pas na alle bestaande trekkingen, zodat de reeks voor een seed gelijk blijft
-	_foot_next = rng.randf_range(8.0, 26.0)
-	_breath_jit = rng.randf_range(0.9, 1.1)
+	# BoneAttachments (bv. de hoed) staan na het toevoegen aan de boom nog op de ruststand tot het volgende beeld;
+	# zet ze meteen op de stand die de rig nu echt heeft.
+	if rig.get("skel") != null and rig.get("_sg") != null:
+		var sg = rig._sg
+		for c in rig.skel.get_children():
+			if c is BoneAttachment3D and c.bone_idx >= 0 and c.bone_idx < sg.size() and sg[c.bone_idx] != null:
+				c.transform = sg[c.bone_idx]
 
 ## Zuiver procedureel (zonder mocap), bv. voor tests.
 func disable_mocap() -> void:
@@ -1039,21 +1045,9 @@ func gesture_count(stack_local: Vector3) -> void:
 func gesture_chip_roll(stack_local: Vector3) -> void:
 	if maxf(gw_r, gw_l) > 0.01 or _glass_hold:
 		return
-	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.07)
-	var side := _hand_pref
-	var hp := "hand_r" if side == "R" else "hand_l"
-	var pp := "pron_r" if side == "R" else "pron_l"
-	var sg := 1.0 if side == "R" else -1.0
-	var tw := _new_gesture(side)
-	_chip_side = side
-	guard.chips_ok = true
-	_glance_local(s, 1.4)
-	tw.tween_property(self, hp, s + Vector3(sg * 0.02, 0.06, 0.0), 0.4)
-	tw.parallel().tween_property(self, pp, 0.85, 0.4)
-	tw.tween_callback(_start_chip)
-	tw.tween_interval(2.2)
-	tw.tween_callback(_remove_chip)
-	_finish_to_rest(tw, 0.4)
+	# de oude losse fiche-rol is vervangen door de fichetrucs (game/avatar/emotes/tricks.gd): dezelfde truc,
+	# maar met de nieuwe TrickPlayer (en geen tweede _chip meer in het spel)
+	play_emote(Social.emote_index("chip"), 1)
 
 ## Even naar het uitzicht kijken (opzij, naar de horizon), met de romp iets mee; de armen blijven waar ze zijn.
 ## side: -1 links, 1 rechts.
@@ -1780,7 +1774,7 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 	var bend := swq.get_angle()
 	if bend > WRIST_BEND_MAX + 0.0001:
 		sw = Basis(swq.get_axis(), WRIST_BEND_MAX)
-		bl = (bl * tq).orthonormalized()
+	bl = (bl * tq).orthonormalized()
 	var ux2: Transform3D = local_xf(up)
 	if ux2.basis.determinant() > 0.5:
 		low.basis = (ux2.basis.inverse() * bl).orthonormalized()
@@ -1928,7 +1922,7 @@ func _update(dt: float) -> void:
 	_head_yaw = clampf(_head_yaw, -0.58, 0.58)
 	# review VT-064: het hoofd kantelt niet eindeloos omlaag (kruin in beeld, kin op de borst); de ogen doen de
 	# rest van een blik naar de kaarten en de romp helpt mee
-	_head_pitch = clampf(_head_pitch, -0.26, 0.20)
+	_head_pitch = clampf(_head_pitch, -0.26, 0.08)
 	_update_calm(dt)
 	# oogdrift: ogen staan nooit doodstil, ook niet tijdens een vaste blik (klein, traag)
 	var e_drift := Vector2(_n(0.41, 21), _n(0.37, 22)) * (0.006 if not _gaze_on else 0.003)
@@ -1967,8 +1961,8 @@ func _update(dt: float) -> void:
 			var sh: Vector3 = local_xf(rig.bone(sd[0] + "UpperArm")).origin
 			if sd[2] > 0.01:
 				var dd: float = sh.distance_to(sd[1])
-				need = maxf(need, (dd - arm * 0.86) * sd[2])
-				reach_w[sd[3]] = clampf((dd - arm * 0.55) / (arm * 0.35), 0.0, 1.0) * smoothstep(0.0, 1.0, sd[2])
+				need = maxf(need, (dd - arm * 0.9) * sd[2])
+				reach_w[sd[3]] = clampf((dd - arm * 0.6) / (arm * 0.3), 0.0, 1.0) * smoothstep(0.0, 1.0, sd[2])
 			if _rest_w > 0.01 and _rest_cur.has(sd[3]):
 				need = maxf(need, (sh.distance_to(_rest_cur[sd[3]][0]) - arm * 0.84) * _rest_w * (1.0 - sd[2]))
 	if maxf(gw_r, gw_l) > 0.01 or _rest_w > 0.01:
@@ -1994,12 +1988,12 @@ func _update(dt: float) -> void:
 		b.position = _shoulder_base[s] + Vector3(0, _p["sh"] + 0.0055 * b01 * bamp + 0.008 * rw + _n(0.13, sh_n) * 0.0013, -0.045 * rw + _n(0.09, sh_n + 2) * 0.0016)
 	# nek en hoofd (het hoofd blijft ongeveer recht als de romp opzij leunt)
 	var head_pitch_total: float = _head_pitch + _p["hp"] + float(_tp["chin"]) + head_nod + spine_pitch * 0.55 + _sacc_head.y + 0.006 * b01 * bamp + _n(0.17, 15) * 0.006 * sw
-	head_pitch_total = clampf(head_pitch_total, -0.38, 0.30)
+	head_pitch_total = clampf(head_pitch_total, -0.38, 0.15)
 	var head_yaw_total: float = _head_yaw + head_shake + _n(0.09, 16) * 0.006 * sw + _sacc_head.x
 	var head_roll: float = _p["hr"] + _tilt - spine_roll * 0.7 + _n(0.14, 17) * 0.012 * sw + sin(tt * 0.29 + 1.0) * 0.004 * sw
-	head_roll = clampf(head_roll, -0.20, 0.20)
-	var neck_basis := Basis.from_euler(Vector3(head_pitch_total * 0.35, head_yaw_total * 0.35, head_roll * 0.35))
-	var head_basis := Basis.from_euler(Vector3(head_pitch_total * 0.65, head_yaw_total * 0.65, head_roll * 0.65))
+	head_roll = clampf(head_roll, -0.12, 0.12)
+	var neck_basis := Basis.from_euler(Vector3(head_pitch_total * 0.35, head_yaw_total * 0.25, head_roll * 0.35))
+	var head_basis := Basis.from_euler(Vector3(head_pitch_total * 0.65, head_yaw_total * 0.75, head_roll * 0.65))
 	rig.set_neck_head(neck_basis, head_basis)
 	rig.set_eye_dir(_eye_yaw + _sacc.x, _eye_pitch + _sacc.y)
 	# knipperen: snel dicht, trager open; onregelmatig, soms half, met af en toe een dubbele of driedubbele knippering
@@ -2048,11 +2042,12 @@ func _update(dt: float) -> void:
 	var off_l := Vector3(sin(tt * 0.7 + 2.0) * 0.0012 + _n(0.24, 27) * 0.0026, 0.002 * br + _n(0.18, 28) * 0.0016, sin(tt * 0.5) * 0.0012 + _n(0.22, 29) * 0.0026)
 	# drinken: handdoel bijsturen tot de handpalm (met het glas) echt voor de mond is
 	if _drink_aim != Vector3.INF and _glass_hold and avatar.is_inside_tree():
-		# relatief t.o.v. de lippen van nu (het hoofd beweegt mee, bv. achterover bij het kantelen)
-		# met de stand van het hoofd erbij: wie voorover kijkt heeft zijn mond lager en verder naar achteren
-		var hh: Transform3D = local_xf(rig.head_holder).orthonormalized()
-		var err: Vector3 = hh * Vector3(0.0, -0.06, -0.035) + _drink_aim - _avatar_local(_palm_world(_drink_side))
-		_drink_corr = (_drink_corr + err * minf(1.0, 7.0 * dt)).limit_length(0.18)
+		# relatief t.o.v. de lippen van nu (het hoofd beweegt mee, bv. achterover bij het kantelen, en de
+		# romp richt zich op tijdens het gebaar): de lippen liggen vast aan de head_holder
+		var eyes: Vector3 = local_xf(rig.head_holder).origin
+		var lips_now := Vector3(0.0, eyes.y - 0.075, eyes.z - 0.03)
+		var err: Vector3 = lips_now + _drink_aim - _avatar_local(_palm_world(_drink_side))
+		_drink_corr = (_drink_corr + err * minf(1.0, 7.0 * dt)).limit_length(0.30)
 	else:
 		_drink_corr = _drink_corr.lerp(Vector3.ZERO, 1.0 - exp(-5.0 * dt))
 	if _drink_side == "R":

@@ -652,7 +652,7 @@ msgstr ""
 msgid "Blush"
 msgstr ""
 
-#: game/table_controller.gd:504
+#: game/table_controller.gd:509
 msgid "Board"
 msgstr ""
 
@@ -1484,7 +1484,7 @@ msgstr ""
 msgid "Flick a chip off your thumb and catch it."
 msgstr ""
 
-#: game/net_table_controller.gd:381, game/table_controller.gd:501
+#: game/net_table_controller.gd:381, game/table_controller.gd:506
 msgid "Flop"
 msgstr ""
 
@@ -2748,7 +2748,7 @@ msgstr ""
 msgid "Ring"
 msgstr ""
 
-#: game/net_table_controller.gd:381, game/table_controller.gd:503
+#: game/net_table_controller.gd:381, game/table_controller.gd:508
 msgid "River"
 msgstr ""
 
@@ -3156,7 +3156,7 @@ msgstr ""
 msgid "Tens"
 msgstr ""
 
-#: game/net_table_controller.gd:672, game/table_controller.gd:681
+#: game/net_table_controller.gd:672, game/table_controller.gd:686
 msgid "That action is not available right now"
 msgstr ""
 
@@ -3340,11 +3340,11 @@ msgstr ""
 msgid "Time is up for %s: automatic fold."
 msgstr ""
 
-#: game/table_controller.gd:673
+#: game/table_controller.gd:678
 msgid "Time is up: automatic check"
 msgstr ""
 
-#: game/table_controller.gd:673
+#: game/table_controller.gd:678
 msgid "Time is up: automatic fold"
 msgstr ""
 
@@ -3404,7 +3404,7 @@ msgstr ""
 msgid "Trying on: %s"
 msgstr ""
 
-#: game/net_table_controller.gd:381, game/table_controller.gd:502
+#: game/net_table_controller.gd:381, game/table_controller.gd:507
 msgid "Turn"
 msgstr ""
 

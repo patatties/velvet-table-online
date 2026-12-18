@@ -306,6 +306,9 @@ func test_haar_lost_op_bij_weglopen() -> void:
 		if s.begins_with("metahuman"):
 			code += FileAccess.get_file_as_string("res://game/shaders/metahuman_hair.gdshaderinc")
 		assert_true(code.contains("instance uniform float gone"), s + ": kent gone")
+	if not Builder.creator_available():
+		assert_true(true, "geen MetaHuman-bestanden: los haar overgeslagen")
+		return
 	var a = App.presets()[0]
 	a.face = Cat.default_face(0)
 	a.frame = Cat.frame_of(a.face)

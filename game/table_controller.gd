@@ -326,9 +326,14 @@ func _await_reveal() -> bool:
 	if not reveal_busy.is_valid():
 		return false
 	var t0 := Time.get_ticks_msec()
-	while reveal_busy.call() and Time.get_ticks_msec() - t0 < 6000:
-		await get_tree().process_frame
-	if reveal_busy.call():
+	while is_inside_tree() and reveal_busy.is_valid() and reveal_busy.call() and Time.get_ticks_msec() - t0 < 6000:
+		var tree := get_tree()
+		if tree == null:
+			return false
+		await tree.process_frame
+	if not is_inside_tree():
+		return false            # weg van tafel (change_scene) terwijl we wachtten: niets meer melden
+	if reveal_busy.is_valid() and reveal_busy.call():
 		GameLog.warn("tafel bleef achter bij de hand: beurt gaat toch door")
 	return true
 

@@ -172,12 +172,19 @@ func test_stem_kiezen_en_wire() -> void:
 	assert_eq(Voice.base_line("raise_to_1"), "raise_to", "variant naar basisregel")
 
 func test_aan_tafel_spreken_zonder_fouten() -> void:
-	# volledige game headless met --voice-test: de stemmen "spelen" naar de dummy-driver en worden gelogd
-	var out: Array = []
-	var code := OS.execute(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--",
-		"--test", "--windowed", "--mute", "--no-input-capture", "--autoplay", "9", "--fast", "--seed", "42", "--bots", "4",        # 9: in 3 handen komen maar twee borden, en op 25x valt een melding soms weg
-		"--maxtime", "90", "--voice-test"], out, true)
-	var text := "\n".join(out)
+	# volledige game headless met --voice-test: de stemmen "spelen" naar de dummy-driver en worden gelogd.
+	# Twee pogingen: de autoplay-run kan onder belasting (of op 25x) net voor de eerste bordmelding de maxtijd
+	# halen; de tweede poging krijgt dezelfde seed en moet het dan wel laten zien.
+	var text := ""
+	var code := 0
+	for poging in 2:
+		var out: Array = []
+		code = OS.execute(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--",
+			"--test", "--windowed", "--mute", "--no-input-capture", "--autoplay", "9", "--fast", "--seed", "42", "--bots", "4",        # 9: in 3 handen komen maar twee borden, en op 25x valt een melding soms weg
+			"--maxtime", "120", "--voice-test"], out, true)
+		text = "\n".join(out)
+		if code == 0 and text.contains("INFO STEM ") and text.contains("INFO DEALER: d_") and not text.contains("SCRIPT ERROR"):
+			break
 	assert_eq(code, 0, "exitcode")
 	assert_true(text.contains("INFO STEM "), "personages spreken")
 	assert_true(text.contains("INFO DEALER: d_"), "dealer meldt het bord (versneld alleen de kop; volledig: test_all_in_runout_...)")

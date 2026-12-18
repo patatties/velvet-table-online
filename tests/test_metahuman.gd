@@ -125,6 +125,7 @@ func test_naam_hoort_bij_de_metahuman() -> void:
 func test_hybride_gezicht_en_manchet() -> void:
 	var id := MhCatalog.first_available()
 	if id == "" or String(MhCatalog.entry(id).get("body", "")) == "":
+		assert_true(true, "geen MetaHuman-assets aanwezig: overgeslagen")
 		return
 	var av: Node3D = MhBuilder.new().build_for_table(null, id, "")
 	var a := Actor.new()
@@ -163,6 +164,7 @@ func test_hybride_gezicht_en_manchet() -> void:
 func test_beurtgloed_gelijk_aan_rocketbox() -> void:
 	var id := MhCatalog.first_available()
 	if id == "" or String(MhCatalog.entry(id).get("body", "")) == "":
+		assert_true(true, "geen MetaHuman-assets aanwezig: overgeslagen")
 		return
 	var App = load("res://game/avatar/avatar_appearance.gd")
 	var RbB = load("res://game/avatar/rocketbox_avatar_builder.gd")

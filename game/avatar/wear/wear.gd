@@ -86,6 +86,11 @@ static func put(root: Node3D, w: Dictionary, old := {}) -> MeshInstance3D:
 		head.bone_idx = made["head"]
 		head.add_child(hat)
 		hat.transform = skel.get_bone_global_rest(made["head"]).affine_inverse()
+		# De BoneAttachment3D volgt de botstand pas na een beeld; zet hem meteen op de huidige stand
+		# (scheelt een zichtbare sprong en klopt direct in tests).
+		var sg = rig._sg if rig.get("_sg") != null else null
+		if sg != null and made["head"] >= 0 and made["head"] < sg.size() and sg[made["head"]] != null:
+			head.transform = sg[made["head"]]
 	if made["mesh"] == null:
 		return hat
 	var mi := _instance(root, "Wear", made["mesh"])

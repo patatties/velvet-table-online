@@ -35,8 +35,8 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 ## Extra kinlift: de mocap-basishouding (iemand die aan tafel zit) kijkt met het hoofd omlaag naar de tafel; een
 ## dealer houdt zijn kin hoger en kijkt de spelers aan. De lift komt bovenop het hoofddraaien van de blik.
 ## Review VT-065: niet te ver omhoog (de kin wees te fors schuin omhoog); de ogen en het hoofd doen de rest.
-const HEAD_LIFT := 0.10
-const NECK_LIFT := 0.03
+const HEAD_LIFT := 0.055
+const NECK_LIFT := 0.005
 
 ## Vlinderdas: klein zwart satijnen strikje op de kraag. Hangt aan de nekpunt (volgt de romp als de dealer beweegt),
 ## zodat hij niet in de textuur verstopt zit achter de hals van het hoofd.
@@ -109,6 +109,13 @@ func _update(dt: float) -> void:
 	if rig != null:
 		rig.bones["Head"].basis = rig.bones["Head"].basis * Basis(Vector3.RIGHT, HEAD_LIFT)
 		rig.bones["Neck"].basis = rig.bones["Neck"].basis * Basis(Vector3.RIGHT, NECK_LIFT)
+		# review VT-065: de dealer draait vooral met het hoofd, niet met een scheve hals (ook niet bovenop
+		# een mocap-basis die opzij kijkt); de nek blijft recht.
+		var nb: Basis = rig.bones["Neck"].basis
+		var yaw := atan2(nb.z.x, nb.z.z)
+		var lim := 0.20
+		if absf(yaw) > lim:
+			rig.bones["Neck"].basis = Basis(Vector3.UP, -(yaw - clampf(yaw, -lim, lim))) * nb
 	_place_bowtie()
 
 func _new_gesture(arms := "R") -> Tween:

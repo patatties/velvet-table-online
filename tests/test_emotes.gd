@@ -166,7 +166,9 @@ func test_afbreken_op_elk_moment() -> void:
 						Social.stop(a)
 					assert_eq(a.has_meta(Social.META), false, what + " meteen klaar")
 					assert_eq(_props(a), 0, what + " spullen weg")
-					for i in 130 if how == "inzet" else 45:
+					# 170 i.p.v. 130 beelden: sinds VT-055 lijnt o.a. Bruno eerst de stapel uit, waardoor zijn inzetgebaar
+					# ruim 2,3 s duurt (met het stemmingstempo erbij); de inzet moet binnen dit venster volledig zijn.
+					for i in 170 if how == "inzet" else 45:
 						_step(a)
 						lab.frame()
 					assert_true(lab.res["sprong_max"] < 0.11, "%s: sprong %.3f" % [what, lab.res["sprong_max"]])

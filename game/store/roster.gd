@@ -17,6 +17,8 @@ const Session = preload("res://game/session.gd")
 const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const App = preload("res://game/avatar/avatar_appearance.gd")
 const DiskWork = preload("res://game/store/disk_work.gd")
+const CreatorCatalog = preload("res://game/avatar/creator_catalog.gd")
+const ItemCatalog = preload("res://game/store/item_catalog.gd")
 
 const VERSION := 1
 const MAX := 12                       # personages
@@ -409,6 +411,24 @@ func _lock() -> void:
 	while DirAccess.make_dir_absolute(path + ".lock") == ERR_ALREADY_EXISTS and Time.get_ticks_msec() - t0 < LOCK_MS:
 		OS.delay_msec(4)
 
+const _KNOWN_KEYS := ["version", "active", "order", "complete", "chips", "tables", "hands", "sessions", "best", "picked",
+	"name", "model", "frame", "build", "skin", "face_shape", "eye_color", "hair_style", "hair_color", "facial_hair",
+	"outfit", "outfit_color", "accessories", "voice"]
+
+static func _known_key(section: String, key: String) -> bool:
+	if key in _KNOWN_KEYS:
+		return true
+	var s := section.trim_prefix("")
+	var tail := s.get_slice("/", s.get_slice_count("/") - 1)
+	if tail == "extras":
+		return ItemCatalog.SLOTS.has(key)
+	if tail == "creator":
+		for p in CreatorCatalog.PARAMS:
+			if p[0] == key:
+				return true
+		return false
+	return false
+
 func _reload() -> void:
 	var c := _read(path) if FileAccess.file_exists(path) else null
 	if c != null:
@@ -423,6 +443,18 @@ func _save() -> bool:
 		for k in ["chips", "tables", "hands", "sessions", "best", "picked"]:
 			c.set_value(ch["id"], k, ch[k])
 		AvatarStore.write_sections(c, ch["look"], ch["id"] + "/")
+	# onbekende velden van een nieuwere versie (of een ander programma) blijven staan, ook als deze instantie ze niet
+	# in zijn look had (bv. een achtergebleven schrijfactie van een eerder spel); bekende velden die bewust weg zijn
+	# (bv. een gezicht weghalen) komen niet terug
+	if path != "" and FileAccess.file_exists(path):
+		var old := ConfigFile.new()
+		if old.load(path) == OK:
+			for s in old.get_sections():
+				if not c.has_section(s):
+					continue
+				for k in old.get_section_keys(s):
+					if not c.has_section_key(s, k) and not _known_key(s, k):
+						c.set_value(s, k, old.get_value(s, k))
 	c.set_value("end", "complete", true)
 	var err := ERR_BUSY
 	for attempt in 6:                  # een virusscanner of synchronisatie kan het bestand heel even vasthouden
