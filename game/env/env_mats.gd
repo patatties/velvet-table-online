@@ -136,7 +136,9 @@ static func clear_glass(tint := Color(0.92, 0.95, 0.97, 0.16)) -> StandardMateri
 	m.rim_enabled = true
 	m.rim = 0.5
 	m.rim_tint = 1.0
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# review 19-12: alleen voorvlakken; met CULL_DISABLED tekende de dubbele wand/voet alle achtervlakken
+	# er nog eens doorheen (waaierige flikkering in close-up).
+	m.cull_mode = BaseMaterial3D.CULL_BACK
 	m.shadow_to_opacity = false
 	_cache[k] = m
 	return m

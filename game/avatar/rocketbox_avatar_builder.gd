@@ -200,7 +200,7 @@ static func _materials(idx: int, lite: bool) -> Dictionary:
 	var ts := Vector2(htex.get_width(), htex.get_height()) if htex != null else Vector2(2048.0, 2048.0)
 	for hm in [hair, fringe]:
 		hm.set_shader_parameter("tex_size", ts)
-		hm.set_shader_parameter("alpha_lod", 0.55)
+		hm.set_shader_parameter("alpha_lod", 0.0)       # review 19-12: R2-045-hack uit (gaten in Rocketbox-kapsels)
 	match str(e["id"]):
 		"fp02":
 			# Yara's krullen (R2-045/R2-057/R2-058): silhouetbreuk sterker en onregelmatiger, ruis over de banen,
@@ -218,7 +218,6 @@ static func _materials(idx: int, lite: bool) -> Dictionary:
 				hm.set_shader_parameter("spec", 0.018)
 				hm.set_shader_parameter("rough", 0.95)
 				hm.set_shader_parameter("albedo_gain", 0.82)
-				hm.set_shader_parameter("alpha_cut", 0.38)
 	# bril die bij het model hoort (eigen oppervlak + textuur): montuur ondoorzichtig, glazen half doorzichtig
 	var glasses := StandardMaterial3D.new()
 	if ResourceLoader.exists(dir + "glasses.webp"):

@@ -79,13 +79,10 @@ void fragment() {
 		c.rgb *= 1.0 + (g - 0.5) * 0.55 * hair_grain;
 	}
 	ALBEDO = c.rgb * albedo_gain * mix(0.62, 1.0, smoothstep(0.05, 0.55, facing));
-	float lod = 0.0;
-	if (alpha_lod > 0.0) {
-		lod = hair_lod(UV);
-		c.a = clamp(c.a * (1.0 + alpha_lod * 0.42 * max(lod - 0.5, 0.0)), 0.0, 1.0);
-	}
+	// review 19-12: alpha-LOD-compensatie (R2-045) teruggedraaid: die maakte doorzichtige haartekstels
+	// ondoorzichtig (platte platen/happen uit het kapsel op tafelafstand). Weer exact de scissor van v0.8.0.
 	ALPHA = c.a;
-	ALPHA_SCISSOR_THRESHOLD = alpha_cut * mix(1.0, 0.62, clamp((lod - 0.8) / 3.0, 0.0, 1.0));
+	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
 	ALPHA_ANTIALIASING_EDGE = 0.25;
 	ROUGHNESS = rough;
 	SPECULAR = spec;

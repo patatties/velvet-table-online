@@ -17,6 +17,7 @@ const MeshUtil = preload("res://game/mesh_util.gd")
 const ChipStack = preload("res://game/chip_stack.gd")
 const TableView = preload("res://game/table_view.gd")
 const EnvProps = preload("res://game/env/env_props.gd")
+const EnvMats = preload("res://game/env/env_mats.gd")
 const WearConsts = preload("res://game/avatar/wear/wear_hand.gd")
 const DT := 1.0 / 60.0
 const CARDS := Vector3(0.026, Dims.TOP_Y, -(Dims.SEAT_RIM + 0.135))
@@ -210,20 +211,14 @@ func test_drink_rand_aan_onderlip_en_eigen_kant() -> void:
 		_free(seat)
 
 func test_glas_soort_eigen_greep_en_randreflectie() -> void:
-	# hoge fluit vs lage tumbler: eigen greephoogte en eigen glaszwaartepunt; rand van het glas is een eigen mesh
-	for kind in ["tumbler", "highball", "coupe", "flute", "wine"]:
-		var m: ArrayMesh = EnvProps.rim_mesh(kind)
-		assert_true(m != null and m.get_surface_count() == 1, "randmesh voor %s" % kind)
-		var arr: Array = m.surface_get_arrays(0)
-		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-		var top := 0.0
-		for p in v:
-			top = maxf(top, p.y)
-		var want: float = {"tumbler": 0.088, "highball": 0.150, "coupe": 0.130, "flute": 0.235, "wine": 0.205}[kind]
-		assert_true(absf(top - want) < 0.004, "rand van %s staat op de glashoogte (%.3f vs %.3f)" % [kind, top, want])
+	# hoge fluit vs lage tumbler: eigen greephoogte en eigen glaszwaartepunt.
+	# review 19-12: de extra rim_mesh (R2-052) is weg; die overlapte de bestaande glasrand (z-fighting). Eén glasmateriaal,
+	# alleen voorvlakken (geen dubbele achterwand meer door transparantie).
 	var sd := FileAccess.get_file_as_string("res://game/env/stage_dressing.gd")
 	var yd := FileAccess.get_file_as_string("res://game/env/yacht_dressing.gd")
-	assert_true(sd.contains("rim_mesh") and yd.contains("rim_mesh"), "drinkglazen krijgen de lichte rand")
+	assert_true(not sd.contains("rim_mesh(") and not yd.contains("rim_mesh("), "geen dubbele glasrand meer in de aankleding")
+	var clear_glass = EnvMats.clear_glass()
+	assert_eq(clear_glass.cull_mode, BaseMaterial3D.CULL_BACK, "glas tekent alleen voorvlakken")
 	# greep per glas: steelglas pakt lager aan de steel, tumbler halverwege de wand
 	var d1: Array = _drink_seat(7, "flute")
 	var a1 = d1[1]
@@ -370,17 +365,19 @@ func test_handschoen_en_haar_dekking() -> void:
 	var sh_skin := FileAccess.get_file_as_string("res://game/shaders/rocketbox_common.gdshaderinc")
 	assert_true(sh_skin.contains("glove_hide"), "huidschader kent glove_hide")
 	assert_true(float(WearConsts.GLOVE) >= 0.0018, "leer is dikker dan de huid eronder")
-	# R2-045: dekking van de haarkaarten blijft bij mipverkleining (silhouet gelijk), en kapsel wordt vooraf geladen
+	# review 19-12: de R2-045 alpha-LOD-compensatie is teruggedraaid (maakte transparante haartekstels ondoorzichtig:
+	# platte platen/happen op tafelafstand). Kapsel wordt nog wel vooraf geladen.
 	var av_y: Node3D = Builder.new().build(AvatarAppearance.preset_for_model(4))
 	var head_y: MeshInstance3D = av_y.get_node("Model").find_child("Head", true, false)
 	var hm: ShaderMaterial = head_y.get_surface_override_material(1)
-	assert_true(float(hm.get_shader_parameter("alpha_lod")) > 0.2, "mip-dekking aan voor het haar")
+	assert_true(float(hm.get_shader_parameter("alpha_lod")) <= 0.01, "alpha-LOD-hack uit voor het haar")
 	assert_true(float(hm.get_shader_parameter("hair_break")) >= 0.99, "Yara's krullen breken het silhouet")
 	assert_true(float(hm.get_shader_parameter("hair_grain")) > 0.5, "banen gebroken met ruis (R2-057)")
 	assert_true(float(hm.get_shader_parameter("trim_on")) > 0.5, "losse krul bij de wang weggeknipt (R2-058)")
 	av_y.free()
 	var hsrc := FileAccess.get_file_as_string("res://game/shaders/rocketbox_hair.gdshader")
-	assert_true(hsrc.contains("ALPHA_SCISSOR_THRESHOLD = alpha_cut * mix"), "drempel zakt mee met de mipstand")
+	assert_true(hsrc.contains("ALPHA_SCISSOR_THRESHOLD = alpha_cut;"), "scissor-drempel is weer de vaste v0.8.0-waarde")
+	assert_true(not hsrc.contains("ALPHA_SCISSOR_THRESHOLD = alpha_cut * mix"), "geen mip-afhankelijke drempel meer")
 	Builder.prewarm([4, 6, 7])
 	assert_true(not Builder._scenes.is_empty(), "prewarm laadt de scenes")
 	assert_true(FileAccess.get_file_as_string("res://game/table_view.gd").contains("prewarm("), "tafel laadt kapsels vooraf")
@@ -426,16 +423,8 @@ func test_dealer_monogram_das_en_nek_lokken() -> void:
 	da.set_process(false)
 	_step(da, 3)
 	var hh: Node3D = da.rig.head_holder
-	var locks: MeshInstance3D = hh.get_node_or_null("NapeLocks")
-	assert_true(locks != null and locks.mesh != null, "losse lokken aan de nek/achterhoofd (R2-059)")
-	var arr: Array = locks.mesh.surface_get_arrays(0)
-	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	var c: Vector3 = da.rig.dims.get("head_c_off", Vector3.ZERO)
-	var behind := 0
-	for p in v:
-		if p.z > c.z + 0.02:
-			behind += 1
-	assert_true(v.size() > 50 and behind > v.size() / 2, "lokken liggen achter het hoofd (%d/%d)" % [behind, v.size()])
+	# review 19-12: R2-059 nape-lokken verwijderd; de tubes stonden in de verkeerde ruimte (zwarte lattice/pluim).
+	assert_true(hh.get_node_or_null("NapeLocks") == null, "geen zwarte lokken-pluim meer op het dealerhoofd")
 	assert_true(da._bowtie != null, "vlinderdas aanwezig")
 	var yb: float = da._bowtie.global_position.y
 	var yn: float = da.rig.bone("Neck").global_position.y

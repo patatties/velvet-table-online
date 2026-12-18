@@ -47,13 +47,8 @@ void vertex() {
 
 void fragment() {
 	vec4 c = texture(albedo_tex, UV);
-	float lod = 0.0;
-	if (alpha_lod > 0.0) {
-		lod = log2(max(max(fwidth(UV.x) * tex_size.x, fwidth(UV.y) * tex_size.y), 1.0));
-		c.a = clamp(c.a * (1.0 + alpha_lod * 0.42 * max(lod - 0.5, 0.0)), 0.0, 1.0);
-	}
-	float cut = alpha_cut * mix(1.0, 0.62, clamp((lod - 0.8) / 3.0, 0.0, 1.0));
-	if (c.a >= cut || c.a < alpha_low) {
+	// review 19-12: als de kern, geen alpha-LOD-truc meer (gaf smallere/gaten-randen op afstand).
+	if (c.a >= alpha_cut || c.a < alpha_low) {
 		discard;
 	}
 	// kaarten die we bijna van opzij zien iets donkerder: verbergt de platte "plank" van een haarkaart
@@ -64,7 +59,7 @@ void fragment() {
 		c.rgb *= 1.0 + (g - 0.5) * 0.55 * hair_grain;
 	}
 	ALBEDO = c.rgb * albedo_gain * mix(0.62, 1.0, smoothstep(0.05, 0.55, facing));
-	ALPHA = smoothstep(alpha_low, cut, c.a) * 0.9 * (1.0 - gone);
+	ALPHA = smoothstep(alpha_low, alpha_cut, c.a) * 0.9 * (1.0 - gone);
 	ROUGHNESS = rough;
 	SPECULAR = spec;
 	BACKLIGHT = c.rgb * 0.25;

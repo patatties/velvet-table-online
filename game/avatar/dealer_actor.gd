@@ -32,7 +32,7 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 		mocap.fidget_scale = 2.5
 	_make_bowtie()
 	_place_bowtie()
-	_add_nape_locks()
+	# review 19-12: R2-059 nape-lokken eruit; de tubes stonden in de verkeerde ruimte (zwarte lattice/pluim op de kruin).
 
 ## Extra kinlift: de mocap-basishouding (iemand die aan tafel zit) kijkt met het hoofd omlaag naar de tafel; een
 ## dealer houdt zijn kin hoger en kijkt de spelers aan. De lift komt bovenop het hoofddraaien van de blik.
