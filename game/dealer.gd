@@ -114,6 +114,7 @@ func rebuild(used: Dictionary) -> void:
 	actor.name = "Actor"
 	root.add_child(actor)
 	actor.setup(av, true, 4242)
+	actor.deck_local = local(view.DECK_POS)      # review C72: handen bij het echte pak, niet ernaast
 	actor.set_reach(view._rim_distance(root.position, root.rotation.y))
 	actor.set_rim(view._rim_samples(root.position, root.rotation.y))
 	actor.set_rest_gaze(view.ship.to_global(Vector3(0.0, view.TOP_Y + 0.56, 0.25)))

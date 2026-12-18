@@ -119,14 +119,15 @@ func _build_table_light() -> void:
 	table_spot.name = "TableSpot"
 	table_spot.position = Vector3(0, LAMP_Y + 0.005, -0.02)
 	table_spot.rotation_degrees = Vector3(-90, 0, 0)
-	table_spot.light_color = Color(1.0, 0.80, 0.60)
-	table_spot.light_energy = 5.0
+	# review C67/C68: bredere, minder rood-warme poel (ook de spelerskant en gezichten leesbaar)
+	table_spot.light_color = Color(1.0, 0.86, 0.72)
+	table_spot.light_energy = 5.2
 	table_spot.light_size = 0.12
 	table_spot.light_specular = 0.35
-	table_spot.spot_range = 3.2
-	table_spot.spot_angle = 42.0
-	table_spot.spot_angle_attenuation = 1.3
-	table_spot.spot_attenuation = 0.6
+	table_spot.spot_range = 3.8
+	table_spot.spot_angle = 50.0
+	table_spot.spot_angle_attenuation = 1.1
+	table_spot.spot_attenuation = 0.45
 	table_spot.shadow_enabled = true
 	table_spot.shadow_bias = 0.02
 	table_spot.shadow_normal_bias = 0.6
@@ -134,9 +135,10 @@ func _build_table_light() -> void:
 	ship.add_child(table_spot)
 	table_fill = OmniLight3D.new()
 	table_fill.name = "SalonFill"
-	table_fill.position = Vector3(0, 2.7, 3.3)
-	table_fill.light_color = Color(0.86, 0.9, 1.0)
-	table_fill.light_energy = 0.5
+	# review C67: lager en dichter bij de spelerskant voor de donkere onderhelft van de tafel
+	table_fill.position = Vector3(0, 1.75, 2.5)
+	table_fill.light_color = Color(0.88, 0.92, 1.0)
+	table_fill.light_energy = 0.82
 	table_fill.light_specular = 0.2
 	table_fill.omni_range = 9.0
 	table_fill.shadow_enabled = false

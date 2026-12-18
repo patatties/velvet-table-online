@@ -143,7 +143,7 @@ func _build_sky_and_env() -> void:
 	# niet alleen de (warme) lucht: een koel-neutrale basis houdt huid en kleding natuurlijk
 	env.ambient_light_sky_contribution = AMBIENT_SKY
 	env.ambient_light_color = Color(0.60, 0.67, 0.78)
-	env.ambient_light_energy = 1.0
+	env.ambient_light_energy = 1.12      # review C67: iets meer vullicht voor de donkere onderhelft van de tafel
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = EXPOSURE
@@ -425,14 +425,15 @@ func _build_table_light() -> void:
 	table_spot.name = "TableSpot"
 	table_spot.position = Vector3(0, LAMP_Y + 0.005, -0.02)
 	table_spot.rotation_degrees = Vector3(-90, 0, 0)
-	table_spot.light_color = Color(1.0, 0.80, 0.60)
-	table_spot.light_energy = 5.0
+	# review C67/C68: minder rood-warm en een bredere, lagere poel zodat ook de spelerskant en de gezichten leesbaar zijn
+	table_spot.light_color = Color(1.0, 0.86, 0.72)
+	table_spot.light_energy = 5.2
 	table_spot.light_size = 0.12          # zachte schaduwen van handen, kaarten en fiches
 	table_spot.light_specular = 0.35
-	table_spot.spot_range = 3.2
-	table_spot.spot_angle = 42.0
-	table_spot.spot_angle_attenuation = 1.3   # poel: helder midden, zachte val naar de rand
-	table_spot.spot_attenuation = 0.6
+	table_spot.spot_range = 3.8
+	table_spot.spot_angle = 50.0
+	table_spot.spot_angle_attenuation = 1.1   # poel: helder midden, zachte val naar de rand
+	table_spot.spot_attenuation = 0.45
 	table_spot.shadow_enabled = true
 	table_spot.shadow_bias = 0.02
 	table_spot.shadow_normal_bias = 0.6
@@ -440,9 +441,10 @@ func _build_table_light() -> void:
 	ship.add_child(table_spot)
 	table_fill = OmniLight3D.new()
 	table_fill.name = "SalonFill"
-	table_fill.position = Vector3(0, 2.6, 3.4)
-	table_fill.light_color = Color(0.86, 0.9, 1.0)
-	table_fill.light_energy = 0.45
+	# review C67: lager en dichter bij de spelerkant, zodat de onderste tafelhelft en de handen niet in het donker vallen
+	table_fill.position = Vector3(0, 1.75, 2.5)
+	table_fill.light_color = Color(0.88, 0.92, 1.0)
+	table_fill.light_energy = 0.82
 	table_fill.light_specular = 0.2
 	table_fill.omni_range = 9.0
 	table_fill.shadow_enabled = false
@@ -534,8 +536,8 @@ func apply_tod(t: float) -> void:
 	# koel hemellicht: overdag een lichte blauwe vulling, in de schemering het hoofdlicht van buiten
 	moon.light_energy = lerpf(0.3, 0.42, dusk)
 	moon.light_color = Color(0.70, 0.79, 1.0).lerp(Color(0.48, 0.56, 0.95), dusk)
-	env.ambient_light_energy = lerpf(1.0, 1.2, dusk)
-	env.ambient_light_color = Color(0.60, 0.67, 0.78).lerp(Color(0.32, 0.38, 0.6), dusk)
+	env.ambient_light_energy = lerpf(1.12, 1.3, dusk)
+	env.ambient_light_color = Color(0.60, 0.67, 0.78).lerp(Color(0.38, 0.43, 0.62), dusk)
 	env.tonemap_exposure = lerpf(EXPOSURE, EXPOSURE + 0.12, dusk)
 	var haze := Color(0.86, 0.80, 0.73).lerp(Color(0.86, 0.64, 0.52), clampf(1.0 - e / 6.0, 0.0, 1.0))
 	haze = haze.lerp(Color(0.2, 0.22, 0.38), clampf((-e) / 12.0, 0.0, 1.0))
@@ -558,10 +560,10 @@ func apply_tod(t: float) -> void:
 		moon_disc.visible = mv > 0.01
 		moon_halo.visible = mv > 0.01
 	# de tafellamp brandt altijd, maar telt pas echt als het buiten donkerder wordt
-	table_spot.light_energy = lerpf(3.2, 5.0, dusk)
+	table_spot.light_energy = lerpf(3.6, 5.2, dusk)
 	_seat_energy = lerpf(SEAT_LIGHT_DAY, SEAT_LIGHT_DUSK, dusk)
 	lamp_glow.emission_energy_multiplier = lerpf(1.6, 3.5, dusk)
-	table_fill.light_energy = lerpf(0.45, 0.6, dusk)
+	table_fill.light_energy = lerpf(0.82, 0.95, dusk)
 
 ## HDRI-overvloeiing en kleuring per zonshoogte (graden).
 func _apply_sky(e: float) -> void:

@@ -64,14 +64,16 @@ func _init(p_label := true) -> void:
 	_label = Label3D.new()
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_label.no_depth_test = true
-	# inzetbedrag: altijd even groot op het scherm (fixed_size), vet met een donkere rand, leesbaar vanuit elke camera
+	# inzetbedrag: even groot op het scherm (fixed_size), maar kleiner en subtieler dan voorheen (review C69: de
+	# blindlabels 5/10 lagen te groot over de fiches en het vilt). Dieptetest aan, zodat fiches het label niet overschrijven.
 	_label.fixed_size = true
-	_label.pixel_size = 0.00075
+	_label.pixel_size = 0.00052
+	_label.no_depth_test = false
 	_label.font = Mats.serif_bold()
-	_label.font_size = 44
-	_label.outline_size = 16
-	_label.outline_modulate = Color(0.06, 0.03, 0.02, 0.92)
-	_label.modulate = Color(1.0, 0.9, 0.62)
+	_label.font_size = 38
+	_label.outline_size = 11
+	_label.outline_modulate = Color(0.06, 0.03, 0.02, 0.88)
+	_label.modulate = Color(1.0, 0.9, 0.68)
 	_label.position = Vector3(0, 0.1, 0)
 	_label.visible = false
 	add_child(_label)
@@ -471,7 +473,8 @@ static func _jit(a: int, b: int) -> float:
 func _update_label() -> void:
 	_label.visible = show_label and amount > 0 and not label_muted
 	_label.text = format_label(amount)
-	_label.position.y = _height + 0.045
+	# review C69: label iets hoger boven de stapel, zodat het de fiches en het vilt eromheen vrijlaat
+	_label.position.y = _height + 0.062
 
 ## Voor het ontwijken door naamplaatjes: staat het zwevende getal zichtbaar, waar (wereldpositie) en welke tekst.
 func label_info() -> Dictionary:

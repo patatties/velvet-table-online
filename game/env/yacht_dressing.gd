@@ -689,7 +689,8 @@ func _ashtray(parent: Node3D, pos: Vector3) -> void:
 func add_seat_side(chair_root: Node3D, idx: int) -> void:
 	var root := Node3D.new()
 	root.name = "SeatSide"
-	root.position = Vector3(0.62, 0, 0.12)
+	# review C64: iets verder opzij en achter de stoel, buiten het armbereik over de rail
+	root.position = Vector3(0.68, 0, 0.22)
 	chair_root.add_child(root)
 	var prof := PackedVector2Array([Vector2(0, 0), Vector2(0.15, 0), Vector2(0.15, 0.012), Vector2(0.02, 0.03), Vector2(0.016, 0.6), Vector2(0.0, 0.6)])
 	P.mi(root, P.cached("seat_side_base", func(): return MeshUtil.lathe(prof, 28)), EM.brass_polished())
@@ -712,13 +713,14 @@ func add_seat_side(chair_root: Node3D, idx: int) -> void:
 ## k: 0 overdag .. 1 donker.
 func set_dusk(k: float) -> void:
 	_dusk = k
-	flame_mat.emission_energy_multiplier = lerpf(1.2, 4.0, k)
-	bulb_mat.emission_energy_multiplier = lerpf(0.4, 9.0, k)
-	led_mat.emission_energy_multiplier = lerpf(0.2, 4.0, k)
+	# review C79/C80: achtergrondlampen en lampjes zijn gedempt (minder druk/fel achter de hoofden en langs de rail)
+	flame_mat.emission_energy_multiplier = lerpf(1.0, 2.8, k)
+	bulb_mat.emission_energy_multiplier = lerpf(0.35, 5.2, k)
+	led_mat.emission_energy_multiplier = lerpf(0.2, 2.2, k)
 	for m in interior_mats:
-		(m[0] as StandardMaterial3D).emission_energy_multiplier = m[1] * lerpf(0.35, 1.0, k)
+		(m[0] as StandardMaterial3D).emission_energy_multiplier = m[1] * lerpf(0.3, 0.75, k)
 	for l in interior_lights:
-		(l as OmniLight3D).light_energy = lerpf(0.6, 1.6, k)
+		(l as OmniLight3D).light_energy = lerpf(0.45, 1.1, k)
 	for e in lights:
 		(e[0] as OmniLight3D).visible = k > 0.03
 		if not e[2]:
@@ -730,7 +732,7 @@ func tick(clock: float) -> void:
 		if e[2]:
 			var s: float = _flick[lantern_lights.find(e[0])] if lantern_lights.has(e[0]) else 0.0
 			var fl := 1.0 + 0.07 * sin(clock * 9.3 + s) + 0.04 * sin(clock * 17.1 + s * 2.0) + 0.03 * sin(clock * 31.0 + s)
-			(e[0] as OmniLight3D).light_energy = e[1] * _dusk * fl * 1.8 + 0.05
+			(e[0] as OmniLight3D).light_energy = e[1] * _dusk * fl * 1.15 + 0.04
 	for s in sways:
 		var n: Node3D = s[0]
 		var ph: float = s[2]

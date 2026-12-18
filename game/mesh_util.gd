@@ -101,6 +101,56 @@ static func rounded_box(size: Vector3, radius: float, div := 6) -> ArrayMesh:
 	st.generate_tangents()
 	return st.commit()
 
+## Platte pad/onderlegger (review C78): boven- en onderkant volledig vlak met rechte normaal (omhoog/omlaag) en
+## afgeronde hoeken in het xz-vlak. Anders dan rounded_box met een dikte kleiner dan de afrondingsstraal krijgen de
+## vlakken hier geen schuine normals en worden ze niet ten onrechte bijna zwart belicht.
+static func flat_pad(size: Vector3, radius: float, segs := 3, skirt := true) -> ArrayMesh:
+	var hx := size.x * 0.5
+	var hz := size.z * 0.5
+	var hy := size.y * 0.5
+	var r := clampf(radius, 0.0, minf(hx, hz))
+	var outline := PackedVector2Array()
+	var cs := [Vector2(hx - r, hz - r), Vector2(-(hx - r), hz - r), Vector2(-(hx - r), -(hz - r)), Vector2(hx - r, -(hz - r))]
+	var a0 := [0.0, PI * 0.5, PI, PI * 1.5]
+	for k in 4:
+		for s in segs + 1:
+			var a: float = float(a0[k]) + (PI * 0.5) * float(s) / segs
+			outline.append((cs[k] as Vector2) + Vector2(cos(a), sin(a)) * r)
+	var n := outline.size()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for side: float in [1.0, -1.0]:
+		var up: Vector3 = Vector3.UP * side
+		var y: float = hy * side
+		st.set_normal(up); st.set_uv(Vector2(0.5, 0.5)); st.add_vertex(Vector3(0, y, 0))
+		for i in n:
+			var p := outline[i]
+			st.set_normal(up); st.set_uv(Vector2(0.5 + p.x / size.x, 0.5 + p.y / size.z)); st.add_vertex(Vector3(p.x, y, p.y))
+		for i in n:
+			var a := 1 + i
+			var b := 1 + (i + 1) % n
+			if side > 0.0:
+				st.add_index(0); st.add_index(a); st.add_index(b)
+			else:
+				st.add_index(0); st.add_index(b); st.add_index(a)
+	if skirt:
+		var vcount: int = 2 * (n + 1)
+		for i in n:
+			var p0 := outline[i]
+			var p1 := outline[(i + 1) % n]
+			var d := p1 - p0
+			var nn := Vector3(d.y, 0.0, -d.x).normalized() * -1.0
+			var b0: int = vcount
+			vcount += 4
+			st.set_normal(nn); st.set_uv(Vector2(0, 0)); st.add_vertex(Vector3(p0.x, hy, p0.y))
+			st.set_normal(nn); st.set_uv(Vector2(0, 1)); st.add_vertex(Vector3(p0.x, -hy, p0.y))
+			st.set_normal(nn); st.set_uv(Vector2(1, 0)); st.add_vertex(Vector3(p1.x, hy, p1.y))
+			st.set_normal(nn); st.set_uv(Vector2(1, 1)); st.add_vertex(Vector3(p1.x, -hy, p1.y))
+			st.add_index(b0); st.add_index(b0 + 1); st.add_index(b0 + 2)
+			st.add_index(b0 + 2); st.add_index(b0 + 1); st.add_index(b0 + 3)
+	st.generate_tangents()
+	return st.commit()
+
 ## Buis langs een ellips (x = a*sin t, z = b*cos t) op hoogte y.
 static func oval_tube(a: float, b: float, r: float, y: float, segs := 160, sides := 16, u_total := 10.0, flat := 1.0) -> ArrayMesh:
 	var st := SurfaceTool.new()

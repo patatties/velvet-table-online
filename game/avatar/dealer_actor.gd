@@ -134,9 +134,12 @@ func _ease_to_rest(tw: Tween, dur: float, wait: float) -> void:
 	tw.tween_callback(func(): _free_at = Time.get_ticks_msec() + int(wait * 1000.0 / maxf(speed, 0.1)))
 	_finish_to_rest(tw, dur)
 
-## Waar de linkerhand het pak vasthoudt tijdens het delen: boven het vilt, net voorbij de fichebak.
+## Waar de linkerhand het pak vasthoudt tijdens het delen: boven het echte pak op het vilt (review C72: de handen
+## stonden naast het pak en sneden in de fichebak; Dealer zet `deck_local` vanuit TableView.DECK_POS).
+var deck_local = null
 func deck_point() -> Vector3:
-	return Vector3(-0.08, felt_y + 0.085, -(rim_at(0.0) + 0.2))
+	var d: Vector3 = deck_local if deck_local != null else Vector3(-0.08, FELT_TOP + 0.012, -(rim_at(0.0) + 0.2))
+	return Vector3(d.x, maxf(d.y + 0.088, felt_y + 0.06), d.z + 0.045)
 
 ## Kaarten delen. `aims`: [[doel in avatar-ruimte, tijdstip in s], ...] (tijden oplopend, op spelsnelheid 1).
 ## De linkerhand houdt het pak, de rechterhand schuift telkens de bovenste kaart eraf en "pitcht" hem met een korte

@@ -67,8 +67,8 @@ var BOARD_Z := 0.05           # middelpunt van de bordkaarten (volgt uit BOARD_F
 const BOARD_MARGIN := 0.024   # vrije viltstrook rond de bordkaarten (eigen rustige strook, review VT-029/036)
 const LOGO_GAP := 0.034       # vrije strook tussen die bordstrook en het gouden logo (review VT-036)
 var BOARD_SCALE := 1.85       # bordkaarten groter dan echt, naar het aantal spelers (SeatCam.board_scale), voor leesbaarheid vanuit de stoel (1080p tot ultrawide)
-const BOARD_OV_SCALE := 1.3    # in het bovenaanzicht (showdown) nog eens groter en naar de camera gekanteld, zoals de open handen
-const BOARD_OV_TILT := 0.35
+const BOARD_OV_SCALE := 1.45   # in het bovenaanzicht (showdown) nog eens groter en naar de camera gekanteld (review C70)
+const BOARD_OV_TILT := 0.42
 var BOARD_STEP: float:
 	get: return 0.072 * BOARD_SCALE   # met een vingerbreedte ertussen
 ## Plekken per stoel in stoelruimte: [x (rechts van de speler), afstand voorbij de middellijn van de rand]
@@ -89,7 +89,7 @@ const SEAT_CAM_FOV := 54.0       # verticaal bij 16:9 (horizontaal ~84 graden)
 const CAM_MAX_HFOV := 96.0       # bredere schermen (21:9, 32:9): horizontaal nooit breder, verticaal wordt dan kleiner
 var SEAT_CAM_POS := Vector3(0.0, SEAT_CAM_EYE_Y, 0.9)
 var SEAT_CAM_TARGET := Vector3(0.0, SEAT_CAM_LOOK_Y, -0.45)
-const OVERVIEW_FULL := Vector3(0.0, 2.85, 1.5)   # steil genoeg om over het eigen hoofd heen op het bord te kijken, met de hanglamp net buiten beeld
+const OVERVIEW_FULL := Vector3(0.0, 3.0, 1.8)    # hoog en ver genoeg voor alle stoelen (ook de voorste, review C65); de hanglamp blijft net buiten beeld
 var OVERVIEW_POS := OVERVIEW_FULL      # voor de 6-max-tafel; kleinere tafels: dichterbij (zie _build_camera)
 const OVERVIEW_TARGET := Vector3(0.0, 0.6, 0.06)
 const AVATAR_COLORS := [Color(0.16, 0.19, 0.30), Color(0.34, 0.14, 0.14), Color(0.13, 0.27, 0.22), Color(0.30, 0.24, 0.12), Color(0.24, 0.14, 0.30), Color(0.14, 0.22, 0.30)]
@@ -494,15 +494,21 @@ func _build_table() -> void:
 	# muck, pak en de fichebak van de dealer los van elkaar te lezen zijn (review VT-029/034/036)
 	var bw := 4.0 * BOARD_STEP + Dims.CARD_SIZE.x * BOARD_SCALE + BOARD_MARGIN * 2.0
 	var bd := Dims.CARD_SIZE.y * BOARD_SCALE + BOARD_MARGIN * 2.0
-	_flat_mat("BoardMat", bw, bd, Vector3(0.0, TOP_Y, BOARD_Z), Color(0.020, 0.078, 0.052), Color(0.46, 0.35, 0.14))
-	_flat_mat("PotMat", 0.37, 0.125, POT_POS, Color(0.024, 0.068, 0.046), Color(0.46, 0.35, 0.14))
+	_flat_mat("BoardMat", bw, bd, Vector3(0.0, TOP_Y, BOARD_Z), Color(0.024, 0.122, 0.082), Color(0.46, 0.35, 0.14))
+	_flat_mat("PotMat", 0.37, 0.125, POT_POS, Color(0.023, 0.112, 0.076), Color(0.46, 0.35, 0.14))
 
 ## Vlakke, matte strook/onderlegger op het vilt met een dunne messing rand (bordstrook, potmat, fichebakmat).
 func _flat_mat(name: String, w: float, d: float, at: Vector3, fill: Color, trim: Color) -> void:
-	var a := _add_mesh(MeshUtil.rounded_box(Vector3(w + 0.014, 0.0006, d + 0.014), 0.014, 3), _mat(trim, 0.42, 0.65), Vector3(at.x, TOP_Y + 0.0004, at.z))
+	# review C78: een vlakke pad met echte rechte normaal (MeshUtil.flat_pad). Een rounded_box met een dikte kleiner
+	# dan de afrondingsstraal kreeg schuine normals en werd ten onrechte bijna zwart belicht.
+	var tm := _mat(trim, 0.42, 0.65)
+	tm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var fm := _mat(fill, 0.96, 0.0)
+	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var a := _add_mesh(MeshUtil.flat_pad(Vector3(w + 0.014, 0.002, d + 0.014), 0.012, 3), tm, Vector3(at.x, TOP_Y + 0.0007, at.z))
 	a.name = name + "Trim"
 	a.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var b := _add_mesh(MeshUtil.rounded_box(Vector3(w, 0.0008, d), 0.012, 3), _mat(fill, 0.96, 0.0), Vector3(at.x, TOP_Y + 0.0009, at.z))
+	var b := _add_mesh(MeshUtil.flat_pad(Vector3(w, 0.002, d), 0.010, 3), fm, Vector3(at.x, TOP_Y + 0.0009, at.z))
 	b.name = name
 	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -540,7 +546,7 @@ func _build_tray(wood: Material, brass: Material) -> void:
 	var w := TRAY_SIZE.x
 	var d := TRAY_SIZE.y
 	# rustige eigen onderlegger: de bak leest als één donker blok, los van de pot (review VT-034)
-	_flat_mat("TrayMat", w + 0.036, d + 0.032, TRAY_POS, Color(0.020, 0.062, 0.042), Color(0.40, 0.30, 0.12))
+	_flat_mat("TrayMat", w + 0.036, d + 0.032, TRAY_POS, Color(0.022, 0.105, 0.070), Color(0.40, 0.30, 0.12))
 	var tray := Node3D.new()
 	tray.name = "ChipTray"
 	tray.position = TRAY_POS
@@ -671,6 +677,7 @@ func _build_seats() -> void:
 		root.add_child(actor)
 		var look = ctrl.seat_appearance(i)
 		actor.setup(_build_avatar(i, look), true, 1000 + i * 17)
+		actor.hold_arrival_rest(true)      # review C81: bij aankomst rusten de handen op de rand, niet in kaarthouding boven een lege tafel
 		actor.set_reach(_rim_distance(root.position, yaw))
 		actor.set_rim(_rim_samples(root.position, yaw))
 		d["avatar"] = actor
@@ -731,7 +738,10 @@ const OWN_BET_SPOT := Vector2(0.41, 0.21)
 const OWN_BET_OUT := 0.25         # bij meer spelers zijn de bordkaarten groter (SeatCam.board_scale): dan zoveel (m) verder naar rechts per hele schaal
 func _spread_bet_spots() -> void:
 	if not seats.is_empty():
-		seats[0]["bet_pos"] = Vector3(OWN_BET_SPOT.x + OWN_BET_OUT * maxf(0.0, BOARD_SCALE - 1.45), TOP_Y, OWN_BET_SPOT.y)
+		# review C70: in het bovenaanzicht groeien de bordkaarten (BOARD_OV_SCALE); de eigen inzet schuift even ver
+		# mee naar rechts, zodat hij ook bij 5 bordkaarten en een zo groot mogelijke inzet niet voor het bord valt.
+		var ov_shift := 0.1755 * BOARD_SCALE * (BOARD_OV_SCALE - 1.3) if overview else 0.0
+		seats[0]["bet_pos"] = Vector3(OWN_BET_SPOT.x + OWN_BET_OUT * maxf(0.0, BOARD_SCALE - 1.45) + ov_shift, TOP_Y, OWN_BET_SPOT.y)
 	for d in seats:
 		for o in seats:
 			var away: Vector3 = d["bet_pos"] - o["stack_pos"]
@@ -772,7 +782,16 @@ func _place_side_tables() -> void:
 		var pa: Vector3 = root.position
 		var pb: Vector3 = seats[j]["root"].position
 		var mid := (pa + pb) * 0.5
-		mid += Vector3(mid.x, 0.0, mid.z).normalized() * 0.2
+		# review C64: het bijzettafeltje hoort buiten de leren rand (het tussenpunt van twee stoelen ligt anders
+		# binnen de tafel, waardoor het glas op de rail/onder de arm terechtkwam). Zet het in de ellipsmaat op
+		# 1,20 x de buitenrand: net buiten de tafel en tussen de stoelen, buiten het armbereik over de rand.
+		var q := Vector2(mid.x / (A + Dims.RAIL_R), mid.z / (B + Dims.RAIL_R))
+		var ql := maxf(q.length(), 0.001)
+		if ql < 1.20:
+			var k := 1.20 / ql
+			mid = Vector3(mid.x * k, 0.0, mid.z * k)
+		else:
+			mid = Vector3(mid.x, 0.0, mid.z)
 		side.position = root.transform.affine_inverse() * Vector3(mid.x, 0.0, mid.z)
 
 ## Modellen (Rocketbox-index) die nu aan tafel zitten. Lege stoelen (LAN) tellen niet: hun invulpersonage hangt af van de
@@ -880,7 +899,9 @@ func _build_camera() -> void:
 		cx /= float(seats.size() - 1)
 	cx = clampf(cx * 0.38, -0.17, 0.17)
 	SEAT_CAM_POS.x = cx
-	var ov := lerpf(1.0, A / Dims.A, 0.6)   # kleinere tafel: overzicht dichterbij
+	# kleinere tafel: overzicht iets dichterbij, maar nooit dichter dan de stoel-maat toelaat (review C65: anders
+	# valt de eigen stoel bij 2/3 spelers onderin buiten beeld)
+	var ov := lerpf(1.0, maxf(A / Dims.A, B / Dims.B), 0.6)
 	OVERVIEW_POS = OVERVIEW_TARGET + (OVERVIEW_FULL - OVERVIEW_TARGET) * ov   # zelfde hoek, kortere afstand
 	SEAT_CAM_TARGET = SEAT_CAM_POS + Vector3(0.0, SEAT_CAM_LOOK_Y - SEAT_CAM_EYE_Y, -(SEAT_CAM_EYE_Y - SEAT_CAM_LOOK_Y) / tan(deg_to_rad(SEAT_CAM_PITCH)))
 	rig = Node3D.new()
@@ -919,6 +940,7 @@ func toggle_camera(auto := false) -> void:
 		cinema.abort(true)
 	overview = not overview
 	_auto_overview = auto and overview      # zelf wisselen (C / knop) heft de automatische stand op
+	_spread_bet_spots()
 	_look_target = Vector2.ZERO
 	var target := base_transform()
 	if _cam_tween:
@@ -960,6 +982,7 @@ func leave_auto_overview() -> void:
 		_cam_tween.kill()
 	overview = false
 	_auto_overview = false
+	_spread_bet_spots()
 	# de camera staat in het overzicht iets terug (cam_dolly) of dicht op het bord (runout); het shot begint op precies
 	# die plek, zonder sprong
 	rig.transform = rig.transform * camera.transform
@@ -980,6 +1003,7 @@ func set_camera(is_overview: bool, instant := false) -> void:
 		return
 	if instant:
 		overview = is_overview
+		_spread_bet_spots()
 		rig.transform = base_transform()
 		_cam_flags(overview)
 	else:
@@ -1071,6 +1095,11 @@ func show_human_avatar(on: bool) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	# review C66: in het bovenaanzicht kijken de spelers minder diep omlaag (geen kruin-op-tafel), rustiger nek
+	for d in seats:
+		var a = d.get("actor")
+		if a != null and is_instance_valid(a) and "top_view" in a:
+			a.top_view = overview
 	if director != null:
 		director.tick(delta)
 	if dealer != null:
@@ -1418,6 +1447,10 @@ func _fly(t: Tween, card: Node3D, dest: Vector3, yaw: float, dur := 0.36, height
 func _on_hand_started(hand) -> void:
 	end_auto_overview()
 	_clear_hand()
+	# vanaf de eerste deal mogen de handen weer hun gewone rusthouding kiezen (kaarten, rand, gevouwen)
+	for d in seats:
+		if is_instance_valid(d.get("actor")) and d["actor"].has_method("hold_arrival_rest"):
+			d["actor"].hold_arrival_rest(false)
 	# halverwege aangeschoven of terug na een verbroken verbinding (LAN): wie al foldde heeft geen kaarten meer, en een
 	# all-in van voor die tijd telt mee voor de runout
 	_hand_allin = hand.seats.any(func(s): return s.in_hand and s.all_in)
@@ -2007,7 +2040,9 @@ const SHOW_TILT := 0.45
 func _present_step(t: Tween, c: Node3D, seat: int, j: int) -> void:
 	var d: Dictionary = seats[seat]
 	var mid := _show_spot(seat)
-	var dest := Vector3(mid.x + (j - 0.5) * 0.085, TOP_Y + 0.012 + 0.002 * j, mid.z)
+	# review C85: een gekantelde kaart zakt met zijn onderrand anders door het vilt; til hem over de volle hoogte van de kanteling
+	var tilt_lift := sin(SHOW_TILT) * Dims.CARD_SIZE.y * 0.5 * SHOW_SCALE
+	var dest := Vector3(mid.x + (j - 0.5) * 0.085, TOP_Y + 0.004 + tilt_lift + 0.002 * j, mid.z)
 	t.tween_property(c, "position", dest, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	t.parallel().tween_property(c, "rotation", Vector3(SHOW_TILT, (j - 0.5) * 0.06, 0.0), 0.35)
 	t.parallel().tween_property(c, "scale", Vector3.ONE * SHOW_SCALE, 0.35)

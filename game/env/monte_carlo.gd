@@ -62,8 +62,9 @@ func _build_lights_and_env() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 0.2
-	env.ambient_light_color = Color(0.34, 0.28, 0.22)
-	env.ambient_light_energy = 0.5
+	# review C67/C68: iets meer en neutraler omgevingslicht, zodat de spelerskant en gezichten niet wegvallen
+	env.ambient_light_color = Color(0.42, 0.38, 0.36)
+	env.ambient_light_energy = 0.72
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 0.98
@@ -429,14 +430,15 @@ func _build_chandelier() -> void:
 	table_spot.name = "TableSpot"
 	table_spot.position = Vector3(0, 2.78, -0.02)
 	table_spot.rotation_degrees = Vector3(-90, 0, 0)
-	table_spot.light_color = Color(1.0, 0.82, 0.62)
+	# review C67/C68: bredere, minder rood-warme poel voor de onderste tafelhelft en de gezichten
+	table_spot.light_color = Color(1.0, 0.88, 0.75)
 	table_spot.light_energy = 5.4
 	table_spot.light_size = 0.2
 	table_spot.light_specular = 0.4
-	table_spot.spot_range = 3.4
-	table_spot.spot_angle = 46.0
-	table_spot.spot_angle_attenuation = 1.25
-	table_spot.spot_attenuation = 0.55
+	table_spot.spot_range = 3.8
+	table_spot.spot_angle = 50.0
+	table_spot.spot_angle_attenuation = 1.1
+	table_spot.spot_attenuation = 0.45
 	table_spot.shadow_enabled = true
 	table_spot.shadow_bias = 0.02
 	table_spot.shadow_normal_bias = 0.6
@@ -444,9 +446,10 @@ func _build_chandelier() -> void:
 	ship.add_child(table_spot)
 	table_fill = OmniLight3D.new()
 	table_fill.name = "SalonFill"
-	table_fill.position = Vector3(0, 2.6, 3.4)
-	table_fill.light_color = Color(1.0, 0.9, 0.8)
-	table_fill.light_energy = 0.42
+	# review C67: lager en dichter bij de spelerskant, koeler en sterker
+	table_fill.position = Vector3(0, 1.75, 2.5)
+	table_fill.light_color = Color(0.88, 0.9, 1.0)
+	table_fill.light_energy = 0.82
 	table_fill.light_specular = 0.2
 	table_fill.omni_range = 9.0
 	table_fill.shadow_enabled = false

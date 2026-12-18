@@ -16,7 +16,8 @@ func set_quality(q: int) -> void:
 func add_seat_side(chair_root: Node3D, idx: int) -> void:
 	var root := Node3D.new()
 	root.name = "SeatSide"
-	root.position = Vector3(0.62, 0, 0.12)
+	# review C64: iets verder opzij en achter de stoel, buiten het armbereik over de rail
+	root.position = Vector3(0.68, 0, 0.22)
 	chair_root.add_child(root)
 	var top_y := 0.625
 	if style == "classic":

@@ -137,6 +137,8 @@ var _posture_anchor := {}        # kant -> [pols, Basis] van de steun/vrije hand
 var _reach_lean := 0.0           # extra voorover buigen om een gebaardoel te bereiken
 var _eff :={"R": Vector3.ZERO, "L": Vector3.ZERO}   # waar de polsen nu echt zijn (voor de start van een gebaar)
 # rusthoudingen van de handen (zie _update_rest)
+var top_view := false             # bovenaanzicht: hoofd iets omhoog, minder diep over de tafel (review C66)
+var _arrival_hold := false        # aankomst/pre-deal: handen rusten op de rand, niet in kaarthouding (review C81)
 var cards_local = null            # midden van de eigen kaarten op het vilt (avatar-ruimte); null = geen kaarten
 var stack_cols: Array = []        # kolommen van die stapel: [[x, z, bovenkant], ...] (avatar-ruimte), zie HandGuard.aside
 var guard := HandGuard.new(self)
@@ -828,16 +830,18 @@ func gesture_fold(card_local: Vector3) -> void:
 	# de officiële fold-actie (kaarten wegschuiven) duurt voor iedereen even lang; de stemming/het karakter zit
 	# in de uitloop erna, niet in het moment dat de kaarten de hand verlaten (VT-131)
 	tw.set_speed_scale(sqrt(_tempo()) * own_speed)
-	tw.tween_property(self, hp, c + Vector3(0.0, 0.02, 0.09), push_dur)
+	# review C63/C84: hand en pols boven de kaarten (3-4 cm speling) en een korte duw die de kaarten raakt zonder
+	# door het vilt of de kaartstapel te strijken
+	tw.tween_property(self, hp, c + Vector3(0.0, 0.055, 0.09), push_dur)
 	tw.parallel().tween_property(self, "lean_add", 0.08, push_dur)
 	tw.tween_callback(func(): rig.set_hand_pose(side, "open"); _ev("fold_push"))
-	tw.tween_property(self, hp, c + Vector3(0.0, 0.0, -0.02 if first_person else -0.07), 0.18).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, hp, c + Vector3(0.0, 0.032, -0.02 if first_person else -0.07), 0.18).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(self, fp, -0.22, 0.10)
 	tw.tween_property(self, fp, 0.0, 0.22)
 	var back := 0.25 if first_person else (0.45 if fs == "quick" else (0.85 if fs == "slow" else 0.6))
 	tw.tween_interval(back / 6.0)
 	tw.tween_property(self, "lean_add", -0.1, back)
-	tw.parallel().tween_property(self, hp, c + Vector3(0.02, 0.03, 0.12), back)
+	tw.parallel().tween_property(self, hp, c + Vector3(0.02, 0.05, 0.12), back)
 	tw.parallel().tween_property(self, pp, 0.92, back)
 	# stemming/karakter na het wegschuiven (zelfde moment, verschillende uitloop)
 	match mood:
@@ -873,6 +877,9 @@ func gesture_bet(stack_local: Vector3, bet_local: Vector3) -> void:
 	var tw := _new_gesture(side)
 	guard.chips_ok = true
 	_must = ["chips_grab", "chips_release"]
+	# review C62: de hand komt boven de bovenste fiche uit (niet erin); de stapelhoogte komt uit stack_cols
+	var lift := _stack_top_lift() + 0.02
+	var over := s + Vector3(0.0, lift, 0.0)
 	_glance_local(s, 0.7)
 	# tweede blik (naar de inzet) via de blikwachtrij, zodat hij netjes stopt als een nieuwe blik voorrang krijgt
 	if avatar.is_inside_tree():
@@ -880,40 +887,48 @@ func gesture_bet(stack_local: Vector3, bet_local: Vector3) -> void:
 	if bool(_style.get("bet_align", false)) and not first_person:
 		# eerst de eigen stapel netjes uitlijnen: twee korte tikjes tegen de zijkant
 		tw.tween_callback(func(): rig.set_hand_pose(side, "cup"))
-		tw.tween_property(self, hp, s + Vector3(0.065, 0.045, 0.0), 0.26)
+		tw.tween_property(self, hp, over + Vector3(0.065, 0.045, 0.0), 0.26)
 		tw.parallel().tween_property(self, pp, 0.4, 0.26)
 		for k in 2:
-			tw.tween_property(self, hp, s + Vector3(0.045, 0.035, 0.0), 0.1).set_ease(Tween.EASE_IN)
+			tw.tween_property(self, hp, over + Vector3(0.045, 0.035, 0.0), 0.1).set_ease(Tween.EASE_IN)
 			tw.tween_callback(func(): _ev("chip_fiddle"))
-			tw.tween_property(self, hp, s + Vector3(0.065, 0.04, 0.0), 0.13)
-		tw.tween_property(self, hp, s + Vector3(0.0, 0.05, 0.0), 0.22)
+			tw.tween_property(self, hp, over + Vector3(0.065, 0.04, 0.0), 0.13)
+		tw.tween_property(self, hp, over + Vector3(0.0, 0.05, 0.0), 0.22)
 		tw.parallel().tween_property(self, pp, 0.75, 0.22)
 	else:
-		tw.tween_property(self, hp, s + Vector3(0.0, 0.05, 0.0), 0.3)
+		tw.tween_property(self, hp, over + Vector3(0.0, 0.05, 0.0), 0.3)
 		tw.parallel().tween_property(self, pp, 0.75, 0.3)
 	tw.parallel().tween_property(self, "lean_add", 0.07, 0.3)
 	tw.parallel().tween_property(self, "head_nod", 0.1, 0.3)
 	var n_fid := 1 if String(_style.get("fold", "")) == "quick" else rng.randi_range(1, 2)
 	for k in n_fid:
-		tw.tween_property(self, hp, s + Vector3(0.0, 0.018, 0.0), 0.1).set_ease(Tween.EASE_IN)
+		tw.tween_property(self, hp, over + Vector3(0.0, 0.018, 0.0), 0.1).set_ease(Tween.EASE_IN)
 		tw.tween_callback(func(): _ev("chip_fiddle"))
-		tw.tween_property(self, hp, s + Vector3(0.0, 0.04, 0.0), 0.12)
+		tw.tween_property(self, hp, over + Vector3(0.0, 0.04, 0.0), 0.12)
 	tw.tween_callback(func(): rig.set_hand_pose(side, "grip"); _ev("chips_grab"))
-	tw.tween_property(self, hp, s, 0.1)
+	tw.tween_property(self, hp, over, 0.1)
 	tw.parallel().tween_property(self, pp, 0.92, 0.1)
 	# fiches in de hand (zie TableView: ze volgen de hand), over het vilt naar voren en neerzetten
-	tw.tween_property(self, hp, s + Vector3(0.0, 0.022, -0.04), 0.13).set_ease(Tween.EASE_OUT)
-	tw.tween_property(self, hp, b + Vector3(0.0, 0.018, 0.0), 0.3).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(self, hp, over + Vector3(0.0, 0.022, -0.04), 0.13).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, hp, b + Vector3(0.0, 0.035, 0.0), 0.3).set_ease(Tween.EASE_IN_OUT)
 	tw.parallel().tween_property(self, "head_nod", 0.0, 0.3)
-	tw.tween_property(self, hp, b, 0.08).set_ease(Tween.EASE_IN)
+	tw.tween_property(self, hp, b + Vector3(0.0, 0.012, 0.0), 0.08).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func(): rig.set_hand_pose(side, "open"); _ev("chips_release"))
-	tw.tween_property(self, hp, b + Vector3(0.0, 0.03, 0.05), 0.14).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, hp, b + Vector3(0.0, 0.035, 0.05), 0.14).set_ease(Tween.EASE_OUT)
 	tw.tween_interval(0.08)
 	_finish_to_rest(tw, 0.4)
 
 ## De vingers van een MetaHuman zijn langer en waaieren verder uit: twee handen naast elkaar staan iets verder uiteen.
 func _hand_gap() -> float:
 	return 0.035 if avatar.get_meta("creator_body", false) else 0.0
+
+## Hoogte van de eigen fichesstapel boven de polshoogte op het vilt (m): de hand gaat over de bovenste fiche heen,
+## niet erdoor (review C62/C74).
+func _stack_top_lift() -> float:
+	var top := 0.0
+	for c in stack_cols:
+		top = maxf(top, float(c[2]))
+	return maxf(0.0, top - felt_y) if top > 0.0 else 0.0
 
 ## All-in: de hele stapel met twee handen naar voren duwen en dan achterover leunen.
 func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
@@ -923,16 +938,17 @@ func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 	var tw := _new_gesture("RL")
 	guard.chips_ok = true
 	_must = ["chips_grab", "chips_release"]
+	var lift := _stack_top_lift() + 0.015      # review C62: handen over de stapel, niet erdoor
 	_glance_local(s, 0.6)
 	if avatar.is_inside_tree():
 		look_later(avatar.to_global(b), 1.2, 0.4, 3)
-	tw.tween_property(self, "hand_r", s + Vector3(0.085, 0.035, 0.0), 0.35)
-	tw.parallel().tween_property(self, "hand_l", s + Vector3(-0.085, 0.035, 0.0), 0.35)
+	tw.tween_property(self, "hand_r", s + Vector3(0.085, 0.035 + lift, 0.0), 0.35)
+	tw.parallel().tween_property(self, "hand_l", s + Vector3(-0.085, 0.035 + lift, 0.0), 0.35)
 	tw.parallel().tween_property(self, "lean_add", 0.18, 0.35)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "cup"); rig.set_hand_pose("L", "cup"); _ev("chips_grab"))
 	tw.tween_interval(0.12)
-	tw.tween_property(self, "hand_r", b + Vector3(0.085, 0.0, 0.0), 0.55).set_ease(Tween.EASE_IN_OUT)
-	tw.parallel().tween_property(self, "hand_l", b + Vector3(-0.085, 0.0, 0.0), 0.55)
+	tw.tween_property(self, "hand_r", b + Vector3(0.085, 0.03, 0.0), 0.55).set_ease(Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(self, "hand_l", b + Vector3(-0.085, 0.03, 0.0), 0.55)
 	tw.parallel().tween_property(self, "lean_add", 0.26, 0.55)
 	tw.tween_callback(func(): _ev("chips_release"))
 	tw.tween_interval(0.25)
@@ -953,23 +969,25 @@ func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 func gesture_check() -> void:
 	var side := _arm_side(_hand_pref)
 	var sg := -1.0 if side == "L" else 1.0
-	var x := sg * 0.11
-	var spot := Vector3(x, felt_y, -(rim_at(x) + 0.10))
+	# review C63: klop naast het eigen kaartpaar (niet erover): verder opzij en iets dichter bij de rand, met ruimte
+	# boven het vilt zodat de knokkels niet door de kaarten zakken
+	var x := sg * 0.16
+	var spot := Vector3(x, felt_y + 0.004, -(rim_at(x) + 0.065))
 	var hp := "hand_r" if side == "R" else "hand_l"
 	var pp := "pron_r" if side == "R" else "pron_l"
 	var fp := "flex_r" if side == "R" else "flex_l"
 	var tw := _new_gesture(side)
 	_glance_local(spot, 1.0)
-	var over := spot + Vector3(0.0, 0.055, 0.14)
+	var over := spot + Vector3(0.0, 0.06, 0.12)
 	tw.tween_property(self, hp, over, 0.24)
 	tw.parallel().tween_property(self, pp, 0.55, 0.24)
 	tw.parallel().tween_property(self, fp, -1.15, 0.24)
 	tw.parallel().tween_property(self, "lean_add", 0.05, 0.24)
 	tw.tween_callback(func(): rig.set_hand_pose(side, "fist"))
-	tw.tween_property(self, hp, spot + Vector3(0.0, 0.012, 0.13), 0.10).set_ease(Tween.EASE_IN)
+	tw.tween_property(self, hp, spot + Vector3(0.0, 0.015, 0.11), 0.10).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func(): _ev("knock"))
 	tw.tween_property(self, hp, over, 0.13)
-	tw.tween_property(self, hp, spot + Vector3(0.0, 0.012, 0.13), 0.10).set_ease(Tween.EASE_IN)
+	tw.tween_property(self, hp, spot + Vector3(0.0, 0.015, 0.11), 0.10).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func(): _ev("knock"))
 	tw.tween_property(self, hp, over + Vector3(0.0, 0.02, 0.02), 0.16)
 	_finish_to_rest(tw, 0.32)
@@ -1082,7 +1100,7 @@ func look_out(side: float, secs := 4.0) -> void:
 
 ## Armen verleggen: een andere rusthouding (handen gevouwen, op de rand, op de kaarten, losjes zoals de mocap).
 func shift_arms() -> bool:
-	if not seated or maxf(gw_r, gw_l) > 0.01 or posture != "":
+	if not seated or maxf(gw_r, gw_l) > 0.01 or posture != "" or _arrival_hold:
 		return false
 	var opts: Array = []
 	for k in REST_KINDS:
@@ -1146,7 +1164,8 @@ func gesture_collect(pile_local: Vector3, stack_local := Vector3.INF) -> void:
 		_:
 			tw.parallel().tween_property(self, "smile_add", 0.2, 0.35)
 	tw.tween_interval(0.15)
-	_finish_to_rest(tw, 0.45)
+	# review C83: rustiger terug naar de rusthouding, zodat de handen na de knik/glimlach niet blijven hangen
+	_finish_to_rest(tw, 0.85)
 
 ## Win-moment kiezen: eigen karakter (Temperament.STYLE) met afwisseling, nooit twee keer hetzelfde achter elkaar.
 func _pick_win_style() -> String:
@@ -1488,6 +1507,17 @@ const ARM_FIDGETS := ["touchface", "scratch", "touchhair", "thoughtful", "shrug"
 const HAND_LEN := 0.17            # pols tot vingertoppen (Rocketbox, volwassen)
 
 ## Eigen kaarten liggen op het vilt (avatar-ruimte), of null als ze weg zijn (fold, einde hand).
+## Aankomst/pre-deal (review C81): houd de handen op de rand (geen kaarthouding of gevouwen handen op een lege tafel).
+func hold_arrival_rest(on: bool) -> void:
+	if on == _arrival_hold:
+		return
+	_arrival_hold = on
+	if on:
+		_switch_rest("rail")
+		_rest_next = 1.0e9
+	else:
+		_rest_next = _t + 12.0      # vaste tijd, geen extra rng-trekking (bestaande seed-volgorde blijft gelijk)
+
 func set_cards(local_center) -> void:
 	cards_local = local_center
 	if posture != "":
@@ -1751,7 +1781,9 @@ func _rest_target(side: String) -> Array:
 	var kind := rest_kind
 	if Posture.IDS.has(kind):
 		return _posture_target(side)
-	if kind == "cards" and cards_local == null:
+	if _arrival_hold:
+		kind = "rail"
+	elif kind == "cards" and cards_local == null:
 		kind = "rail"
 	if kind == "cards" and side == _guard_side:
 		var c: Vector3 = cards_local
@@ -1793,7 +1825,7 @@ func _rest_target(side: String) -> Array:
 
 func _update_rest(dt: float) -> void:
 	var busy := maxf(gw_r, gw_l) > 0.01
-	if _t >= _rest_next and not busy and posture == "":
+	if _t >= _rest_next and not busy and posture == "" and not _arrival_hold:
 		_rest_next = _t + rng.randf_range(7.0, 17.0)
 		var total := 0.0
 		for k in REST_KINDS.size():
@@ -2050,7 +2082,9 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 	if ux2.basis.determinant() > 0.5:
 		low.basis = (ux2.basis.inverse() * bl).orthonormalized()
 	hand.basis = sw.orthonormalized()
-	if guard.fine:
+	# review C61/C76: ook voor Rocketbox- en creator-lichamen (niet alleen `fine`): de onderarm/elleboog gaat over de
+	# leren rand in plaats van erdoor, bij inzetten, folden en andere gebaren over de tafel
+	if seated:
 		guard.raise_elbow(side, local_xf(low).origin, out[0], dt)
 	_eff[side] = out[0]
 
@@ -2261,6 +2295,8 @@ func _update(dt: float) -> void:
 	var spine_pitch: float = lean_base + _p["lean"] + float(_tp["lean"]) + lean_add + _reach_lean - 0.014 * b01 * bamp + pp_pitch
 	if recline > 0.0:
 		spine_pitch = lerpf(spine_pitch, RECLINE, recline * (1.0 - smoothstep(0.0, 0.6, maxf(gw_r, gw_l))))
+	if top_view:
+		spine_pitch -= 0.07        # bovenaanzicht (review C66): iets rechterop, niet diep over de tafel
 	var spine_roll: float = _shift.x + _n(0.06, 6) * 0.004 * sw + sin(tt * 0.5) * 0.003 * sw + roll_add + pp_roll
 	var spine_yaw: float = gaze_yaw_body + spine_yaw_add + sway * 0.4 + _shift.y + _n(0.045, 7) * 0.005 * sw + 0.14 * (_reach_r - _reach_l) + pp_yaw
 	rig.set_spine(-spine_pitch, spine_roll, spine_yaw)
@@ -2273,6 +2309,8 @@ func _update(dt: float) -> void:
 	# nek en hoofd (het hoofd blijft ongeveer recht als de romp opzij leunt)
 	var head_pitch_total: float = _head_pitch + _p["hp"] + float(_tp["chin"]) + head_nod + spine_pitch * 0.55 + _sacc_head.y + 0.006 * b01 * bamp + _n(0.17, 15) * 0.006 * sw + pp_head
 	head_pitch_total = clampf(head_pitch_total, -0.38, 0.15)
+	if top_view:
+		head_pitch_total = clampf(head_pitch_total + 0.14, -0.26, 0.12)      # review C66: gezicht iets omhoog in top-down
 	var head_yaw_total: float = _head_yaw + head_shake + _n(0.09, 16) * 0.006 * sw + _sacc_head.x
 	var head_roll: float = _p["hr"] + _tilt - spine_roll * 0.7 + _n(0.14, 17) * 0.012 * sw + sin(tt * 0.29 + 1.0) * 0.004 * sw
 	head_roll = clampf(head_roll, -0.12, 0.12)
