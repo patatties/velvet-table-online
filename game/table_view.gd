@@ -67,7 +67,7 @@ var BOARD_Z := 0.05           # middelpunt van de bordkaarten (volgt uit BOARD_F
 const BOARD_MARGIN := 0.024   # vrije viltstrook rond de bordkaarten (eigen rustige strook, review VT-029/036)
 const LOGO_GAP := 0.034       # vrije strook tussen die bordstrook en het gouden logo (review VT-036)
 var BOARD_SCALE := 1.85       # bordkaarten groter dan echt, naar het aantal spelers (SeatCam.board_scale), voor leesbaarheid vanuit de stoel (1080p tot ultrawide)
-const BOARD_OV_SCALE := 1.55   # in het bovenaanzicht (showdown) nog eens groter en naar de camera gekanteld (review C70)
+const BOARD_OV_SCALE := 1.45   # in het bovenaanzicht (showdown) nog eens groter en naar de camera gekanteld (review C70)
 const BOARD_OV_TILT := 0.42
 var BOARD_STEP: float:
 	get: return 0.072 * BOARD_SCALE   # met een vingerbreedte ertussen
@@ -738,7 +738,10 @@ const OWN_BET_SPOT := Vector2(0.41, 0.21)
 const OWN_BET_OUT := 0.25         # bij meer spelers zijn de bordkaarten groter (SeatCam.board_scale): dan zoveel (m) verder naar rechts per hele schaal
 func _spread_bet_spots() -> void:
 	if not seats.is_empty():
-		seats[0]["bet_pos"] = Vector3(OWN_BET_SPOT.x + OWN_BET_OUT * maxf(0.0, BOARD_SCALE - 1.45), TOP_Y, OWN_BET_SPOT.y)
+		# review C70: in het bovenaanzicht groeien de bordkaarten (BOARD_OV_SCALE); de eigen inzet schuift even ver
+		# mee naar rechts, zodat hij ook bij 5 bordkaarten en een zo groot mogelijke inzet niet voor het bord valt.
+		var ov_shift := 0.1755 * BOARD_SCALE * (BOARD_OV_SCALE - 1.3) if overview else 0.0
+		seats[0]["bet_pos"] = Vector3(OWN_BET_SPOT.x + OWN_BET_OUT * maxf(0.0, BOARD_SCALE - 1.45) + ov_shift, TOP_Y, OWN_BET_SPOT.y)
 	for d in seats:
 		for o in seats:
 			var away: Vector3 = d["bet_pos"] - o["stack_pos"]
@@ -937,6 +940,7 @@ func toggle_camera(auto := false) -> void:
 		cinema.abort(true)
 	overview = not overview
 	_auto_overview = auto and overview      # zelf wisselen (C / knop) heft de automatische stand op
+	_spread_bet_spots()
 	_look_target = Vector2.ZERO
 	var target := base_transform()
 	if _cam_tween:
@@ -978,6 +982,7 @@ func leave_auto_overview() -> void:
 		_cam_tween.kill()
 	overview = false
 	_auto_overview = false
+	_spread_bet_spots()
 	# de camera staat in het overzicht iets terug (cam_dolly) of dicht op het bord (runout); het shot begint op precies
 	# die plek, zonder sprong
 	rig.transform = rig.transform * camera.transform
@@ -998,6 +1003,7 @@ func set_camera(is_overview: bool, instant := false) -> void:
 		return
 	if instant:
 		overview = is_overview
+		_spread_bet_spots()
 		rig.transform = base_transform()
 		_cam_flags(overview)
 	else:
