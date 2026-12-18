@@ -15,9 +15,21 @@ const Dims = preload("table_dims.gd")
 signal stack_counted(seat: int)
 
 const ANCHOR_Y := 1.5          # boven het hoofd (stoel-lokaal; zitting 0,48 m), als er geen personage is
-const HEAD_CLEAR := 0.25        # zoveel boven het midden tussen de ogen; het gezicht (zie _face_rects) reikt tot 0,2
-const EDGE := 10.0
+const HEAD_CLEAR := 0.40        # zoveel boven het midden tussen de ogen; ruim boven hoed/kapsel (A5-A7)
+const EDGE := 12.0              # veilige marge tot de schermrand (A32: min 12 px)
+const PLATE_W := 92.0           # compact plaatje (A5)
+const NAME_PX := 15             # naam (A5)
+const STACK_PX := 13            # saldo (A5)
+const BADGE_PX := 10            # D/SB/BB klein (A5)
+const ACT_PX := 12              # actiepil (A5)
 const BOT_CLOCK_MIN := 20.0     # seconden: de klok van een bot loopt minstens zo lang; een bot beslist veel sneller
+const BASE_H := 1080.0
+
+## Schaal van de naamplaatjes met de viewporthoogte (A31): 720p kleiner, 1440p iets groter. Buiten de boom (tests) 1.0.
+func _ui_scale() -> float:
+	if view == null or not is_inside_tree():
+		return 1.0
+	return clampf(get_viewport().get_visible_rect().size.y / BASE_H, 0.6, 1.8)
 
 var view
 var plates: Array = []         # per stoel: Dictionary
@@ -59,14 +71,16 @@ func _make_plate(parent: Control) -> Dictionary:
 	parent.add_child(holder)
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := UiTheme.glow_box(Color(0.016, 0.037, 0.030, 0.82), Color(UiTheme.GOLD_DIM, 0.9), Color(0, 0, 0, 0.45), 6, 1, 7, 9)
-	sb.content_margin_top = 3
-	sb.content_margin_bottom = 4
+	var sb := UiTheme.glow_box(Color(0.016, 0.037, 0.030, 0.84), Color(UiTheme.GOLD_DIM, 0.85), Color(0, 0, 0, 0.4), 5, 1, 8, 7)
+	sb.content_margin_left = 8
+	sb.content_margin_right = 8
+	sb.content_margin_top = 2
+	sb.content_margin_bottom = 3
 	panel.add_theme_stylebox_override("panel", sb)
-	panel.custom_minimum_size.x = 104
+	panel.custom_minimum_size.x = PLATE_W
 	holder.add_child(panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", -3)
+	v.add_theme_constant_override("separation", -4)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(v)
 	var name_row := HBoxContainer.new()
@@ -84,14 +98,14 @@ func _make_plate(parent: Control) -> Dictionary:
 	badge.add_theme_stylebox_override("panel", bsb)
 	var badge_l := Label.new()
 	badge_l.add_theme_font_override("font", Mats.ui(700))
-	badge_l.add_theme_font_size_override("font_size", 12)
+	badge_l.add_theme_font_size_override("font_size", BADGE_PX)
 	badge_l.add_theme_color_override("font_color", UiTheme.INK)
 	badge.add_child(badge_l)
 	badge.visible = false
 	name_row.add_child(badge)
 	var name_l := Label.new()
 	name_l.add_theme_font_override("font", Mats.heading(700))
-	name_l.add_theme_font_size_override("font_size", 17)
+	name_l.add_theme_font_size_override("font_size", NAME_PX)
 	name_l.add_theme_color_override("font_color", UiTheme.CREAM)
 	name_l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	name_l.add_theme_constant_override("shadow_offset_y", 1)
@@ -99,16 +113,16 @@ func _make_plate(parent: Control) -> Dictionary:
 	name_row.add_child(name_l)
 	var stack_l := Label.new()
 	stack_l.add_theme_font_override("font", Mats.ui(500))
-	stack_l.add_theme_font_size_override("font_size", 17)
+	stack_l.add_theme_font_size_override("font_size", STACK_PX)
 	stack_l.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 	stack_l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	stack_l.add_theme_constant_override("outline_size", 4)
+	stack_l.add_theme_constant_override("outline_size", 3)
 	stack_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(stack_l)
-	# actie-label: klein pilletje onder het plaatje
+	# actie-label: klein pilletje onder het plaatje, altijd vast aan het plaatje (A8/A9)
 	var pill := PanelContainer.new()
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var psb := UiTheme.box(Color(UiTheme.PANEL, 0.92), Color(UiTheme.GOLD_DIM, 0.8), 1, 9, 8)
+	var psb := UiTheme.box(Color(UiTheme.PANEL, 0.92), Color(UiTheme.GOLD_DIM, 0.8), 1, 8, 6)
 	psb.content_margin_top = 0
 	psb.content_margin_bottom = 1
 	pill.add_theme_stylebox_override("panel", psb)
@@ -119,7 +133,7 @@ func _make_plate(parent: Control) -> Dictionary:
 	holder.add_child(ring)
 	var act_l := Label.new()
 	act_l.add_theme_font_override("font", Mats.ui(600))
-	act_l.add_theme_font_size_override("font_size", 14)
+	act_l.add_theme_font_size_override("font_size", ACT_PX)
 	act_l.add_theme_color_override("font_color", UiTheme.CREAM)
 	act_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pill.add_child(act_l)
@@ -185,27 +199,29 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 	p["stack_val"] = stack_val
 	var sitting := state == "out"
 	var folded := state == "folded"
+	var sc := _ui_scale()
 	# een uitgeschakelde of gevouwen speler: klein en stil plaatje (leesbaar, maar het neemt geen ruimte in)
-	p["name"].add_theme_font_size_override("font_size", 13 if (sitting or folded) else 17)
-	(p["panel"] as Control).custom_minimum_size.x = 0 if (sitting or folded) else 104
+	p["name"].add_theme_font_size_override("font_size", int(round((12 if (sitting or folded) else NAME_PX) * sc)))
+	(p["panel"] as Control).custom_minimum_size.x = 0.0 if (sitting or folded) else round(PLATE_W * sc)
+	p["badge_l"].add_theme_font_size_override("font_size", int(round(BADGE_PX * sc)))
 	var sl: Label = p["stack"]
 	if sitting:
 		# geen fiches meer: geen "0" maar een rustig, gedimd "Sitting out"
 		sl.text = tr("Sitting out")
-		sl.add_theme_font_size_override("font_size", 12)
+		sl.add_theme_font_size_override("font_size", int(round(11 * sc)))
 		sl.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.92))
 		sl.add_theme_constant_override("outline_size", 0)
 	elif folded:
 		# gevouwen: discrete naamstrook; saldo klein en gedimd (blijft afleesbaar)
-		sl.add_theme_font_size_override("font_size", 11)
+		sl.add_theme_font_size_override("font_size", int(round(10 * sc)))
 		sl.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.55))
 		sl.add_theme_constant_override("outline_size", 0)
 		if not p["counting"]:
 			sl.text = stack_text
 	else:
-		sl.add_theme_font_size_override("font_size", 17)
+		sl.add_theme_font_size_override("font_size", int(round(STACK_PX * sc)))
 		sl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
-		sl.add_theme_constant_override("outline_size", 4)
+		sl.add_theme_constant_override("outline_size", 3)
 		if not p["counting"]:
 			sl.text = stack_text
 	var bd: Control = p["badge"]
@@ -225,21 +241,29 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		kind = "turn"
 	if act != p["last_act"] or p.get("pop", false):
 		p["last_act"] = act
-		p["pill"].visible = act != ""
+		var was_vis: bool = p["pill"].visible
+		# A8: een gevouwen speler heeft geen los "Fold"-label meer op het vilt; alleen de compacte naamstrook.
+		p["pill"].visible = act != "" and not folded
 		if act != "":
 			p["act"].text = act
 			# een lange handnaam met kickers ("Two Pair, Jacks and Threes, Queen kicker") iets kleiner, zodat het plaatje niet te breed wordt
-			var fs := 14 if act.length() <= 32 else 12
+			var fs := ACT_PX if act.length() <= 30 else 10
 			if folded:
-				fs = 11
+				fs = 10
+			fs = int(round(fs * _ui_scale()))
 			p["act"].add_theme_font_size_override("font_size", fs)
 			var pill: Control = p["pill"]
-			pill.modulate.a = 0.0
-			var tw := pill.create_tween()
-			tw.tween_property(pill, "modulate:a", 1.0, 0.15)
-			if p.get("pop", false):
-				pill.scale = Vector2.ONE * 1.35
-				tw.parallel().tween_property(pill, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			if not was_vis and pill.visible:
+				# alleen infaden als de pil net verschijnt; bij een tekstwissel binnen dezelfde pil geen 1-frame flikkering (D93)
+				pill.modulate.a = 0.0
+				var tw := pill.create_tween()
+				tw.tween_property(pill, "modulate:a", 1.0, 0.12)
+			elif pill.visible:
+				pill.modulate.a = 1.0
+			if p.get("pop", false) and pill.visible:
+				pill.scale = Vector2.ONE * 1.12
+				var tw2 := pill.create_tween()
+				tw2.tween_property(pill, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	p["pop"] = false
 	var psb: StyleBoxFlat = p["psb"]
 	if state == "win":
@@ -267,7 +291,7 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		psb.bg_color = Color(UiTheme.BUTTON, 0.92)
 		psb.border_color = Color(UiTheme.GOLD_DIM, 0.7)
 		p["act"].add_theme_color_override("font_color", UiTheme.CREAM)
-	p["name"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if state == "win" else (Color(UiTheme.CREAM, 0.75) if folded else UiTheme.CREAM))
+	p["name"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if state == "win" else (Color(UiTheme.CREAM, 0.72) if folded else UiTheme.CREAM))
 
 ## Tekst onder een plaatje als die speler aan de beurt is: "To act", of de prijs die hij moet betalen.
 func _turn_text(i: int) -> String:
@@ -900,7 +924,7 @@ func _face_rects(cam: Camera3D, others := false) -> Array:
 			continue
 		var hs := cam.unproject_position(head)
 		var r := hs.distance_to(cam.unproject_position(head + cam.global_basis.y * 0.12))
-		out.append(Rect2(hs.x - r * 1.15, hs.y - r * 1.7, r * 2.3, r * 3.2))
+		out.append(Rect2(hs.x - r * 1.15, hs.y - r * 2.0, r * 2.3, r * 3.5))
 		if e[1] >= 0:
 			plates[e[1]]["face"] = out[-1]
 	return out

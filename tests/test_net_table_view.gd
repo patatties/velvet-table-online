@@ -31,6 +31,10 @@ func _scene(st: Dictionary) -> Dictionary:
 	root.add_child(h)
 	h.view = v
 	h.setup(c)
+	# deze proef slaat de aankomst/deal-animatie over; de HUD is pas na de deal zichtbaar (A33)
+	h._reveal_ui()
+	h._own_shown = true
+	h._refresh_pre()
 	return {"root": root, "ctrl": c, "view": v, "hud": h}
 
 func test_inzetten_van_de_straat_liggen_er_meteen() -> void:
@@ -56,6 +60,8 @@ func test_host_sluit_midden_in_een_hand_geen_vooracties_meer() -> void:
 	var s := _scene(_state(1, [0, 5, 10], [0, 5, 10], []))
 	s["ctrl"]._show_running()
 	var h = s["hud"]
+	h._own_shown = true      # synthetische netwerkstand: de kaarten zijn al gedeeld (geen deal-animatie)
+	h._refresh_pre()
 	assert_true(h.pre_panel.visible, "voor-acties terwijl een ander aan de beurt is")
 	s["ctrl"]._on_closed("The host closed the table.")
 	assert_true(h.end_panel.visible, "eindscherm")

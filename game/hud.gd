@@ -33,6 +33,7 @@ const IconButton = preload("icon_button.gd")
 const EmoteWheel = preload("emote_wheel.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Posture = preload("res://game/avatar/posture.gd")
+const HudLayout = preload("hud_layout.gd")
 
 const BankNote = preload("res://game/store/bank_note.gd")      # balans en gratis fiches op het eindscherm
 
@@ -42,12 +43,18 @@ signal camera_requested
 signal mood_requested(mood: int)
 signal emote_requested(emote: int)
 
-const MIN_LABEL := 12          # kleinste lettergrootte (logische pixels, 720p-basis)
+const MIN_LABEL := 12          # kleinste lettergrootte (virtuele ontwerppixels, 1080p-basis)
 const PRE_DELAY := 0.35        # voor-actie: even zichtbaar wachten voor hij verstuurd wordt
 ## Dekking van de panelen onderin (eigen kaarten, acties, voor-acties, log): fiches en tafel erachter mogen de tekst niet storen.
-const PANEL_ALPHA := 0.93
-## Eigen kaartenhouder in het HUD-paneel (twee kaarten van 104 x 146, licht gefand).
+const PANEL_ALPHA := 0.86
+## Eigen kaartenhouder in het HUD-paneel: twee kaarten van 104 x 146, geschaald naar ~117 px hoog (A16).
 const PREVIEW_SIZE := Vector2(228, 178)
+const PREVIEW_SCALE := 0.80
+## Snelreactie- en hoekpanelen staan standaard ingeklapt (A1/A3); de staat blijft binnen de sessie onthouden.
+static var _presence_open := false
+static var _log_expanded := false
+## Cursor verstoppen na 2 s inactiviteit tijdens het spel (D90).
+const CURSOR_IDLE := 2.0
 ## Hoe lang de eigen kaarten zichtbaar blijven na de expliciete kijkactie (P) in de stand "alleen zelf kijken".
 const PEEK_SECS := 2.9
 
@@ -109,18 +116,23 @@ var stack_label: Label
 var my_bet_cap: Label           # eigen inzet in deze ronde (de 3D-fiches liggen onder het eigen paneel)
 var my_bet_label: Label
 var log_panel: PanelContainer
-var log_box: RichTextLabel
+var log_box: RichTextLabel       # volledige geschiedenis (alleen zichtbaar als het log is uitgeklapt)
+var log_compact: RichTextLabel   # compacte weergave: de laatste 2-3 regels (standaard)
 var log_toggle: Button
-var last_action: RichTextLabel   # bovenaan het log: de laatste handeling, groot (ook als het log ingeklapt is)
+var last_action: RichTextLabel   # bovenaan het log: de laatste handeling, groot (ook als het log compact is)
+var _compact_lines: Array = []   # laatste regels voor de compacte weergave (zonder kop/uitslag)
+var _last_raw := ""
 var btn_fold: Button
 var btn_call: Button
 var btn_raise: Button
 var btn_allin: Button
 var slider: HSlider
 var presets: Array = []
-var action_panel: Control
-var pre_panel: Control
+var action_panel: PanelContainer
+var action_box: Control            # de eigen actierij (schuif + knoppen) binnen de ene actiebalk
+var pre_panel: Control             # voor-keuze binnen dezelfde actiebalk (geen tweede paneel, A22)
 var pre_buttons: Dictionary = {}   # PreAction-modus -> Button
+var _action_sep: Control
 var ff_panel: PanelContainer       # na een eigen fold: "Fast-forward" en "Skip to next hand"
 var ff_label: Label
 var btn_skip: Button
@@ -189,7 +201,13 @@ var _folded := false           # eigen stoel heeft gefold (zelf, voor-actie of t
 var _hole: Array = []
 var _board: Array = []
 var _hand_on := false
-var presence_panel: PanelContainer        # compacte hoek linksonder de snelreacties: zithouding, stemming, gebaar, kaartweergave
+var presence_panel: PanelContainer        # compacte popover linksboven (standaard ingeklapt, A1)
+var presence_trigger: Button              # klein knopje/icoon dat de popover opent
+var _reveal_nodes: Array = []             # panelen die bij aanvang gefaseerd infaden (A33)
+var _ui_revealed := false                 # pas zichtbaar na de eerste gedeelde kaarten (A33)
+var _reveal_token := 0
+var _idle_s := 0.0                        # seconden zonder muisbeweging (D90)
+var _cursor_hidden := false
 var posture_buttons: Dictionary = {}      # posture-id -> Button
 var mood_buttons: Array = []              # 0..4 -> Button
 var gesture_btn: Button
@@ -242,6 +260,10 @@ func setup(controller) -> void:
 	if ctrl.get("is_network") == true:
 		_build_chat()
 	_layout_safe()
+	# A33: het spelbeeld is de koning; de HUD verschijnt pas na de eerste gedeelde kaarten, gefaseerd.
+	safe.visible = false
+	# pot_panel doet niet mee met de fade: die heeft al een eigen wissel-tween met de uitslagbanner (A35)
+	_reveal_nodes = [safe.get_node("Icons"), quick_bar, presence_trigger, log_panel.get_parent(), me_panel]
 	if view != null and view.get("pot_stack") != null:
 		view.pot_stack.show_label = false      # één pot: de HUD toont hem, niet ook nog een label boven de fiches
 	_apply_card_mode()
@@ -280,15 +302,36 @@ func setup(controller) -> void:
 	_refresh_pre()
 	_refresh_ff()
 	_refresh_presence()
+	_set_presence_open(_presence_open)
+	_apply_log_state()
 
-## Breedte van het veilige vlak: 16:9 (standaard), 21:9 of het hele scherm (instelling).
+## Het veilige vlak in virtuele ontwerp-coördinaten (1920x1080 bij 16:9), geschaald met de viewporthoogte (A31/A32).
+## Alle panelen staan in virtuele pixels binnen dit vlak; de schaal maakt ze fysiek groter op 1440p en kleiner op 720p.
+func ui_scale() -> float:
+	return HudLayout.scale_for(maxf(root.size.y, 1.0))
+
 func _layout_safe() -> void:
-	var r := UiTheme.safe_rect(root.size)
-	safe.offset_left = -r.size.x * 0.5
-	safe.offset_right = r.size.x * 0.5
+	var vp := root.size
+	var s := HudLayout.scale_for(maxf(vp.y, 1.0))
+	var virt := vp / s
+	var r := UiTheme.safe_rect(virt)
+	safe.anchor_left = 0.0
+	safe.anchor_top = 0.0
+	safe.anchor_right = 0.0
+	safe.anchor_bottom = 0.0
+	safe.position = r.position * s
+	safe.size = r.size
+	safe.scale = Vector2(s, s)
+	if presence_panel != null and presence_panel.visible:
+		_place_presence()
 
-func _panel_style(alpha := 0.84) -> StyleBoxFlat:
-	return UiTheme.glow_box(Color(0.016, 0.038, 0.031, alpha), Color(UiTheme.GOLD_DIM, 0.58), Color(0, 0, 0, 0.45), 14, 1, 14, 12)
+## Eén paneelstijl voor de hele tafel-HUD (A30): donker glas, dunne gouden hairline, vaste radius/padding.
+func _panel_style(alpha := 0.86, pad_x := 12, pad_y := 8) -> StyleBoxFlat:
+	return HudLayout.panel_style(alpha, pad_x, pad_y)
+
+func _focus_style(c: Control) -> void:
+	if c != null:
+		c.add_theme_stylebox_override("focus", HudLayout.focus_box())
 
 func _caption(text: String, col := UiTheme.GOLD_DIM) -> Label:
 	var l := UiTheme.label(text, MIN_LABEL, col)
@@ -305,45 +348,41 @@ func _build_top() -> void:
 	pot_panel.add_to_group("plate_avoid")
 	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.position.y = 8
+	panel.position.y = HudLayout.ZONE_TOP
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := _panel_style(0.66)
-	sb.content_margin_left = 20
-	sb.content_margin_right = 20
-	sb.content_margin_top = 1
-	sb.content_margin_bottom = 3
-	sb.set_corner_radius_all(24)
-	sb.border_color = Color(UiTheme.GOLD_DIM, 0.7)
+	var sb := _panel_style(0.84, 16, 4)
+	sb.border_color = Color(UiTheme.GOLD, 0.8)
 	panel.add_theme_stylebox_override("panel", sb)
 	safe.add_child(panel)
-	# één regel, laag en breed: zo blijft het hoofd van de speler tegenover vrij
+	# één regel, laag en breed: zo blijft het hoofd van de speler tegenover vrij; hoger contrast (A27)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(h)
-	var cap := _caption(tr("POT"))
+	var cap := _caption(tr("POT"), UiTheme.GOLD)
+	cap.add_theme_font_size_override("font_size", 12)
 	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(cap)
-	pot_label = UiTheme.heading("0", 36, UiTheme.GOLD_BRIGHT, 700)
+	pot_label = UiTheme.heading("0", 28, UiTheme.GOLD_BRIGHT, 700)
 	pot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pot_label.custom_minimum_size.x = 56
-	pot_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+	pot_label.custom_minimum_size.x = 48
+	pot_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
 	pot_label.add_theme_constant_override("shadow_offset_y", 2)
 	h.add_child(pot_label)
 	var sep := VSeparator.new()
-	sep.add_theme_stylebox_override("separator", UiTheme.box(Color(UiTheme.GOLD_DIM, 0.45), Color(UiTheme.GOLD_DIM, 0.45), 0, 0, 0))
-	sep.custom_minimum_size = Vector2(1, 28)
+	sep.add_theme_stylebox_override("separator", UiTheme.box(Color(UiTheme.GOLD_DIM, 0.7), Color(UiTheme.GOLD_DIM, 0.7), 0, 0, 0))
+	sep.custom_minimum_size = Vector2(1, 24)
 	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(sep)
 	var info := VBoxContainer.new()
-	info.add_theme_constant_override("separation", -3)
+	info.add_theme_constant_override("separation", -2)
 	info.alignment = BoxContainer.ALIGNMENT_CENTER
 	info.custom_minimum_size.x = 92
 	h.add_child(info)
-	street_label = UiTheme.label("", 12, UiTheme.GOLD)
+	street_label = UiTheme.label("", 12, UiTheme.GOLD_BRIGHT)
 	street_label.add_theme_font_override("font", Mats.ui(700))
 	info.add_child(street_label)
-	turn_label = UiTheme.label("", 13, Color(UiTheme.CREAM, 0.88))
+	turn_label = UiTheme.label("", 13, UiTheme.CREAM)
 	info.add_child(turn_label)
 
 ## Camera, gebaren en menu: kleine halfdoorzichtige iconknoppen rechtsboven in het veilige vlak.
@@ -352,13 +391,19 @@ func _build_icons() -> void:
 	box.name = "Icons"
 	box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	box.position = Vector2(-12, 12)
-	box.add_theme_constant_override("separation", 6)
+	box.position = Vector2(-HudLayout.ZONE_SIDE, HudLayout.ZONE_SIDE)
+	box.add_theme_constant_override("separation", 8)
 	safe.add_child(box)
 	var cam := IconButton.new("camera", tr("Camera: seat view or overview (C)"))
+	cam.custom_minimum_size = Vector2(42, 42)
+	_focus_style(cam)
+	cam.focus_mode = Control.FOCUS_ALL
 	cam.pressed.connect(func(): camera_requested.emit())
 	box.add_child(cam)
 	var emo := IconButton.new("gestures", tr("Moods and gestures (G or E)"))
+	emo.custom_minimum_size = Vector2(42, 42)
+	_focus_style(emo)
+	emo.focus_mode = Control.FOCUS_ALL
 	emo.pressed.connect(_toggle_emotes)
 	# altijd zichtbare E-toetshint bij het gezichtje (review VT-028): de hint verdwijnt niet meer met het log
 	var ekey := UiTheme.label("E", 10, UiTheme.GOLD_BRIGHT)
@@ -370,6 +415,9 @@ func _build_icons() -> void:
 	emo.add_child(ekey)
 	box.add_child(emo)
 	var menu := IconButton.new("menu", tr("Menu (Esc)"))
+	menu.custom_minimum_size = Vector2(42, 42)
+	_focus_style(menu)
+	menu.focus_mode = Control.FOCUS_ALL
 	menu.pressed.connect(toggle_menu)
 	box.add_child(menu)
 
@@ -380,30 +428,32 @@ func _build_quick_bar() -> void:
 	quick_bar.name = "QuickBar"
 	quick_bar.add_to_group("plate_avoid")
 	quick_bar.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	quick_bar.position = Vector2(12, 12)
-	var sb := _panel_style(0.72)
-	sb.content_margin_left = 8
-	sb.content_margin_right = 8
-	sb.content_margin_top = 4
-	sb.content_margin_bottom = 4
-	sb.set_corner_radius_all(12)
+	# A3: compacte strip naast de hoekknop, klein en rustig; naamplaatjes wijken ervoor (A4).
+	quick_bar.position = Vector2(HudLayout.ZONE_SIDE + 50.0, HudLayout.ZONE_SIDE + 2.0)
+	var sb := _panel_style(0.72, 6, 3)
 	quick_bar.add_theme_stylebox_override("panel", sb)
+	quick_bar.modulate.a = 0.72
+	quick_bar.set_meta("rest_a", 0.72)
+	quick_bar.mouse_entered.connect(func(): quick_bar.modulate.a = 1.0)
+	quick_bar.mouse_exited.connect(func(): quick_bar.modulate.a = 0.72 if not reply_btn.visible else 1.0)
 	safe.add_child(quick_bar)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
+	row.add_theme_constant_override("separation", 3)
 	quick_bar.add_child(row)
 	var keys := ["6", "7", "8"]
 	var emotes := [AvatarSocial.NOD, AvatarSocial.THUMB, AvatarSocial.APPLAUD]
 	for k in emotes.size():
 		var b := Button.new()
+		# D92: toets en label staan altijd samen op de knop ("6  Nod")
 		b.text = "%s  %s" % [keys[k], AvatarSocial.emote_names()[emotes[k]]]
 		b.tooltip_text = tr("Send a quick reaction (key %s)") % keys[k]
-		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_font_size_override("font_size", 12)
+		b.focus_mode = Control.FOCUS_ALL
+		_focus_style(b)
+		b.add_theme_font_size_override("font_size", 11)
 		b.custom_minimum_size = Vector2(0, 26)
-		b.add_theme_stylebox_override("normal", UiTheme.box(Color(UiTheme.BUTTON, 0.9), Color(UiTheme.GOLD_DIM, 0.45), 1, 8, 8))
-		b.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.16), 6, 1, 8, 8))
-		b.add_theme_stylebox_override("pressed", UiTheme.box(UiTheme.EMERALD, UiTheme.GOLD, 1, 8, 8))
+		b.add_theme_stylebox_override("normal", UiTheme.box(Color(UiTheme.BUTTON, 0.82), Color(UiTheme.GOLD_DIM, 0.35), 1, 7, 7))
+		b.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.16), 5, 1, 7, 7))
+		b.add_theme_stylebox_override("pressed", UiTheme.box(UiTheme.EMERALD, UiTheme.GOLD, 1, 7, 7))
 		var ee: int = emotes[k]
 		b.pressed.connect(func(): _quick_emote(ee))
 		row.add_child(b)
@@ -411,12 +461,13 @@ func _build_quick_bar() -> void:
 	reply_btn = Button.new()
 	reply_btn.text = tr("Reply")
 	reply_btn.tooltip_text = tr("Reply to the last reaction from your neighbour")
-	reply_btn.focus_mode = Control.FOCUS_NONE
+	reply_btn.focus_mode = Control.FOCUS_ALL
+	_focus_style(reply_btn)
 	reply_btn.visible = false
-	reply_btn.add_theme_font_size_override("font_size", 12)
+	reply_btn.add_theme_font_size_override("font_size", 11)
 	reply_btn.custom_minimum_size = Vector2(0, 26)
-	reply_btn.add_theme_stylebox_override("normal", UiTheme.box(Color(0.16, 0.10, 0.05, 0.94), UiTheme.GOLD, 1, 8, 8))
-	reply_btn.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.2), 6, 1, 8, 8))
+	reply_btn.add_theme_stylebox_override("normal", UiTheme.box(Color(0.16, 0.10, 0.05, 0.94), UiTheme.GOLD, 1, 7, 7))
+	reply_btn.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.2), 6, 1, 7, 7))
 	reply_btn.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 	reply_btn.pressed.connect(_reply_emote)
 	row.add_child(reply_btn)
@@ -426,23 +477,57 @@ func _build_quick_bar() -> void:
 ## Houding en stemming zijn blijvend (Settings + AvatarDirector), het gebaar is eenmalig; de kaartknop doorloopt de
 ##zelfde keuze als het menu (Settings.card_mode), dus geen tweede schakelaar.
 func _build_presence() -> void:
+	# A1: standaard alleen een klein knopje/icoon; de popover staat ingeklapt en wordt op verzoek geopend.
+	presence_trigger = Button.new()
+	presence_trigger.name = "PresenceTrigger"
+	presence_trigger.text = "▦"
+	presence_trigger.tooltip_text = tr("Table presence: sitting, mood, gesture and card view (V switches sitting)")
+	presence_trigger.focus_mode = Control.FOCUS_ALL
+	_focus_style(presence_trigger)
+	presence_trigger.add_theme_font_override("font", Mats.ui(500))
+	presence_trigger.add_theme_font_size_override("font_size", 18)
+	presence_trigger.custom_minimum_size = Vector2(42, 34)
+	presence_trigger.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.9))
+	presence_trigger.add_theme_color_override("font_hover_color", UiTheme.GOLD_BRIGHT)
+	presence_trigger.add_theme_stylebox_override("normal", _panel_style(0.72, 10, 4))
+	presence_trigger.add_theme_stylebox_override("hover", UiTheme.glow_box(Color(UiTheme.BUTTON_HOVER, 0.9), UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.16), 6, 1, 12, 0))
+	presence_trigger.add_theme_stylebox_override("pressed", UiTheme.glow_box(UiTheme.EMERALD, UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.2), 6, 1, 12, 0))
+	presence_trigger.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	presence_trigger.position = Vector2(HudLayout.ZONE_SIDE, HudLayout.ZONE_SIDE)
+	presence_trigger.add_to_group("plate_avoid")
+	presence_trigger.pressed.connect(_toggle_presence)
+	safe.add_child(presence_trigger)
+
 	presence_panel = PanelContainer.new()
 	presence_panel.name = "PresencePanel"
 	presence_panel.add_to_group("plate_avoid")
 	presence_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	presence_panel.position = Vector2(12, 54)
-	var sb := _panel_style(0.72)
-	sb.content_margin_left = 8
-	sb.content_margin_right = 8
-	sb.content_margin_top = 5
-	sb.content_margin_bottom = 6
-	sb.set_corner_radius_all(12)
-	presence_panel.add_theme_stylebox_override("panel", sb)
+	presence_panel.position = Vector2(HudLayout.ZONE_SIDE, HudLayout.ZONE_SIDE + 40.0)
+	presence_panel.custom_minimum_size.x = 292
+	presence_panel.add_theme_stylebox_override("panel", _panel_style(0.90, 10, 8))
+	presence_panel.visible = false
 	safe.add_child(presence_panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 3)
+	v.add_theme_constant_override("separation", 4)
 	presence_panel.add_child(v)
-	# zithouding: drie losse knoppen, met V om te wisselen
+	# kop met sluitknop (D89: Esc sluit ook)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 6)
+	v.add_child(head)
+	var title := _caption(tr("TABLE PRESENCE"), UiTheme.GOLD)
+	title.add_theme_font_size_override("font_size", 11)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var close_b := Button.new()
+	close_b.text = "✕"
+	close_b.tooltip_text = tr("Close (Esc)")
+	close_b.focus_mode = Control.FOCUS_ALL
+	_focus_style(close_b)
+	close_b.custom_minimum_size = Vector2(24, 22)
+	close_b.add_theme_font_size_override("font_size", 11)
+	close_b.pressed.connect(_set_presence_open.bind(false))
+	head.add_child(close_b)
+	# zithouding: drie compacte knoppen naast elkaar, met V om te wisselen
 	var h1 := HBoxContainer.new()
 	h1.add_theme_constant_override("separation", 5)
 	v.add_child(h1)
@@ -478,27 +563,109 @@ func _build_presence() -> void:
 		mb.pressed.connect(func(): _set_mood(mm))
 		grid.add_child(mb)
 		mood_buttons.append(mb)
-	# één gebaar: knikken (toets 6), eenmalig; houding en stemming blijven staan
+	# één gebaar (knikken, toets 6) en kaartweergave op één rij: minder losse pillen (A2)
 	var hg := HBoxContainer.new()
-	hg.add_theme_constant_override("separation", 5)
+	hg.add_theme_constant_override("separation", 4)
 	v.add_child(hg)
 	hg.add_child(_caption(tr("GESTURE")))
 	hg.add_child(_key_hint("6"))
 	gesture_btn = _presence_button(tr("Nod"), tr("One-off gesture: nod. Your sitting and mood stay put; more gestures with E"))
+	gesture_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	gesture_btn.pressed.connect(_do_gesture)
 	hg.add_child(gesture_btn)
-	# kaartweergave: doorloopt dezelfde standen als Settings > Your cards (inclusief alleen zelf kijken met P)
-	var hc := HBoxContainer.new()
-	hc.add_theme_constant_override("separation", 5)
-	v.add_child(hc)
-	hc.add_child(_caption(tr("CARDS")))
+	hg.add_child(_caption(tr("CARDS")))
 	card_mode_btn = _presence_button("", "")
 	card_mode_btn.pressed.connect(_cycle_card_mode)
-	hc.add_child(card_mode_btn)
+	hg.add_child(card_mode_btn)
 	var hint := UiTheme.label(tr("Tab: focus · Enter: choose"), 10, Color(UiTheme.GOLD_DIM, 0.85))
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(hint)
 	_refresh_presence()
+
+## Klein knopje linksboven opent of sluit de compacte popover; Esc sluit hem ook (D89).
+func _toggle_presence() -> void:
+	_set_presence_open(not presence_panel.visible)
+
+func _set_presence_open(on: bool) -> void:
+	_presence_open = on
+	if presence_panel != null:
+		presence_panel.visible = on
+	if presence_trigger != null:
+		presence_trigger.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if on else Color(UiTheme.CREAM, 0.9))
+	if on:
+		if emote_panel != null:
+			emote_panel.visible = false
+		_place_presence()
+
+## A1/A2: kies een vrije hoek voor de popover, zodat hij nooit over een speler(sgezicht) of ander HUD-paneel valt.
+func _place_presence() -> void:
+	if presence_panel == null or not presence_panel.visible or safe == null:
+		return
+	var sz: Vector2 = presence_panel.get_combined_minimum_size()
+	if sz.x < 10.0:
+		sz = Vector2(312, 220)
+	var w := maxf(sz.x, 292.0)
+	var h := maxf(sz.y, 180.0)
+	var W: float = safe.size.x
+	var H: float = safe.size.y
+	var side := HudLayout.ZONE_SIDE
+	var cands: Array = [
+		Vector2(side, side + 40.0),
+		Vector2(side, clampf((H - h) * 0.5, side + 40.0, H - h - side)),
+		Vector2(side, H - h - 150.0),
+		Vector2(W - w - side, 70.0),
+		Vector2(W - w - side, clampf((H - h) * 0.5, 70.0, H - h - side)),
+		Vector2(W - w - side, H - h - 130.0),
+	]
+	var obstacles: Array = []
+	for n in get_tree().get_nodes_in_group("plate_avoid"):
+		var c := n as Control
+		if c == null or c == presence_panel or not c.is_visible_in_tree() or c.size.x < 2.0:
+			continue
+		var gr := c.get_global_rect()
+		var s := maxf(safe.scale.x, 0.01)
+		obstacles.append(Rect2((gr.position - safe.position) / s, gr.size / s))
+	for f in _presence_faces():
+		obstacles.append(f)
+	var best: Vector2 = cands[0]
+	var best_cost := INF
+	presence_panel.custom_minimum_size.x = w
+	for cp in cands:
+		var p: Vector2 = cp
+		p.x = clampf(p.x, side, maxf(side, W - w - side))
+		p.y = clampf(p.y, side, maxf(side, H - h - side))
+		var r := Rect2(p, Vector2(w, h))
+		var cost := 0.0
+		for o in obstacles:
+			var orr: Rect2 = o
+			cost += r.intersection(orr).get_area()
+		if cost < 0.5:
+			best = p
+			best_cost = 0.0
+			break
+		if cost < best_cost:
+			best_cost = cost
+			best = p
+	presence_panel.position = best
+
+## Gezichtsrechthoeken van de spelers in virtuele HUD-coördinaten (voor de popoverplaatsing).
+func _presence_faces() -> Array:
+	var out: Array = []
+	if view == null or view.get("camera") == null:
+		return out
+	var cam: Camera3D = view.camera
+	var s := maxf(safe.scale.x, 0.01)
+	for i in view.seats.size():
+		var actor = view.seats[i].get("actor")
+		if actor == null or not is_instance_valid(actor) or not actor.visible or actor.rig == null:
+			continue
+		var hh: Node3D = actor.rig.head_holder
+		if hh == null or not hh.is_inside_tree() or cam.is_position_behind(hh.global_position):
+			continue
+		var hs: Vector2 = (cam.unproject_position(hh.global_position) - safe.position) / s
+		var r: float = hs.distance_to((cam.unproject_position(hh.global_position + cam.global_basis.y * 0.12) - safe.position) / s)
+		out.append(Rect2(hs.x - r * 1.25, hs.y - r * 2.1, r * 2.5, r * 3.6))
+	return out
 
 func _key_hint(text: String) -> Label:
 	var l := UiTheme.label(text, 10, UiTheme.GOLD_BRIGHT)
@@ -514,13 +681,14 @@ func _presence_button(text: String, tip: String) -> Button:
 	b.text = text
 	b.tooltip_text = tip
 	b.focus_mode = Control.FOCUS_ALL
+	_focus_style(b)
 	b.add_theme_font_size_override("font_size", 11)
 	b.custom_minimum_size = Vector2(0, 24)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.add_theme_stylebox_override("normal", UiTheme.box(Color(UiTheme.BUTTON, 0.9), Color(UiTheme.GOLD_DIM, 0.5), 1, 7, 5))
-	b.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.16), 6, 1, 7, 5))
-	b.add_theme_stylebox_override("pressed", UiTheme.glow_box(UiTheme.EMERALD, UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.22), 5, 1, 7, 5))
-	b.add_theme_stylebox_override("hover_pressed", UiTheme.glow_box(UiTheme.EMERALD_HOVER, UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.28), 6, 1, 7, 5))
+	b.add_theme_stylebox_override("normal", UiTheme.box(Color(UiTheme.BUTTON, 0.86), Color(UiTheme.GOLD_DIM, 0.45), 1, 6, 5))
+	b.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.16), 5, 1, 6, 5))
+	b.add_theme_stylebox_override("pressed", UiTheme.glow_box(UiTheme.EMERALD, UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.22), 4, 1, 6, 5))
+	b.add_theme_stylebox_override("hover_pressed", UiTheme.glow_box(UiTheme.EMERALD_HOVER, UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.28), 5, 1, 6, 5))
 	return b
 
 ## Knoppen en teksten van de hoek bijwerken na een wijziging (of bij het openen van de HUD).
@@ -629,8 +797,8 @@ func _build_recap() -> void:
 	recap_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	recap_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	recap_panel.grow_vertical = Control.GROW_DIRECTION_END
-	recap_panel.position = Vector2(-12, 62)
-	recap_panel.add_theme_stylebox_override("panel", _panel_style(0.95))
+	recap_panel.position = Vector2(-HudLayout.ZONE_SIDE, 66)
+	recap_panel.add_theme_stylebox_override("panel", _panel_style(0.95, 12, 8))
 	recap_panel.visible = false
 	safe.add_child(recap_panel)
 	var v := VBoxContainer.new()
@@ -853,89 +1021,124 @@ func _apply_social() -> void:
 		if a.has_method("next_gesture_speed"):
 			a.next_gesture_speed(speed)
 
-## Actielog linksonder: inklapbaar (klik op de kop of L), nette regels met kleur per actie.
+## Actielog linksonder: standaard compact (laatste regel + 2 eerdere regels, A11/A13), uitklapbaar met L of klik.
+## Vaste hoogte is een geheel aantal regels, zodat de onderste regel nooit half wordt afgeknipt (A12).
 func _build_log() -> void:
 	var col := VBoxContainer.new()
 	col.name = "LogColumn"
 	col.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	col.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	col.position = Vector2(12, -12)
-	col.add_theme_constant_override("separation", 6)
+	col.position = Vector2(HudLayout.ZONE_SIDE, -HudLayout.ZONE_SIDE)
+	col.add_theme_constant_override("separation", 4)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	safe.add_child(col)
 	log_panel = PanelContainer.new()
+	log_panel.name = "LogPanel"
 	log_panel.add_to_group("plate_avoid")
-	var sb := UiTheme.glow_box(Color(0.016, 0.038, 0.031, 0.90), Color(UiTheme.GOLD_DIM, 0.45), Color(0, 0, 0, 0.38), 12, 1, 13, 11)
-	sb.content_margin_top = 6
-	sb.content_margin_bottom = 7
-	sb.content_margin_left = 12
-	sb.content_margin_right = 12
-	sb.border_width_left = 2
-	log_panel.add_theme_stylebox_override("panel", sb)
+	log_panel.add_theme_stylebox_override("panel", _panel_style(0.84, 10, 6))
 	col.add_child(log_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 2)
 	log_panel.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	v.add_child(head)
 	log_toggle = Button.new()
 	log_toggle.flat = true
-	log_toggle.focus_mode = Control.FOCUS_NONE
+	log_toggle.focus_mode = Control.FOCUS_ALL
+	_focus_style(log_toggle)
 	log_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	log_toggle.add_theme_font_override("font", Mats.ui(500))
-	log_toggle.add_theme_font_size_override("font_size", MIN_LABEL)
-	log_toggle.add_theme_color_override("font_color", UiTheme.GOLD_DIM)
-	log_toggle.add_theme_color_override("font_hover_color", UiTheme.GOLD)
+	log_toggle.add_theme_font_size_override("font_size", 11)
+	log_toggle.add_theme_color_override("font_color", UiTheme.GOLD)
+	log_toggle.add_theme_color_override("font_hover_color", UiTheme.GOLD_BRIGHT)
 	for st in ["normal", "hover", "pressed", "hover_pressed"]:
 		log_toggle.add_theme_stylebox_override(st, StyleBoxEmpty.new())
 	log_toggle.tooltip_text = tr("Show or hide the table log (L)")
 	log_toggle.pressed.connect(_toggle_log)
-	v.add_child(log_toggle)
-	# vaste handcontext in de kop van het log (review VT-027): handnummer, blinds en button blijven staan,
-	# ook als de regel bovenaan de geschiedenis is weggescrold.
-	log_ctx = UiTheme.label("", 11, Color(UiTheme.GOLD_DIM, 0.95))
+	head.add_child(log_toggle)
+	# vaste handcontext in de logkop (review VT-027): handnummer, blinds en button blijven staan.
+	log_ctx = UiTheme.label("", 10, Color(UiTheme.GOLD_SOFT, 0.95))
 	log_ctx.add_theme_font_override("font", Mats.ui(600))
+	log_ctx.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	log_ctx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	log_ctx.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(log_ctx)
+	head.add_child(log_ctx)
 	last_action = RichTextLabel.new()
 	last_action.name = "LastAction"
 	last_action.bbcode_enabled = true
 	last_action.fit_content = true
 	last_action.scroll_active = false
-	last_action.custom_minimum_size = Vector2(290, 0)
+	last_action.custom_minimum_size = Vector2(300, 0)
 	last_action.add_theme_font_override("normal_font", Mats.ui(600))
 	last_action.add_theme_font_override("bold_font", Mats.ui(700))
-	last_action.add_theme_font_size_override("normal_font_size", 19)
-	last_action.add_theme_font_size_override("bold_font_size", 19)
+	last_action.add_theme_font_size_override("normal_font_size", 14)
+	last_action.add_theme_font_size_override("bold_font_size", 14)
 	last_action.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	last_action.visible = false
 	v.add_child(last_action)
+	log_compact = RichTextLabel.new()
+	log_compact.name = "LogCompact"
+	log_compact.bbcode_enabled = true
+	log_compact.fit_content = true
+	log_compact.scroll_active = false
+	log_compact.custom_minimum_size = Vector2(300, 0)
+	log_compact.add_theme_font_override("normal_font", Mats.ui(400))
+	log_compact.add_theme_font_override("bold_font", Mats.ui(600))
+	log_compact.add_theme_font_size_override("normal_font_size", 12)
+	log_compact.add_theme_font_size_override("bold_font_size", 12)
+	log_compact.add_theme_constant_override("line_separation", 1)
+	log_compact.add_theme_color_override("default_color", Color(UiTheme.CREAM, 0.82))
+	log_compact.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(log_compact)
 	log_box = RichTextLabel.new()
+	log_box.name = "LogFull"
 	log_box.scroll_following = true
 	log_box.bbcode_enabled = true
-	# hoogte = een geheel aantal regels, zodat de bovenste regel nooit half wordt afgesneden (scroll_following sluit onderaan aan)
-	var pitch := float(ceili(Mats.ui(400).get_height(13) + 1.0))
-	log_box.custom_minimum_size = Vector2(290, floorf(138.0 / pitch) * pitch)
+	# hoogte = een geheel aantal regels, zodat de onderste regel nooit half wordt afgesneden (A12)
+	var pitch := float(ceili(Mats.ui(400).get_height(12) + 1.0))
+	log_box.custom_minimum_size = Vector2(320, floorf(11.0 * pitch))
 	log_box.add_theme_font_override("normal_font", Mats.ui(400))
 	log_box.add_theme_font_override("bold_font", Mats.ui(600))
-	log_box.add_theme_font_size_override("normal_font_size", 13)
-	log_box.add_theme_font_size_override("bold_font_size", 13)
+	log_box.add_theme_font_size_override("normal_font_size", 12)
+	log_box.add_theme_font_size_override("bold_font_size", 12)
 	log_box.add_theme_constant_override("line_separation", 1)
 	log_box.add_theme_color_override("default_color", Color(UiTheme.CREAM, 0.88))
 	log_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	log_box.get_v_scroll_bar().modulate.a = 0.0
+	log_box.visible = false
 	v.add_child(log_box)
-	_apply_log_collapsed()
+	_apply_log_state()
 
 func _toggle_log() -> void:
-	Settings.log_collapsed = not Settings.log_collapsed
-	_apply_log_collapsed()
+	_log_expanded = not _log_expanded
+	Settings.log_collapsed = not _log_expanded
+	_apply_log_state()
 	if not Session.test_mode:
 		Settings.save_settings()
 
-func _apply_log_collapsed() -> void:
-	log_box.visible = not Settings.log_collapsed
-	log_toggle.text = ("▸  " if Settings.log_collapsed else "▾  ") + tr("TABLE LOG")
+func _apply_log_state() -> void:
+	if log_box == null:
+		return
+	log_box.visible = _log_expanded
+	log_compact.visible = not _log_expanded
+	if last_action != null:
+		last_action.visible = not _log_expanded and last_action.text != ""
+	log_toggle.text = ("▾  " if _log_expanded else "▸  ") + tr("TABLE LOG")
 
-## Eigen kaarten groot onderin het midden, met handsterkte, stack en de beurt-ring eromheen.
+func _update_compact_log() -> void:
+	if log_compact == null:
+		return
+	var older: Array = _compact_lines.duplicate()
+	if _last_raw != "" and not older.is_empty() and older[-1] == _last_raw:
+		older.pop_back()
+	var out := ""
+	for s in older.slice(maxi(0, older.size() - 2)):
+		out += HudText.log_bbcode(str(s)) + "\n"
+	log_compact.text = out.strip_edges(false, true)
+
+## Eigen kaarten: klein en rustig gedockt onderin het midden (A16/A17), met handsterkte, stack en de beurt-ring.
+## Vaste stroken (badge, kaarten, hint, draw, stack) zodat het paneel niet springt en niets wordt afgeknipt (A20).
 func _build_me() -> void:
 	me_panel = PanelContainer.new()
 	me_panel.name = "MePanel"
@@ -944,103 +1147,101 @@ func _build_me() -> void:
 	me_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	me_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	me_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	me_panel.position.y = -10
+	me_panel.position.y = -HudLayout.ZONE_SIDE
 	me_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := _panel_style(PANEL_ALPHA)
-	sb.content_margin_top = 7
-	sb.content_margin_bottom = 5
-	sb.content_margin_left = 13
-	sb.content_margin_right = 13
-	sb.set_corner_radius_all(15)
-	sb.border_color = Color(UiTheme.GOLD_DIM, 0.62)
-	sb.shadow_color = Color(0, 0, 0, 0.5)
-	sb.shadow_size = 16
+	var sb := _panel_style(0.82, 10, 6)
+	sb.set_corner_radius_all(12)
+	sb.border_color = Color(UiTheme.GOLD_DIM, 0.5)
 	me_panel.add_theme_stylebox_override("panel", sb)
 	safe.add_child(me_panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 1)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	me_panel.add_child(v)
-	# eigen kaarten: twee haarscherpe 2D-kaarten (PKR-stijl), licht gefand en overlappend, met slagschaduw.
-	# Geen live kaartcamera meer: dit is altijd scherp, op elke resolutie.
-	# beurt-indicatie bij de hand zelf (review VT-017): een rustige gouden "YOUR TURN"-pil boven de eigen kaarten,
-	# met vaste hoogte zodat het paneel niet springt.
+	# beurt-indicatie (review VT-017, A19): een kleine gouden pil boven de kaarten, nooit over het kaartbeeld.
 	var turn_row := CenterContainer.new()
-	turn_row.custom_minimum_size = Vector2(0, 20)
+	turn_row.custom_minimum_size = Vector2(0, 18)
 	turn_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(turn_row)
 	turn_badge = PanelContainer.new()
 	turn_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tb := UiTheme.glow_box(Color(0.16, 0.10, 0.05, 0.94), UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.22), 8, 1, 10, 3)
+	var tb := UiTheme.glow_box(Color(0.16, 0.10, 0.05, 0.94), UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.22), 6, 1, 8, 2)
 	tb.content_margin_top = 0
 	tb.content_margin_bottom = 1
 	turn_badge.add_theme_stylebox_override("panel", tb)
-	turn_badge_label = UiTheme.label(tr("YOUR TURN"), 12, UiTheme.GOLD_BRIGHT)
+	turn_badge_label = UiTheme.label(tr("YOUR TURN"), 11, UiTheme.GOLD_BRIGHT)
 	turn_badge_label.add_theme_font_override("font", Mats.ui(700))
 	turn_badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	turn_badge.add_child(turn_badge_label)
 	turn_badge.visible = false
 	turn_row.add_child(turn_badge)
+	# eigen kaarten: twee scherpe 2D-kaarten (PKR-stijl), geschaald naar ~117 px hoog (A16), dunne rand, geen lege marge.
 	preview = Control.new()
 	preview.name = "HoleCards"
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	preview.custom_minimum_size = Vector2(PREVIEW_SIZE)
-	preview.size = Vector2(PREVIEW_SIZE)
+	preview.custom_minimum_size = Vector2(182, 122)
+	preview.size = Vector2(182, 122)
+	preview.scale = Vector2(PREVIEW_SCALE, PREVIEW_SCALE)
+	preview.pivot_offset = Vector2.ZERO
 	v.add_child(preview)
 	for k in 2:
 		var hc = HoleCard.new()
 		hc.name = "HoleCard%d" % k
-		hc.position = Vector2(4.0, 1.0) if k == 0 else Vector2(96.0, 1.0)
+		hc.position = Vector2(-4.0, 1.0) if k == 0 else Vector2(56.0, 1.0)
 		hc.rotation = deg_to_rad(-4.0 if k == 0 else 4.0)
 		preview.add_child(hc)
 		_preview_cards.append(hc)
-	hint_label = UiTheme.label("", 14, UiTheme.CREAM)
-	hint_label.custom_minimum_size.y = 18
+	hint_label = UiTheme.label("", 13, UiTheme.CREAM)
+	hint_label.custom_minimum_size.y = 17
 	hint_label.add_theme_font_override("font", Mats.ui(500))
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint_label)
-	draw_label = UiTheme.label("", MIN_LABEL, UiTheme.GOLD)
+	draw_label = UiTheme.label("", 11, UiTheme.GOLD)
 	draw_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	draw_label.custom_minimum_size.y = 16      # altijd ruimte voor de draw-regel: het paneel heeft een vaste hoogte
+	draw_label.custom_minimum_size.y = 15      # altijd ruimte voor de draw-regel: het paneel heeft een vaste hoogte
 	v.add_child(draw_label)
 	var st := HBoxContainer.new()
 	st.alignment = BoxContainer.ALIGNMENT_CENTER
-	st.add_theme_constant_override("separation", 6)
+	st.add_theme_constant_override("separation", 5)
+	st.custom_minimum_size.y = 24
 	v.add_child(st)
 	# eigen positie (D / SB / BB) blijft de hele hand staan (review VT-020)
 	my_pos_badge = PanelContainer.new()
 	my_pos_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	my_pos_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var pbs := UiTheme.box(Color(0.95, 0.91, 0.80), Color(UiTheme.GOLD, 1.0), 1, 9, 5)
+	var pbs := UiTheme.box(Color(0.95, 0.91, 0.80), Color(UiTheme.GOLD, 1.0), 1, 7, 4)
 	pbs.content_margin_top = 0
 	pbs.content_margin_bottom = 0
 	my_pos_badge.add_theme_stylebox_override("panel", pbs)
 	my_pos_label = Label.new()
 	my_pos_label.add_theme_font_override("font", Mats.ui(700))
-	my_pos_label.add_theme_font_size_override("font_size", 11)
+	my_pos_label.add_theme_font_size_override("font_size", 10)
 	my_pos_label.add_theme_color_override("font_color", UiTheme.INK)
 	my_pos_badge.add_child(my_pos_label)
 	my_pos_badge.visible = false
 	st.add_child(my_pos_badge)
 	var sc := _caption(tr("STACK"))
+	sc.add_theme_font_size_override("font_size", 10)
 	sc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	st.add_child(sc)
-	stack_label = UiTheme.heading("", 20, UiTheme.GOLD, 700)
+	stack_label = UiTheme.heading("", 16, UiTheme.GOLD_BRIGHT, 700)
 	st.add_child(stack_label)
 	my_bet_cap = _caption(tr("BET"))
+	my_bet_cap.add_theme_font_size_override("font_size", 10)
 	my_bet_cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	my_bet_cap.visible = false
 	st.add_child(my_bet_cap)
-	my_bet_label = UiTheme.heading("", 20, UiTheme.GOLD_BRIGHT, 700)
+	my_bet_label = UiTheme.heading("", 16, UiTheme.GOLD_BRIGHT, 700)
 	my_bet_label.visible = false
 	st.add_child(my_bet_label)
 	me_ring = TurnRing.new()
-	me_ring.radius = 17.0
-	me_ring.width = 4.0
+	me_ring.radius = 12.0
+	me_ring.width = 3.0
 	safe.add_child(me_ring)      # naast het paneel (niet erin): de ring ligt precies op de rand, zie _process
 	_set_preview([])
 
-## Actieknoppen rechtsonder, alleen zichtbaar als je aan de beurt bent.
+## Eén actiebalk rechtsonder (A21/A22): je eigen actierij (schuif + knoppen) en de voor-keuze delen hetzelfde
+## paneel, zodat er nooit twee balken tegelijk of naast elkaar staan. Knoppen minstens 44 px hoog (A25).
 func _build_actions() -> void:
 	action_panel = PanelContainer.new()
 	action_panel.add_to_group("plate_avoid")
@@ -1048,22 +1249,24 @@ func _build_actions() -> void:
 	action_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	action_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	action_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	action_panel.position = Vector2(-12, -12)
-	var asb := _panel_style(PANEL_ALPHA)
-	asb.content_margin_top = 5
-	asb.content_margin_bottom = 5
-	asb.content_margin_left = 12
-	asb.content_margin_right = 12
-	action_panel.add_theme_stylebox_override("panel", asb)
+	action_panel.position = Vector2(-HudLayout.ZONE_SIDE, -HudLayout.ZONE_SIDE)
+	action_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA, 10, 6))
 	safe.add_child(action_panel)
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 0)
+	outer.custom_minimum_size = Vector2(430, 84)
+	action_panel.add_child(outer)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 7)
-	action_panel.add_child(v)
+	v.name = "ActionBox"
+	action_box = v
+	v.add_theme_constant_override("separation", 6)
+	v.custom_minimum_size.y = 84
+	outer.add_child(v)
 	var row2 := HBoxContainer.new()
-	row2.add_theme_constant_override("separation", 6)
+	row2.add_theme_constant_override("separation", 5)
 	v.add_child(row2)
 	slider = HSlider.new()
-	slider.custom_minimum_size = Vector2(150, 26)
+	slider.custom_minimum_size = Vector2(118, 24)
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.step = 1
@@ -1072,16 +1275,16 @@ func _build_actions() -> void:
 	slider.tooltip_text = tr("Choose your bet (mouse wheel: one big blind per click)")
 	slider.value_changed.connect(_on_slider_moved)
 	row2.add_child(slider)
-	# klein concept van het gekozen bedrag (review VT-134): fiches naast de schuif, alleen getoond; geen echte inzet
+	# klein concept van het gekozen bedrag (review VT-134): fiches naast de schuif, niet tegen de rand (A26)
 	concept_chips = ConceptChips.new()
 	concept_chips.tooltip_text = tr("Chip preview of your chosen bet")
 	row2.add_child(concept_chips)
 	bet_edit = LineEdit.new()
-	bet_edit.custom_minimum_size = Vector2(86, 30)
+	bet_edit.custom_minimum_size = Vector2(58, 26)
 	bet_edit.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	bet_edit.max_length = 15
 	bet_edit.select_all_on_focus = true
-	bet_edit.add_theme_font_size_override("font_size", 14)
+	bet_edit.add_theme_font_size_override("font_size", 13)
 	bet_edit.tooltip_text = tr("Type an amount and press Enter")
 	bet_edit.text_submitted.connect(_on_bet_typed)
 	bet_edit.text_changed.connect(func(t: String):
@@ -1108,30 +1311,32 @@ func _build_actions() -> void:
 		_on_bet_typed(bet_edit.text))
 	row2.add_child(bet_edit)
 	action_panel.gui_input.connect(_on_action_panel_input)
-	for p in [[tr("½ Pot"), 0.5, tr("Half the pot")], [tr("Pot"), 1.0, tr("The size of the pot")], [tr("Max"), -1.0, tr("All your chips")]]:
+	for p in [[tr("Min"), -2.0, tr("Minimum raise")], [tr("½ Pot"), 0.5, tr("Half the pot")], [tr("Pot"), 1.0, tr("The size of the pot")], [tr("Max"), -1.0, tr("All your chips")]]:
 		var b := Button.new()
 		b.text = p[0]
 		b.tooltip_text = p[2]
-		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_font_size_override("font_size", 13)
-		b.custom_minimum_size = Vector2(56, 28)
-		b.add_theme_stylebox_override("normal", UiTheme.box(Color(UiTheme.BUTTON, 0.9), Color(UiTheme.GOLD_DIM, 0.45), 1, 8, 8))
-		b.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.16), 6, 1, 8, 8))
-		b.add_theme_stylebox_override("pressed", UiTheme.box(UiTheme.EMERALD, UiTheme.GOLD, 1, 8, 8))
+		b.focus_mode = Control.FOCUS_ALL
+		_focus_style(b)
+		b.add_theme_font_size_override("font_size", 11)
+		b.custom_minimum_size = Vector2(46, 26)
+		b.add_theme_stylebox_override("normal", UiTheme.box(Color(UiTheme.BUTTON, 0.9), Color(UiTheme.GOLD_DIM, 0.4), 1, 6, 5))
+		b.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.16), 5, 1, 6, 5))
+		b.add_theme_stylebox_override("pressed", UiTheme.box(UiTheme.EMERALD, UiTheme.GOLD, 1, 6, 5))
 		var frac: float = p[1]
 		b.pressed.connect(func(): _preset(frac))
 		row2.add_child(b)
 		presets.append(b)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 5)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
 	btn_fold = _money_button(tr("Fold"), tr("Fold and give up this hand (F)"), row, _on_fold)
 	btn_call = _money_button(tr("Check"), tr("Check, or call the current bet (K)"), row, _on_call)
 	btn_raise = _money_button(tr("Raise to"), tr("Bet or raise to the amount shown (R)"), row, _on_raise)
 	btn_allin = _money_button(tr("All-in"), tr("Put all your chips in (A)"), row, _on_allin)
-	# fold grijs, call in de gewone knopkleur, raise smaragd met goud, all-in rood: elk in een oogopslag te onderscheiden
+	# fold grijs, call/check als primaire actie (smaragd met goud), raise smaragd, all-in rood (A25)
 	UiTheme.tint_button(btn_fold, UiTheme.NEUTRAL, UiTheme.NEUTRAL_HOVER, Color(0.46, 0.48, 0.46))
+	UiTheme.primary_button(btn_call)
 	UiTheme.tint_button(btn_raise, UiTheme.EMERALD, UiTheme.EMERALD_HOVER, UiTheme.GOLD)
 	UiTheme.tint_button(btn_allin, UiTheme.DANGER, UiTheme.DANGER_HOVER, Color(0.86, 0.45, 0.30))
 
@@ -1139,22 +1344,23 @@ func _build_actions() -> void:
 func _money_button(caption: String, tip: String, parent: Control, cb: Callable) -> Button:
 	var b := Button.new()
 	b.tooltip_text = tip
-	b.custom_minimum_size = Vector2(114, 52)
-	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(98, 46)
+	b.focus_mode = Control.FOCUS_ALL
+	_focus_style(b)
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	var v := VBoxContainer.new()
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", -5)
+	v.add_theme_constant_override("separation", -6)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
-	var cap := UiTheme.label(caption, 13, UiTheme.CREAM)
+	var cap := UiTheme.label(caption, 12, UiTheme.CREAM)
 	cap.add_theme_font_override("font", Mats.ui(600))
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(cap)
-	var amt := UiTheme.heading("", 22, UiTheme.GOLD_BRIGHT, 700)
+	var amt := UiTheme.heading("", 19, UiTheme.GOLD_BRIGHT, 700)
 	amt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	amt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	amt.visible = false
@@ -1167,7 +1373,7 @@ func _set_money(b: Button, caption: String, amount: String) -> void:
 	var cap: Label = b.get_meta("cap")
 	var amt: Label = b.get_meta("amt")
 	cap.text = caption
-	cap.add_theme_font_size_override("font_size", 12 if amount != "" else 16)
+	cap.add_theme_font_size_override("font_size", 11 if amount != "" else 14)
 	amt.text = amount
 	amt.visible = amount != ""
 	b.text = ""
@@ -1177,32 +1383,30 @@ func _set_money(b: Button, caption: String, amount: String) -> void:
 func button_text(b: Button) -> String:
 	return b.get_meta("label", b.text)
 
-## Voor-acties: alvast kiezen terwijl een ander aan de beurt is. Zelfde plek als de actieknoppen.
+## Voor-acties: binnen dezelfde actiebalk als de actieknoppen (A22), nooit twee balken door elkaar.
 func _build_pre_actions() -> void:
-	pre_panel = PanelContainer.new()
-	pre_panel.name = "PrePanel"
-	pre_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	pre_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	pre_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	pre_panel.position = Vector2(-12, -12)
-	pre_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA))
-	pre_panel.add_to_group("plate_avoid")
-	safe.add_child(pre_panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 5)
-	pre_panel.add_child(v)
+	v.name = "PreRow"
+	pre_panel = v
+	v.add_theme_constant_override("separation", 4)
+	v.custom_minimum_size.y = 84
+	v.visible = false
+	( action_box.get_parent() as Control).add_child(v)
 	var cap := _caption(tr("PRE-SELECT YOUR ACTION"))
+	cap.add_theme_font_size_override("font_size", 10)
 	v.add_child(cap)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 5)
 	v.add_child(row)
-	var sel := UiTheme.glow_box(Color(UiTheme.EMERALD, 0.97), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.25), 8, 2, 9, 12)
+	var sel := UiTheme.glow_box(Color(UiTheme.EMERALD, 0.97), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.25), 6, 2, 8, 12)
 	for m in [PreAction.CHECK_FOLD, PreAction.CHECK, PreAction.CALL_ANY, PreAction.FOLD_ANY]:
 		var b := Button.new()
 		b.toggle_mode = true
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(106, 38)
-		b.add_theme_font_size_override("font_size", 14)
+		b.focus_mode = Control.FOCUS_ALL
+		_focus_style(b)
+		b.custom_minimum_size = Vector2(100, 44)
+		b.add_theme_font_size_override("font_size", 12)
+		b.tooltip_text = tr("Choose this action in advance for your next turn")
 		b.add_theme_stylebox_override("pressed", sel)
 		b.add_theme_stylebox_override("hover_pressed", sel)
 		var mm: int = m
@@ -1224,9 +1428,11 @@ func _display_to_call() -> int:
 	return maxi(0, hi - mine)
 
 func _refresh_pre() -> void:
-	# bij een showdown valt er niets meer te kiezen
-	var show_it: bool = _hand_on and _me_in and not _human_turn and ctrl.human_controlled and _shown.is_empty()
+	# bij een showdown valt er niets meer te kiezen; en pas na de deal (A23), nooit tijdens aankomst/pre-deal
+	var show_it: bool = _hand_on and _own_shown and _me_in and not _human_turn and ctrl.human_controlled and _shown.is_empty() and _ui_revealed
 	pre_panel.visible = show_it
+	if action_panel != null:
+		action_panel.visible = _ui_revealed and _hand_on and ctrl.human_controlled and (action_box.visible or show_it)
 	if not show_it:
 		return
 	var tc := _display_to_call()
@@ -1235,6 +1441,18 @@ func _refresh_pre() -> void:
 	pre_buttons[PreAction.CHECK].visible = tc == 0 or pre.mode == PreAction.CHECK
 	pre_buttons[PreAction.CALL_ANY].text = PreAction.call_any_label(tc, ctrl.disp_stack[ctrl.human_seat], ChipStack.format_amount)
 	pre_buttons[PreAction.FOLD_ANY].text = tr("Fold to any bet")
+	# A24: gelijke knoppen, en lange teksten iets kleiner zodat niets ("Fold to any bet", "Call any (all-in 20,000)") wordt afgeknipt
+	var maxw := 100.0
+	for m in pre_buttons:
+		var b: Button = pre_buttons[m]
+		var lbl: String = b.text
+		var fs := 12 if lbl.length() <= 14 else 10
+		b.add_theme_font_size_override("font_size", fs)
+		var f := b.get_theme_font("font")
+		if f != null:
+			maxw = maxf(maxw, f.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 18.0)
+	for m in pre_buttons:
+		(pre_buttons[m] as Button).custom_minimum_size.x = maxw
 	for m in pre_buttons:
 		pre_buttons[m].set_pressed_no_signal(pre.mode == m)
 
@@ -1246,8 +1464,8 @@ func _build_ff_panel() -> void:
 	ff_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	ff_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	ff_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	ff_panel.position = Vector2(-12, -12)
-	ff_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA))
+	ff_panel.position = Vector2(-HudLayout.ZONE_SIDE, -HudLayout.ZONE_SIDE)
+	ff_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA, 10, 6))
 	ff_panel.visible = false
 	ff_panel.add_to_group("plate_avoid")
 	safe.add_child(ff_panel)
@@ -1339,6 +1557,8 @@ func _build_emote_menu() -> void:
 
 func _toggle_emotes() -> void:
 	emote_panel.visible = not emote_panel.visible
+	if emote_panel.visible:
+		_set_presence_open(false)
 
 ## Korte, rustige melding boven de bedieningspanelen rechtsonder (bv. "Check was cleared because someone bet."):
 ## blijft een paar seconden staan en vervaagt vanzelf. Geen geluid, geen rode kleur.
@@ -1349,9 +1569,9 @@ func _build_note() -> void:
 	note_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	note_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	note_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	note_panel.position = Vector2(-12, -178)
+	note_panel.position = Vector2(-HudLayout.ZONE_SIDE, -(HudLayout.ZONE_SIDE + 104.0))
 	note_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	note_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA))
+	note_panel.add_theme_stylebox_override("panel", _panel_style(PANEL_ALPHA, 10, 6))
 	note_panel.visible = false
 	safe.add_child(note_panel)
 	note_label = UiTheme.label("", 14, UiTheme.CREAM)
@@ -1567,8 +1787,8 @@ func _build_banner() -> void:
 	banner_burst.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	banner_burst.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	banner_burst.visible = false
-	root.add_child(banner_burst)
-	root.add_child(banner)
+	safe.add_child(banner_burst)
+	safe.add_child(banner)
 	# twee regels: wie wint (en hoeveel), daaronder de handnaam groot en sierlijk
 	var h := VBoxContainer.new()
 	h.add_theme_constant_override("separation", -4)
@@ -1675,19 +1895,48 @@ func _hide_tips(mark := true) -> void:
 		Settings.tips_seen = true
 		Settings.save_settings()
 
-const BANNER_Y := 8.0
+const BANNER_Y := 18.0
 const SWAP := 0.18           # potbalk en banner wisselen na elkaar, nooit twee teksten door elkaar (s)
 var _banner_low := false     # in het bovenaanzicht staat hij boven het kaartpaneel: bovenin zitten daar de overburen
 
-## Plek van de banner: bovenin, waar de pot stond. In het gewone bovenaanzicht vallen daar de hoofden aan de overkant; dan
-## vlak boven het eigen kaartpaneel, over de eigen rug. In de runout van dichtbij liggen daar juist de open kaarten.
+## Rechthoek van de bordkaarten in schermcoördinaten (leeg als er geen open kaarten zijn).
+func _board_screen_rect() -> Rect2:
+	if view == null or view.get("board_cards") == null or view.get("camera") == null:
+		return Rect2()
+	var cam: Camera3D = view.camera
+	var s := maxf(safe.scale.x, 0.01)
+	var org := safe.position
+	var out := Rect2()
+	var first := true
+	for c in view.board_cards:
+		var n3 := c as Node3D
+		if n3 == null or not n3.visible or not n3.is_inside_tree() or cam.is_position_behind(n3.global_position):
+			continue
+		var gt := n3.global_transform
+		for dx in [-0.0315, 0.0315]:
+			for dz in [-0.044, 0.044]:
+				var sp := (cam.unproject_position(gt * Vector3(dx, 0.0, dz)) - org) / s
+				if first:
+					out = Rect2(sp, Vector2.ZERO)
+					first = false
+				else:
+					out = out.expand(sp)
+	return out
+
+## Plek van de banner (A35): nooit over de bordkaarten. In het bovenaanzicht onder de tafel/boven het eigen paneel;
+## in de stoelcamera bovenin (waar de pot stond). Schuift ooit weg van een shot.
 func _banner_y() -> float:
 	var shot: bool = view != null and (view.close_up() or view.cinema.active or view.debug_pose != null)
-	_banner_low = view != null and not shot and (view.overview or (_banner_low and banner.modulate.a > 0.0))      # zweeft de camera terug, dan blijft hij waar hij staat
+	_banner_low = view != null and not shot and (view.overview or (_banner_low and banner.modulate.a > 0.0))
 	if not _banner_low:
 		return BANNER_Y
-	var top: float = me_panel.get_global_rect().position.y if me_panel.visible else root.size.y
-	return maxf(BANNER_Y, round(top - banner.size.y - 10.0))
+	var top: float = me_panel.position.y if me_panel.visible else safe.size.y
+	var y: float = round(top - banner.size.y - 10.0)
+	var br := _board_screen_rect()
+	if br.size.y > 0.0:
+		y = maxf(y, round(br.end.y + 10.0))      # onder de bordkaarten
+		y = minf(y, round(top - banner.size.y - 10.0))
+	return maxf(BANNER_Y, y)
 
 var _banner_slide := 0.0     # komt een paar px aanschuiven
 var _banner_a := 0.0         # dichtheid (de tween); tijdens een wissel van plek kort naar 0
@@ -1717,39 +1966,40 @@ func show_banner(title: String, sub: String, secs := 3.0, extra := "") -> void:
 	banner.visible = true
 	banner.reset_size()
 	banner.size = banner.get_combined_minimum_size()
-	banner.position.x = round((root.size.x - banner.size.x) * 0.5)
+	banner.position.x = round((safe.size.x - banner.size.x) * 0.5)
 	banner.pivot_offset = banner.size * 0.5
-	banner.scale = Vector2(0.955, 0.955)
+	banner.scale = Vector2(0.985, 0.985)
 	if banner_burst != null:
-		var bs := Vector2(maxf(banner.size.x * 1.9, 620.0), maxf(banner.size.y * 3.2, 230.0))
+		# D94: zachte gloed, geen felle flits
+		var bs := Vector2(maxf(banner.size.x * 1.7, 560.0), maxf(banner.size.y * 2.8, 200.0))
 		banner_burst.size = bs
 		banner_burst.position = banner.position + banner.size * 0.5 - bs * 0.5
 		banner_burst.pivot_offset = bs * 0.5
-		banner_burst.scale = Vector2(0.72, 0.72)
+		banner_burst.scale = Vector2(0.86, 0.86)
 		banner_burst.modulate = Color(1, 1, 1, 0)
 		banner_burst.visible = true
 		if _burst_tw != null:
 			_burst_tw.kill()
 		_burst_tw = create_tween()
-		_burst_tw.tween_property(banner_burst, "modulate:a", 0.9, 0.12)
-		_burst_tw.parallel().tween_property(banner_burst, "scale", Vector2(1.22, 1.22), 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		_burst_tw.tween_property(banner_burst, "modulate:a", 0.0, 0.5).set_trans(Tween.TRANS_SINE)
+		_burst_tw.tween_property(banner_burst, "modulate:a", 0.28, 0.22)
+		_burst_tw.parallel().tween_property(banner_burst, "scale", Vector2(1.06, 1.06), 0.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_burst_tw.tween_property(banner_burst, "modulate:a", 0.0, 0.55).set_trans(Tween.TRANS_SINE)
 		_burst_tw.tween_callback(func(): banner_burst.visible = false)
 	_banner_a = 0.0
 	_banner_hop = 1.0
 	banner.modulate.a = 0.0
-	_banner_slide = 8.0
+	_banner_slide = 6.0
 	_place_banner()
 	if _banner_tw != null:
 		_banner_tw.kill()
 	var speed := 1.0 / Settings.anim_factor()
 	_banner_tw = create_tween()
 	_banner_tw.tween_property(pot_panel, "modulate:a", 0.0, SWAP / speed)
-	_banner_tw.tween_property(self, "_banner_a", 1.0, 0.3 / speed).set_trans(Tween.TRANS_SINE)
+	_banner_tw.tween_property(self, "_banner_a", 1.0, 0.32 / speed).set_trans(Tween.TRANS_SINE)
 	_banner_tw.parallel().tween_property(self, "_banner_slide", 0.0, 0.45 / speed).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_banner_tw.parallel().tween_property(banner, "scale", Vector2.ONE, 0.42 / speed).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_banner_tw.parallel().tween_property(banner, "scale", Vector2.ONE, 0.42 / speed).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	_banner_tw.tween_interval(secs / speed)
-	_banner_tw.tween_property(self, "_banner_a", 0.0, 0.4 / speed)
+	_banner_tw.tween_property(self, "_banner_a", 0.0, 0.45 / speed)
 	_banner_tw.tween_callback(func(): banner.visible = false)
 	_banner_tw.tween_property(pot_panel, "modulate:a", 1.0, 0.25 / speed)
 
@@ -1831,6 +2081,8 @@ func _process(dt: float) -> void:
 		_drain()
 	_fit_me_panel(dt)
 	_place_banner(dt)
+	_update_overview_dim(dt)
+	_update_cursor(dt)
 	if tips_panel != null and tips_panel.visible:
 		tips_panel.modulate.a = minf(1.0, tips_panel.modulate.a + dt * 3.5)
 		_tips_t -= dt
@@ -1843,10 +2095,49 @@ func _process(dt: float) -> void:
 	# kort ongevoelig na een actie of wissel van paneel: laat dat zien (gedimd), zodat een genegeerde klik niet raadselachtig is
 	var dim := 0.55 if _locked() else 1.0
 	pre_panel.modulate.a = dim
-	action_panel.modulate.a = dim
+	action_box.modulate.a = dim
 	# een "Reply"-vraag blijft niet eindeloos staan
 	if reply_btn != null and reply_btn.visible and _reply_until > 0 and Time.get_ticks_msec() > _reply_until:
 		_clear_reply()
+
+## A34: in Watch/bovenaanzicht is de tafel de koning; kaartpaneel en log dimmen rustig weg.
+var _overview_mix := 0.0
+func _update_overview_dim(dt: float) -> void:
+	var want := 0.0
+	if view != null and _ui_revealed and view.get("overview") == true and not (view.get("cinema") != null and view.cinema.active):
+		want = 1.0
+	_overview_mix = lerpf(_overview_mix, want, 1.0 - exp(-8.0 * dt))
+	if absf(_overview_mix - want) < 0.01:
+		_overview_mix = want
+	var k: float = _overview_mix
+	if me_panel != null and _ui_revealed:
+		me_panel.modulate.a = lerpf(1.0, 0.34, k)
+	if log_panel != null:
+		log_panel.modulate.a = lerpf(1.0, 0.34, k)
+
+## D90: verberg de cursor na 2 s inactiviteit tijdens het spel; elke beweging/klik brengt hem terug.
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion or event is InputEventMouseButton or event is InputEventKey:
+		_idle_s = 0.0
+
+func _update_cursor(dt: float) -> void:
+	_idle_s += dt
+	var playing: bool = _ui_revealed and root.visible and _hand_on and not flow.is_open() and not recap_open() \
+		and not (presence_panel != null and presence_panel.visible) and not (emote_panel != null and emote_panel.visible) \
+		and not (bet_edit != null and bet_edit.has_focus()) and not (chat_input != null and chat_input.has_focus()) \
+		and not (tips_panel != null and tips_panel.visible) and (end_panel == null or not end_panel.visible)
+	var hide: bool = HudLayout.cursor_should_hide(_idle_s, playing)
+	if DisplayServer.get_name() == "headless":
+		_cursor_hidden = hide
+		return
+	if hide:
+		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
+			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+			_cursor_hidden = true
+	elif _cursor_hidden:
+		if Input.mouse_mode == Input.MOUSE_MODE_HIDDEN:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_cursor_hidden = false
 
 var _fit_t := 0.0
 
@@ -1906,10 +2197,18 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match event.keycode:
 		KEY_TAB, KEY_C: camera_requested.emit()
 		KEY_ESCAPE:
-			if recap_open():
-				close_recap()
+			# D89: Escape sluit elk HUD-paneel (hoek, terugblik, emotewiel, tips, uitgeklapt log) voor het menu.
+			if presence_panel != null and presence_panel.visible:
+				_set_presence_open(false)
 			elif emote_panel.visible:
 				emote_panel.visible = false
+			elif recap_open():
+				close_recap()
+			elif tips_panel != null and tips_panel.visible:
+				_hide_tips()
+			elif _log_expanded:
+				_log_expanded = false
+				_apply_log_state()
 			else:
 				_apply_menu(flow.escape(_session_over()))
 		KEY_F: if _human_turn and not btn_fold.disabled: _press(btn_fold, _on_fold)
@@ -1958,9 +2257,10 @@ func _press(b: Button, cb: Callable) -> void:
 	Audio.play("ui_click", -9.0, 0.03)
 	cb.call()
 
-## Aan de beurt: actiepaneel zichtbaar; anders weg (dan hangen er ook geen tooltips boven de knoppen).
+## Aan de beurt: de eigen actierij binnen de actiebalk; anders weg (dan hangen er ook geen tooltips boven de knoppen).
+## De actiebalk zelf blijft staan zolang de voor-keuze (andere speler aan de beurt) zichtbaar is (A22).
 func _set_buttons_enabled(on: bool) -> void:
-	if action_panel.visible != on:
+	if action_box.visible != on:
 		_arm_guard()      # het paneel onder de muis wisselt
 	for b in [btn_fold, btn_call, btn_raise, btn_allin, slider] + presets:
 		if b is Button:
@@ -1970,7 +2270,7 @@ func _set_buttons_enabled(on: bool) -> void:
 	if not on:
 		_concept_live = false
 		_update_concept()
-	action_panel.visible = on
+	action_box.visible = on
 	if not on:
 		me_ring.stop()
 	_refresh_pre()
@@ -2025,8 +2325,35 @@ func _show_own() -> void:
 	if _own_shown or (_follows() and view.own_dealt < _hole.size()):
 		return
 	_own_shown = true
+	_reveal_ui()
 	_set_preview(_hole)
 	_update_hint()
+	_refresh_pre()
+
+## A33: de HUD verschijnt pas na de eerste gedeelde kaarten, gefaseerd (pot, iconen, log, kaarten, hoek).
+func _reveal_ui() -> void:
+	if _ui_revealed:
+		return
+	_ui_revealed = true
+	_reveal_token += 1
+	safe.visible = true
+	safe.modulate.a = 1.0
+	var i := 0
+	for n in _reveal_nodes:
+		if n == null or not is_instance_valid(n):
+			continue
+		var c := n as CanvasItem
+		if c == null or not c.visible:
+			i += 1
+			continue
+		var rest: float = float(c.get_meta("rest_a", 1.0))
+		c.modulate.a = 0.0
+		var delay: float = 0.04 + 0.055 * float(i)
+		var tw := create_tween()
+		tw.tween_interval(delay)
+		tw.tween_property(c, "modulate:a", rest, 0.26).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		i += 1
+	_refresh_pre()
 
 func _update_pot() -> void:
 	pot_label.text = ChipStack.format_amount(view.shown_pot() if _follows() else ctrl.pot_display_total())
@@ -2089,6 +2416,11 @@ func _on_hand_started(hand) -> void:
 	_gates.clear()
 	_own_shown = false
 	_peeking = false
+	# A33: pas na de eerste gedeelde kaarten zichtbaar (via _show_own); valt de deal stil, dan na 1,2 s alsnog.
+	if not _ui_revealed:
+		Later.run(self, 1.2, func():
+			if _hand_on and not _ui_revealed:
+				_reveal_ui())
 	_peek_token += 1
 	_concept_live = false
 	if concept_chips != null:
@@ -2210,6 +2542,7 @@ func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
 		_set_buttons_enabled(false)
 		return
 	_human_turn = true
+	_reveal_ui()
 	_maybe_show_tips()
 	emote_panel.close()
 	me_ring.start(seconds)
@@ -2262,6 +2595,8 @@ func _enable_turn(_seat: int) -> void:
 		b.disabled = not can_raise
 	_bet_lo = int(_lg["min_raise_to"])
 	_bet_hi = maxi(int(_lg["max_raise_to"]), _bet_lo)
+	if not presets.is_empty():
+		presets[0].text = ChipStack.format_amount(_bet_lo)
 	slider.min_value = 0
 	slider.max_value = BetSlider.RESOLUTION
 	bet_edit.editable = can_raise
@@ -2325,6 +2660,9 @@ func _on_action_panel_input(event: InputEvent) -> void:
 
 func _preset(frac: float) -> void:
 	if _lg.is_empty():
+		return
+	if frac <= -2.0:
+		_set_amount(_bet_lo)
 		return
 	if frac < 0.0:
 		_set_amount(_bet_hi)
@@ -2418,6 +2756,7 @@ func _on_log(text: String) -> void:
 	if kind == "header":
 		_drain(true)          # nieuwe hand: alles van de vorige staat er
 		_update_log_ctx()
+		return                # A14: de handkop staat al in log_ctx; niet dubbel in het log
 	elif LAST_KINDS.has(kind) or kind == "returned":
 		_queue(_gates.pop_front() if not _gates.is_empty() else func(): return true, func(): _add_log(text))
 		return
@@ -2441,10 +2780,19 @@ func _update_log_ctx() -> void:
 
 func _add_log(text: String) -> void:
 	log_box.append_text(HudText.log_bbcode(text) + "\n")
+	var kind := HudText.classify(text)
+	# A15: de uitslag staat in de banner; het log bewaart hem wel in de geschiedenis, maar de compacte
+	# weergave herhaalt hem niet.
+	if kind != "win" and kind != "header":
+		_compact_lines.append(text)
+		if _compact_lines.size() > 40:
+			_compact_lines.pop_front()
 	_show_last(text)
+	_update_compact_log()
+	_apply_log_state()
 
-## Laatste handeling groot bovenaan het log ("Malik raises to 80"), met een korte opflits als hij verandert.
-const LAST_KINDS := ["fold", "check", "call", "bet", "raise", "allin", "board", "show", "win", "out"]
+## Laatste handeling bovenaan het log ("Malik raises to 80"), met een rustige kleurovergang (geen flits, D94).
+const LAST_KINDS := ["fold", "check", "call", "bet", "raise", "allin", "board", "show", "out"]
 func _show_last(text: String) -> void:
 	if last_action == null:
 		return
@@ -2455,12 +2803,13 @@ func _show_last(text: String) -> void:
 		return
 	if not LAST_KINDS.has(kind):
 		return
+	_last_raw = text
 	last_action.text = HudText.log_bbcode(text, kind)
-	last_action.visible = true
-	# meteen leesbaar (alpha 1), alleen een korte kleur-flits; niet meer vanaf alpha 0 infaden
-	last_action.modulate = Color(1.6, 1.4, 1.0, 1.0)
+	last_action.visible = not _log_expanded
+	# meteen leesbaar (alpha 1), alleen een zachte kleurovergang; geen felle flits
+	last_action.modulate = Color(1.12, 1.08, 1.0, 1.0)
 	var tw := last_action.create_tween()
-	tw.tween_property(last_action, "modulate", Color(1, 1, 1, 1), 0.35)
+	tw.tween_property(last_action, "modulate", Color(1, 1, 1, 1), 0.3)
 
 func _on_session_finished(summary: Dictionary) -> void:
 	_drain(true)

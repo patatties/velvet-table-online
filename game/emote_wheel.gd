@@ -23,7 +23,9 @@ const PAD := [KEY_KP_8, KEY_KP_9, KEY_KP_6, KEY_KP_3, KEY_KP_2, KEY_KP_1, KEY_KP
 const ARROWS := {KEY_UP: Vector2.UP, KEY_DOWN: Vector2.DOWN, KEY_LEFT: Vector2.LEFT, KEY_RIGHT: Vector2.RIGHT}
 const TAP := 0.25                # korter vasthouden is een tik (wiel blijft open)
 const PULL := 36.0               # zoveel muisbeweging is een richting
-const WIDTH := 304.0
+const WIDTH := 282.0
+const MARGIN := 18.0
+const TOP := 68.0
 
 var dial: Dial
 var others := Callable()         # () -> namen van de andere spelers aan tafel
@@ -41,9 +43,10 @@ func _init() -> void:
 	name = "EmoteWheel"
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	offset_left = -12 - WIDTH
-	offset_right = -12
-	offset_top = 60
+	offset_left = -MARGIN - WIDTH
+	offset_right = -MARGIN
+	offset_top = TOP
+	offset_bottom = TOP + 400
 	visible = false
 	var v := VBoxContainer.new()
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -57,7 +60,7 @@ func _init() -> void:
 	dial.slot_hovered.connect(func(_i): _refresh_center())
 	v.add_child(dial)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiTheme.glow_box(Color(UiTheme.PANEL, 0.82), Color(UiTheme.GOLD_DIM, 0.8), Color(0, 0, 0, 0.4), 8, 1, 9, 6))
+	panel.add_theme_stylebox_override("panel", UiTheme.glow_box(Color(0.016, 0.038, 0.031, 0.86), Color(UiTheme.GOLD_DIM, 0.55), Color(0, 0, 0, 0.38), 10, 1, 12, 8))
 	v.add_child(panel)
 	var inner := VBoxContainer.new()
 	panel.add_child(inner)
@@ -74,6 +77,11 @@ func _init() -> void:
 	_mute_btn.tooltip_text = tr("Hide the emotes of other players")
 	_mute_btn.pressed.connect(show_mutes.bind(true))
 	_mood_box.add_child(_mute_btn)
+	# A29: duidelijke sluitknop in het wiel (net als G/E/Esc)
+	var close_b := _button("✕  " + tr("Close"))
+	close_b.tooltip_text = tr("Close the emote wheel (G or Esc)")
+	close_b.pressed.connect(func(): visible = false)
+	_mood_box.add_child(close_b)
 	_mute_box = VBoxContainer.new()
 	_mute_box.add_theme_constant_override("separation", 2)
 	_mute_box.visible = false
@@ -87,17 +95,23 @@ func _init() -> void:
 			show_mutes(false))
 
 func _fit() -> void:
-	offset_left = -12 - WIDTH
-	offset_right = -12
-	offset_bottom = offset_top + (get_child(0) as Control).get_combined_minimum_size().y
+	offset_left = -MARGIN - WIDTH
+	offset_right = -MARGIN
+	offset_top = TOP
+	# A29: past altijd binnen het venster (veiligheidsmarge onderaan)
+	var h := (get_child(0) as Control).get_combined_minimum_size().y
+	var parent_h: float = (get_parent() as Control).size.y if get_parent() is Control and (get_parent() as Control).size.y > 0.0 else 720.0
+	h = minf(h, maxf(120.0, parent_h - TOP - MARGIN))
+	offset_bottom = TOP + h
 
 func _button(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(92, 26)
+	b.focus_mode = Control.FOCUS_ALL
+	b.add_theme_stylebox_override("focus", UiTheme.box(Color(0, 0, 0, 0), UiTheme.GOLD_BRIGHT, 2, 10, 4))
+	b.custom_minimum_size = Vector2(86, 26)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_font_size_override("font_size", 11)
 	for s in ["normal", "hover", "pressed", "disabled"]:
 		var sb: StyleBox = UiTheme.box(UiTheme.BUTTON_HOVER if s == "hover" else (UiTheme.EMERALD if s == "pressed" else UiTheme.BUTTON), Color(UiTheme.GOLD_DIM, 0.6), 1, 5, 4)
 		b.add_theme_stylebox_override(s, sb)
