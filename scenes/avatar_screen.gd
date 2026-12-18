@@ -133,9 +133,13 @@ func _build_stage() -> void:
 	_viewport = SubViewport.new()
 	_viewport.own_world_3d = true
 	_viewport.msaa_3d = Viewport.MSAA_4X
+	_viewport.anisotropic_filtering_level = Viewport.ANISOTROPY_8X
 	_viewport.handle_input_locally = false
 	_viewport.size = Vector2i(1280, 720)
 	_container.add_child(_viewport)
+	# De preview rendert op de echte vensterresolutie (eerder vast 1280x720 en daardoor zichtbaar wazig op 1440p).
+	_container.resized.connect(_fit_viewport)
+	_fit_viewport()
 	_studio = Studio.new()
 	_viewport.add_child(_studio)
 	_studio.build(true)
@@ -145,6 +149,18 @@ func _build_stage() -> void:
 		_lamps[l] = l.light_energy
 	_apply_frame(false)
 	_container.gui_input.connect(_on_stage_input)
+
+## SubViewport op de fysieke pixels van het venster (content-schaal meegerekend), zodat de 3D-preview scherp blijft.
+func _fit_viewport() -> void:
+	if _viewport == null or _container == null:
+		return
+	var win := get_window()
+	var k: float = win.content_scale_factor if win != null else 1.0
+	var sz := Vector2i((_container.size * maxf(k, 1.0)).round())
+	sz.x = clampi(sz.x, 1280, 3840)
+	sz.y = clampi(sz.y, 720, 2160)
+	if _viewport.size != sz:
+		_viewport.size = sz
 
 ## Echte stoel en leren rand rond de babbel (review VT-130): dezelfde maten als aan tafel (table_dims.gd), zodat
 ## de pasvorm van een gekozen zithouding al in de voorvertoning klopt. Alleen zichtbaar in de zittende voorvertoning.

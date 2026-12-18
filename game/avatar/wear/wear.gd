@@ -101,10 +101,11 @@ static func put(root: Node3D, w: Dictionary, old := {}) -> MeshInstance3D:
 			for s in mmi.mesh.get_surface_count():
 				var sm = mmi.get_surface_override_material(s)
 				if sm is ShaderMaterial and (sm as ShaderMaterial).shader != null:
-					var sc: String = (sm as ShaderMaterial).shader.code
-					# de shaders die de huid van het lichaam tekenen: rocketbox_common (via skin) en metahuman_skin
-					if sc.contains("glove_hide") or sc.contains("rocketbox_common"):
-						(sm as ShaderMaterial).set_shader_parameter("glove_hide", 0.0022)
+					# alleen op shaders die de uniform echt hebben (skin-shaders; niet op kleding of haar)
+					for u in (sm as ShaderMaterial).shader.get_shader_uniform_list():
+						if String(u.get("name", "")) == "glove_hide":
+							(sm as ShaderMaterial).set_shader_parameter("glove_hide", 0.0026)
+							break
 	if made["mesh"] == null:
 		return hat
 	var mi := _instance(root, "Wear", made["mesh"])

@@ -552,7 +552,7 @@ func _sleeve(s: String, t: Transform3D) -> Array:
 	var tris := PackedInt32Array()
 	for k in range(0, all.idx.size(), 3):
 		var p := q[all.idx[k]]
-		if p.y > -0.18 and p.y < 0.26 and absf(p.x) < 0.14 and absf(p.z) < 0.14:
+		if p.y > -0.18 and p.y < 0.36 and absf(p.x) < 0.24 and absf(p.z) < 0.24:
 			tris.append(k)
 	var uv: PackedVector2Array = (skel.get_node("Body") as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
 	var up := {}                          # punt -> ouder (samenvoegen op plek in de textuur)

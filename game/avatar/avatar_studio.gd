@@ -51,9 +51,10 @@ func build(with_world_env := true) -> void:
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 		env.tonemap_exposure = 1.0
-		env.glow_enabled = true
-		env.glow_intensity = 0.35
-		env.glow_bloom = 0.04
+		# geen bloom/halo rond het personage (de oude waarden gaven een witte gloed langs haar en schouders)
+		env.glow_enabled = false
+		env.glow_intensity = 0.0
+		env.glow_bloom = 0.0
 		env.ssao_enabled = true
 		env.ssao_radius = 0.6
 		env.ssao_intensity = 1.4
@@ -61,7 +62,7 @@ func build(with_world_env := true) -> void:
 		add_child(we)
 	# achterwand: zachte lichtvlek
 	var grad := Gradient.new()
-	grad.set_color(0, Color(0.25, 0.115, 0.1, 1.0))
+	grad.set_color(0, Color(0.105, 0.062, 0.070, 1.0))
 	grad.set_color(1, Color(0.0, 0.0, 0.0, 1.0))
 	var gt := GradientTexture2D.new()
 	gt.gradient = grad
@@ -160,7 +161,7 @@ func build(with_world_env := true) -> void:
 	key.look_at_from_position(key.position, Vector3(0, 1.0, 0), Vector3.UP)
 	rim_l = SpotLight3D.new()
 	rim_l.light_color = Color(0.75, 0.82, 1.0)
-	rim_l.light_energy = 5.0
+	rim_l.light_energy = 2.1
 	rim_l.spot_range = 9.0
 	rim_l.spot_angle = 16.0
 	rim_l.shadow_enabled = false
@@ -168,7 +169,7 @@ func build(with_world_env := true) -> void:
 	rim_l.look_at_from_position(Vector3(-2.4, 2.4, 2.6), Vector3(0, 1.1, 0), Vector3.UP)
 	rim_r = SpotLight3D.new()
 	rim_r.light_color = Color(1.0, 0.82, 0.62)
-	rim_r.light_energy = 5.0
+	rim_r.light_energy = 2.1
 	rim_r.spot_range = 9.0
 	rim_r.spot_angle = 16.0
 	add_child(rim_r)

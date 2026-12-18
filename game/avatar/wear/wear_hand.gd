@@ -341,7 +341,7 @@ static func _glove(geo, fit, s: String, sp: Array) -> void:
 	keep.resize(pos.size())
 	for i in pos.size():
 		var p := loc[i]
-		if p.y < start or p.y > 0.26 or absf(p.x) > 0.13 or absf(p.z) > 0.13:
+		if p.y < start:                  # alleen boven de mouwrand: de hele hand (ook vingertoppen en gespreide vingers)
 			continue
 		keep[i] = 1
 	if not fit.mh_body:                   # Rocketbox: de mouw zit in dezelfde mesh

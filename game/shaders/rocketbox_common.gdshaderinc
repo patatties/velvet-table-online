@@ -29,6 +29,7 @@ instance uniform vec3 elbow_r_dir = vec3(0.0);
 // review R2-043/044: huid onder een handschoen iets naar binnen (langs de normaal), zodat er bij elke afstand en
 // detailstand geen huid door het leer heen steekt; de handschoen is een laag van ~2 mm om dezelfde huid heen.
 uniform float glove_hide = 0.0;
+uniform sampler2D hand_mask : hint_default_black, filter_linear_mipmap;   // wit = hand
 
 // review R2-057..065: stof- en materiaalcorrecties per personage (0 = uit, de standaardwaarden gelden voor iedereen).
 uniform float cloth_soft = 0.0;       // 0..1: fijn patroon (Yara's jurk) op afstand/mip-breedte verzachten tegen moiré
@@ -51,7 +52,9 @@ void vertex() {
 		VERTEX += elbow_l_dir * wl + elbow_r_dir * wr;
 	}
 	if (glove_hide > 0.0) {
-		float hw = smoothstep(0.42, 0.52, abs(VERTEX.x));
+		// Rocketbox-handen staan in rust naast het lichaam (x < 0.42), dus de oude x-drempel deed niets;
+		// de hand_mask (UV) wijst precies de hand aan, zodat de huid daar onder de handschoen verdwijnt.
+		float hw = max(texture(hand_mask, UV).r, smoothstep(0.42, 0.52, abs(VERTEX.x)));
 		VERTEX -= NORMAL * glove_hide * hw;
 	}
 }
@@ -59,7 +62,6 @@ void vertex() {
 // Handen gelijk met het gezicht (zie skin_match.gd): de kledingtextuur heeft een andere huidkleur dan de hoofdtextuur.
 uniform vec3 face_skin = vec3(0.0);   // lineaire huidkleur van het gezicht; 0 = uit
 uniform vec3 hand_skin = vec3(1.0);   // idem van de handen in deze textuur
-uniform sampler2D hand_mask : hint_default_black, filter_linear_mipmap;   // wit = hand
 uniform float bare_arms = 0.0;        // 1 = ook de huid buiten de handen (blote armen)
 
 // Zelfde kleur als het gezicht, met behoud van tekening (aders, plooien, nagels) en een iets lichtere handpalm.
@@ -87,6 +89,11 @@ float skin_mask(vec3 c) {
 }
 
 void fragment() {
+	// review 19-12: de huid onder een handschoen echt weggooien (hand_mask wijst de hand aan). De vertex-offset
+	// hierboven bleek niet genoeg bij vingers/palm (huid stak door het leer); discard is waterdicht en lokaal.
+	if (glove_hide > 0.0 && texture(hand_mask, UV).r > 0.35) {
+		discard;
+	}
 	vec3 c = texture(albedo_tex, UV).rgb;
 	if (cloth_soft > 0.0) {
 		// waar een texel kleiner wordt dan een beeldpunt (schouder in beweging, afstand): mip-vervaagde kleur meemengen
