@@ -23,12 +23,19 @@ const SIZE := Vector2i(360, 200)
 const FOV := 9.0
 ## Pop per soort: kale oren en schedel, of een open hals.
 const DOLL := {"necklace": "fp02", "": "bm04"}
-## Kijkrichting per soort in de ruimte van het personage (+z = voor, +x = zijn links) en hoeveel van het beeld het vult.
+## Kijkrichting per soort in de ruimte van het personage (-z = voor, +x = zijn links) en hoeveel van het beeld het vult.
+## Let op: het personage kijkt naar -Z (zie menu_figure.gd), dus de camera staat aan de -Z-kant voor gezicht en borst.
 const LOOK := {
-	"glasses": [Vector3(0.55, 0.14, 1), 0.86], "hat": [Vector3(0.5, 0.16, 1), 0.84], "earrings": [Vector3(1, 0.05, 0.9), 0.62],
-	"necklace": [Vector3(0.15, 0.12, 1), 0.86], "watch": [Vector3(1, 0.55, 0.35), 0.84], "ring": [Vector3(-1, 0.7, 0.55), 0.7],
-	"bracelet": [Vector3(0.6, 0.75, 0.6), 0.8], "brooch": [Vector3(-0.1, 0.1, 1), 0.78], "gloves": [Vector3(0.1, 1, 0.2), 0.94],
+	"glasses": [Vector3(0.55, 0.12, -1), 0.86], "hat": [Vector3(0.5, 0.14, -1), 0.84], "earrings": [Vector3(1, 0.05, -0.45), 0.62],
+	"necklace": [Vector3(0.15, 0.12, -1), 0.86], "watch": [Vector3(1, 0.55, -0.35), 0.84], "ring": [Vector3(-1, 0.7, -0.55), 0.7],
+	"bracelet": [Vector3(0.6, 0.75, -0.6), 0.8], "brooch": [Vector3(-0.1, 0.1, -1), 0.78], "gloves": [Vector3(0.1, 1, -0.2), 0.94],
 	"card_guard": [Vector3(0.1, 0.95, 0.6), 0.8],
+}
+## R2-107: minimale beeldhoogte (m) per soort, zodat het accessoire op het echte lichaam te zien is: aan het oor, de
+## handschoen om de hand, de klep op het hoofd, de ketting om de hals. Zo is de context per categorie gelijk.
+const CONTEXT := {
+	"glasses": 0.44, "hat": 0.68, "earrings": 0.36, "necklace": 0.56, "watch": 0.36, "ring": 0.28, "bracelet": 0.34,
+	"brooch": 0.46, "gloves": 0.48, "card_guard": 0.36,
 }
 ## Moment van het gebaar dat op de kaart komt (s); anders tweevijfde van de duur.
 const MOMENT := {}
@@ -136,6 +143,7 @@ func _thing() -> void:
 	_item = it
 	_node = made_node
 	_vp.add_child(_node)
+	_show_doll(it)
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_wait = 3
 
@@ -144,8 +152,25 @@ func _clear() -> void:
 	if _node != null:
 		_node.queue_free()
 		_node = null
+	for k in _dolls:
+		_dolls[k].visible = false
 	if _vp != null:
 		_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+## R2-107: accessoires worden op de pop getoond (hand, oor, hoofd, hals), zodat vorm en schaal te beoordelen zijn.
+func _show_doll(it: Dictionary) -> void:
+	for k in _dolls:
+		_dolls[k].visible = false
+	var kind: String = str(it.get("kind", ""))
+	if not CONTEXT.has(kind) or kind == "card_guard":
+		return
+	var data: Dictionary = it.get("data", {})
+	if not (data.has("look") or data.has("accessory")):
+		return
+	var id: String = DOLL.get(kind, DOLL[""])
+	var d = _doll(id)
+	if d != null:
+		d.visible = true
 
 func _build_vitrine() -> void:
 	if _vp != null:
@@ -193,7 +218,7 @@ func _make(it: Dictionary) -> Node3D:
 		"card_guard":
 			var g := Node3D.new()
 			g.add_child(CardGuards.make(it["data"]["look"]))
-			_frame(g, LOOK[kind])
+			_frame(g, LOOK[kind], false, CONTEXT.get(kind, 0.0))
 			return g
 	if it["data"].has("accessory"):
 		return _house_glasses()
@@ -215,7 +240,7 @@ func _make(it: Dictionary) -> Node3D:
 	var mi := Wear._instance(root, "Thing", mesh)
 	mi.lod_bias = 100.0                      # op een kaart telt elk facet
 	root.add_child(mi)
-	_frame(root, LOOK[kind], kind in ["earrings", "gloves"])
+	_frame(root, LOOK[kind], kind in ["earrings", "gloves"], CONTEXT.get(kind, 0.0))
 	return root
 
 ## De huisbril is geen stuk van Wear maar hoort bij het personage zelf (voorkant = -z).
@@ -226,7 +251,7 @@ func _house_glasses() -> Node3D:
 	gl.get_parent().remove_child(gl)
 	var root := Node3D.new()
 	root.add_child(gl)
-	_frame(root, [LOOK["glasses"][0] * Vector3(-1, 1, -1), LOOK["glasses"][1]])
+	_frame(root, [LOOK["glasses"][0] * Vector3(-1, 1, -1), LOOK["glasses"][1]], false, CONTEXT.get("glasses", 0.0))
 	return root
 
 func _doll(id: String) -> Node3D:
@@ -277,8 +302,9 @@ func _aim(at: Vector3, dir: Vector3, height: float) -> void:
 	var d := height * 0.5 / tan(deg_to_rad(FOV * 0.5))
 	_cam.look_at_from_position(at + dir.normalized() * d, at, Vector3.UP if absf(dir.normalized().y) < 0.98 else Vector3.FORWARD)
 
-## Past de camera om de punten heen. one: van een paar alleen het linker.
-func _frame(root: Node3D, look: Array, one := false) -> void:
+## Past de camera om de punten heen. one: van een paar alleen het linker. min_h: minimale kijkhoogte in meters
+## (context van het lichaam eromheen, R2-107).
+func _frame(root: Node3D, look: Array, one := false, min_h := 0.0) -> void:
 	var pts := PackedVector3Array()
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		var at := Transform3D.IDENTITY
@@ -302,7 +328,7 @@ func _frame(root: Node3D, look: Array, one := false) -> void:
 		var q := inv * p
 		lo = lo.min(q)
 		hi = hi.max(q)
-	var h := maxf(hi.y - lo.y, (hi.x - lo.x) * SIZE.y / SIZE.x) / float(look[1])
+	var h := maxf(maxf(hi.y - lo.y, (hi.x - lo.x) * SIZE.y / SIZE.x) / float(look[1]), min_h)
 	_aim(_cam.transform.basis * ((lo + hi) * 0.5), look[0], h)
 
 # ------------------------------------------------------------------ bewegingen

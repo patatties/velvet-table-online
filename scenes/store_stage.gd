@@ -18,6 +18,8 @@ const Settings = preload("res://game/settings.gd")
 const GameLog = preload("res://game/game_log.gd")
 const Wear = preload("res://game/avatar/wear/wear.gd")
 const CardGuards = preload("res://game/avatar/wear/card_guards.gd")
+const ChipStack = preload("res://game/chip_stack.gd")
+const Later = preload("res://game/later.gd")
 
 ## Een gebaar is helemaal uitgevoerd (niet afgebroken door iets anders).
 signal move_done
@@ -26,6 +28,8 @@ signal move_done
 ## light: deel van het studiolicht. calm: handen stil op de rand, zodat pols en vingers goed te zien blijven.
 const VIEWS := {
 	"figure": {"at": Vector3(0, 0.93, 0), "dist": 4.7, "yaw": -0.35, "pitch": 0.03},
+	# R2-108: zittende passtand — aan de rail, met kaartpaar en fiches, zoals aan tafel
+	"fit": {"seat": true, "at": Vector3(0, 1.0, -0.32), "dist": 2.15, "yaw": -0.38, "pitch": 0.15},
 	"face": {"at": "eyes", "off": Vector3(0, -0.03, 0), "dist": 0.95, "yaw": -0.5, "pitch": 0.04},
 	"head": {"at": "eyes", "off": Vector3(0, 0.05, 0), "dist": 1.35, "yaw": -0.55, "pitch": 0.12},
 	"ear": {"at": "eyes", "off": Vector3(0.05, -0.06, 0.11), "dist": 0.65, "yaw": 1.15, "pitch": 0.0},
@@ -60,12 +64,17 @@ var zoom := 1.0
 var tilt := 0.0                    # eigen kanteling van de speler, bovenop die van de camerastand
 var actor: Node3D
 var seated := false
+var fit_seated := false            # R2-108: zittende passtand in plaats van staan
+var fit_posture := "social"        # recline | social | attentive
+var last_action := ""              # test/laatste actie: "peek" of "bet"
 
 var _vp: SubViewport
 var _tex: TextureRect
 var _studio: Node3D
 var _builder
 var _table: Node3D
+var _fit_stack: Node3D             # fiches op tafel bij de zittende passtand
+var _fit_bet: Node3D
 var _lamps := {}                   # lamp -> sterkte zoals de studio hem zet
 var _key := ""
 var _age := 0.0
@@ -118,6 +127,9 @@ func set_running(on: bool) -> void:
 func show_look(app, p_view: String) -> void:
 	if not VIEWS.has(p_view):
 		p_view = "figure"
+	# R2-108: in de zittende passtand worden kleding en handschoenen aan tafel getoond; sieraden houden hun close-up
+	if fit_seated and p_view in ["figure", "hands"]:
+		p_view = "fit"
 	var sit: bool = VIEWS[p_view].get("seat", false)
 	var key: String = app.key()
 	if actor == null or key != _key or sit != seated:
@@ -131,13 +143,22 @@ func show_look(app, p_view: String) -> void:
 		_studio.turntable.add_child(actor)
 		actor.setup(_builder.build(app), sit, 77)
 		if sit:
-			if actor.mocap != null:          # rechtop, niet over de tafel geleund: anders zit het hoofd voor de handen
+			if actor.mocap != null and not fit_seated:          # rechtop, niet over de tafel geleund: anders zit het hoofd voor de handen
 				actor.mocap.restrict(CALM_BASES, [])
+			if fit_seated:
+				actor.set_posture(fit_posture, true)
 			actor.set_reach(Dims.SEAT_RIM)
 			actor.set_rim(_rim())
 			actor.set_cards(Vector3(0, Dims.TOP_Y, -(Dims.SEAT_RIM + 0.135)))
 		_lay_guard(app if sit else null)
 		_age = 0.0
+	elif sit and actor != null:
+		# zelfde personage, andere zittende stand: houding bijwerken (bv. van fit naar truc of andersom)
+		if fit_seated and p_view == "fit":
+			if actor.posture != fit_posture:
+				actor.set_posture(fit_posture, true)
+		elif actor.posture != "":
+			actor.set_posture("", true)
 	if p_view != view or _snap:
 		view = p_view
 		zoom = 1.0
@@ -187,6 +208,33 @@ func _show_hands(which: String) -> void:
 		actor.rig.set_hand_pose(side, "open" if up else "relaxed")
 		actor.set("hand_" + side.to_lower(), HAND_SHOW * Vector3(-1 if side == "L" else 1, 1, 1) if up else actor.rest_target(side))
 		actor.set("pron_" + side.to_lower(), 0.95 if up else 0.1)
+
+## R2-108: zittende passtand bedienen: houding wisselen (recline/social/attentive), kaarten bekijken, korte inzet.
+func set_fit_posture(pid: String) -> void:
+	if not pid in ["recline", "social", "attentive"]:
+		return
+	fit_posture = pid
+	if actor != null and seated and view == "fit":
+		actor.set_posture(pid, false)
+
+func peek_cards() -> bool:
+	if actor == null or not seated or not fit_seated:
+		return false
+	actor.set_posture(fit_posture, false)
+	actor.gesture_peek(Vector3(0, Dims.TOP_Y, -(Dims.SEAT_RIM + 0.135)))
+	last_action = "peek"
+	return true
+
+func bet_once() -> bool:
+	if actor == null or not seated or not fit_seated:
+		return false
+	actor.set_posture(fit_posture, false)
+	actor.gesture_bet(Vector3(0.34, Dims.TOP_Y, -(Dims.SEAT_RIM + 0.05)), Vector3(-0.04, Dims.TOP_Y, -(Dims.SEAT_RIM + 0.42)))
+	last_action = "bet"
+	if _fit_bet != null:
+		_fit_bet.set_amount(0)
+		Later.run(self, 0.95, func(): if _fit_bet != null: _fit_bet.set_amount(30))
+	return true
 
 func _calm(on: bool) -> void:
 	if not seated:
@@ -251,6 +299,15 @@ func _build_table() -> void:
 		card.rotation.y = -sx * 0.06
 		_table.add_child(card)
 		card.set_open(false)
+	# R2-108: fiches bij de zittende passtand (eigen stapel en een korte inzet), zoals aan tafel
+	_fit_stack = ChipStack.new(false)
+	_fit_stack.position = Vector3(0.34, Dims.TOP_Y, -(Dims.SEAT_RIM + 0.05))
+	_table.add_child(_fit_stack)
+	_fit_stack.set_amount(970)
+	_fit_bet = ChipStack.new(true)
+	_fit_bet.position = Vector3(-0.04, Dims.TOP_Y, -(Dims.SEAT_RIM + 0.42))
+	_table.add_child(_fit_bet)
+	_fit_bet.set_amount(0)
 
 func _part(mesh: Mesh, mat: Material, pos: Vector3) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -287,6 +344,8 @@ func stop() -> void:
 		_drop_chip()
 	_queue = []
 	_left = -1.0
+	if _fit_bet != null:
+		_fit_bet.set_amount(0)
 
 ## Een afgebroken vingerrol laat anders zijn fiche in de hand achter.
 func _drop_chip() -> void:

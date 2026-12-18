@@ -56,6 +56,27 @@ const BY_PERSON := {
 	"Victor": {"style": Style.SOLID, "vpip": 0.25, "pfr": 0.2, "size": 0.7, "barrel": 0.42}, # degelijk, iets meer druk
 }
 
+## Eén korte, eerlijke karakterobservatie per vast personage (R2-103): wat je aan tafel ziet aan openbaar gedrag,
+## passend bij het gedragsprofiel hierboven. Geen handsterkte en geen verborgen beslisregels.
+const OBSERVATIONS := {
+	"Casper": {"desc": "Quiet and patient; sees only a few hands."},
+	"Charlotte": {"desc": "Sits still, then suddenly wakes up with a big bet."},
+	"Malik": {"desc": "Says little and pushes big chips forward."},
+	"Marlène": {"desc": "Raises often, in small steps. Likes to keep the pressure on."},
+	"Yara": {"desc": "One hand full of fireworks, the next completely quiet."},
+	"Elena": {"desc": "Watches a lot, then puts a sudden big bet on the table."},
+	"Bruno": {"desc": "Stays in nearly every hand and rarely walks away."},
+	"Henri": {"desc": "Never believes you; happily pays to see your cards."},
+	"Isa": {"desc": "Keeps firing chips at the pot, hand after hand."},
+	"Dolores": {"desc": "Bets big and clearly enjoys the show."},
+	"Kenji": {"desc": "Neat and polite; speaks up rarely."},
+	"Victor": {"desc": "Calm and steady, with firm bets when he joins in."},
+}
+
+## Observatie voor dit personage (Engels, via tr()), of "" als de naam onbekend is.
+static func observation(person: String) -> String:
+	return TranslationServer.translate(OBSERVATIONS[person]["desc"]) if OBSERVATIONS.has(person) else ""
+
 ## Stijl van een personage, of `fallback` als de naam niet bij de vaste personages hoort.
 static func style_of(person: String, fallback: int) -> int:
 	return BY_PERSON[person]["style"] if BY_PERSON.has(person) else fallback
