@@ -81,11 +81,11 @@ func _rect(c: Control) -> Rect2:
 	return c.get_global_rect()
 
 ## Rechthoek in virtuele ontwerp-coördinaten (1920x1080 bij 16:9), los van de engine-stretch.
+## Sinds R2-009 hangt het log aan de echte vensterrand: virtueel = logische positie / HUD-schaal (niet safe-relatief).
 func _vr(c: Control, hud) -> Rect2:
 	var r := c.get_global_rect()
 	var s: Vector2 = hud.safe.scale
-	var o: Vector2 = hud.safe.position
-	return Rect2((r.position - o) / s, r.size / s)
+	return Rect2(r.position / s, r.size / s)
 
 func _vpv() -> Vector2:
 	return HudLayout.virtual_size(Vector2(root.size))
@@ -109,15 +109,13 @@ func _run_human(hud, view, ctrl) -> void:
 	# A29: emotewiel standaard dicht
 	_expect(not hud.emote_panel.visible, "A29: emotewiel standaard dicht")
 	# D89: focusring + focus_mode op alle bedienbare HUD-knoppen
-	var focusables: Array = [hud.btn_fold, hud.btn_call, hud.btn_raise, hud.btn_allin, hud.presence_trigger,
-		hud.gesture_btn, hud.card_mode_btn, hud.quick_buttons[0], hud.quick_buttons[1], hud.quick_buttons[2],
+	var focusables: Array = [hud.btn_fold, hud.btn_call, hud.btn_raise, hud.btn_allin, hud.btn_more, hud.presence_trigger,
+		hud.card_mode_btn, hud.quick_buttons[0], hud.quick_buttons[1], hud.quick_buttons[2],
 		hud.presets[0], hud.presets[1], hud.presets[2], hud.presets[3], hud.log_toggle]
 	for m in hud.pre_buttons:
 		focusables.append(hud.pre_buttons[m])
 	for id in hud.posture_buttons:
 		focusables.append(hud.posture_buttons[id])
-	for b in hud.mood_buttons:
-		focusables.append(b)
 	for c in hud.safe.get_node("Icons").get_children():
 		if c is Button:
 			focusables.append(c)
@@ -126,7 +124,8 @@ func _run_human(hud, view, ctrl) -> void:
 			continue
 		_expect(c.focus_mode == Control.FOCUS_ALL, "D89: focus_mode op %s" % c.name)
 		_expect(c.get_theme_stylebox("focus") != null, "D89: focusring op %s" % c.name)
-		_expect(str(c.tooltip_text).length() > 0, "D91: tooltip op %s" % c.name)
+		# R2-018: actieknoppen hebben geen muisvolgende tooltip meer maar een uitlegregel (meta "help")
+		_expect(str(c.tooltip_text).length() > 0 or c.has_meta("help"), "D91/R2-018: tooltip of uitleg op %s" % c.name)
 	# tooltips op de snelreacties en statusknoppen
 	for b in hud.quick_buttons:
 		_expect(str(b.tooltip_text).length() > 0, "D91: tooltip op snelreactie")
@@ -186,7 +185,7 @@ func _run_human(hud, view, ctrl) -> void:
 			if hh == null or not hh.is_inside_tree() or view.camera.is_position_behind(hh.global_position):
 				continue
 			var hpl: Vector2 = view.camera.unproject_position(hh.global_position)
-			var hp: Vector2 = (hpl - hud.safe.position) / hud.safe.scale
+			var hp: Vector2 = hpl / hud.safe.scale
 			_expect(not pr.grow(-2.0).has_point(hp), "A1: popover niet over speler %d (%s op %s)" % [i, str(hp), str(sz)])
 		# zones binnen marges en zonder overlap
 		var zones: Array = [hud.pot_panel, hud.safe.get_node("Icons"), hud.quick_bar, hud.presence_trigger, hud.presence_panel, hud.log_panel, hud.me_panel, hud.action_panel]
@@ -326,7 +325,7 @@ func _check_banner(hud, view) -> void:
 		if n3 == null or not n3.visible or not n3.is_inside_tree():
 			continue
 		var cr0 := _card_rect(n3, view.camera)
-		var cr := Rect2((cr0.position - hud.safe.position) / s, cr0.size / s)
+		var cr := Rect2(cr0.position / s, cr0.size / s)
 		if br.intersects(cr):
 			hit = true
 			_bad.append("A35: banner over bordkaart (%s vs %s)" % [str(br), str(cr)])

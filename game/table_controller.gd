@@ -311,9 +311,12 @@ func _flush_blinds(first: Dictionary) -> void:
 	while _log_idx < hand.action_log.size() and str(hand.action_log[_log_idx].get("t", "")).begins_with("post_"):
 		batch.append(hand.action_log[_log_idx])
 		_log_idx += 1
+	# R2-034: eerst beide blinds boeken, dan pas melden. Zo gaat de pot in één stap van 0 naar 15 en staan de stacks
+	# van beide blinds in dezelfde stand (935 / 1.045) als het eerste blindlabel verschijnt.
 	for e in batch:
 		_apply_entry(e)
 		stakes = _stakes_now()
+	for e in batch:
 		if log_tempo:
 			var now := Time.get_ticks_msec()
 			GameLog.info("TEMPO stoel %d %s na %.2f s" % [e["seat"], e["t"], (now - _last_act_ms) / 1000.0])
