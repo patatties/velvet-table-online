@@ -238,6 +238,10 @@ func _create() -> void:
 	else:
 		hold(false)
 
+## Voor het profielvak in het hoofdmenu: nieuw personage en meteen de creator in.
+func create_new() -> void:
+	_create()
+
 func _open_rename() -> void:
 	_close_extra()
 	_edit.text = _name.text

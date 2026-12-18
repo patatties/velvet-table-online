@@ -33,7 +33,11 @@ static var card_deck := 0              # kaartrug: 0 Laurel Royale (groen), 1 Bo
 static var hud_width := 0              # HUD-vlak: 0 = 16:9 rond het midden, 1 = 21:9, 2 = hele scherm
 static var mute_emotes := false         # emotes van alle anderen niet tonen (per speler: EmotePlay.muted)
 static var log_collapsed := false      # actielog ingeklapt
-static var tempo_index := 1   # "Game speed": 0 snel, 1 normaal, 2 rustig (= Pacing.Speed; denktijd van bots en pauzes)
+static var tempo_index := 1   # "Game speed" (0 snel, 1 normaal, 2 rustig = Pacing.Speed; denktijd van bots en pauzes)
+static var tempo_pref := 1    # de bewaarde basisvoorkeur (menus en in-game paneel); tempo_index is de waarde voor de lopende sessie
+static var session_tempo := -1  # tijdelijke sessieafwijking vanuit New Session (-1 = volg de basisvoorkeur), wordt niet bewaard (VT-105)
+static var camera_fixed := false  # "Fixed camera": alle automatische camerabeweging uit; bewaart de eigen combinatie (VT-104)
+static var cam_saved := {}    # eerder gekozen cameracombinatie terwijl Fixed camera aanstaat
 static var after_fold := 1    # "After I fold": 0 kijken, 1 versneld afspelen, 2 door naar de volgende hand (= Pacing.AfterFold)
 static var quality_index := 2          # 0 Laag, 1 Middel, 2 Hoog, 3 Ultra
 static var render_scale_index := 0     # "Render scale": index in RENDER_SCALES (0 = Auto)
@@ -80,7 +84,9 @@ static func load_settings() -> void:
 	card_deck = clampi(int(cfg.get_value("game", "card_deck", card_deck)), 0, 1)
 	log_collapsed = bool(cfg.get_value("game", "log_collapsed", log_collapsed))
 	mute_emotes = bool(cfg.get_value("game", "mute_emotes", mute_emotes))
-	tempo_index = clampi(int(cfg.get_value("game", "tempo", tempo_index)), 0, 2)
+	tempo_pref = clampi(int(cfg.get_value("game", "tempo_pref", int(cfg.get_value("game", "tempo", tempo_index)))), 0, 2)
+	tempo_index = tempo_pref
+	session_tempo = -1
 	after_fold = clampi(int(cfg.get_value("game", "after_fold", after_fold)), 0, 2)
 	quality_index = clampi(int(cfg.get_value("graphics", "quality", quality_index)), 0, 3)
 	render_scale_index = clampi(int(cfg.get_value("graphics", "render_scale", render_scale_index)), 0, RENDER_SCALES.size() - 1)
@@ -94,6 +100,21 @@ static func load_settings() -> void:
 	start_time_index = clampi(int(cfg.get_value("graphics", "start_time", start_time_index)), 0, 3)
 	breathing = bool(cfg.get_value("graphics", "breathing", breathing))
 	turn_camera = clampi(int(cfg.get_value("graphics", "turn_camera", turn_camera)), 0, 2)
+	camera_fixed = bool(cfg.get_value("graphics", "camera_fixed", camera_fixed))
+	cam_saved = {}
+	if camera_fixed:
+		cam_saved = {
+			"ship_sway": bool(cfg.get_value("graphics", "cam_sway", true)),
+			"cinematic": bool(cfg.get_value("graphics", "cam_cinematic", true)),
+			"breathing": bool(cfg.get_value("graphics", "cam_breathing", true)),
+			"camera_shake": bool(cfg.get_value("graphics", "cam_shake", true)),
+			"turn_camera": clampi(int(cfg.get_value("graphics", "cam_turn", 0)), 0, 2),
+		}
+		ship_sway = false
+		cinematic = false
+		breathing = false
+		camera_shake = false
+		turn_camera = 2
 	player_name = str(cfg.get_value("player", "name", player_name)).left(20)
 	last_address = str(cfg.get_value("player", "last_address", last_address)).left(80)
 	if cfg.has_section_key("updates", "check_on_startup"):
@@ -110,6 +131,8 @@ static func load_settings() -> void:
 	social_quiet = str(cfg.get_value("game", "social_quiet", social_quiet)).left(64)
 
 static func save_settings() -> void:
+	if session_tempo < 0 and tempo_index != tempo_pref:
+		tempo_pref = clampi(tempo_index, 0, 2)      # oude route: code zet tempo_index direct
 	var cfg := ConfigFile.new()
 	cfg.set_value("display", "window_mode", window_mode)
 	cfg.set_value("display", "resolution", resolution_index)
@@ -130,7 +153,8 @@ static func save_settings() -> void:
 	cfg.set_value("game", "card_deck", card_deck)
 	cfg.set_value("game", "log_collapsed", log_collapsed)
 	cfg.set_value("game", "mute_emotes", mute_emotes)
-	cfg.set_value("game", "tempo", tempo_index)
+	cfg.set_value("game", "tempo", tempo_pref)
+	cfg.set_value("game", "tempo_pref", tempo_pref)
 	cfg.set_value("game", "after_fold", after_fold)
 	cfg.set_value("graphics", "quality", quality_index)
 	cfg.set_value("graphics", "render_scale", render_scale_index)
@@ -142,6 +166,13 @@ static func save_settings() -> void:
 	cfg.set_value("graphics", "start_time", start_time_index)
 	cfg.set_value("graphics", "breathing", breathing)
 	cfg.set_value("graphics", "turn_camera", turn_camera)
+	cfg.set_value("graphics", "camera_fixed", camera_fixed)
+	if camera_fixed and not cam_saved.is_empty():
+		cfg.set_value("graphics", "cam_sway", bool(cam_saved.get("ship_sway", true)))
+		cfg.set_value("graphics", "cam_cinematic", bool(cam_saved.get("cinematic", true)))
+		cfg.set_value("graphics", "cam_breathing", bool(cam_saved.get("breathing", true)))
+		cfg.set_value("graphics", "cam_shake", bool(cam_saved.get("camera_shake", true)))
+		cfg.set_value("graphics", "cam_turn", int(cam_saved.get("turn_camera", 0)))
 	cfg.set_value("player", "name", player_name)
 	cfg.set_value("player", "last_address", last_address)
 	cfg.set_value("updates", "check_on_startup", check_on_startup)
@@ -208,6 +239,83 @@ static func card_deck_names() -> Array:
 
 static func voice_mode_names() -> Array:
 	return [TranslationServer.translate("Actions and table talk"), TranslationServer.translate("Actions only"), TranslationServer.translate("Off")]
+
+## Basisvoorkeur voor "Game speed" (0 snel, 1 normaal, 2 rustig). Wist een tijdelijke sessieafwijking.
+static func set_tempo_pref(i: int) -> void:
+	tempo_pref = clampi(i, 0, 2)
+	tempo_index = tempo_pref
+	session_tempo = -1
+
+## Tempo dat deze sessie werkelijk geldt: de tijdelijke afwijking (New Session) of anders de basisvoorkeur (VT-105).
+static func effective_tempo() -> int:
+	return session_tempo if session_tempo >= 0 else tempo_pref
+
+## Zet de effectieve waarde in tempo_index voor de tafel (game.gd leest Settings.tempo_index bij de start).
+static func apply_session_tempo() -> void:
+	tempo_index = effective_tempo()
+
+## "Fixed camera" (VT-104): stopt alle ongevraagde camerabeweging en bewaart de eigen combinatie voor als hij weer uit gaat.
+## Handmatig zoomen aan tafel blijft werken; dat leest deze vlaggen niet.
+static func set_camera_fixed(on: bool) -> void:
+	if on == camera_fixed:
+		return
+	if on:
+		cam_saved = {"ship_sway": ship_sway, "cinematic": cinematic, "breathing": breathing,
+			"camera_shake": camera_shake, "turn_camera": turn_camera}
+		ship_sway = false
+		cinematic = false
+		breathing = false
+		camera_shake = false
+		turn_camera = 2
+	else:
+		ship_sway = bool(cam_saved.get("ship_sway", true))
+		cinematic = bool(cam_saved.get("cinematic", true))
+		breathing = bool(cam_saved.get("breathing", true))
+		camera_shake = bool(cam_saved.get("camera_shake", true))
+		turn_camera = clampi(int(cam_saved.get("turn_camera", 0)), 0, 2)
+		cam_saved = {}
+	camera_fixed = on
+
+## Kaartweergave (VT-106): 0 = scherp HUD-paneel, 1 = HUD-paneel plus eigen kaarten open op het vilt,
+## 2 = geen HUD-paneel, kaarten in 3D op het vilt (omhoog getild naar de camera).
+static func card_mode_names() -> Array:
+	return [TranslationServer.translate("HUD panel (sharp 2D cards)"), TranslationServer.translate("HUD panel + open on the felt"), TranslationServer.translate("On the felt (3D, lifted)")]
+
+static func card_mode() -> int:
+	if not card_preview:
+		return 2
+	return 1 if card_camera else 0
+
+static func set_card_mode(m: int) -> void:
+	match clampi(m, 0, 2):
+		0:
+			card_preview = true
+			card_camera = false
+		1:
+			card_preview = true
+			card_camera = true
+		_:
+			card_preview = false
+			card_camera = true
+
+static func card_mode_desc(m: int) -> String:
+	match clampi(m, 0, 2):
+		0:
+			return TranslationServer.translate("Your two cards stay in a sharp, high-contrast HUD panel. Only you see this panel; table mates see your cards face down.")
+		1:
+			return TranslationServer.translate("The sharp HUD panel, plus your own cards lying face up on the felt. Table mates see the 3D cards, never your HUD panel.")
+		_:
+			return TranslationServer.translate("No HUD panel: your cards lie on the felt and tip up toward you like at a physical table. Table mates still see your cards face down.")
+
+## Eén concrete zin over wat het tafelniveau van de bots echt verandert (VT-101).
+static func skill_desc(level: int) -> String:
+	match clampi(level, 0, 2):
+		0:
+			return TranslationServer.translate("Relaxed: tight and predictable. Bots fold sooner, bluff less and pay less attention to what you did.")
+		1:
+			return TranslationServer.translate("Normal: every opponent keeps their own style, with balanced bluffing and attention.")
+		_:
+			return TranslationServer.translate("Sharp: calls lighter, bets thinner for value, bluffs and re-raises more, and remembers more of your play.")
 
 ## "Social intensity" (review VT-138): hoe uitbundig de personages aan tafel reageren.
 static func social_intensity_names() -> Array:
