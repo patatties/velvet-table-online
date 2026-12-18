@@ -92,8 +92,8 @@ func _title(parent: Control, text: String, size := 44) -> Label:
 func _btn(parent: Control, text: String, cb: Callable, w := 340) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(w, 52)
-	b.add_theme_font_size_override("font_size", 21)
+	b.custom_minimum_size = Vector2(w, 48)
+	b.add_theme_font_size_override("font_size", 20)
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
@@ -122,7 +122,7 @@ func _rule(parent: Control) -> void:
 	parent.add_child(line)
 
 func _overline(text: String) -> Label:
-	var l := UiTheme.overline(text, 13, UiTheme.GOLD_SOFT)
+	var l := UiTheme.overline(text, 15, UiTheme.GOLD_SOFT)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return l
 
@@ -199,7 +199,7 @@ func _build_home() -> void:
 	_home = _column()
 	_home.add_child(_overline(tr("Local network")))
 	_title(_home, tr("Play on LAN"), 42)
-	var sub := UiTheme.label(tr("Host a table or join friends on your local network."), 15, UiTheme.GOLD_SOFT)
+	var sub := UiTheme.label(tr("Host a table or join friends on your local network."), 17, UiTheme.GOLD_SOFT)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_home.add_child(sub)
 	var v := _panel(_home)
@@ -246,10 +246,10 @@ func _build_home() -> void:
 	UiTheme.ghost_button(recent_btn)
 	_recents = load_recents()
 	_refresh_recents()
-	_status = UiTheme.label("", 16, UiTheme.TEXT_DIM)
+	_status = UiTheme.label("", 17, UiTheme.TEXT_DIM)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.custom_minimum_size.x = 600
+	_status.custom_minimum_size.x = 620
 	_home.add_child(_status)
 	var bx := _buttons(_home)
 	var back_btn := _btn(bx, tr("Back"), func(): back.emit(), 220)
@@ -343,14 +343,14 @@ func _build_host() -> void:
 	_bots_slider.value_changed.connect(func(x): _bots_label.text = str(int(x)))
 	var r5 := _row(v, tr("Bot skill"))
 	_skill_opt = _skill_option(r5, clampi(Settings.last_level, 0, 2))
-	_host_skill_desc = UiTheme.label(Settings.skill_desc(_skill_opt.selected), 14, UiTheme.GOLD_SOFT)
+	_host_skill_desc = UiTheme.label(Settings.skill_desc(_skill_opt.selected), 15, UiTheme.TEXT_DIM)
 	_host_skill_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_host_skill_desc.custom_minimum_size.x = 560
 	v.add_child(_host_skill_desc)
 	_skill_opt.item_selected.connect(func(i): _host_skill_desc.text = Settings.skill_desc(i))
 	var r6 := _row(v, tr("Blinds increase"))
 	_blinds_opt = _blinds_option(r6, 0)
-	_host_info = UiTheme.label(tr("Other players find the table via 'Find Tables' or connect to your IP address."), 14, UiTheme.GOLD_SOFT)
+	_host_info = UiTheme.label(tr("Other players find the table via 'Find Tables' or connect to your IP address."), 15, UiTheme.TEXT_DIM)
 	_host_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_host_info.custom_minimum_size.x = 560
 	v.add_child(_host_info)
@@ -368,7 +368,7 @@ func _stack_option(parent: Control) -> OptionButton:
 		Session.start_stack = s
 		var b := Session.blinds()
 		Session.start_stack = keep
-		o.add_item(tr("%d  (blinds %d/%d)") % [s, b.x, b.y])
+		o.add_item(tr("%s  (blinds %d/%d)") % [ChipStack.format_amount(s), b.x, b.y])
 	o.select(1)
 	o.custom_minimum_size.x = 280
 	parent.add_child(o)
@@ -423,7 +423,7 @@ func _build_browse() -> void:
 	_list.custom_minimum_size = Vector2(640, 260)
 	_list.item_activated.connect(func(_i): _join_selected())
 	v.add_child(_list)
-	_browse_status = UiTheme.label("", 16, UiTheme.GOLD_DIM)
+	_browse_status = UiTheme.label("", 17, UiTheme.GOLD_SOFT)
 	_browse_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_browse_status.custom_minimum_size.x = 640
 	v.add_child(_browse_status)
@@ -471,10 +471,10 @@ func _build_lobby() -> void:
 	_lobby_box.add_child(_overline(tr("Local network")))
 	_lobby_title = _title(_lobby_box, tr("Waiting Room"), 42)
 	var v := _panel(_lobby_box)
-	_lobby_addr = UiTheme.label("", 16, UiTheme.GOLD_DIM)
+	_lobby_addr = UiTheme.label("", 17, UiTheme.GOLD_SOFT)
 	v.add_child(_lobby_addr)
-	_players = UiTheme.label("", 22)
-	_players.custom_minimum_size = Vector2(560, 180)
+	_players = UiTheme.label("", 20)
+	_players.custom_minimum_size = Vector2(560, 150)
 	v.add_child(_players)
 	_host_controls = VBoxContainer.new()
 	_host_controls.add_theme_constant_override("separation", 12)
@@ -497,7 +497,7 @@ func _build_lobby() -> void:
 	var r3 := _row(_host_controls, tr("Bot skill"))
 	_lobby_skill = _skill_option(r3, 1)
 	_lobby_skill.item_selected.connect(func(_i): _push_settings())
-	_lobby_skill_desc = UiTheme.label(Settings.skill_desc(_lobby_skill.selected), 14, UiTheme.GOLD_SOFT)
+	_lobby_skill_desc = UiTheme.label(Settings.skill_desc(_lobby_skill.selected), 15, UiTheme.TEXT_DIM)
 	_lobby_skill_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_lobby_skill_desc.custom_minimum_size.x = 560
 	_host_controls.add_child(_lobby_skill_desc)
@@ -565,7 +565,7 @@ func _refresh_lobby() -> void:
 	else:
 		_lobby_addr.text = ""
 		if not lob.is_empty():
-			var line := tr("Blinds %d/%d, starting stack %d") % [lob.get("sb", 0), lob.get("bb", 0), lob.get("stack", 0)]
+			var line := tr("Blinds %d/%d, starting stack %s") % [lob.get("sb", 0), lob.get("bb", 0), ChipStack.format_amount(lob.get("stack", 0))]
 			if lob.has("level"):
 				line += tr("\nBot skill: %s") % _level_name(int(lob["level"]))
 			if int(lob.get("blind_every", 0)) > 0:

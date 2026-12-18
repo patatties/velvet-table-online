@@ -15,7 +15,8 @@ const App = preload("res://game/avatar/avatar_appearance.gd")
 const MenuFigure = preload("res://game/menu_figure.gd")
 const NetSession = preload("res://net/net_session.gd")
 
-const CARD_W := 452.0
+## Sinds rec-ui (B39): smalle kaart rechtsonder, vrij van het personage en boven de versietekst.
+const CARD_W := 296.0
 
 var figure                        # MenuFigure, of null zonder 3D
 var _roster
@@ -162,15 +163,22 @@ func _wide(parent: Control, text: String, cb: Callable, font := 18, h := 40) -> 
 	var b := _small(parent, text, cb)
 	b.add_theme_font_size_override("font_size", font)
 	b.custom_minimum_size.y = h
+	b.custom_minimum_size.x = 0
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for st in ["normal", "hover", "pressed"]:
+		var sb: StyleBoxFlat = b.get_theme_stylebox(st).duplicate()
+		sb.content_margin_left = 6
+		sb.content_margin_right = 6
+		b.add_theme_stylebox_override(st, sb)
 	return b
 
-## Rechtsonder in het 16:9-vlak, ook op ultrawide: daar staat het personage.
+## Rechtsonder in het 16:9-vlak, tegen de rechterrand (B39): het personage staat rechts van het midden en
+## blijft zo vrij; de kaart eindigt boven de versietekst.
 func _place() -> void:
 	var r := UiTheme.safe_rect(size)
 	var s := _card.get_combined_minimum_size()
 	_card.size = s
-	_card.position = Vector2(r.position.x + r.size.x * 0.715 - s.x * 0.5, r.end.y - s.y - 30.0)
+	_card.position = Vector2(r.position.x + r.size.x - s.x - 12.0, r.end.y - s.y - 46.0)
 
 # ------------------------------------------------------------------ tonen
 

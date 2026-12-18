@@ -10,9 +10,9 @@ const Settings = preload("res://game/settings.gd")
 const Session = preload("res://game/session.gd")
 const GameLog = preload("res://game/game_log.gd")
 
-const CTRL_W := 210
-const STATUS_W := 300
-const STATUS_H := 46
+const CTRL_W := 152
+const STATUS_W := 150
+const STATUS_H := 40
 
 var manager: Node
 var _status: Label
@@ -31,35 +31,36 @@ func _ready() -> void:
 		_run_hook.call_deferred()
 
 func _build() -> void:
-	# een compacte rij onder de drie kolommen: kop, versie, laatste controle, knoppen, voortgang, status
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 20)
-	add_child(h)
-	var head := UiTheme.overline(tr("Updates"), 13, UiTheme.GOLD_SOFT)
-	head.custom_minimum_size.x = 78
+	# sinds rec-ui (B59): twee rijen binnen de kolombreedte van Settings, 15 px en meer, leesbaar zonder afkappen
+	var head := UiTheme.overline(tr("Updates"), 15, UiTheme.GOLD_SOFT)
 	head.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(head)
-	h.add_child(_pair(tr("Version"), BuildInfo.version_string(), UiTheme.GOLD, null))
-	_last = UiTheme.label("", 16, UiTheme.GOLD_SOFT)
-	h.add_child(_pair(tr("Last checked"), "", UiTheme.GOLD_SOFT, _last))
-	# De statustekst heeft een vaste plek: altijd twee regels hoog en minstens STATUS_W breed, langere tekst wordt
-	# afgekapt. Zo verandert de hoogte van de rij niet, en dus ook niet de schaal van het scherm (_fit_settings).
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 16)
+	add_child(top)
+	top.add_child(head)
+	top.add_child(_pair(tr("Version"), BuildInfo.version_string(), UiTheme.GOLD, null))
+	_last = UiTheme.label("", 15, UiTheme.GOLD_SOFT)
+	top.add_child(_pair(tr("Last checked"), "", UiTheme.GOLD_SOFT, _last))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	add_child(row)
+	# De statustekst heeft een vaste plek: altijd twee regels hoog, langere tekst wordt afgekapt.
 	_status = UiTheme.label("", 15, UiTheme.CREAM)
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_status.custom_minimum_size = Vector2(STATUS_W, STATUS_H)
+	_status.custom_minimum_size = Vector2(150, STATUS_H)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.max_lines_visible = 2
 	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_status.add_theme_constant_override("line_spacing", -4)
 	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	h.add_child(_status)
-	_check_btn = _button(h, tr("Check for updates"), _on_check)
+	row.add_child(_status)
+	_check_btn = _button(row, tr("Check for updates"), _on_check)
 	# De actieknop en de voortgangsbalk delen een vaste plek (nooit allebei zichtbaar): de rij blijft even breed.
 	var slot := VBoxContainer.new()
 	slot.custom_minimum_size = Vector2(CTRL_W, 38)
 	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slot.alignment = BoxContainer.ALIGNMENT_CENTER
-	h.add_child(slot)
+	row.add_child(slot)
 	_action_btn = _button(slot, tr("Download & install"), _on_action)
 	_bar = ProgressBar.new()
 	_bar.custom_minimum_size = Vector2(120, 12)
@@ -74,7 +75,7 @@ func _build() -> void:
 func _pair(caption: String, value: String, col: Color, value_label: Label) -> HBoxContainer:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
-	var cap := UiTheme.label(caption, 16, UiTheme.TEXT_DIM)
+	var cap := UiTheme.label(caption, 15, UiTheme.TEXT_DIM)
 	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(cap)
 	var l := value_label if value_label != null else UiTheme.label(value, 16, col)
@@ -90,7 +91,7 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.add_theme_font_size_override("font_size", 15)
-	b.custom_minimum_size = Vector2(CTRL_W, 38)
+	b.custom_minimum_size = Vector2(CTRL_W, 34)
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
