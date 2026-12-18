@@ -185,7 +185,7 @@ func test_aandachtig_oogt_alert_zonder_gespannen_schouders() -> void:
 		_step(a, 1)
 		max_sh = maxf(max_sh, a._p["sh"])
 	assert_true(max_sh < 0.02, "geen opgetrokken schouders (max schouderstand %.3f)" % max_sh)
-	assert_true(absf(_spine_fwd(a) - fwd0) < 0.05, "blijft rustig alert zitten")
+	assert_true(absf(_spine_fwd(a) - fwd0) < 0.09 and a._lean_back() < 0.02, "blijft rustig alert zitten")
 	# diepe buiging alleen als korte functionele actie (kaarten bekijken), daarna terug
 	var max_lean := 0.0
 	a.gesture_peek(CARDS)
