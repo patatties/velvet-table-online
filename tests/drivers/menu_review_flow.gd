@@ -31,10 +31,14 @@ func _initialize() -> void:
 	await create_timer(0.5).timeout
 	# ---- hoofdmenu (VT-095, VT-096) ----
 	_check(menu._play_btn.text == "Play vs Bots", "Play-knop heet Play vs Bots (was: %s)" % menu._play_btn.text)
-	_check(menu._profile_name != null and menu._profile_name.text != "", "profielvak toont de naam van het actieve personage")
+	_check(menu._profile_name != null and menu._profile_name.text != "", "profielkaart toont de naam van het actieve personage")
 	var main_src := FileAccess.get_file_as_string("res://scenes/main.gd")
-	_check(not main_src.contains("tr(\"Choose Character\")"), "de twee losse karakterknoppen zijn vervangen door één profielvak")
-	_check(main_src.contains("tr(\"Switch\")") and main_src.contains("tr(\"Edit\")") and main_src.contains("tr(\"New\")"), "profielvak heeft Wissel, Bewerk en Nieuw")
+	var who_src := FileAccess.get_file_as_string("res://scenes/menu_character.gd")
+	_check(not main_src.contains("tr(\"Choose Character\")") and not main_src.contains("_profile_box"), "de losse profielkaart links is weg (één kaart)")
+	_check(who_src.contains("tr(\"Switch\")") and who_src.contains("tr(\"Edit\")") and who_src.contains("tr(\"New\")"), "personagekaart heeft Wissel, Bewerk en Nieuw")
+	_check(who_src.contains("tr(\"Manage\")") and who_src.contains("tr(\"Rename\")") and who_src.contains("tr(\"Delete\")"), "hernoemen en verwijderen staan onder Beheer (R2-097)")
+	_check(menu._who._portrait != null and menu._who._chips != null and menu._who._card.is_ancestor_of(menu._who._portrait), "portret en saldo zitten in dezelfde kaart als het beheer (R2-097)")
+	_check(menu._who._card.is_ancestor_of(menu._who._switch) and menu._who._card.is_ancestor_of(menu._who._edit_btn) and menu._who._card.is_ancestor_of(menu._who._rename_btn), "alle beheerknoppen staan in één kaart (R2-097)")
 	_check(menu.last_table_text().contains("Last table:"), "onderregel bij Play noemt de laatst gekozen tafel")
 	var mms: Vector2 = menu._menu_box.get_combined_minimum_size()
 	_check(mms.x <= 1280 and mms.y <= 720, "hoofdmenu past op 1280x720 (%.0fx%.0f)" % [mms.x, mms.y])
@@ -65,10 +69,22 @@ func _initialize() -> void:
 	menu._tempo_opt.select(3)       # Fast
 	menu._tempo_opt.item_selected.emit(3)
 	_check(Settings.session_tempo == 0 and Settings.tempo_pref != 0, "sessiekeuze verandert de bewaarde voorkeur niet")
-	_check(menu._tempo_eff.text.contains("Fast speed"), "effectieve uitkomst staat erbij (was: %s)" % menu._tempo_eff.text)
+	_check(menu._tempo_eff.text.contains("During your hand") and menu._tempo_eff.text.contains("After your fold"), "tempo staat gegroepeerd in tijdens je hand / na je fold (was: %s)" % menu._tempo_eff.text)
+	_check(menu._tempo_eff.text.contains("Fast") and menu._tempo_eff.text.contains("fast-forward"), "effectieve uitkomst staat erbij (was: %s)" % menu._tempo_eff.text)
+	# R2-102: bij rustig spelen de keuze om na de fold te blijven kijken
+	menu._tempo_opt.select(1)
+	menu._tempo_opt.item_selected.emit(1)
+	_check(menu._watch_btn.visible and menu._tempo_eff.text.contains("keep watching"), "rustig tempo biedt Watch na fold en zegt het vooruit (was: %s)" % menu._tempo_eff.text)
+	menu._watch_btn.button_pressed = false
+	_check(Session.after_fold == 1 and menu._tempo_eff.text.contains("fast-forward"), "Watch uit versnelt na fold (effectief: %s)" % menu._tempo_eff.text)
+	menu._watch_btn.button_pressed = true
+	menu._watch_btn.button_pressed = false
+	Session.after_fold = -1
 	menu._tempo_opt.select(0)
 	menu._tempo_opt.item_selected.emit(0)
 	_check(Settings.session_tempo == -1, "terug naar de opgeslagen voorkeur")
+	# R2-099: direct bij de limiet wat jij en de bots meenemen in fiches en big blinds
+	_check(menu._stack_players.text.contains("You 1,000 · 100 BB") and menu._stack_players.text.contains("Bots 1,000 · 100 BB"), "stackrij toont You en Bots in fiches en BB (was: %s)" % menu._stack_players.text)
 	# lege stoel biedt Add bot aan en werkt de schuif bij (VT-098)
 	var row = menu._opponents
 	row.set_count(3)
@@ -77,15 +93,25 @@ func _initialize() -> void:
 	row._on_empty_clicked(3)
 	await process_frame
 	_check(int(menu._bots_slider.value) == 4 and menu._bots_label.text == "4", "Add bot werkt de schuif en telling bij")
-	# vastzetten en herrollen (VT-099)
+	# vastzetten en herrollen (VT-099, R2-101)
 	var got = row.names.duplicate()
 	row.set_locked(0, true)
+	_check(row._top_reroll.text == "Replace 3 free bots", "knop zegt wat hij vervangt en hoeveel vrije plekken (was: %s)" % row._top_reroll.text)
+	row.set_hover_reroll(true)
+	_check(row._hover_reroll and not row.would_change(0) and row.would_change(1) and row.would_change(2), "aanwijzen markeert precies de niet-vaste stoelen")
+	row.set_hover_reroll(false)
 	row.reshuffle()
 	_check(row.names[0] == got[0], "vastgezette tegenstander behoudt zijn plek")
 	_check(row.can_restore(), "vorige opstelling kan terug")
 	row.restore()
 	_check(row.names == got, "Restore lineup zet de vorige opstelling terug")
 	row.set_locked(0, false)
+	_check(row._top_reroll.text == "Replace 4 free bots", "na ontgrendelen telt de knop weer vier vrije plekken (was: %s)" % row._top_reroll.text)
+	# R2-103: karakterobservatie per tegenstander zichtbaar bij de keuze
+	_check(row._obs_line.text.contains(":") and row._obs_line.text.length() > 15, "observatie van de tegenstander staat eronder (was: %s)" % row._obs_line.text)
+	row._on_card_hover(1)
+	_check(row._obs_line.text.begins_with(str(row.names[1]) + ":"), "aanwijzen van een portret wisselt de observatie")
+	row._on_card_unhover(1)
 	# ---- Settings (VT-103 t/m VT-108) ----
 	menu._show(menu._settings_box)
 	await process_frame

@@ -27,6 +27,7 @@ const SeatPlace = preload("res://game/seat_place.gd")
 const Stages = preload("res://game/stages.gd")
 const UpdatesPanel = preload("res://scenes/updates_panel.gd")
 const MenuCharacter = preload("res://scenes/menu_character.gd")
+const PortraitMaker = preload("res://scenes/portrait_maker.gd")
 const FigureBuild = preload("res://game/figure_build.gd")
 const BankNote = preload("res://game/store/bank_note.gd")
 const ChipStack = preload("res://game/chip_stack.gd")
@@ -34,6 +35,7 @@ const Graphics = preload("res://game/graphics.gd")
 const SettingsControls = preload("res://game/ui/settings_controls.gd")
 const TableMap = preload("res://game/ui/table_map.gd")
 const StagePicker = preload("res://game/ui/stage_picker.gd")
+const PaceRules = preload("res://game/pace_rules.gd")
 const UiScale = preload("res://game/ui/ui_scale.gd")
 const Glyph = preload("res://game/ui/glyph.gd")
 
@@ -67,6 +69,7 @@ var _roster: Control
 var _store_from: Control          # scherm waar de store vandaan geopend is (Back gaat daarheen terug)
 var _veil: Control = null        # houdt de knoppen dicht, zie _when_built()
 var _who: Control                 # MenuCharacter: het eigen personage in het hoofdmenu
+var _portraits: Node               # PortraitMaker: live portretten (R2-098)
 var _profile_portrait: TextureRect
 var _profile_name: Label
 var _setup_profile_portrait: TextureRect
@@ -74,8 +77,10 @@ var _setup_profile_name: Label
 var _skill_desc: Label
 var _stage_picker: Control
 var _stack_info: Label
+var _stack_players: Label
 var _tempo_opt: OptionButton
 var _tempo_eff: Label
+var _watch_btn: Button
 var _map: Control
 var _volume_controls: Array = []
 var _settings_refs := {}
@@ -104,6 +109,22 @@ static func stack_blinds_text(stack: int) -> String:
 	Session.start_stack = old
 	var depth := int(round(float(stack) / float(maxi(b.y, 1))))
 	return TranslationServer.translate("Blinds %d/%d · %d BB") % [b.x, b.y, depth]
+
+## R2-099: wat er echt aan tafel komt te staan, direct bij de limiet: "You 970 · 97 BB · Bots 1,000 · 100 BB".
+## De bots beginnen met de gekozen startstack; jouw stoel gebruikt jouw fichebalans (hooguit de startstack).
+static func stack_players_text(stack: int) -> String:
+	return stack_players_line(stack, Bankroll.buy_in(stack))
+
+## Formatteerregel voor R2-099 met losse inleg van jou: "You 970 · 97 BB  ·  Bots 1,000 · 100 BB".
+static func stack_players_line(stack: int, you: int) -> String:
+	var old: int = Session.start_stack
+	Session.start_stack = stack
+	var b := Session.blinds()
+	Session.start_stack = old
+	var bb := maxi(b.y, 1)
+	var you_depth := int(round(float(you) / float(bb)))
+	var bot_depth := int(round(float(stack) / float(bb)))
+	return TranslationServer.translate("You %s · %d BB  ·  Bots %s · %d BB") % [ChipStack.format_amount(you), you_depth, ChipStack.format_amount(stack), bot_depth]
 
 ## Portret van een personage-uiterlijk (zelfde kleine kaartjes als in de lineup).
 static func look_portrait(look) -> Texture2D:
@@ -153,6 +174,10 @@ func _ready() -> void:
 	resized.connect(_layout_menu)
 	Fade.fade_in(get_tree(), 0.8)
 	_build_background()
+	_portraits = PortraitMaker.new()
+	_portraits.name = "PortraitMaker"
+	add_child(_portraits)
+	_portraits.made.connect(_on_portrait_made)
 	_build_menu()
 	_build_setup()
 	_build_settings()
@@ -179,7 +204,11 @@ func _ready() -> void:
 	_who = MenuCharacter.new()
 	add_child(_who)
 	_who.hold(Session.screen != "")      # meteen een ander scherm: dan geen menupersonage beginnen
-	_who.setup(get_node_or_null("MenuBackdrop"), _avatar)
+	_who.setup(get_node_or_null("MenuBackdrop"), _avatar, _portraits)
+	# R2-097: één kaart met portret, naam, saldo en beheer; de oude profielkaart links is weg.
+	_profile_name = _who._name
+	_profile_portrait = _who._portrait
+	_refresh_profile()
 	get_tree().set_auto_accept_quit(false)      # het kruisje gaat via _quit()
 	_who.edit.connect(func(presets): _open_characters() if presets else _open_avatar(AvatarScreen.MODE_CREATOR))
 	Roster.current().changed.connect(_refresh_profile)
@@ -441,60 +470,40 @@ func _show(box: Control) -> void:
 		if _settings_save_btn != null:
 			_settings_save_btn.grab_focus()
 
-## Profielvak in het hoofdmenu en de regel "Playing as ..." in New Session (review VT-096): laat zien met wie je aanschuift.
+## Profiel in de hoofdmenu-kaart en de regel "Playing as ..." in New Session (review VT-096): laat zien met wie je aanschuift.
+## R2-098: het portret komt uit PortraitMaker (zelfde uiterlijk/accessoires); tot het klaar is de vaste afbeelding.
 func _refresh_profile() -> void:
-	if _profile_name == null:
-		return
 	var look = AvatarStore.load_current()
 	var nm := str(look.name) if look != null else tr("Player")
-	_profile_name.text = nm
-	if _profile_portrait != null:
-		_profile_portrait.texture = look_portrait(look)
+	if _profile_name != null:
+		_profile_name.text = nm
+	var tex: Texture2D = look_portrait(look)
+	var key := ""
+	if look != null:
+		key = look.key()
+		if _portraits != null:
+			_portraits.request(look)
+			var live: Texture2D = PortraitMaker.cached(key)
+			if live != null:
+				tex = live
+	if _profile_portrait != null and tex != null:
+		_profile_portrait.texture = tex
 	if _setup_profile_name != null:
 		_setup_profile_name.text = tr("Playing as %s") % nm
-	if _setup_profile_portrait != null:
-		_setup_profile_portrait.texture = look_portrait(look)
+	if _setup_profile_portrait != null and tex != null:
+		_setup_profile_portrait.texture = tex
 
-func _profile_box() -> PanelContainer:
-	var prof := PanelContainer.new()
-	prof.add_theme_stylebox_override("panel", UiTheme.glow_box(Color(UiTheme.PANEL_SOLID, 0.72), Color(UiTheme.GOLD_DIM, 0.65), Color(0, 0, 0, 0.28), 8, 1, 10, 12))
-	prof.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 12)
-	prof.add_child(h)
-	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.INK, 0.95), Color(UiTheme.GOLD_DIM, 0.8), 1, 8, 2))
-	h.add_child(frame)
-	_profile_portrait = TextureRect.new()
-	_profile_portrait.custom_minimum_size = Vector2(54, 62)
-	_profile_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_profile_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_profile_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_child(_profile_portrait)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 5)
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(v)
-	_profile_name = UiTheme.label("", 22, UiTheme.GOLD_BRIGHT)
-	_profile_name.add_theme_font_override("font", UiTheme.ui_font(600))
-	_profile_name.clip_text = true
-	_profile_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	v.add_child(_profile_name)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	v.add_child(row)
-	for q in [[tr("Switch"), func(): _open_characters(), tr("Choose another character")],
-			[tr("Edit"), func(): _open_avatar(AvatarScreen.MODE_CREATOR), tr("Edit this character in the Character Creator")],
-			[tr("New"), func(): _who.create_new(), tr("Create a new character")]]:
-		var txt: String = String(q[0])
-		var cb: Callable = q[1]
-		var tip: String = String(q[2])
-		var b := _btn(row, txt, cb, 0.0, 34.0, 16)
-		b.tooltip_text = tip
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UiTheme.ghost_button(b)
-		_tight(b, 8)
-	return prof
+## Het live portret is klaar: overnemen als dit uiterlijk nog steeds actief is (menu, sessiekop en kaart).
+func _on_portrait_made(key: String, tex: Texture2D) -> void:
+	var look = AvatarStore.load_current()
+	if look == null or look.key() != key or tex == null:
+		return
+	if _profile_portrait != null:
+		_profile_portrait.texture = tex
+	if _setup_profile_portrait != null:
+		_setup_profile_portrait.texture = tex
+	if _who != null and _who.has_method("apply_portrait"):
+		_who.apply_portrait(key, tex)
 
 func _build_menu() -> void:
 	_menu_box = _menu_column()
@@ -523,7 +532,6 @@ func _build_menu() -> void:
 	var lan := _btn(_menu_box, tr("Play on LAN"), func(): _show(_lan), 0.0, 56.0, 22, "network")
 	lan.tooltip_text = tr("Play with friends on your local network")
 	UiTheme.ghost_button(lan)
-	_menu_box.add_child(_profile_box())
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 10)
 	row2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -589,18 +597,18 @@ func _row(parent: Control, caption: String, cap_w := 132) -> HBoxContainer:
 ## bínnen het paneel, zodat er niets onder de dialoog afgesneden wordt. Alles past binnen 1040 x 590 (1440p-schaal).
 func _build_setup() -> void:
 	_setup_box = _column()
-	_setup_box.add_theme_constant_override("separation", 8)
+	_setup_box.add_theme_constant_override("separation", 6)
 	var panel := PanelContainer.new()
 	_setup_panel = panel
 	var sb := UiTheme.glass_panel(0.94, 16)
 	sb.content_margin_left = 18
 	sb.content_margin_right = 18
-	sb.content_margin_top = 12
-	sb.content_margin_bottom = 12
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
 	panel.add_theme_stylebox_override("panel", sb)
 	_setup_box.add_child(panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
+	v.add_theme_constant_override("separation", 4)
 	panel.add_child(v)
 	# ---- kop: variant + titel links, "Playing as ..." rechts ernaast (B46, minder lege ruimte) ----
 	var head := HBoxContainer.new()
@@ -635,7 +643,7 @@ func _build_setup() -> void:
 	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(cols)
 	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 2)
+	left.add_theme_constant_override("separation", 1)
 	left.custom_minimum_size.x = 390
 	cols.add_child(left)
 	_section(left, tr("Table"))
@@ -665,7 +673,7 @@ func _build_setup() -> void:
 	var want_stack: int = Session.start_stack if Session.test_mode else Settings.last_stack
 	_stack_option.select(maxi(0, STACKS.find(want_stack)) if STACKS.has(want_stack) else 1)
 	_stack_option.custom_minimum_size.x = 108
-	_stack_option.tooltip_text = tr("Starting stack for you and every bot; the blinds follow from it")
+	_stack_option.tooltip_text = tr("Pick the starting stack here. Bots always start with this amount; your seat sits down with your own chip balance, up to this amount. The blinds follow from the stack.")
 	r2.add_child(_stack_option)
 	_stack_info = UiTheme.label("", 16, UiTheme.GOLD_BRIGHT)
 	var pill := PanelContainer.new()
@@ -674,6 +682,13 @@ func _build_setup() -> void:
 	pill.add_theme_stylebox_override("panel", UiTheme.pill(Color(UiTheme.EMERALD, 0.42), Color(UiTheme.GOLD_DIM, 0.65), 12, 10))
 	pill.add_child(_stack_info)
 	r2.add_child(pill)
+	# R2-099: direct bij de limiet wat jij en de bots echt meenemen, in fiches en big blinds
+	_stack_players = UiTheme.label("", 15, UiTheme.GOLD_SOFT)
+	_stack_players.clip_text = true
+	_stack_players.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_stack_players.custom_minimum_size.x = 390
+	_stack_players.mouse_filter = Control.MOUSE_FILTER_PASS
+	left.add_child(_stack_players)
 	var r4 := _row(left, tr("Bot skill"), 132)
 	_skill_option = OptionButton.new()
 	_skill_option.add_theme_font_size_override("font_size", 16)
@@ -728,11 +743,32 @@ func _build_setup() -> void:
 		Settings.session_tempo = -1 if i == 0 else 3 - i
 		_update_tempo_info())
 	r3.add_child(_tempo_opt)
+	# R2-102: samenvatting in twee groepen ("During your hand" / "After your fold") naast de optie om bij rustig
+	# spelen te blijven kijken na je fold. De knop staat ernaast, zodat het paneel niet hoger wordt.
+	var trow := HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 8)
+	left.add_child(trow)
 	_tempo_eff = UiTheme.label("", 15, UiTheme.TEXT_DIM)
 	_tempo_eff.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tempo_eff.add_theme_constant_override("line_spacing", -3)
-	_tempo_eff.custom_minimum_size.x = 390
-	left.add_child(_tempo_eff)
+	_tempo_eff.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tempo_eff.custom_minimum_size.x = 240
+	trow.add_child(_tempo_eff)
+	_watch_btn = Button.new()
+	_watch_btn.text = tr("Watch")
+	_watch_btn.toggle_mode = true
+	_watch_btn.add_theme_font_size_override("font_size", 15)
+	_watch_btn.custom_minimum_size = Vector2(0, 34)
+	_watch_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_watch_btn.focus_mode = Control.FOCUS_ALL
+	_watch_btn.tooltip_text = tr("Stay at the table and watch the rest of the hand after you fold. Off fast-forwards to the end.")
+	UiTheme.ghost_button(_watch_btn)
+	_watch_btn.add_theme_color_override("font_pressed_color", UiTheme.GOLD_BRIGHT)
+	_watch_btn.add_theme_color_override("font_hover_pressed_color", UiTheme.GOLD_BRIGHT)
+	_watch_btn.toggled.connect(func(on: bool):
+		Session.after_fold = 0 if on else 1         # Watch of Fast-forward voor deze sessie (game.gd leest Session.after_fold)
+		_update_tempo_info())
+	trow.add_child(_watch_btn)
 	# sociale plek (review VT-113): kies wie er links (en rechts) van je komt te zitten
 	var r6 := _row(left, tr("Left-hand neighbour"), 132)
 	_seat_option = OptionButton.new()
@@ -783,7 +819,10 @@ func _build_setup() -> void:
 	_update_map()
 	_update_tempo_info()
 	var upd := func():
-		_stack_info.text = stack_blinds_text(STACKS[_stack_option.selected])
+		var st: int = STACKS[_stack_option.selected]
+		_stack_info.text = stack_blinds_text(st)
+		_stack_players.text = stack_players_text(st)
+		_stack_players.tooltip_text = _stack_players.text + "\n" + tr("Change the starting stack in the list above; your seat uses your own chip balance up to that amount.")
 	_stack_option.item_selected.connect(func(_i): upd.call())
 	upd.call()
 	var note := BankNote.new(func(): return STACKS[_stack_option.selected])
@@ -830,10 +869,17 @@ func _update_tempo_info() -> void:
 		return
 	if _tempo_opt != null and _tempo_opt.item_count > 0:
 		_tempo_opt.set_item_text(0, tr("Use settings: %s") % tempo_names()[2 - Settings.tempo_pref])
-	var tname: String = tempo_names()[2 - Settings.effective_tempo()]
-	var fold: String = Settings.after_fold_names()[clampi(Settings.after_fold, 0, 2)]
+	var eff: int = Settings.effective_tempo()
+	var tname: String = tempo_names()[2 - eff]
 	var fast: String = tr("on") if Settings.fast_anim else tr("off")
-	_tempo_eff.text = tr("This session: %s speed · Fast animations %s · After I fold: %s") % [tname, fast, fold]
+	var af: int = PaceRules.after_fold_effective(Session.after_fold, Settings.after_fold, eff, false)
+	var af_txt: String = tr("keep watching") if af == PaceRules.Pacing.AfterFold.WATCH \
+		else (tr("fast-forward to the end") if af == PaceRules.Pacing.AfterFold.FAST_FORWARD else tr("go straight to the next hand"))
+	_tempo_eff.text = (tr("During your hand: %s · Fast animations %s") % [tname, fast]) + "\n" + (tr("After your fold: %s") % af_txt)
+	if _watch_btn != null:
+		# de optie om te blijven kijken hoort bij rustig spelen; buiten dat tempo regelt Settings het al
+		_watch_btn.visible = eff >= PaceRules.Pacing.Speed.RELAXED
+		_watch_btn.set_pressed_no_signal(af == PaceRules.Pacing.AfterFold.WATCH)
 
 func _start_game() -> void:
 	_when_built(_to_table)

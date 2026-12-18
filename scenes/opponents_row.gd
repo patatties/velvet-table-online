@@ -8,6 +8,7 @@ extends VBoxContainer
 const UiTheme = preload("res://game/ui_theme.gd")
 const Lineup = preload("res://game/lineup.gd")
 const Glyph = preload("res://game/ui/glyph.gd")
+const BotProfiles = preload("res://core/bot_profiles.gd")
 
 signal count_requested(n: int)
 signal lineup_changed
@@ -23,6 +24,9 @@ var _cards: Array = []
 var _prev: Array = []
 var _top_restore: Button
 var _top_reroll: Button
+var _hover_reroll := false           # R2-101: bij aanwijzen lichten de kaarten op die zouden wisselen
+var _obs_line: Label                 # R2-103: karakterobservatie van de aangewezen tegenstander
+var _hover_seat := -1
 
 func _init(count := 3) -> void:
 	_n = count
@@ -52,9 +56,11 @@ func _ready() -> void:
 	top.add_child(spacer)
 	_top_restore = _small(top, tr("Restore lineup"), func(): restore(), tr("Put back the lineup from before the last change"))
 	_top_restore.visible = false
-	_top_reroll = _small(top, tr("Reroll unlocked"), func(): reshuffle(),
-		tr("Pick new opponents for every seat that is not locked. Locked seats keep their character."))
-	_top_reroll.custom_minimum_size.x = 160
+	_top_reroll = _small(top, tr("Replace free bots"), func(): reshuffle(),
+		tr("Pick new opponents for the seats that are not locked. Locked seats keep their character."))
+	_top_reroll.custom_minimum_size.x = 176
+	_top_reroll.mouse_entered.connect(func(): set_hover_reroll(true))
+	_top_reroll.mouse_exited.connect(func(): set_hover_reroll(false))
 	add_child(top)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)
@@ -120,7 +126,18 @@ func _ready() -> void:
 		var swap_btn := _small(ctrl, tr("Swap"), func(): swap_seat(i), tr("Replace only this opponent with someone new"), 26)
 		swap_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		swap_btn.add_theme_font_size_override("font_size", 15)
+		var seat := i
+		p.mouse_filter = Control.MOUSE_FILTER_PASS
+		p.mouse_entered.connect(_on_card_hover.bind(seat))
+		p.mouse_exited.connect(_on_card_unhover.bind(seat))
 		_cards.append({"box": p, "pic": pic, "name": nm, "add": add, "lock": lock_btn, "swap": swap_btn, "plus": plus})
+	# R2-103: karakterobservatie van de aangewezen (of eerste) tegenstander, onder de rij
+	_obs_line = UiTheme.label("", 15, UiTheme.GOLD_SOFT)
+	_obs_line.clip_text = true
+	_obs_line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_obs_line.custom_minimum_size.y = 18
+	_obs_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_obs_line)
 	_ensure_slots()
 	_refresh()
 
@@ -146,13 +163,47 @@ func _small(parent: Control, text: String, cb: Callable, tip := "", h := 30.0) -
 	parent.add_child(b)
 	return b
 
-func _card_style(active_lock: bool) -> StyleBoxFlat:
+func _card_style(active_lock: bool, hint := false) -> StyleBoxFlat:
+	if hint:
+		# R2-101: deze kaart zou bij "Replace free bots" wisselen
+		var hb := UiTheme.glow_box(Color(UiTheme.EMERALD, 0.55), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.5), 10, 2, 10, 3)
+		hb.content_margin_left = 2
+		hb.content_margin_right = 2
+		hb.content_margin_top = 3
+		hb.content_margin_bottom = 4
+		return hb
 	var sb := UiTheme.glow_box(Color(UiTheme.INK, 0.92), UiTheme.GOLD_BRIGHT if active_lock else Color(UiTheme.GOLD_DIM, 0.75), Color(0, 0, 0, 0.35), 6, 1, 10, 3)
 	sb.content_margin_left = 2
 	sb.content_margin_right = 2
 	sb.content_margin_top = 3
 	sb.content_margin_bottom = 4
 	return sb
+
+## Aantal actieve stoelen dat niet vaststaat; dat is hoeveel tegenstanders "Replace free bots" vervangt.
+func free_seats() -> int:
+	return free_count(_n, locked, names.size())
+
+static func free_count(count: int, p_locked: Array, name_count: int) -> int:
+	var n := 0
+	for i in mini(count, name_count):
+		if not (i < p_locked.size() and bool(p_locked[i])):
+			n += 1
+	return n
+
+## Zou deze stoel bij "Replace free bots" een nieuwe tegenstander krijgen?
+func would_change(i: int) -> bool:
+	return i >= 0 and i < _n and i < names.size() and str(names[i]) != "" and not (i < locked.size() and bool(locked[i]))
+
+## R2-101: aanwijzen van de knop markeert de kaarten die zouden wisselen.
+func set_hover_reroll(on: bool) -> void:
+	if _hover_reroll == on:
+		return
+	_hover_reroll = on
+	if _top_reroll != null:
+		_top_reroll.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if on else UiTheme.CREAM)
+	for i in _cards.size():
+		if i < names.size() and str(names[i]) != "" and i < _n:
+			_cards[i]["box"].add_theme_stylebox_override("panel", _card_style(i < locked.size() and bool(locked[i]), on and would_change(i)))
 
 func _on_empty_clicked(i: int) -> void:
 	if i >= reserved_from or i >= Lineup.MAX:
@@ -259,6 +310,10 @@ func set_locked(i: int, on: bool) -> void:
 func _refresh() -> void:
 	if _top_restore != null:
 		_top_restore.visible = not _prev.is_empty()
+	if _top_reroll != null:
+		var free := free_seats()
+		_top_reroll.disabled = free <= 0
+		_top_reroll.text = tr("Replace %d free bot") % free if free == 1 else (tr("Replace %d free bots") % free if free > 1 else tr("All bots locked"))
 	for i in _cards.size():
 		var c: Dictionary = _cards[i]
 		var on: bool = i < _n and i < names.size()
@@ -277,17 +332,46 @@ func _refresh() -> void:
 		c["lock"].visible = on
 		c["swap"].visible = on
 		if on:
-			c["name"].text = str(names[i])
-			c["pic"].texture = Lineup.portrait(str(names[i]))
+			var who := str(names[i])
+			c["name"].text = who
+			c["pic"].texture = Lineup.portrait(who)
+			var seen: String = BotProfiles.observation(who)
+			c["box"].tooltip_text = who + ("\n" + seen if seen != "" else "")
 			var is_locked: bool = i < locked.size() and bool(locked[i])
 			c["lock"].set_pressed_no_signal(is_locked)
 			c["lock"].text = tr("Locked") if is_locked else tr("Lock")
 			c["swap"].disabled = is_locked
 			c["swap"].tooltip_text = tr("Unlock this opponent first") if is_locked else tr("Replace only this opponent with someone new")
-			c["box"].add_theme_stylebox_override("panel", _card_style(is_locked))
+			c["box"].add_theme_stylebox_override("panel", _card_style(is_locked, _hover_reroll and would_change(i)))
 			c["box"].modulate.a = 1.0
 		else:
 			c["name"].text = ""
 			c["pic"].texture = null
+			c["box"].tooltip_text = ""
 			c["box"].add_theme_stylebox_override("panel", _card_style(false))
 			c["box"].modulate.a = 0.72 if not reserved else 0.6
+	_update_observation()
+
+func _on_card_hover(seat: int) -> void:
+	_hover_seat = seat
+	_update_observation()
+
+func _on_card_unhover(seat: int) -> void:
+	if _hover_seat == seat:
+		_hover_seat = -1
+		_update_observation()
+
+## Toont de karakterobservatie van de aangewezen stoel, of anders die van de eerste tegenstander.
+func _update_observation() -> void:
+	if _obs_line == null:
+		return
+	var i := _hover_seat
+	if i < 0 or i >= _n or i >= names.size() or str(names[i]) == "":
+		i = -1
+		for k in mini(_n, names.size()):
+			if str(names[k]) != "":
+				i = k
+				break
+	var seen: String = BotProfiles.observation(str(names[i])) if i >= 0 else ""
+	_obs_line.text = (str(names[i]) + ": " + seen) if seen != "" else ""
+	_obs_line.tooltip_text = _obs_line.text

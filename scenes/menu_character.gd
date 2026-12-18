@@ -14,17 +14,26 @@ const AvatarStore = preload("res://game/avatar/avatar_store.gd")
 const App = preload("res://game/avatar/avatar_appearance.gd")
 const MenuFigure = preload("res://game/menu_figure.gd")
 const NetSession = preload("res://net/net_session.gd")
+const PortraitMaker = preload("res://scenes/portrait_maker.gd")
 
 ## Sinds rec-ui (B39): smalle kaart rechtsonder, vrij van het personage en boven de versietekst.
+## R2-097: één kaart voor portret, naam, saldo én beheer (Wissel/Bewerk/Nieuw + Beheer: Hernoemen/Verwijderen);
+## de losse profielkaart links in het menu is daarmee vervallen.
 const CARD_W := 296.0
 
 var figure                        # MenuFigure, of null zonder 3D
 var _roster
 var _opened := false               # avatarscherm is open geweest
 var _hold := false
+var _portrait_maker               # PortraitMaker (null in tests)
+var _portrait: TextureRect
+var _portrait_key := ""
 var _card: PanelContainer
 var _main: Control
 var _name: Label
+var _switch: Button
+var _edit_btn: Button
+var _rename_btn: Button
 var _chips: Label
 var _free: Button
 var _tabs: HBoxContainer
@@ -50,8 +59,9 @@ func _ready() -> void:
 	visibility_changed.connect(_on_visible)
 	refresh()
 
-## backdrop: MenuBackdrop, of null (headless): dan alleen de kaart. screen: AvatarScreen.
-func setup(backdrop, screen) -> void:
+## backdrop: MenuBackdrop, of null (headless): dan alleen de kaart. screen: AvatarScreen. maker: PortraitMaker (mag null).
+func setup(backdrop, screen, maker = null) -> void:
+	_portrait_maker = maker
 	if backdrop != null:
 		figure = MenuFigure.new()
 		# het avatarscherm maakt na de eerste keer openen nog even portretten, ook als de speler al terug is
@@ -94,11 +104,30 @@ func _build() -> void:
 	_main = VBoxContainer.new()
 	_main.add_theme_constant_override("separation", 6)
 	stack.add_child(_main)
+	# R2-097: portret, naam en saldo bij elkaar in dezelfde kaart als het beheer
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	_main.add_child(head)
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.INK, 0.95), Color(UiTheme.GOLD_DIM, 0.8), 1, 8, 2))
+	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(frame)
+	_portrait = TextureRect.new()
+	_portrait.name = "Portrait"
+	_portrait.custom_minimum_size = Vector2(56, 64)
+	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(_portrait)
+	var who := VBoxContainer.new()
+	who.add_theme_constant_override("separation", 2)
+	who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(who)
 	# naam met pijlen
 	_name_row = HBoxContainer.new()
-	_main.add_child(_name_row)
+	who.add_child(_name_row)
 	_prev = _small(_name_row, "<", func(): _step(-1), tr("Previous character"))
-	_name = UiTheme.heading("", 32, UiTheme.GOLD_BRIGHT)
+	_name = UiTheme.heading("", 26, UiTheme.GOLD_BRIGHT)
 	_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name.clip_text = true
@@ -106,9 +135,9 @@ func _build() -> void:
 	_name_row.add_child(_name)
 	_next = _small(_name_row, ">", func(): _step(1), tr("Next character"))
 	_rename_row = HBoxContainer.new()
-	_rename_row.add_theme_constant_override("separation", 8)
+	_rename_row.add_theme_constant_override("separation", 6)
 	_rename_row.visible = false
-	_main.add_child(_rename_row)
+	who.add_child(_rename_row)
 	_edit = LineEdit.new()
 	_edit.max_length = App.MAX_NAME
 	_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -116,9 +145,9 @@ func _build() -> void:
 	_rename_row.add_child(_edit)
 	_small(_rename_row, tr("Save"), _rename)
 	_small(_rename_row, tr("Cancel"), _close_extra)
-	_chips = UiTheme.label("", 23, UiTheme.CREAM)
+	_chips = UiTheme.label("", 17, UiTheme.CREAM)
 	_chips.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_main.add_child(_chips)
+	who.add_child(_chips)
 	_free = BankNote.free_button()
 	_main.add_child(_free)
 	# alle personages naast elkaar: een klik is wisselen
@@ -126,13 +155,23 @@ func _build() -> void:
 	_tabs.alignment = BoxContainer.ALIGNMENT_CENTER
 	_tabs.add_theme_constant_override("separation", 4)
 	_main.add_child(_tabs)
-	# Choose Character en Character Creator staan in het hoofdmenu zelf; hier alleen wat met dit personage te maken heeft.
+	# Beheer: kiezen, bewerken, nieuw en (onder het kopje Beheer) hernoemen en verwijderen op één plek.
+	var cap := UiTheme.overline(tr("Manage"), 15, UiTheme.GOLD_SOFT)
+	_main.add_child(cap)
 	var r2 := HBoxContainer.new()
-	r2.add_theme_constant_override("separation", 8)
+	r2.add_theme_constant_override("separation", 6)
 	_main.add_child(r2)
-	_new = _wide(r2, tr("New Character"), _create, 15, 32)
-	_wide(r2, tr("Rename"), _open_rename, 15, 32)
-	_delete = _wide(r2, tr("Delete"), _ask_delete, 15, 32)
+	_switch = _wide(r2, tr("Switch"), func(): edit.emit(true), 15, 32)
+	_switch.tooltip_text = tr("Choose another character")
+	_edit_btn = _wide(r2, tr("Edit"), func(): edit.emit(false), 15, 32)
+	_edit_btn.tooltip_text = tr("Edit this character in the Character Creator")
+	_new = _wide(r2, tr("New"), _create, 15, 32)
+	_new.tooltip_text = tr("Create a new character")
+	var r2b := HBoxContainer.new()
+	r2b.add_theme_constant_override("separation", 6)
+	_main.add_child(r2b)
+	_rename_btn = _wide(r2b, tr("Rename"), _open_rename, 15, 32)
+	_delete = _wide(r2b, tr("Delete"), _ask_delete, 15, 32)
 	# verwijderen bevestigen
 	_confirm = VBoxContainer.new()
 	_confirm.add_theme_constant_override("separation", 14)
@@ -188,6 +227,7 @@ func refresh() -> void:
 	var id: String = _roster.active_id()
 	var look = AvatarStore.load_current()
 	_name.text = look.name
+	_refresh_portrait(look)
 	var have: int = _roster.chips(id)
 	var away: int = _roster.at_table(id)
 	_free.visible = Roster.counts() and _roster.broke(id)
@@ -221,9 +261,32 @@ func refresh() -> void:
 			sb.content_margin_left = 4
 			sb.content_margin_right = 4
 			b.add_theme_stylebox_override(st, sb)
+	if _switch != null:
+		_switch.disabled = list.size() <= 1
+		_switch.tooltip_text = tr("You always keep at least one character") if list.size() <= 1 else tr("Choose another character")
 	if figure != null:
 		figure.show_look(look)
 	_place.call_deferred()
+
+## R2-098: het portret komt uit dezelfde uiterlijkgegevens (met accessoires) en dezelfde studio als het grote personage.
+## De sleutel (`look.key()`) bevat ook de accessoires, dus een bril of hoed maakt een nieuw portret.
+func _refresh_portrait(look) -> void:
+	if _portrait == null:
+		return
+	var key: String = look.key()
+	_portrait_key = key
+	var tex: Texture2D = PortraitMaker.cached(key)
+	if tex == null and _portrait_maker != null:
+		_portrait_maker.request(look)
+	if tex == null:
+		var path := "res://assets/avatars/portraits/p%02d.png" % int(look.model)
+		tex = load(path) if int(look.model) >= 0 and ResourceLoader.exists(path) else null
+	_portrait.texture = tex
+
+## Het asynchrone portret is klaar (van main.gd): alleen overnemen als dit personage nog actief is.
+func apply_portrait(key: String, tex: Texture2D) -> void:
+	if _portrait != null and key == _portrait_key and tex != null:
+		_portrait.texture = tex
 
 func _step(d: int) -> void:
 	var list: Array = _roster.ids()
