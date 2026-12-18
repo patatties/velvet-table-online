@@ -192,6 +192,15 @@ func _use(clip: String, d: int) -> void:
 	_in_use[k] = maxi(int(_in_use.get(k, 0)) + d, 0)
 
 func _exit_tree() -> void:
+	_release_clips()
+
+## Ook zonder dat de knoop ooit in de boom stond (tests, losse opbouw): de gedeelde telling van clips in gebruik
+## netjes teruggeven, anders verstoren achtergebleven tellingen de clipkeuze van volgende personages.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_release_clips()
+
+func _release_clips() -> void:
 	_use(_base, -1)
 	_use(_fid, -1)
 	_base = ""

@@ -148,7 +148,7 @@ func test_hybride_gezicht_en_manchet() -> void:
 	assert_gt(rig.face.get_blend_shape_value(rig._bs["EyeBlinkLeft"]), 0.95, "ooglid dicht")
 	assert_gt(rig.skel.get_bone_pose_position(ei).distance_to(rig.skel.get_bone_rest(ei).origin), 0.001, "oogbol terug")
 	rig.set_eye_dir(0.0, 0.0)
-	rig.set_lids(0.86)
+	rig.set_lids(0.90)
 	assert_true(rig.skel.get_bone_pose_position(ei).distance_to(rig.skel.get_bone_rest(ei).origin) < 1e-5, "oogbol op zijn plek")
 	# praten: de kaak van het MetaHuman-gezicht beweegt
 	rig.set_jaw(0.2)
