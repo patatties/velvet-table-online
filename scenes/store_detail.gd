@@ -28,15 +28,19 @@ func _ready() -> void:
 	_v.minimum_size_changed.connect(_shrink, CONNECT_DEFERRED)
 
 var _max_h := 0.0
+var _top := 0.0
 
-## Niet hoger dan nodig: eronder blijft het personage vrij te zien.
-func fit(w: float, max_h: float) -> void:
+## Niet hoger dan nodig: eronder blijft het personage vrij te zien. Staat het paneel korter dan de ruimte,
+## dan staat het verticaal gecentreerd (B52: geen groot leeg vlak bovenaan).
+func fit(w: float, max_h: float, top := 0.0) -> void:
 	_max_h = max_h
+	_top = top
 	size.x = w
 	_shrink()
 
 func _shrink() -> void:
 	size.y = minf(_max_h, _v.get_combined_minimum_size().y + get_theme_stylebox("panel").get_minimum_size().y)
+	position.y = _top + maxf(0.0, (_max_h - size.y) * 0.5)
 
 func primary() -> void:
 	if _primary.is_valid():
@@ -79,20 +83,19 @@ func show_item(it: Dictionary) -> void:
 		_wearable(it, id, own)
 
 func _intro() -> void:
-	_v.add_child(UiTheme.heading(tr("Have a look around"), 26, UiTheme.GOLD_BRIGHT))
-	_text(tr("Choose anything to try it on. Nothing changes on your character until you wear something that is yours."))
-	_text(tr("You earn Laurels by playing hands. They are only for this store and can't be bought."))
-	var gap := Control.new()
-	gap.custom_minimum_size.y = 8
-	_v.add_child(gap)
+	_v.add_child(UiTheme.heading(tr("Have a look around"), 28, UiTheme.GOLD_BRIGHT))
+	_text(tr("Choose anything to try it on. Nothing changes on your character until you wear something that is yours."), 17)
+	_text(tr("You earn Laurels by playing hands. They are only for this store and can't be bought."), 17)
+	_v.add_child(HSeparator.new())
 	for r in [[tr("Drag"), tr("Turn your character")], [tr("Mouse wheel"), tr("Zoom")], [tr("Arrow keys"), tr("Browse")], [tr("Enter"), tr("Buy or use")],
 			[tr("Space"), tr("Play a move again")], [tr("Page Up/Down"), tr("Department")], [tr("Esc"), tr("Back")]]:
 		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 10)
 		_v.add_child(h)
-		var k := UiTheme.label(r[0], 15, UiTheme.GOLD)
-		k.custom_minimum_size.x = 106
+		var k := UiTheme.label(r[0], 16, UiTheme.GOLD)
+		k.custom_minimum_size.x = 116
 		h.add_child(k)
-		h.add_child(UiTheme.label(r[1], 15, Color(UiTheme.CREAM, 0.8)))
+		h.add_child(UiTheme.label(r[1], 16, Color(UiTheme.CREAM, 0.9)))
 
 # ------------------------------------------------------------------ bouwstenen
 
@@ -195,7 +198,7 @@ func _practice(id: String, own: bool, lv: int, exists: bool) -> void:
 	h.add_theme_constant_override("separation", 5)
 	_v.add_child(h)
 	for k in L.LEVEL_NAMES.size():
-		var b: Button = screen.small(Button.new(), 14)
+		var b: Button = screen.small(Button.new(), 15)
 		b.text = L.level_name(k + 1)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.disabled = not exists

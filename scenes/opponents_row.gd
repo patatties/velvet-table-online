@@ -2,14 +2,17 @@ extends VBoxContainer
 ## "At the table": de tegenstanders van de nieuwe sessie met portret en naam, per stoel een slotje en een wisselknop,
 ## een duidelijke "Reroll unlocked"-knop en een lege stoel die "Add bot" aanbiedt (review VT-098 en VT-099).
 ## Alleen de rij kaarten en de knoppen; de sectiekop en de tafelplattegrond staan in het menu zelf.
+## Sinds rec-ui (B48/B50): grotere letters (minimaal 15 px), een getekend plus-icoon op de lege stoel en grotere
+## Lock/Swap-knoppen met een duidelijke uitgeschakelde stand.
 
 const UiTheme = preload("res://game/ui_theme.gd")
 const Lineup = preload("res://game/lineup.gd")
+const Glyph = preload("res://game/ui/glyph.gd")
 
 signal count_requested(n: int)
 signal lineup_changed
 
-const CARD := Vector2(112, 100)
+const CARD := Vector2(100, 96)
 const EMPTY_TEXT := "Add bot"
 const LAN_TEXT := "LAN player slot"
 var names: Array = []
@@ -23,7 +26,7 @@ var _top_reroll: Button
 
 func _init(count := 3) -> void:
 	_n = count
-	add_theme_constant_override("separation", 8)
+	add_theme_constant_override("separation", 6)
 	_ensure_slots()
 
 func _ensure_slots() -> void:
@@ -51,10 +54,10 @@ func _ready() -> void:
 	_top_restore.visible = false
 	_top_reroll = _small(top, tr("Reroll unlocked"), func(): reshuffle(),
 		tr("Pick new opponents for every seat that is not locked. Locked seats keep their character."))
-	_top_reroll.custom_minimum_size.x = 150
+	_top_reroll.custom_minimum_size.x = 160
 	add_child(top)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	row.add_theme_constant_override("separation", 4)
 	row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	add_child(row)
 	for i in Lineup.MAX:
@@ -76,58 +79,79 @@ func _ready() -> void:
 		pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		holder.add_child(pic)
-		# lege stoel: zichtbare actie "Add bot" (of "LAN player slot"), geen mysterieus open vak
+		# lege stoel: zichtbare actie "Add bot" (of "LAN player slot"), met plus-icoon en duidelijke hover/vorm (B48)
 		var add := Button.new()
 		add.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		add.focus_mode = Control.FOCUS_ALL
-		add.add_theme_font_size_override("font_size", 14)
+		add.text = tr(EMPTY_TEXT)
+		add.add_theme_font_size_override("font_size", 16)
 		add.add_theme_font_override("font", UiTheme.ui_font(600))
-		add.add_theme_stylebox_override("normal", UiTheme.box(Color(UiTheme.PANEL_SOLID, 0.5), Color(UiTheme.GOLD_SOFT, 0.55), 1, 8, 6))
-		add.add_theme_stylebox_override("hover", UiTheme.glow_box(Color(UiTheme.BUTTON_HOVER, 0.9), UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.14), 6, 1, 8, 6))
-		add.add_theme_stylebox_override("pressed", UiTheme.box(Color(UiTheme.EMERALD, 0.9), UiTheme.GOLD_BRIGHT, 1, 8, 6))
+		var add_n: StyleBoxFlat = UiTheme.glow_box(Color(UiTheme.PANEL_SOLID, 0.62), Color(UiTheme.GOLD_SOFT, 0.7), Color(0, 0, 0, 0.18), 3, 1, 8, 6)
+		add_n.content_margin_top = 26
+		add.add_theme_stylebox_override("normal", add_n)
+		var add_h: StyleBoxFlat = UiTheme.glow_box(Color(UiTheme.BUTTON_HOVER, 0.95), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.22), 8, 1, 8, 6)
+		add_h.content_margin_top = 26
+		add.add_theme_stylebox_override("hover", add_h)
+		var add_p: StyleBoxFlat = UiTheme.box(Color(UiTheme.EMERALD, 0.95), UiTheme.GOLD_BRIGHT, 2, 8, 6)
+		add_p.content_margin_top = 26
+		add.add_theme_stylebox_override("pressed", add_p)
 		add.add_theme_color_override("font_color", UiTheme.GOLD_SOFT)
 		add.add_theme_color_override("font_hover_color", UiTheme.GOLD_BRIGHT)
 		add.pressed.connect(func(): _on_empty_clicked(i))
 		holder.add_child(add)
-		var nm := UiTheme.label("", 15, UiTheme.CREAM)
+		var plus := Glyph.new("plus", 20.0, UiTheme.GOLD_SOFT)
+		plus.position = Vector2(CARD.x * 0.5 - 10.0, 14.0)
+		add.add_child(plus)
+		var nm := UiTheme.label("", 16, UiTheme.CREAM)
 		nm.add_theme_font_override("font", UiTheme.ui_font(500))
 		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		nm.clip_text = true
 		nm.custom_minimum_size.x = CARD.x
 		v.add_child(nm)
 		var ctrl := HBoxContainer.new()
-		ctrl.add_theme_constant_override("separation", 4)
+		ctrl.add_theme_constant_override("separation", 2)
 		ctrl.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.add_child(ctrl)
-		var lock_btn := _small(ctrl, tr("Lock"), Callable(), tr("Keep this opponent when the others are rerolled"))
+		var lock_btn := _small(ctrl, tr("Lock"), Callable(), tr("Keep this opponent when the others are rerolled"), 26)
 		lock_btn.toggle_mode = true
-		lock_btn.custom_minimum_size = Vector2(52, 24)
-		lock_btn.add_theme_font_size_override("font_size", 11)
+		lock_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lock_btn.add_theme_font_size_override("font_size", 15)
 		lock_btn.toggled.connect(func(on: bool): _on_lock(i, on))
-		var swap_btn := _small(ctrl, tr("Swap"), func(): swap_seat(i), tr("Replace only this opponent with someone new"))
-		swap_btn.custom_minimum_size = Vector2(52, 24)
-		swap_btn.add_theme_font_size_override("font_size", 11)
-		_cards.append({"box": p, "pic": pic, "name": nm, "add": add, "lock": lock_btn, "swap": swap_btn})
+		var swap_btn := _small(ctrl, tr("Swap"), func(): swap_seat(i), tr("Replace only this opponent with someone new"), 26)
+		swap_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		swap_btn.add_theme_font_size_override("font_size", 15)
+		_cards.append({"box": p, "pic": pic, "name": nm, "add": add, "lock": lock_btn, "swap": swap_btn, "plus": plus})
 	_ensure_slots()
 	_refresh()
 
-func _small(parent: Control, text: String, cb: Callable, tip := "") -> Button:
+func _small(parent: Control, text: String, cb: Callable, tip := "", h := 30.0) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.tooltip_text = tip
 	b.focus_mode = Control.FOCUS_ALL
-	b.add_theme_font_size_override("font_size", 14)
-	b.custom_minimum_size = Vector2(96, 30)
+	b.add_theme_font_size_override("font_size", 15)
+	b.custom_minimum_size = Vector2(0, h)
 	if cb.is_valid():
 		b.pressed.connect(cb)
 	UiTheme.ghost_button(b)
+	# smalle binnenmarge: "Locked" en "Swap" passen naast elkaar in een kaart van 106 px
+	for st in ["normal", "hover", "pressed"]:
+		if b.has_theme_stylebox_override(st):
+			var sb: StyleBoxFlat = b.get_theme_stylebox(st).duplicate()
+			sb.content_margin_left = 3
+			sb.content_margin_right = 3
+			sb.content_margin_top = 2
+			sb.content_margin_bottom = 2
+			b.add_theme_stylebox_override(st, sb)
 	parent.add_child(b)
 	return b
 
 func _card_style(active_lock: bool) -> StyleBoxFlat:
 	var sb := UiTheme.glow_box(Color(UiTheme.INK, 0.92), UiTheme.GOLD_BRIGHT if active_lock else Color(UiTheme.GOLD_DIM, 0.75), Color(0, 0, 0, 0.35), 6, 1, 10, 3)
+	sb.content_margin_left = 2
+	sb.content_margin_right = 2
 	sb.content_margin_top = 3
-	sb.content_margin_bottom = 5
+	sb.content_margin_bottom = 4
 	return sb
 
 func _on_empty_clicked(i: int) -> void:
@@ -245,6 +269,9 @@ func _refresh() -> void:
 		add.text = tr(LAN_TEXT) if reserved else tr(EMPTY_TEXT)
 		add.tooltip_text = tr("Reserved for a player on your local network") if reserved else tr("Add one opponent and move the bot slider")
 		add.mouse_filter = Control.MOUSE_FILTER_IGNORE if reserved else Control.MOUSE_FILTER_STOP
+		if c.has("plus"):
+			c["plus"].visible = not on and not reserved
+			c["plus"].modulate = Color(1, 1, 1, 0.35) if reserved else Color(1, 1, 1, 1)
 		c["pic"].visible = on
 		c["name"].visible = on
 		c["lock"].visible = on

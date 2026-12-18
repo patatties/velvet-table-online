@@ -34,6 +34,8 @@ const Graphics = preload("res://game/graphics.gd")
 const SettingsControls = preload("res://game/ui/settings_controls.gd")
 const TableMap = preload("res://game/ui/table_map.gd")
 const StagePicker = preload("res://game/ui/stage_picker.gd")
+const UiScale = preload("res://game/ui/ui_scale.gd")
+const Glyph = preload("res://game/ui/glyph.gd")
 
 const STACKS := Session.STACKS
 ## "Game speed" in weergavevolgorde (rustig, normaal, snel). Settings.tempo_index telt andersom (0 snel ... 2 rustig),
@@ -41,7 +43,7 @@ const STACKS := Session.STACKS
 static func tempo_names() -> Array:
 	return [TranslationServer.translate("Relaxed"), TranslationServer.translate("Normal"), TranslationServer.translate("Fast")]
 const LOGO := "res://assets/brand/logo_menu.png"
-const LOGO_H := 176.0
+const LOGO_H := 136.0
 
 static var _args_done := false
 
@@ -80,6 +82,12 @@ var _settings_refs := {}
 var _cards_desc: Label
 var _picture_info: Label
 var _cam_reason := "Turn off Fixed camera to change this"
+var _ui_scale := 1.0
+var _menu_w := 600.0
+var _settings_scroll: ScrollContainer
+var _settings_cols: HBoxContainer
+var _setup_panel: PanelContainer
+var _menu_tween: Tween
 
 ## Korte onderregel onder Play: welke tafel je het laatst koos (review VT-095). Puur uit de bewaarde keuzes.
 static func last_table_text() -> String:
@@ -138,11 +146,17 @@ func _ready() -> void:
 		SceneSwitch.go(get_tree(), SceneSwitch.TABLE)
 		return
 	theme = UiTheme.make()
+	_style_version_label()
+	_apply_ui_scale()
+	if not get_window().size_changed.is_connected(_on_window_resized):
+		get_window().size_changed.connect(_on_window_resized)
+	resized.connect(_layout_menu)
 	Fade.fade_in(get_tree(), 0.8)
 	_build_background()
 	_build_menu()
 	_build_setup()
 	_build_settings()
+	_layout_menu()
 	_refresh_profile()
 	_lan = LanMenu.new()
 	add_child(_lan)
@@ -198,6 +212,31 @@ func _ready() -> void:
 		_start_cmdline_net.call_deferred()
 	if Session.screenshot_path != "" and Session.autoplay == 0 and not Session.hud_demo:
 		_menu_screenshot.call_deferred()
+
+## Globale UI-schaal (reviewpunt B36): menu's schalen met de echte vensterhoogte (basis 1080p, 1,2x op 1440p).
+func _apply_ui_scale() -> void:
+	var w := get_window()
+	if w == null:
+		return
+	_ui_scale = UiScale.apply(w)
+
+func _on_window_resized() -> void:
+	_apply_ui_scale()
+	_layout_menu()
+
+## Versietekst rechtsonder: leesbaar (15 px, goud op donker) en niet over de profielkaart (B42).
+func _style_version_label() -> void:
+	var vl := get_node_or_null("VersionLabel") as Label
+	if vl == null:
+		return
+	vl.add_theme_font_override("font", UiTheme.ui_font(500))
+	vl.add_theme_font_size_override("font_size", 15)
+	vl.add_theme_color_override("font_color", UiTheme.GOLD_SOFT)
+	vl.offset_left = -340.0
+	vl.offset_top = -36.0
+	vl.offset_right = -16.0
+	vl.offset_bottom = -12.0
+	vl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 ## Achtergrond: het jachtdek bij zonsondergang met een trage filmische camera (3D), met daaroverheen een
 ## donker vignet zodat het menu leesbaar blijft. Zonder 3D (headless) een groen verloop.
@@ -257,13 +296,13 @@ func _column() -> VBoxContainer:
 	v.set_anchors_preset(Control.PRESET_CENTER)
 	v.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	v.grow_vertical = Control.GROW_DIRECTION_BOTH
-	v.add_theme_constant_override("separation", 16)
+	v.add_theme_constant_override("separation", 12)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(v)
 	return v
 
-const MENU_LEFT := 112.0
-const MENU_W := 560.0
+const MENU_LEFT := 96.0
+const MENU_W := 600.0
 
 ## Hoofdmenu links: een verticale kolom tegen de linkerrand, verticaal gecentreerd. Zo blijft de tafel rechts in beeld.
 func _menu_column() -> VBoxContainer:
@@ -274,10 +313,25 @@ func _menu_column() -> VBoxContainer:
 	v.anchor_bottom = 1.0
 	v.offset_left = MENU_LEFT
 	v.offset_right = MENU_LEFT + MENU_W
-	v.add_theme_constant_override("separation", 14)
+	v.add_theme_constant_override("separation", 8)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(v)
 	return v
+
+## Kolommaat op het huidige venster (B37): op 1440p is het virtuele vlak 1067 breed, dan smaller zodat het
+## personage rechts vrij blijft; op 1280 breed de volle 600 px.
+func _menu_layout_values() -> Array:
+	return [clampf(size.x * 0.065, 28.0, MENU_LEFT), clampf(size.x * 0.50, 400.0, MENU_W)]
+
+func _layout_menu() -> void:
+	if _menu_box == null:
+		return
+	var lv := _menu_layout_values()
+	_menu_w = float(lv[1])
+	if _menu_tween != null and _menu_tween.is_running():
+		return
+	_menu_box.offset_left = float(lv[0])
+	_menu_box.offset_right = float(lv[0]) + float(lv[1])
 
 func _title(parent: Control, text: String, size := 84) -> Label:
 	var t := UiTheme.heading(text, size, UiTheme.GOLD, 700)
@@ -288,8 +342,8 @@ func _title(parent: Control, text: String, size := 84) -> Label:
 ## Klein kapitalen-label boven een groep instellingen, met een dunne gouden lijn ernaast.
 func _section(parent: Control, text: String) -> void:
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 10)
-	h.add_child(UiTheme.overline(text, 13, UiTheme.GOLD_SOFT))
+	h.add_theme_constant_override("separation", 8)
+	h.add_child(UiTheme.overline(text, 15, UiTheme.GOLD_SOFT))
 	var line := HSeparator.new()
 	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -315,14 +369,47 @@ func _logo(parent: Control) -> void:
 	tr.material = mat
 	parent.add_child(tr)
 
-func _btn(parent: Control, text: String, cb: Callable, w := 340.0, h := 54.0, fsize := 24) -> Button:
+## Knop in de menukolom. w <= 0: volle kolombreedte (expandeert mee). Met icoon staat er een getekend teken links.
+func _btn(parent: Control, text: String, cb: Callable, w := 0.0, h := 54.0, fsize := 24, icon := "") -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(w, h)
+	if w <= 0.0:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	else:
+		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b.add_theme_font_size_override("font_size", fsize)
 	b.pressed.connect(cb)
+	if icon != "":
+		var g := Glyph.new(icon, minf(24.0, h * 0.42), UiTheme.GOLD)
+		g.position = Vector2(20.0, (h - g.px) * 0.5)
+		b.add_child(g)
 	parent.add_child(b)
 	return b
+
+## Kleinere binnenmarge voor knoppen in smalle rijen (profielkaart, kaarten), zodat de tekst niet afgekapt wordt.
+static func _tight(b: Button, px := 8) -> void:
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		if b.has_theme_stylebox_override(st):
+			var sb: StyleBoxFlat = b.get_theme_stylebox(st).duplicate()
+			sb.content_margin_left = px
+			sb.content_margin_right = px
+			b.add_theme_stylebox_override(st, sb)
+
+## Lage verticale marge voor knoppen/keuzelijsten, zodat meer rijen in het 1440p-vlak (600 hoog) passen.
+static func _slim_v(c: Control, pad_v := 3) -> void:
+	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var has_o: bool = c.has_theme_stylebox_override(st) if c is Button else false
+		if c is OptionButton:
+			var sb: StyleBoxFlat = c.get_theme_stylebox(st).duplicate()
+			sb.content_margin_top = pad_v
+			sb.content_margin_bottom = pad_v
+			c.add_theme_stylebox_override(st, sb)
+		elif has_o:
+			var sb2: StyleBoxFlat = c.get_theme_stylebox(st).duplicate()
+			sb2.content_margin_top = pad_v
+			sb2.content_margin_bottom = pad_v
+			c.add_theme_stylebox_override(st, sb2)
 
 func _show(box: Control) -> void:
 	for b in [_menu_box, _setup_box, _settings_box, _lan, _avatar, _store, _roster]:
@@ -370,97 +457,94 @@ func _refresh_profile() -> void:
 
 func _profile_box() -> PanelContainer:
 	var prof := PanelContainer.new()
-	prof.add_theme_stylebox_override("panel", UiTheme.glow_box(Color(UiTheme.PANEL_SOLID, 0.62), Color(UiTheme.GOLD_DIM, 0.55), Color(0, 0, 0, 0.25), 8, 1, 10, 10))
-	prof.custom_minimum_size.x = 372
-	prof.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	prof.add_theme_stylebox_override("panel", UiTheme.glow_box(Color(UiTheme.PANEL_SOLID, 0.72), Color(UiTheme.GOLD_DIM, 0.65), Color(0, 0, 0, 0.28), 8, 1, 10, 12))
+	prof.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
 	prof.add_child(h)
 	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.INK, 0.95), Color(UiTheme.GOLD_DIM, 0.7), 1, 8, 2))
+	frame.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.INK, 0.95), Color(UiTheme.GOLD_DIM, 0.8), 1, 8, 2))
 	h.add_child(frame)
 	_profile_portrait = TextureRect.new()
-	_profile_portrait.custom_minimum_size = Vector2(52, 58)
+	_profile_portrait.custom_minimum_size = Vector2(54, 62)
 	_profile_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_profile_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_profile_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(_profile_portrait)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
+	v.add_theme_constant_override("separation", 5)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(v)
-	_profile_name = UiTheme.label("", 18, UiTheme.GOLD_BRIGHT)
+	_profile_name = UiTheme.label("", 22, UiTheme.GOLD_BRIGHT)
 	_profile_name.add_theme_font_override("font", UiTheme.ui_font(600))
 	_profile_name.clip_text = true
+	_profile_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	v.add_child(_profile_name)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	v.add_child(row)
-	var sw := _btn(row, tr("Switch"), func(): _open_characters(), 96.0, 30.0, 13)
-	sw.tooltip_text = tr("Choose another character")
-	UiTheme.ghost_button(sw)
-	var ed := _btn(row, tr("Edit"), func(): _open_avatar(AvatarScreen.MODE_CREATOR), 86.0, 30.0, 13)
-	ed.tooltip_text = tr("Edit this character in the Character Creator")
-	UiTheme.ghost_button(ed)
-	var nw := _btn(row, tr("New"), func(): _who.create_new(), 86.0, 30.0, 13)
-	nw.tooltip_text = tr("Create a new character")
-	UiTheme.ghost_button(nw)
+	for q in [[tr("Switch"), func(): _open_characters(), tr("Choose another character")],
+			[tr("Edit"), func(): _open_avatar(AvatarScreen.MODE_CREATOR), tr("Edit this character in the Character Creator")],
+			[tr("New"), func(): _who.create_new(), tr("Create a new character")]]:
+		var txt: String = String(q[0])
+		var cb: Callable = q[1]
+		var tip: String = String(q[2])
+		var b := _btn(row, txt, cb, 0.0, 34.0, 16)
+		b.tooltip_text = tip
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UiTheme.ghost_button(b)
+		_tight(b, 8)
 	return prof
 
 func _build_menu() -> void:
 	_menu_box = _menu_column()
 	_logo(_menu_box)
-	var sub := UiTheme.label(tr("High-stakes atmosphere. Nothing to lose."), 15, UiTheme.GOLD_SOFT)
+	var sub := UiTheme.label(tr("High-stakes atmosphere. Nothing to lose."), 20, UiTheme.GOLD)
 	sub.add_theme_font_override("font", UiTheme.ui_font(500))
 	# op een smal donker pilletje: de 3D-achtergrond beweegt, dus schaduw alleen maakt de regel niet altijd leesbaar
 	var strip := PanelContainer.new()
 	strip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	strip.add_theme_stylebox_override("panel", UiTheme.pill(Color(UiTheme.PANEL, 0.60), Color(UiTheme.GOLD_DIM, 0.4), 14, 16))
+	strip.add_theme_stylebox_override("panel", UiTheme.pill(Color(UiTheme.PANEL, 0.74), Color(UiTheme.GOLD_DIM, 0.55), 16, 18))
 	strip.add_child(sub)
 	_menu_box.add_child(strip)
-	var gap := Control.new()
-	gap.custom_minimum_size.y = 8
-	_menu_box.add_child(gap)
-	_play_btn = _btn(_menu_box, tr("Play vs Bots"), func(): _show(_setup_box), 372.0, 70.0, 30)
+	_play_btn = _btn(_menu_box, tr("Play vs Bots"), func(): _show(_setup_box), 0.0, 82.0, 32, "play")
 	_play_btn.tooltip_text = tr("Play at a table against computer opponents")
 	UiTheme.primary_button(_play_btn)
-	_play_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	# onderregel: de laatst gekozen tafel, zodat je vóór de klik weet wat je krijgt (VT-095)
-	var last := UiTheme.label(last_table_text(), 13, UiTheme.GOLD_SOFT)
-	last.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	# onderregel: de laatst gekozen tafel, zodat je vóór de klik weet wat je krijgt (VT-095); nu 16 px en leesbaar (B38)
+	var last := UiTheme.label(last_table_text(), 16, UiTheme.GOLD_SOFT)
+	last.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	last.clip_text = true
-	last.custom_minimum_size.x = 372
+	last.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	last.tooltip_text = last.text
+	# dunne donkere rand: de 3D-achtergrond is op deze plek licht (tafel/zee), de regel moet altijd leesbaar blijven
+	last.add_theme_color_override("font_outline_color", Color(0.005, 0.018, 0.014, 0.92))
+	last.add_theme_constant_override("outline_size", 5)
 	_menu_box.add_child(last)
-	var lan := _btn(_menu_box, tr("Play on LAN"), func(): _show(_lan), 372.0, 50.0, 20)
+	var lan := _btn(_menu_box, tr("Play on LAN"), func(): _show(_lan), 0.0, 56.0, 22, "network")
 	lan.tooltip_text = tr("Play with friends on your local network")
 	UiTheme.ghost_button(lan)
-	lan.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_menu_box.add_child(_profile_box())
-	var gap2 := Control.new()
-	gap2.custom_minimum_size.y = 2
-	_menu_box.add_child(gap2)
 	var row2 := HBoxContainer.new()
-	row2.add_theme_constant_override("separation", 8)
-	row2.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	row2.add_theme_constant_override("separation", 10)
+	row2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_menu_box.add_child(row2)
-	var st := _btn(row2, tr("Store"), func(): _open_store(), 182.0, 44.0, 16)
+	var st := _btn(row2, tr("Store"), func(): _open_store(), 0.0, 48.0, 18, "store")
+	st.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UiTheme.ghost_button(st)
-	var se := _btn(row2, tr("Settings"), func(): _show(_settings_box), 182.0, 44.0, 16)
+	var se := _btn(row2, tr("Settings"), func(): _show(_settings_box), 0.0, 48.0, 18, "settings")
+	se.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UiTheme.ghost_button(se)
-	var row3 := HBoxContainer.new()
-	row3.add_theme_constant_override("separation", 8)
-	row3.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_menu_box.add_child(row3)
-	var q := _btn(row3, tr("Quit"), func(): _quit(), 372.0, 44.0, 16)
+	var q := _btn(_menu_box, tr("Quit"), func(): _quit(), 0.0, 46.0, 18, "quit")
 	UiTheme.ghost_button(q)
 	# zachte entree: van links naar binnen schuiven en infaden
+	var lv := _menu_layout_values()
 	_menu_box.modulate.a = 0.0
-	_menu_box.offset_left = MENU_LEFT - 24.0
-	_menu_box.offset_right = MENU_LEFT + MENU_W - 24.0
-	var tw := create_tween().set_parallel(true)
-	tw.tween_property(_menu_box, "modulate:a", 1.0, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_menu_box, "offset_left", MENU_LEFT, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_menu_box, "offset_right", MENU_LEFT + MENU_W, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_menu_box.offset_left = float(lv[0]) - 24.0
+	_menu_box.offset_right = float(lv[0]) + float(lv[1]) - 24.0
+	_menu_tween = create_tween().set_parallel(true)
+	_menu_tween.tween_property(_menu_box, "modulate:a", 1.0, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_menu_tween.tween_property(_menu_box, "offset_left", float(lv[0]), 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_menu_tween.tween_property(_menu_box, "offset_right", float(lv[0]) + float(lv[1]), 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 func _open_avatar(m: int) -> void:
 	_when_built(func():
@@ -491,112 +575,133 @@ func _leave_store() -> void:
 		_show(_menu_box)
 	_store_from = null
 
-func _row(parent: Control, caption: String, cap_w := 160) -> HBoxContainer:
+func _row(parent: Control, caption: String, cap_w := 132) -> HBoxContainer:
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 14)
-	var l := UiTheme.label(caption, 17, UiTheme.CREAM)
+	h.add_theme_constant_override("separation", 10)
+	var l := UiTheme.label(caption, 16, UiTheme.CREAM)
 	l.custom_minimum_size.x = cap_w
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(l)
 	parent.add_child(h)
 	return h
 
+## New Session (B43-B50): één glas-paneel met de kop bovenin, twee kolommen en Back/Start in een vaste footer
+## bínnen het paneel, zodat er niets onder de dialoog afgesneden wordt. Alles past binnen 1040 x 590 (1440p-schaal).
 func _build_setup() -> void:
 	_setup_box = _column()
-	_setup_box.add_theme_constant_override("separation", 16)
+	_setup_box.add_theme_constant_override("separation", 8)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiTheme.glass_panel(0.94, 18))
+	_setup_panel = panel
+	var sb := UiTheme.glass_panel(0.94, 16)
+	sb.content_margin_left = 18
+	sb.content_margin_right = 18
+	sb.content_margin_top = 12
+	sb.content_margin_bottom = 12
+	panel.add_theme_stylebox_override("panel", sb)
 	_setup_box.add_child(panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 6)
 	panel.add_child(v)
-	var head := VBoxContainer.new()
-	head.add_theme_constant_override("separation", -4)
+	# ---- kop: variant + titel links, "Playing as ..." rechts ernaast (B46, minder lege ruimte) ----
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
 	v.add_child(head)
+	var hleft := VBoxContainer.new()
+	hleft.add_theme_constant_override("separation", -4)
+	hleft.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(hleft)
 	# spelvariant in de kop (VT-100) en de eerste optie duidelijk tegen bots (VT-095)
-	var over := UiTheme.overline(tr("Texas Hold'em · Play vs Bots"), 13, UiTheme.GOLD_SOFT)
-	over.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	head.add_child(over)
-	_title(head, tr("New Session"), 42)
+	var over := UiTheme.overline(tr("Texas Hold'em · Play vs Bots"), 15, UiTheme.GOLD)
+	over.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	hleft.add_child(over)
+	var ttl := _title(hleft, tr("New Session"), 32)
+	ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var prof_line := HBoxContainer.new()
-	prof_line.alignment = BoxContainer.ALIGNMENT_CENTER
+	prof_line.alignment = BoxContainer.ALIGNMENT_END
 	prof_line.add_theme_constant_override("separation", 8)
+	prof_line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(prof_line)
 	_setup_profile_portrait = TextureRect.new()
-	_setup_profile_portrait.custom_minimum_size = Vector2(26, 30)
+	_setup_profile_portrait.custom_minimum_size = Vector2(34, 38)
 	_setup_profile_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_setup_profile_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_setup_profile_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	prof_line.add_child(_setup_profile_portrait)
-	_setup_profile_name = UiTheme.label("", 15, UiTheme.CREAM)
+	_setup_profile_name = UiTheme.label("", 19, UiTheme.CREAM)
+	_setup_profile_name.add_theme_font_override("font", UiTheme.ui_font(500))
 	prof_line.add_child(_setup_profile_name)
 	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 22)
+	cols.add_theme_constant_override("separation", 12)
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(cols)
 	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 8)
-	left.custom_minimum_size.x = 500
+	left.add_theme_constant_override("separation", 2)
+	left.custom_minimum_size.x = 390
 	cols.add_child(left)
 	_section(left, tr("Table"))
-	var r1 := _row(left, tr("Number of bots"), 148)
+	var r1 := _row(left, tr("Number of bots"), 132)
 	_bots_slider = HSlider.new()
 	_bots_slider.min_value = 1
 	_bots_slider.max_value = 5
 	_bots_slider.step = 1
 	var start_bots: int = Session.num_bots if Session.test_mode else clampi(Settings.last_bots, 1, 5)
 	_bots_slider.value = start_bots
-	_bots_slider.custom_minimum_size = Vector2(150, 26)
+	_bots_slider.custom_minimum_size = Vector2(130, 24)
 	_bots_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bots_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_bots_slider.tooltip_text = tr("Use the arrow keys to add or remove one opponent")
 	r1.add_child(_bots_slider)
-	_bots_label = UiTheme.heading(str(start_bots), 24, UiTheme.GOLD_BRIGHT, 700)
-	_bots_label.custom_minimum_size.x = 30
+	_bots_label = UiTheme.heading(str(start_bots), 22, UiTheme.GOLD_BRIGHT, 700)
+	_bots_label.custom_minimum_size.x = 26
 	_bots_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	r1.add_child(_bots_label)
 	# stack en blinds op één regel met de diepte in big blinds (VT-100)
-	var r2 := _row(left, tr("Stack & blinds"), 148)
+	var r2 := _row(left, tr("Stack & blinds"), 132)
 	_stack_option = OptionButton.new()
-	_stack_option.add_theme_font_size_override("font_size", 17)
+	_stack_option.add_theme_font_size_override("font_size", 16)
+	_slim_v(_stack_option, 3)
 	for s in STACKS:
 		_stack_option.add_item(ChipStack.format_amount(s))
 	var want_stack: int = Session.start_stack if Session.test_mode else Settings.last_stack
 	_stack_option.select(maxi(0, STACKS.find(want_stack)) if STACKS.has(want_stack) else 1)
-	_stack_option.custom_minimum_size.x = 132
+	_stack_option.custom_minimum_size.x = 108
 	_stack_option.tooltip_text = tr("Starting stack for you and every bot; the blinds follow from it")
 	r2.add_child(_stack_option)
-	_stack_info = UiTheme.label("", 15, UiTheme.GOLD)
+	_stack_info = UiTheme.label("", 16, UiTheme.GOLD_BRIGHT)
 	var pill := PanelContainer.new()
 	pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	pill.add_theme_stylebox_override("panel", UiTheme.pill(Color(UiTheme.EMERALD, 0.30), Color(UiTheme.GOLD_DIM, 0.55), 12, 12))
+	pill.add_theme_stylebox_override("panel", UiTheme.pill(Color(UiTheme.EMERALD, 0.42), Color(UiTheme.GOLD_DIM, 0.65), 12, 10))
 	pill.add_child(_stack_info)
 	r2.add_child(pill)
-	var r4 := _row(left, tr("Bot skill"), 148)
+	var r4 := _row(left, tr("Bot skill"), 132)
 	_skill_option = OptionButton.new()
-	_skill_option.add_theme_font_size_override("font_size", 17)
+	_skill_option.add_theme_font_size_override("font_size", 16)
+	_slim_v(_skill_option, 3)
 	for n in [tr("Relaxed"), tr("Normal"), tr("Sharp")]:
 		_skill_option.add_item(n)
 	var want_level: int = Session.bot_level if Session.test_mode else Settings.last_level
 	_skill_option.select(clampi(want_level, 0, 2))
-	_skill_option.custom_minimum_size.x = 210
+	_skill_option.custom_minimum_size.x = 200
 	_skill_option.tooltip_text = tr("How tough the other players play: Relaxed makes few bluffs and pays little attention, Sharp bluffs and pressures more")
 	r4.add_child(_skill_option)
-	# één concrete zin over wat het niveau verandert (VT-101), ververst bij keuze
-	_skill_desc = UiTheme.label(Settings.skill_desc(_skill_option.selected), 14, UiTheme.TEXT_DIM)
+	# één concrete zin over wat het niveau verandert (VT-101), ververst bij keuze (B49: 15 px, goed contrast)
+	_skill_desc = UiTheme.label(Settings.skill_desc(_skill_option.selected), 15, UiTheme.TEXT_DIM)
 	_skill_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_skill_desc.custom_minimum_size.x = 500
+	_skill_desc.add_theme_constant_override("line_spacing", -3)
+	_skill_desc.custom_minimum_size.x = 390
 	left.add_child(_skill_desc)
 	_skill_option.item_selected.connect(func(i):
 		_skill_desc.text = Settings.skill_desc(i))
-	var r5 := _row(left, tr("Location"), 148)
+	var r5 := _row(left, tr("Location"), 132)
 	_stage_option = OptionButton.new()
-	_stage_option.add_theme_font_size_override("font_size", 17)
+	_stage_option.add_theme_font_size_override("font_size", 16)
+	_slim_v(_stage_option, 3)
 	for n in Stages.titles():
 		_stage_option.add_item(tr(n))
 	var want_stage: String = Session.stage_id if Session.test_mode else Settings.last_stage
 	_stage_option.select(maxi(0, Stages.ids().find(Stages.resolve(want_stage))))
-	_stage_option.custom_minimum_size.x = 210
+	_stage_option.custom_minimum_size.x = 200
 	_stage_option.tooltip_text = tr("Where the table stands: the yacht at sunset, the penthouse lounge or the Monte Carlo salon")
 	r5.add_child(_stage_option)
 	_stage_picker = StagePicker.new()
@@ -609,36 +714,51 @@ func _build_setup() -> void:
 		var i := maxi(0, Stages.ids().find(id))
 		_stage_option.select(i)
 		_on_stage_selected(i))
-	var r3 := _row(left, tr("Session speed"), 148)
+	var r3 := _row(left, tr("Session speed"), 132)
 	_tempo_opt = OptionButton.new()
-	_tempo_opt.add_theme_font_size_override("font_size", 17)
+	_tempo_opt.add_theme_font_size_override("font_size", 16)
+	_slim_v(_tempo_opt, 3)
 	_tempo_opt.add_item(tr("Use settings: %s") % tempo_names()[2 - Settings.tempo_pref])
 	for n in tempo_names():
 		_tempo_opt.add_item(n)
 	_tempo_opt.select(0 if Settings.session_tempo < 0 else 3 - clampi(Settings.session_tempo, 0, 2))
-	_tempo_opt.custom_minimum_size.x = 210
+	_tempo_opt.custom_minimum_size.x = 200
 	_tempo_opt.tooltip_text = tr("Speed for this session only; your saved preference is not changed")
 	_tempo_opt.item_selected.connect(func(i):
 		Settings.session_tempo = -1 if i == 0 else 3 - i
 		_update_tempo_info())
 	r3.add_child(_tempo_opt)
-	_tempo_eff = UiTheme.label("", 14, UiTheme.TEXT_DIM)
+	_tempo_eff = UiTheme.label("", 15, UiTheme.TEXT_DIM)
 	_tempo_eff.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tempo_eff.custom_minimum_size.x = 500
+	_tempo_eff.add_theme_constant_override("line_spacing", -3)
+	_tempo_eff.custom_minimum_size.x = 390
 	left.add_child(_tempo_eff)
+	# sociale plek (review VT-113): kies wie er links (en rechts) van je komt te zitten
+	var r6 := _row(left, tr("Left-hand neighbour"), 132)
+	_seat_option = OptionButton.new()
+	_seat_option.add_theme_font_size_override("font_size", 16)
+	_slim_v(_seat_option, 3)
+	_seat_option.custom_minimum_size.x = 200
+	_seat_option.tooltip_text = tr("Who sits directly to your left at the table; the others take the remaining seats")
+	if _seat_option.get_popup() != null:
+		_seat_option.get_popup().about_to_popup.connect(_refresh_seat_option)
+	_seat_option.item_selected.connect(func(i):
+		Session.seat_left = "" if i <= 0 or i - 1 >= _opponents.names.size() else String(_opponents.names[i - 1]))
+	r6.add_child(_seat_option)
 	var sep := VSeparator.new()
 	sep.add_theme_stylebox_override("separator", UiTheme.box(Color(UiTheme.GOLD_DIM, 0.28), Color(UiTheme.GOLD_DIM, 0.28), 0, 0, 0))
 	sep.custom_minimum_size.x = 1
 	cols.add_child(sep)
 	var right := VBoxContainer.new()
-	right.add_theme_constant_override("separation", 8)
+	right.add_theme_constant_override("separation", 4)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cols.add_child(right)
 	_section(right, tr("At the table"))
-	# tafelplattegrond vanuit jouw stoel: links/rechts en de dealer kloppen met de tafel (VT-097)
+	# tafelplattegrond vanuit jouw stoel: links/rechts en de dealer kloppen met de tafel (VT-097), nu groter (B44/B45)
 	_map = TableMap.new()
-	_map.custom_minimum_size = Vector2(356, 146)
-	_map.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_map.custom_minimum_size = Vector2(390, 168)
+	_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(_map)
 	_opponents = OpponentsRow.new(start_bots)
 	_opponents.names = Session.opponents.duplicate()
@@ -659,17 +779,6 @@ func _build_setup() -> void:
 			if _skill_desc != null:
 				_skill_desc.text = Settings.skill_desc(_skill_option.selected))
 	right.add_child(_opponents)
-	# sociale plek (review VT-113): kies wie er links (en rechts) van je komt te zitten
-	var r6 := _row(left, tr("Left-hand neighbour"), 148)
-	_seat_option = OptionButton.new()
-	_seat_option.add_theme_font_size_override("font_size", 17)
-	_seat_option.custom_minimum_size.x = 210
-	_seat_option.tooltip_text = tr("Who sits directly to your left at the table; the others take the remaining seats")
-	if _seat_option.get_popup() != null:
-		_seat_option.get_popup().about_to_popup.connect(_refresh_seat_option)
-	_seat_option.item_selected.connect(func(i):
-		Session.seat_left = "" if i <= 0 or i - 1 >= _opponents.names.size() else String(_opponents.names[i - 1]))
-	r6.add_child(_seat_option)
 	_refresh_seat_option()
 	_update_map()
 	_update_tempo_info()
@@ -690,14 +799,19 @@ func _build_setup() -> void:
 	_setup_box.visibility_changed.connect(fit)
 	Roster.current().changed.connect(fit)
 	_stack_option.item_selected.connect(func(_i): note.refresh())
-	var bx := HBoxContainer.new()
-	bx.add_theme_constant_override("separation", 12)
-	bx.alignment = BoxContainer.ALIGNMENT_CENTER
-	_setup_box.add_child(bx)
-	var back := _btn(bx, tr("Back"), func(): _show(_menu_box), 200.0, 48.0, 19)
+	# ---- vaste footer binnen het paneel (B43): Back en Start altijd zichtbaar ----
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 12)
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(foot)
+	var back := _btn(foot, tr("Back"), func(): _show(_menu_box), 0.0, 44.0, 19)
+	back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UiTheme.ghost_button(back)
-	_setup_start_btn = _btn(bx, tr("Start"), _start_game, 260.0, 58.0, 26)
+	_slim_v(back, 4)
+	_setup_start_btn = _btn(foot, tr("Start"), _start_game, 0.0, 46.0, 22, "play")
+	_setup_start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UiTheme.primary_button(_setup_start_btn)
+	_slim_v(_setup_start_btn, 4)
 	note.gate = [_setup_start_btn]
 	note.refresh()
 
@@ -769,32 +883,47 @@ func _to_table() -> void:
 	var tree := get_tree()
 	Fade.out_then(tree, SceneSwitch.go.bind(tree, SceneSwitch.TABLE))
 
+## Settings (B59): twee kolommen in een eigen scrollvlak met vaste hoogte, zodat het scherm op elke resolutie
+## op 100% leesbaar blijft (geen verkleinen meer dat de labels naar 11-13 px drukte). De knoppenrij en titel
+## staan buiten de scroll, dus "Save and Back" is altijd zichtbaar.
 func _build_settings() -> void:
 	_settings_box = _column()
-	_settings_box.add_theme_constant_override("separation", 12)
-	_title(_settings_box, tr("Settings"), 40)
+	_settings_box.add_theme_constant_override("separation", 8)
+	_title(_settings_box, tr("Settings"), 36)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiTheme.glass_panel(0.95, 18))
+	var psb := UiTheme.glass_panel(0.95, 16)
+	psb.content_margin_left = 14
+	psb.content_margin_right = 14
+	psb.content_margin_top = 10
+	psb.content_margin_bottom = 10
+	panel.add_theme_stylebox_override("panel", psb)
 	_settings_box.add_child(panel)
+	_settings_scroll = ScrollContainer.new()
+	_settings_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_settings_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_settings_scroll.clip_contents = true
+	panel.add_child(_settings_scroll)
 	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 12)
-	panel.add_child(body)
+	body.add_theme_constant_override("separation", 10)
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_scroll.add_child(body)
 	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 24)
+	cols.add_theme_constant_override("separation", 22)
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_cols = cols
 	body.add_child(cols)
-	var col_w := SET_CAP_W + 14 + SET_CTRL_W
+	var col_w := SET_CAP_W + 10 + SET_CTRL_W
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 5)
+	v.add_theme_constant_override("separation", 4)
 	v.custom_minimum_size.x = col_w
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cols.add_child(v)
 	var v2 := VBoxContainer.new()
-	v2.add_theme_constant_override("separation", 5)
+	v2.add_theme_constant_override("separation", 4)
 	v2.custom_minimum_size.x = col_w
+	v2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cols.add_child(v2)
-	var v3 := VBoxContainer.new()
-	v3.add_theme_constant_override("separation", 5)
-	v3.custom_minimum_size.x = col_w
-	cols.add_child(v3)
+	var v3 := v2
 
 	# ---- Beeld: alle kwaliteitskeuzes bij elkaar (review VT-103) ----
 	_section(v, tr("Picture"))
@@ -822,14 +951,14 @@ func _build_settings() -> void:
 	SettingsControls.toggle(v, tr("Check for updates on startup"), Settings.check_on_startup, func(on): Settings.check_on_startup = on, SET_CAP_W)
 
 	# ---- Geluid: schuiven met percentage, Test en Undo (review VT-108) ----
-	_section(v2, tr("Sound"))
-	_volume_controls.append(SettingsControls.volume(v2, tr("Master volume"), Settings.volume, func(x): Settings.volume = x, SET_CAP_W, SET_CTRL_W, "master"))
-	_volume_controls.append(SettingsControls.volume(v2, tr("Music"), Settings.music_volume, func(x): Settings.music_volume = x, SET_CAP_W, SET_CTRL_W, "music"))
-	_volume_controls.append(SettingsControls.volume(v2, tr("Effects"), Settings.sfx_volume, func(x): Settings.sfx_volume = x, SET_CAP_W, SET_CTRL_W, "sfx"))
-	_volume_controls.append(SettingsControls.volume(v2, tr("Ambience (sea, wind)"), Settings.amb_volume, func(x): Settings.amb_volume = x, SET_CAP_W, SET_CTRL_W, "amb"))
-	_volume_controls.append(SettingsControls.volume(v2, tr("Voices"), Settings.voice_volume, func(x): Settings.voice_volume = x, SET_CAP_W, SET_CTRL_W, "voice"))
-	_opt2(v2, tr("Character voices"), Settings.voice_mode_names(), Settings.voice_mode, func(i): Settings.voice_mode = i)
-	_opt2(v2, tr("Dealer announces"), Settings.dealer_mode_names(), Settings.dealer_mode, func(i): Settings.dealer_mode = i)
+	_section(v, tr("Sound"))
+	_volume_controls.append(SettingsControls.volume(v, tr("Master volume"), Settings.volume, func(x): Settings.volume = x, SET_CAP_W, SET_CTRL_W, "master"))
+	_volume_controls.append(SettingsControls.volume(v, tr("Music"), Settings.music_volume, func(x): Settings.music_volume = x, SET_CAP_W, SET_CTRL_W, "music"))
+	_volume_controls.append(SettingsControls.volume(v, tr("Effects"), Settings.sfx_volume, func(x): Settings.sfx_volume = x, SET_CAP_W, SET_CTRL_W, "sfx"))
+	_volume_controls.append(SettingsControls.volume(v, tr("Ambience (sea, wind)"), Settings.amb_volume, func(x): Settings.amb_volume = x, SET_CAP_W, SET_CTRL_W, "amb"))
+	_volume_controls.append(SettingsControls.volume(v, tr("Voices"), Settings.voice_volume, func(x): Settings.voice_volume = x, SET_CAP_W, SET_CTRL_W, "voice"))
+	_opt2(v, tr("Character voices"), Settings.voice_mode_names(), Settings.voice_mode, func(i): Settings.voice_mode = i)
+	_opt2(v, tr("Dealer announces"), Settings.dealer_mode_names(), Settings.dealer_mode, func(i): Settings.dealer_mode = i)
 	# ---- Speltempo: basisvoorkeur, sessie-afwijking en "After I fold" uit elkaar (review VT-105) ----
 	_section(v2, tr("Game pace"))
 	_opt2(v2, tr("Game speed"), tempo_names(), 2 - Settings.tempo_pref, func(i):
@@ -888,7 +1017,7 @@ func _build_settings() -> void:
 	SettingsControls.toggle(v3, tr("Hide emotes of other players"), Settings.mute_emotes, func(on): Settings.mute_emotes = on, SET_CAP_W)
 	_opt2(v3, tr("Social intensity"), Settings.social_intensity_names(), Settings.social_intensity, func(i): Settings.social_intensity = i)
 	var up_wrap := PanelContainer.new()
-	up_wrap.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.PANEL_SOLID, 0.55), Color(UiTheme.GOLD_DIM, 0.32), 1, 10, 12))
+	up_wrap.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.PANEL_SOLID, 0.55), Color(UiTheme.GOLD_DIM, 0.35), 1, 10, 10))
 	up_wrap.add_child(UpdatesPanel.new())
 	body.add_child(up_wrap)
 	var bx := HBoxContainer.new()
@@ -896,7 +1025,7 @@ func _build_settings() -> void:
 	_settings_box.add_child(bx)
 	_settings_save_btn = _btn(bx, tr("Save and Back"), func():
 		Settings.save_settings()
-		_show(_menu_box), 300.0, 54.0, 22)
+		_show(_menu_box), 0.0, 50.0, 22)
 	UiTheme.primary_button(_settings_save_btn)
 	_settings_box.resized.connect(_fit_settings)
 	resized.connect(_fit_settings)
@@ -963,18 +1092,23 @@ func _sync_camera_controls() -> void:
 	if ft != null:
 		ft.set_value(fixed)
 
-## Het instellingenscherm past bij elk formaat: is het hoger of breder dan het scherm, dan wordt het (alleen dan) iets verkleind.
+## Het instellingenscherm schaalt nooit kleiner (B59): het scrollvlak krijgt de ruimte die overblijft tussen
+## titel en Save-knop, de rest scrollt netjes binnen het paneel.
 func _fit_settings() -> void:
-	if _settings_box == null:
+	if _settings_box == null or _settings_scroll == null:
 		return
-	var ms := _settings_box.get_combined_minimum_size()
-	var s := minf(1.0, minf((size.y - 16.0) / maxf(ms.y, 1.0), (size.x - 28.0) / maxf(ms.x, 1.0)))
-	_settings_box.pivot_offset = _settings_box.size / 2.0
-	_settings_box.scale = Vector2(s, s)
+	var body := _settings_scroll.get_child(0) as Control
+	if body == null:
+		return
+	var cm := body.get_combined_minimum_size()
+	var avail_w := maxf(320.0, size.x - 44.0)
+	var avail_h := maxf(200.0, size.y - 156.0)
+	_settings_scroll.custom_minimum_size = Vector2(minf(cm.x, avail_w), minf(cm.y, avail_h))
+	_settings_box.scale = Vector2.ONE
 
 
-const SET_CAP_W := 196
-const SET_CTRL_W := 276
+const SET_CAP_W := 176
+const SET_CTRL_W := 284
 
 ## Testmodus: scherm van het menu opslaan en afsluiten (alleen met --screenshot en zonder autoplay).
 func _menu_screenshot() -> void:
@@ -1082,4 +1216,8 @@ func _notification(what: int) -> void:
 		_quit.call_deferred()      # nu kan er nog geen scherm bij
 
 func _exit_tree() -> void:
+	# De UI-schaal van de menu's terugzetten: de tafel-HUD houdt zijn eigen schaal (rec-hud).
+	var w := get_window()
+	if w != null:
+		w.content_scale_factor = 1.0
 	get_tree().set_auto_accept_quit(true)

@@ -3,6 +3,8 @@ extends PanelContainer
 ## hoofdmenu. Wijzigingen gelden direct en worden bij "Back" bewaard (niet in testmodus).
 ## Sinds review VT-104/107/108: gedeelde schakelaars met zichtbare On/Off-stand en focus, volumeschuiven met percentage,
 ## Test en Undo, en één "Fixed camera" boven de losse cameraknoppen.
+## Sinds rec-ui (B59): de lijst staat in een eigen scrollvlak met een vaste maximumhoogte, zodat het paneel op 720p en
+## kleiner binnen het scherm past; de titel en de Back-knop blijven altijd zichtbaar.
 
 const UiTheme = preload("ui_theme.gd")
 const Settings = preload("settings.gd")
@@ -17,16 +19,28 @@ const CTRL_W := 280
 var btn_back: Button
 var _cam_refs := {}
 var _volume_controls: Array = []
+var _scroll: ScrollContainer
+var _body: VBoxContainer
 
 func _ready() -> void:
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 5)
-	add_child(v)
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 6)
+	add_child(outer)
 	var title := UiTheme.heading(tr("Settings"), 28, UiTheme.GOLD, 700)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(title)
+	outer.add_child(title)
 	var rule := HSeparator.new()
-	v.add_child(rule)
+	outer.add_child(rule)
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_scroll.clip_contents = true
+	outer.add_child(_scroll)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 5)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body = v
+	_scroll.add_child(v)
 	_volume_controls.append(SettingsControls.volume(v, tr("Master volume"), Settings.volume, func(x): Settings.volume = x, CAP_W, CTRL_W, "master"))
 	_volume_controls.append(SettingsControls.volume(v, tr("Music"), Settings.music_volume, func(x): Settings.music_volume = x, CAP_W, CTRL_W, "music"))
 	_volume_controls.append(SettingsControls.volume(v, tr("Effects"), Settings.sfx_volume, func(x): Settings.sfx_volume = x, CAP_W, CTRL_W, "sfx"))
@@ -56,16 +70,28 @@ func _ready() -> void:
 		Settings.vsync_index = i
 		Settings.apply(Session.test_mode), CAP_W, CTRL_W)
 	var gap := Control.new()
-	gap.custom_minimum_size.y = 4
-	v.add_child(gap)
+	gap.custom_minimum_size.y = 2
+	outer.add_child(gap)
 	btn_back = Button.new()
 	btn_back.text = tr("Back")
-	btn_back.custom_minimum_size = Vector2(220, 46)
+	btn_back.custom_minimum_size = Vector2(220, 44)
 	btn_back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_back.pressed.connect(func(): back_requested.emit())
 	UiTheme.primary_button(btn_back)
-	v.add_child(btn_back)
+	outer.add_child(btn_back)
 	_sync_cam()
+	_fit_scroll.call_deferred()
+	if not resized.is_connected(_fit_scroll):
+		resized.connect(_fit_scroll)
+
+## De lijst krijgt hooguit de ruimte die overblijft tussen de titel en de Back-knop (minimaal 180 px); anders scrollt hij.
+func _fit_scroll() -> void:
+	if _scroll == null or _body == null:
+		return
+	var vp := get_viewport().get_visible_rect().size if is_inside_tree() else Vector2(1280, 720)
+	var max_h := maxf(180.0, vp.y - 150.0)
+	var content: Vector2 = _body.get_combined_minimum_size()
+	_scroll.custom_minimum_size = Vector2(minf(content.x, maxf(320.0, vp.x - 80.0)), minf(content.y, max_h))
 
 func _sync_cam() -> void:
 	if _cam_refs.is_empty():
@@ -89,6 +115,7 @@ func open() -> void:
 	for vc in _volume_controls:
 		vc["reset_snapshot"].call()
 	_sync_cam()
+	_fit_scroll.call_deferred()
 	if btn_back != null:
 		btn_back.grab_focus()
 

@@ -6,9 +6,10 @@ const L = preload("store_logic.gd")
 const Icons = preload("store_icons.gd")
 const Thumbs = preload("store_thumbs.gd")
 
-const H := 150.0
-const PIC_H := 90.0
-const TIER_COLORS := {"house": Color(0.62, 0.66, 0.60), "classic": Color(0.80, 0.60, 0.42), "fine": Color(0.80, 0.84, 0.86),
+const H := 140.0
+const PIC_H := 74.0
+## Klasse-kleuren (B54): "Classic" is de gewone huisklasse en mag niet overheersen; alleen luxury/signature springen eruit.
+const TIER_COLORS := {"house": Color(0.70, 0.72, 0.68), "classic": Color(0.74, 0.68, 0.58), "fine": Color(0.78, 0.82, 0.84),
 	"luxury": UiTheme.GOLD, "signature": Color(0.55, 0.88, 0.70)}
 
 var item := {}
@@ -65,11 +66,16 @@ func setup(it: Dictionary) -> void:
 		_pic.add_child(_arrows)
 		_arrows.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
 		_arrows.position.x -= 12
+	# itemnaam: 16 px, mag over twee regels lopen en wordt dan netjes met een ellips afgekapt (B54)
 	var n := UiTheme.label(L.name_of(it), 16)
 	n.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	n.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	n.max_lines_visible = 2
 	n.clip_text = true
 	n.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	n.custom_minimum_size.y = 36
+	n.add_theme_constant_override("line_spacing", -4)
 	tooltip_text = L.name_of(it)
 	v.add_child(_inset(n))
 	var foot := HBoxContainer.new()
@@ -78,12 +84,15 @@ func setup(it: Dictionary) -> void:
 	_price = HBoxContainer.new()
 	_price.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_price.add_theme_constant_override("separation", 5)
-	_price.add_child(Icons.new("laurel", 18))
-	_price.add_child(UiTheme.label(L.num(L.price(it)), 17, UiTheme.GOLD_BRIGHT))
+	_price.add_child(Icons.new("laurel", 17))
+	_price.add_child(UiTheme.label(L.num(L.price(it)), 18, UiTheme.GOLD_BRIGHT))
 	foot.add_child(_price)
-	_status = UiTheme.label("", 15, UiTheme.GOLD_DIM)
+	_status = UiTheme.label("", 15, UiTheme.GOLD_SOFT)
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.clip_text = true
+	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_status.visible = false
 	foot.add_child(_status)
 	_tier = UiTheme.label(L.tier_name(it), 15, tc)
 	foot.add_child(_tier)
@@ -119,12 +128,14 @@ func refresh_pic() -> void:
 	if _arrows != null:
 		_arrows.visible = _pic.texture != null
 
-## Prijs alleen bij wat je nog niet hebt; `strong` = in gebruik.
+## Prijs alleen bij wat je nog niet hebt; `strong` = in gebruik. De klasse staat alleen rechtsonder als er
+## geen status is (anders past het niet naast de prijs en werd de tekst afgekapt, B54).
 func set_status(text: String, owned: bool, strong: bool, fits: bool) -> void:
 	status = text
 	_status.text = text
-	_status.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if strong else Color(0.72, 0.70, 0.60))
-	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if owned else HORIZONTAL_ALIGNMENT_RIGHT
-	_tier.visible = owned or text == ""          # de plek rechtsonder is voor de status als je past
+	_status.visible = text != ""
+	_status.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if strong else UiTheme.GOLD_SOFT)
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_price.visible = not owned
+	_tier.visible = text == ""            # rechtsonder: prijs + klasse, of de status als je het al hebt
 	get_child(0).modulate.a = 1.0 if fits else 0.55

@@ -36,7 +36,7 @@ func _init(p_radius := 170.0) -> void:
 	left.add_child(dial)
 	_clear = Button.new()
 	_clear.text = tr("Empty this spot")
-	_clear.add_theme_font_size_override("font_size", 14)
+	_clear.add_theme_font_size_override("font_size", 15)
 	_clear.focus_mode = Control.FOCUS_NONE
 	_clear.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_clear.pressed.connect(func(): assign(""))
@@ -95,7 +95,7 @@ func _row(text: String, on: bool, cb: Callable) -> Button:
 	b.toggle_mode = true
 	b.button_pressed = on
 	b.custom_minimum_size = Vector2(0, 30)
-	b.add_theme_font_size_override("font_size", 14)
+	b.add_theme_font_size_override("font_size", 15)
 	b.pressed.connect(cb)
 	return b
 

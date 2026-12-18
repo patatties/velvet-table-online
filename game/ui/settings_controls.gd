@@ -12,7 +12,7 @@ const Toggle = preload("res://game/ui/access_toggle.gd")
 
 static func row(parent: Control, caption: String, cap_w: int) -> HBoxContainer:
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 14)
+	h.add_theme_constant_override("separation", 10)
 	var l := UiTheme.label(caption, 17, UiTheme.CREAM)
 	l.custom_minimum_size.x = cap_w
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -31,7 +31,7 @@ static func toggle(parent: Control, caption: String, value: bool, on_change: Cal
 static func option(parent: Control, caption: String, items: Array, selected: int, on_change: Callable, cap_w := 220, ctrl_w := 300) -> OptionButton:
 	var r := row(parent, caption, cap_w)
 	var o := OptionButton.new()
-	o.add_theme_font_size_override("font_size", 16)
+	o.add_theme_font_size_override("font_size", 17)
 	for it in items:
 		o.add_item(str(it))
 	if selected >= 0 and selected < o.item_count:
@@ -62,11 +62,11 @@ static func volume(parent: Control, caption: String, value: float, on_change: Ca
 	s.focus_mode = Control.FOCUS_ALL
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	s.custom_minimum_size = Vector2(120, 28)
+	s.custom_minimum_size = Vector2(96, 28)
 	s.tooltip_text = TranslationServer.translate("Use the arrow keys to adjust; changes are saved with Save and Back")
 	box.add_child(s)
-	var pct := UiTheme.label("%d%%" % roundi(s.value), 15, UiTheme.CREAM)
-	pct.custom_minimum_size.x = 46
+	var pct := UiTheme.label("%d%%" % roundi(s.value), 16, UiTheme.CREAM)
+	pct.custom_minimum_size.x = 44
 	pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	pct.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	box.add_child(pct)
@@ -93,11 +93,18 @@ static func _mini(parent: Control, text: String, cb: Callable, tip := "") -> But
 	var b := Button.new()
 	b.text = text
 	b.tooltip_text = tip
-	b.add_theme_font_size_override("font_size", 13)
-	b.custom_minimum_size = Vector2(52, 30)
+	b.add_theme_font_size_override("font_size", 15)
+	b.custom_minimum_size = Vector2(54, 32)
 	b.focus_mode = Control.FOCUS_ALL
 	b.pressed.connect(cb)
 	UiTheme.ghost_button(b)
+	# smalle binnenmarge (B59): Test en Undo passen naast de schuif en het percentage
+	for st in ["normal", "hover", "pressed"]:
+		if b.has_theme_stylebox_override(st):
+			var sb: StyleBoxFlat = b.get_theme_stylebox(st).duplicate()
+			sb.content_margin_left = 6
+			sb.content_margin_right = 6
+			b.add_theme_stylebox_override(st, sb)
 	parent.add_child(b)
 	return b
 

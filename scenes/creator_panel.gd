@@ -61,8 +61,9 @@ func build(p_screen) -> void:
 	_own.toggled.connect(_toggle_own)
 	slim(_own, 16)
 	add_child(_own)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 4)
+	row.add_theme_constant_override("v_separation", 4)
 	add_child(row)
 	_tools = HBoxContainer.new()
 	_tools.add_theme_constant_override("separation", 6)
@@ -74,7 +75,7 @@ func build(p_screen) -> void:
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slim(b, 13, 4)
+		slim(b, 15, 6)
 		b.pressed.connect(func(): show_section(id))
 		row.add_child(b)
 		_tabs[id] = b
@@ -87,7 +88,7 @@ func build(p_screen) -> void:
 		b.text = q[0]
 		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slim(b, 13)
+		slim(b, 15)
 		b.pressed.connect(q[1])
 		_tools.add_child(b)
 	_tools.get_child(1).tooltip_text = tr("Back to your saved look. Press again for the plain start.")
@@ -149,7 +150,7 @@ func _build_face(v: VBoxContainer) -> void:
 			b.expand_icon = true
 			b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-			b.add_theme_font_size_override("font_size", 12)
+			b.add_theme_font_size_override("font_size", 15)
 			for st in ["normal", "hover", "pressed"]:
 				var sb := UiTheme.box(UiTheme.BUTTON, UiTheme.GOLD if st == "pressed" else UiTheme.GOLD_DIM, 2 if st == "pressed" else 1, 6, 3)
 				b.add_theme_stylebox_override(st, sb)
@@ -211,7 +212,7 @@ func _build_body(v: VBoxContainer) -> void:
 	_slider_row(_figure, tr("Build"), "build")[0].tooltip_text = tr("Slim on the left, broad on the right.")
 	_slider_row(_figure, tr("Height"), "height")
 	_slider_row(_figure, tr("Shoulders"), "shoulders")
-	_figure_hint = UiTheme.label(tr("Classic clothing has a fixed figure. Pick other clothing under Outfit to change it."), 14, UiTheme.GOLD_DIM)
+	_figure_hint = UiTheme.label(tr("Classic clothing has a fixed figure. Pick other clothing under Outfit to change it."), 15, UiTheme.GOLD_SOFT)
 	_figure_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_figure_hint)
 
@@ -289,7 +290,7 @@ func _slider_row(v: VBoxContainer, text: String, field: String) -> Array:
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	s.tooltip_text = tr("Double-click for neutral.")
 	h.add_child(s)
-	var n := UiTheme.label("0", 15, UiTheme.GOLD_DIM)
+	var n := UiTheme.label("0", 15, UiTheme.GOLD_SOFT)
 	n.custom_minimum_size.x = 34
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	h.add_child(n)
@@ -350,7 +351,7 @@ func _options(v: VBoxContainer, title: String, field: String, cols: int, list :=
 		b.text = tr(l[i]["desc"])
 		b.clip_text = true
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slim(b, 14)
+		slim(b, 15)
 		b.pressed.connect(func(): _pick(field, i))
 		g.add_child(b)
 		_groups[field].append(b)
@@ -368,10 +369,10 @@ func _swatches(v: VBoxContainer, title: String, field: String, list: Array) -> v
 		b.focus_mode = Control.FOCUS_NONE
 		b.tooltip_text = tr(list[i]["desc"])
 		var natural: bool = list[i].get("c", Color(0, 0, 0)) == Color(0, 0, 0)      # geen kleur: een woord
-		b.custom_minimum_size = Vector2(78 if natural else 34, 32)
+		b.custom_minimum_size = Vector2(86 if natural else 34, 32)
 		if natural:
 			b.text = tr(list[i]["desc"])
-			slim(b, 14)
+			slim(b, 15)
 		else:
 			for st in ["normal", "hover", "pressed", "hover_pressed"]:
 				var on: bool = st.contains("pressed")

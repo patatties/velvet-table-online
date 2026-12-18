@@ -2,17 +2,22 @@ extends Control
 ## Kleine tafelplattegrond vanuit jouw stoel (review VT-097): laat zien wie er links en rechts van je zit,
 ## waar de dealer zit en dat stoel 1..n met de klok mee rond de tafel staan. De hoeken komen uit dezelfde
 ## formule als TableView.seat_thetas, zodat de kaart klopt met wat je aan tafel in beeld krijgt.
+## Sinds rec-ui (B44/B45/D86): groter, labels van 15 px en met vaste schrijfwijze (Dealer / Left of you /
+## Right of you / You); de dealerbadge "D" staat buiten de tafel naast het woord Dealer, niet op een stoel.
 
 const UiTheme = preload("res://game/ui_theme.gd")
 const Dims = preload("res://game/table_dims.gd")
 const SeatCam = preload("res://game/seat_cam.gd")
+
+const FS := 15
+const FS_SMALL := 15
 
 var names: Array = []
 var count := 3
 var locked: Array = []
 
 func _init() -> void:
-	custom_minimum_size = Vector2(340, 148)
+	custom_minimum_size = Vector2(380, 186)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func set_state(p_names: Array, p_count: int, p_locked: Array = []) -> void:
@@ -61,49 +66,60 @@ static func seat_points(players: int) -> Array:
 func _draw() -> void:
 	var w := size.x
 	var h := size.y
-	var c := Vector2(w * 0.5, h * 0.5 + 4.0)
-	var rx := w * 0.32
-	var ry := h * 0.34
+	var c := Vector2(w * 0.5, h * 0.53)
+	var rx := w * 0.31
+	var ry := h * 0.31
 	# vilt en rand
 	draw_style_box(UiTheme.glow_box(Color(0.035, 0.145, 0.105, 0.95), Color(UiTheme.GOLD_DIM, 0.8), Color(0, 0, 0, 0.35), 8, 1, int(ry), 0),
 		Rect2(c - Vector2(rx, ry), Vector2(rx * 2.0, ry * 2.0)))
 	var font := UiTheme.ui_font(500)
 	var font_b := UiTheme.ui_font(600)
-	# dealer boven, jij onder
-	_dot(c + Vector2(0, -ry * 1.10), 10.0, Color(UiTheme.PANEL_SOLID, 0.95), UiTheme.GOLD, "D", font_b, 11, UiTheme.GOLD_BRIGHT)
-	_label(tr("Dealer"), c + Vector2(0, -ry * 1.10 - 24.0), font, 11, UiTheme.GOLD_SOFT)
+	var font_cap := UiTheme.ui_font(600)
+	# dealer: badge "D" buiten de tafel, naast het woord Dealer (niet op een stoel)
+	var dpos := c + Vector2(0, -ry - 16.0)
+	_dot(dpos, 11.0, Color(UiTheme.INK, 0.98), UiTheme.GOLD, "D", font_b, FS_SMALL, UiTheme.GOLD_BRIGHT)
+	_text(tr("Dealer"), Vector2(dpos.x + 16.0, dpos.y + 5.0), font_cap, FS, UiTheme.GOLD_SOFT, -1)
 	var total := clampi(count + 1, 2, 6)
 	var pts := seat_points(total)
-	if total > 0 and pts.size() > 0:
+	if pts.size() > 0:
 		var p0: Vector2 = pts[0]
 		var pos0 := c + Vector2(p0.x * rx, p0.y * ry)
-		_dot(pos0, 14.0, Color(UiTheme.EMERALD, 0.95), UiTheme.GOLD_BRIGHT, tr("You").left(1), font_b, 12, UiTheme.GOLD_BRIGHT)
-		_label(tr("You"), pos0 + Vector2(0, 23.0), font, 12, UiTheme.GOLD_BRIGHT)
+		_dot(pos0, 15.0, Color(UiTheme.EMERALD, 0.95), UiTheme.GOLD_BRIGHT, "Y", font_b, FS, UiTheme.GOLD_BRIGHT)
+		_text(tr("You"), Vector2(pos0.x, pos0.y + 25.0), font_b, FS, UiTheme.GOLD_BRIGHT, 0)
 	for i in range(1, pts.size()):
 		var p: Vector2 = pts[i]
 		var pos := c + Vector2(p.x * rx, p.y * ry)
 		var nm: String = str(names[i - 1]) if i - 1 < names.size() else ""
 		var is_locked: bool = i - 1 < locked.size() and bool(locked[i - 1])
-		var border: Color = UiTheme.GOLD_BRIGHT if is_locked else Color(UiTheme.GOLD_SOFT, 0.85)
-		_dot(pos, 13.0, Color(UiTheme.PANEL_SOLID, 0.96), border, nm.left(1).to_upper(), font_b, 12, UiTheme.CREAM)
+		var border: Color = UiTheme.GOLD_BRIGHT if is_locked else Color(UiTheme.GOLD_SOFT, 0.9)
+		_dot(pos, 14.0, Color(UiTheme.PANEL_SOLID, 0.96), border, nm.left(1).to_upper(), font_b, FS, UiTheme.CREAM)
 		if nm != "":
-			var outward := 20.0 if p.y >= 0.0 else -25.0
-			_label(nm.left(9), pos + Vector2(0, outward), font, 11, UiTheme.CREAM)
+			if p.x > 0.45:
+				_text(nm.left(10), Vector2(pos.x + 17.0, pos.y + 5.0), font, FS, UiTheme.CREAM, -1)
+			elif p.x < -0.45:
+				_text(nm.left(10), Vector2(pos.x - 17.0, pos.y + 5.0), font, FS, UiTheme.CREAM, 1)
+			else:
+				_text(nm.left(10), Vector2(pos.x, pos.y + 24.0), font, FS, UiTheme.CREAM, 0)
 		if is_locked:
-			_dot(pos + Vector2(12.0, -10.0), 5.0, UiTheme.GOLD, UiTheme.GOLD_BRIGHT, "", font, 8, UiTheme.INK)
-	# richting links/rechts naast je stoel voor de zekerheid
-	_label(tr("left of you"), c + Vector2(-rx * 0.75, ry * 0.86), font, 10, UiTheme.TEXT_DIM)
-	_label(tr("right of you"), c + Vector2(rx * 0.75, ry * 0.86), font, 10, UiTheme.TEXT_DIM)
+			_dot(pos + Vector2(12.0, -11.0), 5.0, UiTheme.GOLD, UiTheme.GOLD_BRIGHT, "", font, 8, UiTheme.INK)
+	# richting links/rechts naast je stoel, op de onderste regel
+	var by := h - 6.0
+	_text(tr("Left of you"), Vector2(c.x - 40.0, by), font_cap, FS_SMALL, UiTheme.GOLD_SOFT, 1)
+	_text(tr("Right of you"), Vector2(c.x + 40.0, by), font_cap, FS_SMALL, UiTheme.GOLD_SOFT, -1)
 
 func _dot(pos: Vector2, r: float, fill: Color, border: Color, letter: String, font: Font, fsize: int, col: Color) -> void:
 	draw_circle(pos, r, fill)
-	draw_arc(pos, r, 0.0, TAU, 24, border, 1.5, true)
+	draw_arc(pos, r, 0.0, TAU, 24, border, 1.6, true)
 	if letter != "":
-		_center_text(pos, letter, font, fsize, col)
+		_text(letter, pos + Vector2(0, 0), font, fsize, col, 0, true)
 
-func _label(text: String, pos: Vector2, font: Font, fsize: int, col: Color) -> void:
-	_center_text(pos, text, font, fsize, col)
-
-func _center_text(pos: Vector2, text: String, font: Font, fsize: int, col: Color) -> void:
+## Tekent tekst met baseline; align -1 = links van x, 0 = gecentreerd op x, 1 = rechts van x.
+func _text(text: String, pos: Vector2, font: Font, fsize: int, col: Color, align := 0, middle := false) -> void:
 	var sz := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
-	draw_string(font, pos + Vector2(-sz.x * 0.5, sz.y * 0.32), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, col)
+	var x := pos.x
+	if align == 0:
+		x -= sz.x * 0.5
+	elif align == 1:
+		x -= sz.x
+	var y := pos.y + (sz.y * 0.32 if middle else 0.0)
+	draw_string(font, Vector2(x, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, col)

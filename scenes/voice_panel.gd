@@ -37,7 +37,7 @@ func _ready() -> void:
 	_player.bus = Audio.BUS_VOICE
 	add_child(_player)
 	_player.finished.connect(_play_next)
-	var hint := UiTheme.label(tr("Your character says its actions out loud at the table."), 14, UiTheme.GOLD_DIM)
+	var hint := UiTheme.label(tr("Your character says its actions out loud at the table."), 15, UiTheme.GOLD_SOFT)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(hint)
 	var row := HBoxContainer.new()
@@ -126,7 +126,7 @@ func _play_next() -> void:
 # ------------------------------------------------------------------ eigen stem opnemen
 
 func _build_own() -> void:
-	var hint := UiTheme.label(tr("Record each line with your microphone (max. 4 seconds). Amounts and lines you skip are spoken by your automatic voice. Other players hear your automatic voice for now."), 13, UiTheme.GOLD_DIM)
+	var hint := UiTheme.label(tr("Record each line with your microphone (max. 4 seconds). Amounts and lines you skip are spoken by your automatic voice. Other players hear your automatic voice for now."), 15, UiTheme.GOLD_SOFT)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_own_box.add_child(hint)
 	for i in Voice.OWN_LINES.size():
@@ -162,7 +162,7 @@ func _build_own() -> void:
 			_update_own_status())
 		r.add_child(del)
 		_rec_buttons[line] = [rec, play, del]
-	_own_status = UiTheme.label("", 14, UiTheme.GOLD_DIM)
+	_own_status = UiTheme.label("", 15, UiTheme.GOLD_SOFT)
 	_own_box.add_child(_own_status)
 
 func _update_own_status() -> void:

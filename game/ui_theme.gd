@@ -84,7 +84,7 @@ static func make() -> Theme:
 	t.set_color("font_hover_color", "Button", Color(1, 0.95, 0.78))
 	t.set_color("font_pressed_color", "Button", GOLD_BRIGHT)
 	t.set_color("font_hover_pressed_color", "Button", GOLD_BRIGHT)
-	t.set_color("font_disabled_color", "Button", Color(0.55, 0.5, 0.45, 0.55))
+	t.set_color("font_disabled_color", "Button", Color(0.66, 0.62, 0.52, 0.92))
 	t.set_color("font_focus_color", "Button", Color(1, 0.95, 0.78))
 	t.set_stylebox("normal", "Button", glow_box(BUTTON, Color(GOLD_DIM, 0.7), Color(0, 0, 0, 0.35), 5, 1, 8, 18))
 	t.set_stylebox("hover", "Button", glow_box(BUTTON_HOVER, GOLD, Color(0.95, 0.72, 0.3, 0.20), 10, 1, 8, 18))
@@ -163,6 +163,13 @@ static func make() -> Theme:
 	t.set_constant("v_separation", "ItemList", 10)
 	t.set_color("default_color", "RichTextLabel", CREAM)
 	t.set_font("normal_font", "RichTextLabel", Mats.ui(400))
+	# scrollbalken (Store, Settings, creator): smalle donkere baan met een gouden greep, duidelijker zichtbaar dan de grijze standaard
+	for bar in ["VScrollBar", "HScrollBar"]:
+		t.set_stylebox("scroll", bar, box(Color(0.012, 0.030, 0.024, 0.9), Color(GOLD_DIM, 0.45), 1, 4, 3))
+		t.set_stylebox("scroll_focus", bar, box(Color(0.012, 0.030, 0.024, 0.95), GOLD, 1, 4, 3))
+		t.set_stylebox("grabber", bar, box(Color(0.55, 0.43, 0.2, 0.9), Color(GOLD_DIM, 0.6), 1, 4, 3))
+		t.set_stylebox("grabber_highlight", bar, box(GOLD, GOLD_BRIGHT, 1, 4, 3))
+		t.set_stylebox("grabber_pressed", bar, box(GOLD_BRIGHT, GOLD_BRIGHT, 1, 4, 3))
 	return t
 
 static func _rule(col: Color) -> StyleBoxLine:
@@ -195,7 +202,8 @@ static func label(text: String, size := 20, col := CREAM) -> Label:
 	return l
 
 ## Kleine kapitalen-regel: label in Jost 600 met iets meer letterspatiëring (sectiekoppen, tellers).
-static func overline(text: String, size := 13, col := GOLD_SOFT) -> Label:
+## Sinds rec-ui (B36): minimaal 15 px, anders zijn de sectiekoppen op 1080p/1440p niet leesbaar.
+static func overline(text: String, size := 15, col := GOLD_SOFT) -> Label:
 	var l := label(text.to_upper(), size, col)
 	l.add_theme_font_override("font", Mats.ui(600))
 	l.add_theme_constant_override("outline_size", 0)
