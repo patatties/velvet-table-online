@@ -24,7 +24,7 @@ msgstr ""
 msgid "  (level %d)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:563
+#: scenes/avatar_screen.gd:579
 msgid "  (saved)"
 msgstr ""
 
@@ -32,7 +32,7 @@ msgstr ""
 msgid "  (sits down with %s)"
 msgstr ""
 
-#: scenes/avatar_screen.gd:563
+#: scenes/avatar_screen.gd:579
 msgid "  (unsaved)"
 msgstr ""
 
@@ -520,7 +520,7 @@ msgstr ""
 msgid "BUTTON: %s"
 msgstr ""
 
-#: game/emote_wheel.gd:332, game/game_settings_panel.gd:76, scenes/avatar_screen.gd:450
+#: game/emote_wheel.gd:332, game/game_settings_panel.gd:76, scenes/avatar_screen.gd:466
 msgid "Back"
 msgstr ""
 
@@ -724,7 +724,7 @@ msgstr ""
 msgid "Body"
 msgstr ""
 
-#: scenes/avatar_screen.gd:839
+#: scenes/avatar_screen.gd:855
 msgid "Body and clothing. Without your own face you get this character as is."
 msgstr ""
 
@@ -952,11 +952,11 @@ msgstr ""
 msgid "Change the starting stack in the list above; your seat uses your own chip balance up to that amount."
 msgstr ""
 
-#: scenes/avatar_screen.gd:837
+#: scenes/avatar_screen.gd:853
 msgid "Character"
 msgstr ""
 
-#: scenes/avatar_screen.gd:417, scenes/roster_screen.gd:121
+#: scenes/avatar_screen.gd:433, scenes/roster_screen.gd:121
 msgid "Character Creator"
 msgstr ""
 
@@ -964,7 +964,7 @@ msgstr ""
 msgid "Character voices"
 msgstr ""
 
-#: scenes/avatar_screen.gd:411
+#: scenes/avatar_screen.gd:427
 msgid "Characters"
 msgstr ""
 
@@ -1068,7 +1068,7 @@ msgstr ""
 msgid "Choose Character"
 msgstr ""
 
-#: scenes/avatar_screen.gd:700
+#: scenes/avatar_screen.gd:716
 msgid "Choose a character. You can customize it afterwards."
 msgstr ""
 
@@ -1232,7 +1232,7 @@ msgstr ""
 msgid "Customize"
 msgstr ""
 
-#: scenes/avatar_screen.gd:722
+#: scenes/avatar_screen.gd:738
 msgid "Customize This Character"
 msgstr ""
 
@@ -2028,7 +2028,7 @@ msgstr ""
 msgid "House"
 msgstr ""
 
-#: game/arrival.gd:378, scenes/avatar_screen.gd:482
+#: game/arrival.gd:378, scenes/avatar_screen.gd:498
 msgid "How are you sitting?"
 msgstr ""
 
@@ -2400,7 +2400,7 @@ msgstr ""
 msgid "Monte Carlo Salon: warm lamplight in the salon."
 msgstr ""
 
-#: scenes/avatar_screen.gd:225, scenes/avatar_screen.gd:472
+#: scenes/avatar_screen.gd:241, scenes/avatar_screen.gd:488
 msgid "Mood"
 msgstr ""
 
@@ -2464,7 +2464,7 @@ msgstr ""
 msgid "Nail polish"
 msgstr ""
 
-#: scenes/avatar_screen.gd:816
+#: scenes/avatar_screen.gd:832
 msgid "Name"
 msgstr ""
 
@@ -2488,7 +2488,7 @@ msgstr ""
 msgid "Necklace"
 msgstr ""
 
-#: scenes/avatar_screen.gd:625
+#: scenes/avatar_screen.gd:641
 msgid "Needed: %s Laurels. You have %s."
 msgstr ""
 
@@ -2612,7 +2612,7 @@ msgstr ""
 msgid "Not your best idea."
 msgstr ""
 
-#: scenes/avatar_screen.gd:624
+#: scenes/avatar_screen.gd:640
 msgid "Not yours yet: %s. Buy it in the store or take it off before you save."
 msgstr ""
 
@@ -2760,7 +2760,7 @@ msgstr ""
 msgid "Others connect with: %s:%d  (or via 'Find Tables')"
 msgstr ""
 
-#: game/avatar/creator_random.gd:16, scenes/avatar_screen.gd:837, scenes/store_logic.gd:30
+#: game/avatar/creator_random.gd:16, scenes/avatar_screen.gd:853, scenes/store_logic.gd:30
 msgid "Outfit"
 msgstr ""
 
@@ -2820,7 +2820,7 @@ msgstr ""
 msgid "Penthouse Lounge: evening skyline above the lounge."
 msgstr ""
 
-#: scenes/avatar_screen.gd:839
+#: scenes/avatar_screen.gd:855
 msgid "Pick a base character. Face, hair and clothing come with the model."
 msgstr ""
 
@@ -3016,7 +3016,7 @@ msgstr ""
 msgid "Printed evening dress, earrings"
 msgstr ""
 
-#: scenes/avatar_screen.gd:1057
+#: scenes/avatar_screen.gd:1073
 msgid "Procedural character (legacy style)"
 msgstr ""
 
@@ -3080,7 +3080,7 @@ msgstr ""
 msgid "Raises often, in small steps. Likes to keep the pressure on."
 msgstr ""
 
-#: scenes/avatar_screen.gd:437
+#: scenes/avatar_screen.gd:453
 msgid "Random"
 msgstr ""
 
@@ -3172,7 +3172,7 @@ msgstr ""
 msgid "Reserved for a player on your local network"
 msgstr ""
 
-#: scenes/avatar_screen.gd:437
+#: scenes/avatar_screen.gd:453
 msgid "Reset"
 msgstr ""
 
@@ -3252,7 +3252,7 @@ msgstr ""
 msgid "Same"
 msgstr ""
 
-#: scenes/avatar_screen.gd:455, scenes/menu_character.gd:146, scenes/roster_screen.gd:250
+#: scenes/avatar_screen.gd:471, scenes/menu_character.gd:146, scenes/roster_screen.gd:250
 msgid "Save"
 msgstr ""
 
@@ -3276,7 +3276,7 @@ msgstr ""
 msgid "Seat %d:  %s%s"
 msgstr ""
 
-#: game/arrival.gd:396, scenes/avatar_screen.gd:494
+#: game/arrival.gd:396, scenes/avatar_screen.gd:510
 msgid "Seated preview"
 msgstr ""
 
@@ -3408,7 +3408,7 @@ msgstr ""
 msgid "Sits still, then suddenly wakes up with a big bet."
 msgstr ""
 
-#: game/hud.gd:621, scenes/avatar_screen.gd:224
+#: game/hud.gd:621, scenes/avatar_screen.gd:240
 msgid "Sitting"
 msgstr ""
 
@@ -3664,7 +3664,7 @@ msgstr ""
 msgid "Tables on the Network"
 msgstr ""
 
-#: scenes/avatar_screen.gd:599
+#: scenes/avatar_screen.gd:615
 msgid "Take it off"
 msgstr ""
 
@@ -3924,7 +3924,7 @@ msgstr ""
 msgid "To call %s"
 msgstr ""
 
-#: scenes/avatar_screen.gd:599
+#: scenes/avatar_screen.gd:615
 msgid "To the store"
 msgstr ""
 
@@ -4024,7 +4024,7 @@ msgstr ""
 msgid "Ultra"
 msgstr ""
 
-#: game/ui/settings_controls.gd:76, scenes/avatar_screen.gd:437
+#: game/ui/settings_controls.gd:76, scenes/avatar_screen.gd:453
 msgid "Undo"
 msgstr ""
 
@@ -4120,7 +4120,7 @@ msgstr ""
 msgid "Vertical sync"
 msgstr ""
 
-#: scenes/avatar_screen.gd:877
+#: scenes/avatar_screen.gd:893
 msgid "Voice"
 msgstr ""
 
@@ -4504,7 +4504,7 @@ msgstr ""
 msgid "Your uncalled bet of %d is returned"
 msgstr ""
 
-#: scenes/avatar_screen.gd:505
+#: scenes/avatar_screen.gd:521
 msgid "Your wheel"
 msgstr ""
 
@@ -4528,7 +4528,7 @@ msgstr ""
 msgid "fast-forward to the end"
 msgstr ""
 
-#: scenes/avatar_screen.gd:1017
+#: scenes/avatar_screen.gd:1033
 msgid "female"
 msgstr ""
 
@@ -4540,7 +4540,7 @@ msgstr ""
 msgid "keep watching"
 msgstr ""
 
-#: scenes/avatar_screen.gd:1017
+#: scenes/avatar_screen.gd:1033
 msgid "male"
 msgstr ""
 
