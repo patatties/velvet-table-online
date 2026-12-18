@@ -46,11 +46,13 @@ func test_gevouwen_plaatje_is_compact_maar_leesbaar() -> void:
 	assert_eq(p["stack"].text, "945", "saldo blijft afleesbaar")
 	assert_eq(p["act"].text, "Fold", "klein fold-label")
 	assert_true(p["act"].get_theme_font_size("font_size") <= 11)
-	# weer normaal meespelen: alles terug op volle maat
+	assert_true(not p["pill"].visible, "gevouwen: geen los Fold-label op het vilt (A8)")
+	# weer normaal meespelen: alles terug op de compacte volle maat (A5)
 	plates.refresh(0, "Kenji", "945", "", "normal", true, "", "", "", 945)
-	assert_eq(p["panel"].custom_minimum_size.x, 104.0)
-	assert_eq(p["name"].get_theme_font_size("font_size"), 17)
-	assert_eq(p["stack"].get_theme_font_size("font_size"), 17)
+	assert_eq(p["panel"].custom_minimum_size.x, NamePlates.PLATE_W)
+	assert_eq(p["name"].get_theme_font_size("font_size"), NamePlates.NAME_PX)
+	assert_eq(p["stack"].get_theme_font_size("font_size"), NamePlates.STACK_PX)
+	assert_true(NamePlates.NAME_PX <= 15 and NamePlates.STACK_PX <= 13, "compacte naam en saldo (A5)")
 	root.queue_free()
 	plates.free()
 
