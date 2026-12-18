@@ -103,23 +103,56 @@ func _check_table(scn, view) -> void:
 	await process_frame
 	var vs: Vector2 = root.get_visible_rect().size
 	var cam: Camera3D = view.camera
+	# review R2-092: apart meten wat er echt toe doet: kruin/hoed binnen NDC +-0,95 en de stoel/tafel eronder
+	# (de lage punten van de eigen stoel mogen tot +-0,98, anders snijdt de nieuwe hogere blik het eigen stoelvlak af).
+	var h_lo := Vector2(9, 9)
+	var h_hi := Vector2(-9, -9)
+	var b_lo := Vector2(9, 9)
+	var b_hi := Vector2(-9, -9)
 	for i in n:
 		var tf: Transform3D = view.seats[i]["root"].transform
-		for pt in [Vector3(0, 1.30, 0.05), Vector3(0, 1.15, -0.15), Vector3(-0.28, 1.15, 0.05), Vector3(0.28, 1.15, 0.05),
-				Vector3(0, 1.36, 0.25), Vector3(-0.35, 0.75, 0.35), Vector3(0.35, 0.75, 0.35), Vector3(0, 0.75, 0.45)]:
+		# kruin en (hoge) hoed: kop + 14 cm, ook iets naar achteren (schuinst gekantelde fedora)
+		var crown_pts: Array = [Vector3(0, 1.30, 0.05), Vector3(0, 1.15, -0.15), Vector3(-0.28, 1.15, 0.05), Vector3(0.28, 1.15, 0.05),
+			Vector3(0, 1.36, 0.25), Vector3(0, 1.42, 0.05), Vector3(0, 1.40, 0.16), Vector3(-0.18, 1.38, 0.10), Vector3(0.18, 1.38, 0.10)]
+		for pt in crown_pts:
 			var wp: Vector3 = view.ship.to_global(tf * pt)
 			_expect(not cam.is_position_behind(wp), "%d spelers: stoel %d punt niet achter de camera" % [n, i])
 			var sp: Vector2 = cam.unproject_position(wp)
 			var nx: float = sp.x / vs.x * 2.0 - 1.0
 			var ny: float = 1.0 - sp.y / vs.y * 2.0
-			_expect(absf(nx) <= 0.94 and absf(ny) <= 0.94, "%d spelers: stoel %d punt in het overzicht binnen beeld (%.2f, %.2f)" % [n, i, nx, ny])
+			h_lo = h_lo.min(Vector2(nx, ny))
+			h_hi = h_hi.max(Vector2(nx, ny))
+			_expect(absf(nx) <= 0.95 and absf(ny) <= 0.95, "%d spelers: stoel %d kruin/hoed binnen beeld (%.2f, %.2f)" % [n, i, nx, ny])
+		for pt in [Vector3(-0.35, 0.75, 0.35), Vector3(0.35, 0.75, 0.35), Vector3(0, 0.75, 0.45), Vector3(0, 1.0, -0.22)]:
+			var wp2: Vector3 = view.ship.to_global(tf * pt)
+			_expect(not cam.is_position_behind(wp2), "%d spelers: stoel %d punt niet achter de camera" % [n, i])
+			var sp2: Vector2 = cam.unproject_position(wp2)
+			var nx2: float = sp2.x / vs.x * 2.0 - 1.0
+			var ny2: float = 1.0 - sp2.y / vs.y * 2.0
+			b_lo = b_lo.min(Vector2(nx2, ny2))
+			b_hi = b_hi.max(Vector2(nx2, ny2))
+			_expect(absf(nx2) <= 0.98 and absf(ny2) <= 0.98, "%d spelers: stoel %d romp/stoel binnen beeld (%.2f, %.2f)" % [n, i, nx2, ny2])
+	print("  %d spelers overzicht: kruin x[%.2f, %.2f] y[%.2f, %.2f], romp/stoel x[%.2f, %.2f] y[%.2f, %.2f]" % [n, h_lo.x, h_hi.x, h_lo.y, h_hi.y, b_lo.x, b_hi.x, b_lo.y, b_hi.y])
 	var s: float = view._board_scale()
-	var p0: Vector3 = view.ship.to_global(Vector3(-Dims.CARD_SIZE.x * 0.5 * s, Dims.TOP_Y, view.BOARD_Z))
-	var p1: Vector3 = view.ship.to_global(Vector3(Dims.CARD_SIZE.x * 0.5 * s, Dims.TOP_Y, view.BOARD_Z))
-	var px: float = cam.unproject_position(p0).distance_to(cam.unproject_position(p1)) * (1920.0 / vs.x)
-	_expect(px >= 62.0, "%d spelers: bordkaart in bovenaanzicht groot genoeg (%.1f px op 1080p)" % [n, px])
+	# review R2-092: alle vijf bordkaarten (niet alleen de middelste) moeten in het overzicht leesbaar blijven
+	var min_px := 9999.0
+	var cards_ok := true
+	for idx in 5:
+		var c: Vector3 = view._board_dest(idx)
+		var p0: Vector3 = view.ship.to_global(c + Vector3(-Dims.CARD_SIZE.x * 0.5 * s, 0.0, 0.0))
+		var p1: Vector3 = view.ship.to_global(c + Vector3(Dims.CARD_SIZE.x * 0.5 * s, 0.0, 0.0))
+		var px: float = cam.unproject_position(p0).distance_to(cam.unproject_position(p1)) * (1920.0 / vs.x)
+		min_px = minf(min_px, px)
+		var cs: Vector2 = cam.unproject_position(view.ship.to_global(c))
+		var nx: float = cs.x / vs.x * 2.0 - 1.0
+		var ny: float = 1.0 - cs.y / vs.y * 2.0
+		if absf(nx) > 0.95 or ny > 0.30 or ny < -0.70:
+			cards_ok = false
+	_expect(min_px >= 62.0, "%d spelers: alle vijf bordkaarten groot genoeg in bovenaanzicht (smalste %.1f px op 1080p)" % [n, min_px])
+	_expect(cards_ok, "%d spelers: alle vijf bordkaarten in beeld in het overzicht" % n)
 	var bc: Vector2 = cam.unproject_position(view.ship.to_global(Vector3(0, Dims.TOP_Y, view.BOARD_Z)))
 	_expect(bc.y / vs.y <= 0.58, "%d spelers: bord in de vrije zone boven het kaartpaneel (%.2f van de hoogte)" % [n, bc.y / vs.y])
+	print("  %d spelers bord: 5 kaarten, smalste %.1f px, midden op %.2f van de hoogte" % [n, min_px, bc.y / vs.y])
 	view.overview = false
 
 func _count_nodes(n: Node) -> int:

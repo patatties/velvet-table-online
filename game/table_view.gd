@@ -92,7 +92,9 @@ var SEAT_CAM_POS := Vector3(0.0, SEAT_CAM_EYE_Y, 0.9)
 var SEAT_CAM_TARGET := Vector3(0.0, SEAT_CAM_LOOK_Y, -0.45)
 const OVERVIEW_FULL := Vector3(0.0, 3.0, 1.8)    # hoog en ver genoeg voor alle stoelen (ook de voorste, review C65); de hanglamp blijft net buiten beeld
 var OVERVIEW_POS := OVERVIEW_FULL      # voor de 6-max-tafel; kleinere tafels: dichterbij (zie _build_camera)
-const OVERVIEW_TARGET := Vector3(0.0, 0.6, 0.06)
+# review R2-092: richtpunt iets richting de overkant en hoger, zodat kruin/hoed van iedereen binnen beeld valt en er
+# onderin minder tapijt staat; de vijf bordkaarten blijven op dezelfde plek en grootte leesbaar.
+const OVERVIEW_TARGET := Vector3(0.0, 0.70, -0.04)
 const AVATAR_COLORS := [Color(0.16, 0.19, 0.30), Color(0.34, 0.14, 0.14), Color(0.13, 0.27, 0.22), Color(0.30, 0.24, 0.12), Color(0.24, 0.14, 0.30), Color(0.14, 0.22, 0.30)]
 const SKIN_COLORS := [Color(0.78, 0.60, 0.50), Color(0.55, 0.38, 0.28), Color(0.86, 0.70, 0.60), Color(0.42, 0.28, 0.2), Color(0.72, 0.55, 0.42), Color(0.9, 0.75, 0.65)]
 
@@ -1234,6 +1236,20 @@ static func attn_points(seat_tf: Transform3D) -> Array:
 		[seat_tf * Vector3(-0.23, 1.15, 0.05), ATTN_HEAD_EDGE], [seat_tf * Vector3(0.23, 1.15, 0.05), ATTN_HEAD_EDGE],
 		[seat_tf * Vector3(-0.2, TOP_Y + 0.03, -0.26), ATTN_HAND_EDGE], [seat_tf * Vector3(0.2, TOP_Y + 0.03, -0.26), ATTN_HAND_EDGE]]
 
+## R2-078: punten die bij de uitslag in de runout-kadrering horen: kruin en hoofd van elke winnaar. Bij de eigen
+## first-person winst niet: het eigen hoofd is dan verborgen en de camera kijkt over de eigen kaarten heen.
+func winner_frame_points(winners: Array) -> Array:
+	var out: Array = []
+	for i in winners:
+		if i < 0 or i >= seats.size():
+			continue
+		if i == 0 and own_body != null and not own_body.full():
+			continue
+		var pts: Array = attn_points(seats[i]["root"].transform)
+		for k in 4:
+			out.append(pts[k][0])
+	return out
+
 ## De draai die het dichtst bij `yaw` ligt en alle punten binnen beeld houdt (camera op `eye`, SEAT_CAM_PITCH omlaag,
 ## tan_h = tangens van de halve horizontale beeldhoek). Past het niet allemaal, dan wint het hoofd (eerste punt).
 static func frame_yaw(pts: Array, eye: Vector3, tan_h: float, yaw: float) -> float:
@@ -1635,9 +1651,21 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 			var own_chip: bool = seat == 0 and CHIP_KINDS.has(entry["t"]) and not all_in
 			if own_chip:
 				d["bet"].mute_label()
-			var move_dur := 0.38 if own_chip else 0.3
+			var move_dur := 0.40 if own_chip else 0.3
 			var t2 := _tween()
-			t2.tween_property(d["bet"], "position", d["bet_pos"], move_dur).set_trans(Tween.TRANS_CUBIC if own_chip else Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			if own_chip:
+				# review R2-070: de eigen inzet vertrekt met een korte duw-impuls vanaf de eigen stapel: eerst de
+				# eerste centimeters langzaam op gang (alsof duim en wijsvinger hem wegduwen), daarna rolt hij
+				# uit naar de inzetplek. Geen sprong/teleport. De eigen arm blijft uit de stoelcamera: bij de
+				# teruggeschoven camera (4-6 spelers) komt de uitgerekte mouw als een grote kegel voor de lens
+				# (VT-039); de golf A-guards (avatar_actor) en own_bet_spot houden rust- en gebaararmen buiten
+				# tafel en fiches. De duw-impuls is in stoel- en bovenaanzicht zichtbaar.
+				var stack_now: Vector3 = d["bet"].position
+				var spur: Vector3 = (d["bet_pos"] - stack_now).normalized() * 0.065
+				t2.tween_property(d["bet"], "position", stack_now + spur, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+				t2.tween_property(d["bet"], "position", d["bet_pos"], 0.29).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			else:
+				t2.tween_property(d["bet"], "position", d["bet_pos"], move_dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 			_landing(move_dur / maxf(spd(), 0.1), all_in)
 			t2.tween_callback(func():
 				_bet_landed(seat, entry, all_in)
@@ -2212,6 +2240,16 @@ func _on_hand_finished(result: Dictionary) -> void:
 	for i in won.size():
 		if won[i] > won[best]:
 			best = i
+	# R2-078: het gezicht van de winnaar bij de uitslag in kader. In de stoelcamera kijkt de aandacht naar de winnaar
+	# (behalve bij eigen first-person winst: dan blijft de camera recht vooruit); in het bovenaanzicht/close-runout
+	# nemen we zijn kruin/hoofd mee in de kadrering, zodat de vijf bordkaarten binnen CLOSE_SAFE leesbaar blijven.
+	if best < seats.size() and best < won.size() and won[best] > 0:
+		_focus_seat = best
+	if _close_to and not winners.is_empty():
+		var extra: Array = winner_frame_points(winners)
+		if not extra.is_empty():
+			_close_pts.append_array(extra)
+			_close_for = Vector2.ZERO      # kadrering opnieuw berekenen met het gezicht erbij
 	reward.start(result)
 	if not reward.running and won[best] > 0 and not showdown and float(ctrl.get("ff_mult") if ctrl.get("ff_mult") != null else 1.0) <= 1.0:
 		cinema.request_win(best, won[best])

@@ -131,7 +131,11 @@ func _build_lights_and_env() -> void:
 # ------------------------------------------------------------------ vloer, wanden, lambrisering
 
 func _build_floor_and_walls() -> void:
-	var marble_floor := _make_marble(Color(0.3, 0.25, 0.19), Color(0.16, 0.13, 0.1), 8.0, 0.55, 0.04)
+	# review R2-093: ruwere salonvloer tegen de felle lichtstreep rechts. Let op de volgorde van _make_marble:
+	# (base, vein, scale, rough, coat). De notitie noemde 0,04 de ruwheid, maar dat is clearcoat_amount; 0,04 -> 0,22
+	# zou de scherpe spiegelpiek (CLEARCOAT_ROUGHNESS 0.08) juist 5x sterker maken. Daarom echt ruwer: roughness
+	# 0,55 -> 0,78 en de clearcoat weg (0,04 -> 0,0). De warme lampjes en de andere marmeren banden/velden blijven.
+	var marble_floor := _make_marble(Color(0.3, 0.25, 0.19), Color(0.16, 0.13, 0.1), 8.0, 0.78, 0.0)
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(SALON_X * 2.0 + 2.0, SALON_Z1 - SALON_Z0 + 2.0)
 	_mi(ship, pm, marble_floor, Vector3(0, 0.0, (SALON_Z0 + SALON_Z1) * 0.5))
