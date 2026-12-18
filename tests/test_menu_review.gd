@@ -145,8 +145,12 @@ func test_kaartweergave_een_keuze() -> void:
 	Settings.set_card_mode(2)
 	assert_true(not Settings.card_preview)
 	assert_eq(Settings.card_mode(), 2)
-	assert_eq(Settings.card_mode_names().size(), 3)
-	for i in 3:
+	Settings.set_card_mode(3)
+	assert_true(not Settings.card_preview and not Settings.card_camera, "alleen zelf kijken: geen HUD-paneel en kaarten dicht")
+	assert_eq(Settings.card_mode(), 3)
+	assert_eq(Settings.card_mode_names().size(), 4, "HUD-paneel, open op het vilt, op het vilt, alleen zelf kijken")
+	assert_eq(Settings.card_mode_short_names().size(), 4)
+	for i in 4:
 		assert_true(Settings.card_mode_desc(i).length() > 20, "uitleg per kaartweergave")
 	_restore(s)
 

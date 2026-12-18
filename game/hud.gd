@@ -32,6 +32,7 @@ const TurnRing = preload("turn_ring.gd")
 const IconButton = preload("icon_button.gd")
 const EmoteWheel = preload("emote_wheel.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
+const Posture = preload("res://game/avatar/posture.gd")
 
 const BankNote = preload("res://game/store/bank_note.gd")      # balans en gratis fiches op het eindscherm
 
@@ -45,8 +46,56 @@ const MIN_LABEL := 12          # kleinste lettergrootte (logische pixels, 720p-b
 const PRE_DELAY := 0.35        # voor-actie: even zichtbaar wachten voor hij verstuurd wordt
 ## Dekking van de panelen onderin (eigen kaarten, acties, voor-acties, log): fiches en tafel erachter mogen de tekst niet storen.
 const PANEL_ALPHA := 0.93
-## Grootte van de eigen-kaartenhouder in het HUD-paneel (twee kaarten van 104 x 146, licht gefand).
+## Eigen kaartenhouder in het HUD-paneel (twee kaarten van 104 x 146, licht gefand).
 const PREVIEW_SIZE := Vector2(228, 178)
+## Hoe lang de eigen kaarten zichtbaar blijven na de expliciete kijkactie (P) in de stand "alleen zelf kijken".
+const PEEK_SECS := 2.9
+
+## Klein concept van de gekozen inzet: een paar fiches naast de schuif (review VT-134). Tekent alleen; de stapel,
+## het bedrag en de inzet zelf veranderen hier nooit door. Verdwijnt door de waarde op 0 te zetten.
+class ConceptChips extends Control:
+	const ChipStack = preload("res://game/chip_stack.gd")
+	const MAX_SHOWN := 4
+	const R := 6.0
+	var amount := 0
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(38, 26)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		focus_mode = Control.FOCUS_NONE
+		set_process(false)
+
+	func set_value(v: int) -> void:
+		if v != amount:
+			amount = maxi(v, 0)
+			queue_redraw()
+
+	## Eerste paar fiches van de stapelverdeling van dit bedrag (hoogste waarden eerst); nooit meer dan max_n.
+	static func chip_values(v: int, max_n := MAX_SHOWN) -> Array:
+		var out: Array = []
+		if v <= 0:
+			return out
+		for pair in ChipStack.display_breakdown(v):
+			var d: int = int(pair[0])
+			for k in int(pair[1]):
+				if out.size() >= max_n:
+					return out
+				out.append(d)
+		return out
+
+	func _draw() -> void:
+		var vals := chip_values(amount)
+		if vals.is_empty():
+			return
+		var step := minf(8.0, (size.x - R * 2.0 - 2.0) / maxf(float(vals.size() - 1), 1.0)) if vals.size() > 1 else 0.0
+		var y := size.y - R - 2.0
+		for i in vals.size():
+			var col: Color = ChipStack.COLORS.get(int(vals[i]), Color(0.8, 0.75, 0.6))
+			var c := Vector2(R + 1.0 + i * step, y - (i % 2) * 1.5)
+			draw_circle(c + Vector2(0, 1.0), R + 0.6, Color(0, 0, 0, 0.55))
+			draw_circle(c, R, col)
+			draw_arc(c, R, 0, TAU, 18, Color(0.95, 0.88, 0.65, 0.75), 1.0, true)
+			draw_arc(c, R * 0.45, 0, TAU, 12, Color(1, 1, 1, 0.25), 1.0, true)
 
 var ctrl
 var view                       # TableView (voor handnamen bij de showdown); mag null zijn
@@ -140,6 +189,21 @@ var _folded := false           # eigen stoel heeft gefold (zelf, voor-actie of t
 var _hole: Array = []
 var _board: Array = []
 var _hand_on := false
+var presence_panel: PanelContainer        # compacte hoek linksonder de snelreacties: zithouding, stemming, gebaar, kaartweergave
+var posture_buttons: Dictionary = {}      # posture-id -> Button
+var mood_buttons: Array = []              # 0..4 -> Button
+var gesture_btn: Button
+var card_mode_btn: Button
+var concept_chips                       # ConceptChips naast de schuif (VT-134)
+var _concept_live := false
+var _peeking := false                     # eigen kaarten even zichtbaar na de kijkactie (stand 3, VT-106)
+var _peek_token := 0
+var recap_panel: PanelContainer           # terugblik van de laatste hand (VT-140)
+var recap_title: Label
+var recap_sub: Label
+var recap_box: VBoxContainer
+var recap_scroll: ScrollContainer
+var recap_hint: Label
 
 func setup(controller) -> void:
 	ctrl = controller
@@ -161,6 +225,7 @@ func setup(controller) -> void:
 	_build_top()
 	_build_icons()
 	_build_quick_bar()
+	_build_presence()
 	_build_log()
 	_build_me()
 	_build_actions()
@@ -170,6 +235,7 @@ func setup(controller) -> void:
 	_load_quiet()
 	_build_emote_menu()
 	_build_note()
+	_build_recap()
 	_build_menu()
 	_build_banner()
 	_build_tips()
@@ -178,11 +244,7 @@ func setup(controller) -> void:
 	_layout_safe()
 	if view != null and view.get("pot_stack") != null:
 		view.pot_stack.show_label = false      # één pot: de HUD toont hem, niet ook nog een label boven de fiches
-	if view != null and view.get("lift_human_cards") != null:
-		view.lift_human_cards = not Settings.card_preview   # kaarten groot in de HUD: in 3D blijven ze op het vilt liggen
-	if view != null and view.get("open_own_3d") != null:
-		# eigen kaarten open op het vilt (voorheen voor de kaartcamera); de HUD toont ze zelf scherp in 2D
-		view.open_own_3d = Settings.card_camera
+	_apply_card_mode()
 	ctrl.hand_started.connect(_on_hand_started)
 	ctrl.action_taken.connect(_on_action)
 	ctrl.bets_swept.connect(_update_pot)
@@ -200,7 +262,7 @@ func setup(controller) -> void:
 			if seat == ctrl.human_seat:
 				_bloom_stack(s))
 	if ctrl.has_signal("emote_played"):
-		ctrl.emote_played.connect(func(seat: int, e: int):
+		ctrl.emote_played.connect(func(seat: int, e: int, _lv: int = 1):
 			if seat == ctrl.human_seat and view != null and view.own_body != null and not view.own_body.hands_seen():
 				_show_note(tr("You: %s") % AvatarSocial.emote_names()[clampi(e, 0, AvatarSocial.emote_names().size() - 1)], 2.0)
 			elif seat != ctrl.human_seat:
@@ -210,11 +272,14 @@ func setup(controller) -> void:
 		view.revealed.connect(_on_revealed)
 	ctrl.invalid_action.connect(func(m): _on_log("! " + m))
 	ctrl.session_finished.connect(_on_session_finished)
+	if ctrl.has_signal("peek_requested"):
+		ctrl.peek_requested.connect(_on_peek)
 	if ctrl.has_signal("fast_forward_changed"):
 		ctrl.fast_forward_changed.connect(func(_m): _refresh_ff())
 	_set_buttons_enabled(false)
 	_refresh_pre()
 	_refresh_ff()
+	_refresh_presence()
 
 ## Breedte van het veilige vlak: 16:9 (standaard), 21:9 of het hele scherm (instelling).
 func _layout_safe() -> void:
@@ -355,6 +420,352 @@ func _build_quick_bar() -> void:
 	reply_btn.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 	reply_btn.pressed.connect(_reply_emote)
 	row.add_child(reply_btn)
+
+## Compacte hoek linksonder de snelreacties (review VT-125/126, VT-106): zithouding, stemming, één gebaar en de
+## kaartweergave. Alles focusbaar (Tab) met zichtbare toetshints; dezelfde UiTheme-knoppenstijl als de HUD.
+## Houding en stemming zijn blijvend (Settings + AvatarDirector), het gebaar is eenmalig; de kaartknop doorloopt de
+##zelfde keuze als het menu (Settings.card_mode), dus geen tweede schakelaar.
+func _build_presence() -> void:
+	presence_panel = PanelContainer.new()
+	presence_panel.name = "PresencePanel"
+	presence_panel.add_to_group("plate_avoid")
+	presence_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	presence_panel.position = Vector2(12, 54)
+	var sb := _panel_style(0.72)
+	sb.content_margin_left = 8
+	sb.content_margin_right = 8
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 6
+	sb.set_corner_radius_all(12)
+	presence_panel.add_theme_stylebox_override("panel", sb)
+	safe.add_child(presence_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	presence_panel.add_child(v)
+	# zithouding: drie losse knoppen, met V om te wisselen
+	var h1 := HBoxContainer.new()
+	h1.add_theme_constant_override("separation", 5)
+	v.add_child(h1)
+	h1.add_child(_caption(tr("SITTING")))
+	h1.add_child(_key_hint("V"))
+	var pr := HBoxContainer.new()
+	pr.add_theme_constant_override("separation", 3)
+	v.add_child(pr)
+	var pnames := {"recline": tr("Reclining"), "social": tr("One arm"), "attentive": tr("Attentive")}
+	for id in Posture.IDS:
+		var b := _presence_button(pnames[id], tr("%s: %s") % [tr("Sitting"), String(tr(Posture.title(id)))])
+		b.toggle_mode = true
+		var pid: String = id
+		b.pressed.connect(func(): _set_posture(pid))
+		pr.add_child(b)
+		posture_buttons[id] = b
+	# stemming: dezelfde vijf als het emotewiel, met de bestaande toetsen 1-5
+	var h2 := HBoxContainer.new()
+	h2.add_theme_constant_override("separation", 5)
+	v.add_child(h2)
+	h2.add_child(_caption(tr("MOOD")))
+	h2.add_child(_key_hint("1-5"))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 3)
+	grid.add_theme_constant_override("v_separation", 3)
+	v.add_child(grid)
+	var mnames: Array = AvatarSocial.mood_names()
+	for m in AvatarSocial.MOOD_COUNT:
+		var mb := _presence_button("%d  %s" % [m + 1, str(mnames[m])], tr("Mood: %s (stays after a hand)") % str(mnames[m]))
+		mb.toggle_mode = true
+		var mm: int = m
+		mb.pressed.connect(func(): _set_mood(mm))
+		grid.add_child(mb)
+		mood_buttons.append(mb)
+	# één gebaar: knikken (toets 6), eenmalig; houding en stemming blijven staan
+	var hg := HBoxContainer.new()
+	hg.add_theme_constant_override("separation", 5)
+	v.add_child(hg)
+	hg.add_child(_caption(tr("GESTURE")))
+	hg.add_child(_key_hint("6"))
+	gesture_btn = _presence_button(tr("Nod"), tr("One-off gesture: nod. Your sitting and mood stay put; more gestures with E"))
+	gesture_btn.pressed.connect(_do_gesture)
+	hg.add_child(gesture_btn)
+	# kaartweergave: doorloopt dezelfde standen als Settings > Your cards (inclusief alleen zelf kijken met P)
+	var hc := HBoxContainer.new()
+	hc.add_theme_constant_override("separation", 5)
+	v.add_child(hc)
+	hc.add_child(_caption(tr("CARDS")))
+	card_mode_btn = _presence_button("", "")
+	card_mode_btn.pressed.connect(_cycle_card_mode)
+	hc.add_child(card_mode_btn)
+	var hint := UiTheme.label(tr("Tab: focus · Enter: choose"), 10, Color(UiTheme.GOLD_DIM, 0.85))
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(hint)
+	_refresh_presence()
+
+func _key_hint(text: String) -> Label:
+	var l := UiTheme.label(text, 10, UiTheme.GOLD_BRIGHT)
+	l.add_theme_font_override("font", Mats.ui(700))
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	l.add_theme_constant_override("shadow_offset_y", 1)
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+func _presence_button(text: String, tip: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.tooltip_text = tip
+	b.focus_mode = Control.FOCUS_ALL
+	b.add_theme_font_size_override("font_size", 11)
+	b.custom_minimum_size = Vector2(0, 24)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.add_theme_stylebox_override("normal", UiTheme.box(Color(UiTheme.BUTTON, 0.9), Color(UiTheme.GOLD_DIM, 0.5), 1, 7, 5))
+	b.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.16), 6, 1, 7, 5))
+	b.add_theme_stylebox_override("pressed", UiTheme.glow_box(UiTheme.EMERALD, UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.22), 5, 1, 7, 5))
+	b.add_theme_stylebox_override("hover_pressed", UiTheme.glow_box(UiTheme.EMERALD_HOVER, UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.28), 6, 1, 7, 5))
+	return b
+
+## Knoppen en teksten van de hoek bijwerken na een wijziging (of bij het openen van de HUD).
+func _refresh_presence() -> void:
+	if presence_panel == null:
+		return
+	for id in posture_buttons:
+		(posture_buttons[id] as Button).set_pressed_no_signal(String(id) == Posture.clean(Settings.posture))
+	for m in mood_buttons.size():
+		(mood_buttons[m] as Button).set_pressed_no_signal(m == clampi(Settings.mood, 0, AvatarSocial.MOOD_COUNT - 1))
+	if card_mode_btn != null:
+		var mode := Settings.card_mode()
+		var names: Array = Settings.card_mode_short_names()
+		card_mode_btn.text = "%s  ▸" % String(names[clampi(mode, 0, names.size() - 1)])
+		card_mode_btn.tooltip_text = String(Settings.card_mode_desc(mode)) + "\n" + tr("Click to switch card view.")
+
+## Zithouding kiezen (blijvend; overleeft een inzet en de volgende hand): Settings + director.on_posture.
+func _set_posture(id: String) -> void:
+	var pid := Posture.clean(id)
+	Settings.posture = pid
+	if not Session.test_mode:
+		Settings.save_settings()
+	if ctrl != null and view != null and view.get("director") != null and view.director.has_method("on_posture"):
+		view.director.on_posture(ctrl.human_seat, pid)
+	_refresh_presence()
+
+## Stemming kiezen (blijvend, los van houding en gebaar): Settings + AvatarDirector.user_set_mood; via de controller
+## gaat de keuze ook over LAN naar de andere spelers.
+func _set_mood(m: int) -> void:
+	if not AvatarSocial.mood_ok(m):
+		return
+	Settings.mood = m
+	if not Session.test_mode:
+		Settings.save_settings()
+	if view != null and view.get("director") != null and view.director.has_method("user_set_mood"):
+		view.director.user_set_mood(m)
+	mood_requested.emit(m)
+	_refresh_presence()
+
+## Eén gebaar (knikken): eenmalig, via de bestaande emoteweg (controller regelt tempo en netwerk).
+func _do_gesture() -> void:
+	emote_requested.emit(AvatarSocial.NOD)
+
+func _cycle_posture() -> void:
+	var i := Posture.index(Settings.posture)
+	_set_posture(Posture.IDS[(i + 1) % Posture.IDS.size()])
+
+## Kaartweergave-wissel in de HUD: dezelfde keuze als Settings.card_mode (0..3), inclusief alleen zelf kijken (P).
+## Midden in een hand slaan we stand 2 (omhoog op het vilt) over: die werkt pas vanaf de volgende deal.
+func _cycle_card_mode() -> void:
+	var m := Settings.card_mode()
+	for k in 4:
+		m = (m + 1) % 4
+		if m == 2 and _hand_on:
+			continue
+		break
+	set_card_mode(m)
+
+func set_card_mode(m: int) -> void:
+	Settings.set_card_mode(m)
+	if not Session.test_mode:
+		Settings.save_settings()
+	_apply_card_mode()
+	if Settings.card_mode() == 3:
+		_show_note(tr("Your cards are hidden. Press P to look at them."), 4.0)
+
+## Past de gekozen kaartweergave meteen toe op de tafel: 3D-kaarten optillen (stand 2), open op het vilt (stand 1 en 2),
+## of dicht op het vilt en het eigen kaartvenster verborgen tot de kijkactie (stand 3).
+func _apply_card_mode() -> void:
+	var mode := Settings.card_mode()
+	if view != null:
+		if view.get("lift_human_cards") != null:
+			view.lift_human_cards = mode == 2
+		if view.get("open_own_3d") != null:
+			view.open_own_3d = mode == 1 or mode == 2
+	if mode != 3 and _peeking:
+		_end_peek()
+	_refresh_presence()
+	_set_preview(_hole)
+	_update_hint()
+
+## Bewuste kijkactie (P): in de stand "alleen zelf kijken" tonen we de eigen kaarten even in het kaartvenster.
+func _on_peek(seat: int) -> void:
+	if ctrl == null or seat != ctrl.human_seat or Settings.card_mode() != 3 or _folded:
+		return
+	_peeking = true
+	_peek_token += 1
+	var tok := _peek_token
+	_set_preview(_hole)
+	_update_hint()
+	Later.run(self, PEEK_SECS, func():
+		if tok == _peek_token:
+			_end_peek())
+
+func _end_peek() -> void:
+	_peeking = false
+	_peek_token += 1
+	_set_preview(_hole)
+	_update_hint()
+
+## --- terugblik (VT-140): presentatie van AvatarDirector.last_recap, alleen openbare gebeurtenissen ---
+
+func _build_recap() -> void:
+	recap_panel = PanelContainer.new()
+	recap_panel.name = "RecapPanel"
+	recap_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	recap_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	recap_panel.grow_vertical = Control.GROW_DIRECTION_END
+	recap_panel.position = Vector2(-12, 62)
+	recap_panel.add_theme_stylebox_override("panel", _panel_style(0.95))
+	recap_panel.visible = false
+	safe.add_child(recap_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	recap_panel.add_child(v)
+	recap_title = UiTheme.heading("", 18, UiTheme.GOLD_BRIGHT, 700)
+	recap_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(recap_title)
+	recap_sub = UiTheme.label("", 13, UiTheme.GOLD)
+	recap_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	recap_sub.custom_minimum_size.x = 300
+	recap_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(recap_sub)
+	var rule := HSeparator.new()
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(rule)
+	recap_scroll = ScrollContainer.new()
+	recap_scroll.custom_minimum_size = Vector2(320, 0)
+	recap_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	recap_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	v.add_child(recap_scroll)
+	recap_box = VBoxContainer.new()
+	recap_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	recap_box.add_theme_constant_override("separation", 3)
+	recap_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	recap_scroll.add_child(recap_box)
+	recap_hint = UiTheme.label(tr("R: hide · Esc: close"), 10, Color(UiTheme.GOLD_DIM, 0.85))
+	recap_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	recap_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(recap_hint)
+
+func _recap_can_open() -> bool:
+	if view == null or view.get("director") == null:
+		return false
+	var r: Dictionary = view.director.last_recap
+	return not r.is_empty() and not (r.get("events", []) as Array).is_empty()
+
+func recap_open() -> bool:
+	return recap_panel != null and recap_panel.visible
+
+func open_recap() -> void:
+	if not _recap_can_open():
+		return
+	var r: Dictionary = view.director.last_recap
+	var names := _seat_names()
+	recap_title.text = tr("Last hand · Hand %d") % int(r.get("hand", 0))
+	recap_sub.text = recap_winner_text(r, names)
+	for c in recap_box.get_children():
+		recap_box.remove_child(c)
+		c.queue_free()
+	for row in recap_rows(r, names):
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 8)
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var t := UiTheme.label(str(row["t"]), 11, UiTheme.GOLD_DIM)
+		t.custom_minimum_size.x = 40
+		t.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.add_child(t)
+		var l := UiTheme.label(str(row["text"]), 13, UiTheme.CREAM)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = 270
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.add_child(l)
+		recap_box.add_child(line)
+	recap_panel.visible = true
+	emote_panel.visible = false
+	recap_panel.reset_size()
+	recap_panel.size = Vector2(360, minf(recap_panel.get_combined_minimum_size().y, 420.0))
+	# de lijst scrollt binnen de vaste hoogte; de knoppen en het spel blijven gewoon bruikbaar
+	recap_scroll.custom_minimum_size.y = clampf(recap_panel.size.y - 84.0, 40.0, 320.0)
+
+func close_recap() -> void:
+	if recap_panel != null:
+		recap_panel.visible = false
+
+func _toggle_recap() -> void:
+	if recap_open():
+		close_recap()
+	else:
+		open_recap()
+
+func _seat_names() -> Array:
+	var out: Array = []
+	if ctrl == null:
+		return out
+	var n := 0
+	if ctrl.get("table") != null and ctrl.table.get("seats") != null:
+		n = ctrl.table.seats.size()
+	for i in n:
+		out.append(ctrl.seat_name(i))
+	return out
+
+## Eén openbare gebeurtenis als leesbare regel: wie, wat en (als er een ontvanger is) naar wie. Nooit kaarten.
+static func recap_kind_text(kind: String) -> String:
+	if kind.begins_with("emote_"):
+		var e := int(kind.substr(6))
+		return TranslationServer.translate("Emote: %s") % AvatarSocial.emote_name(e)
+	if kind.begins_with("board_"):
+		return TranslationServer.translate("Board: %d cards") % int(kind.substr(6))
+	match kind:
+		"hand_start": return TranslationServer.translate("Hand dealt")
+		"hand_end": return TranslationServer.translate("Hand ended")
+		"turn": return TranslationServer.translate("Turn")
+		"peek": return TranslationServer.translate("Looks at cards")
+		"welcome": return TranslationServer.translate("Welcome")
+		"fold": return TranslationServer.translate("Folds")
+		"check": return TranslationServer.translate("Checks")
+		"call": return TranslationServer.translate("Calls")
+		"bet": return TranslationServer.translate("Bets")
+		"raise": return TranslationServer.translate("Raises")
+		"allin": return TranslationServer.translate("All-in")
+		"post_sb": return TranslationServer.translate("Posts the small blind")
+		"post_bb": return TranslationServer.translate("Posts the big blind")
+		_: return TranslationServer.translate("Action")
+
+## Regels van de laatste hand voor de terugblik: [{"t": "4.2s", "text": "Isa: Raises → Kenji"}, ...].
+static func recap_rows(recap: Dictionary, names: Array) -> Array:
+	var out: Array = []
+	for e in recap.get("events", []):
+		var seat := int(e.get("seat", -1))
+		var who: String = TranslationServer.translate("Table") if seat < 0 else (str(names[seat]) if seat < names.size() else "Seat %d" % seat)
+		var text := "%s: %s" % [who, recap_kind_text(str(e.get("kind", "")))]
+		var target := int(e.get("target", -1))
+		if target >= 0:
+			text += "  →  %s" % (str(names[target]) if target < names.size() else "Seat %d" % target)
+		out.append({"t": "%.1fs" % float(e.get("t", 0.0)), "text": text})
+	return out
+
+static func recap_winner_text(recap: Dictionary, names: Array) -> String:
+	var w := int(recap.get("winner", -1))
+	if w < 0 or w >= names.size():
+		return TranslationServer.translate("No winner")
+	return TranslationServer.translate("Winner: %s · %s chips") % [str(names[w]), ChipStack.format_amount(int(recap.get("won", 0)))]
 
 ## Eén bewuste klik/toets: stuur de reactie en ruim een eventuele "Reply"-vraag op.
 func _quick_emote(e: int) -> void:
@@ -661,6 +1072,10 @@ func _build_actions() -> void:
 	slider.tooltip_text = tr("Choose your bet (mouse wheel: one big blind per click)")
 	slider.value_changed.connect(_on_slider_moved)
 	row2.add_child(slider)
+	# klein concept van het gekozen bedrag (review VT-134): fiches naast de schuif, alleen getoond; geen echte inzet
+	concept_chips = ConceptChips.new()
+	concept_chips.tooltip_text = tr("Chip preview of your chosen bet")
+	row2.add_child(concept_chips)
 	bet_edit = LineEdit.new()
 	bet_edit.custom_minimum_size = Vector2(86, 30)
 	bet_edit.alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -916,7 +1331,7 @@ func _build_emote_menu() -> void:
 	emote_panel.others = func() -> Array:
 		return range(ctrl.table.seats.size()).filter(func(i): return i != ctrl.human_seat and ctrl.table.seats[i].name != "").map(func(i): return ctrl.table.seats[i].name)
 	emote_panel.emote_chosen.connect(func(e): emote_requested.emit(e))
-	emote_panel.mood_chosen.connect(func(m): mood_requested.emit(m))
+	emote_panel.mood_chosen.connect(func(m): _set_mood(m))
 	safe.add_child(emote_panel)
 	ctrl.emote_played.connect(func(s, e, _lv):
 		if s == ctrl.human_seat:
@@ -1067,6 +1482,8 @@ func _session_over() -> bool:
 
 ## Menu-icoon: opent het spelmenu of sluit het weer (na "Session over": meteen naar het hoofdmenu).
 func toggle_menu() -> void:
+	if recap_open():
+		close_recap()
 	_apply_menu(flow.menu_icon(_session_over()))
 
 ## Sluitverzoek van het venster (kruisje, Alt+F4). Zie MenuFlow.close_request().
@@ -1373,7 +1790,9 @@ func _hold_banner_for_payout(secs: float) -> void:
 ## blijft alleen bestaan voor de 3D-kaarten op het vilt (open_own_3d).
 func _set_preview(cards: Array) -> void:
 	var atlas = CardArt.material().get_shader_parameter("atlas")
-	var want: bool = Settings.card_preview and cards.size() >= 2 and cards[0] >= 0
+	var peek_mode: bool = Settings.card_mode() == 3
+	var allowed: bool = _peeking if peek_mode else Settings.card_preview
+	var want: bool = allowed and cards.size() >= 2 and cards[0] >= 0
 	if want and atlas == null and DisplayServer.get_name() != "headless":
 		# kaartatlas wordt nog getekend (eerste hand): zo opnieuw proberen
 		Later.run(self, 0.25, func():
@@ -1392,6 +1811,11 @@ func _set_preview(cards: Array) -> void:
 		create_tween().tween_property(preview, "modulate:a", 1.0, 0.4)
 
 func _update_hint() -> void:
+	var peek_hidden: bool = Settings.card_mode() == 3 and not _peeking
+	if peek_hidden and _own_shown and not _folded and _hole.size() >= 2 and _hole[0] >= 0:
+		hint_label.text = tr("Press P to look at your cards")
+		draw_label.text = ""
+		return
 	if not _own_shown or _folded or _hole.size() < 2 or _hole[0] < 0:
 		hint_label.text = ""
 		draw_label.text = ""
@@ -1482,16 +1906,29 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match event.keycode:
 		KEY_TAB, KEY_C: camera_requested.emit()
 		KEY_ESCAPE:
-			if emote_panel.visible:
+			if recap_open():
+				close_recap()
+			elif emote_panel.visible:
 				emote_panel.visible = false
 			else:
 				_apply_menu(flow.escape(_session_over()))
 		KEY_F: if _human_turn and not btn_fold.disabled: _press(btn_fold, _on_fold)
 		KEY_K: if _human_turn and not btn_call.disabled: _press(btn_call, _on_call)
 		KEY_N: if ff_panel.visible and btn_skip.visible: _press(btn_skip, _on_skip)
-		KEY_R: if _human_turn and not btn_raise.disabled: _press(btn_raise, _on_raise)
+		KEY_R:
+			if _human_turn:
+				if not btn_raise.disabled:
+					_press(btn_raise, _on_raise)
+			elif not _hand_on and _recap_can_open():
+				# tussen handen / na afloop (review VT-140): terugblik openen of sluiten
+				_toggle_recap()
 		KEY_A: if _human_turn and not btn_allin.disabled: _press(btn_allin, _on_allin)
 		KEY_L: _toggle_log()
+		KEY_V: _cycle_posture()
+		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
+			# stemming met 1-5 (het emotewiel gebruikt dezelfde toetsen als het open staat)
+			if not emote_panel.key(event.keycode):
+				_set_mood(event.keycode - KEY_1)
 		_:
 			if not emote_panel.key(event.keycode):
 				mood_requested.emit(event.keycode - KEY_1)
@@ -1530,10 +1967,25 @@ func _set_buttons_enabled(on: bool) -> void:
 			b.disabled = not on
 		elif b is Slider:
 			b.editable = on
+	if not on:
+		_concept_live = false
+		_update_concept()
 	action_panel.visible = on
 	if not on:
 		me_ring.stop()
 	_refresh_pre()
+
+## Conceptstapel naast de schuif (review VT-134): toont de fiches van het gekozen bedrag zolang de keuze vrij staat;
+## zonodig weer leeg. Muteert nooit de stapel of de inzet.
+func _update_concept() -> void:
+	if concept_chips == null:
+		return
+	var show: bool = _human_turn and _concept_live and action_panel.visible and not _lg.is_empty() and _lg.get("can_raise", false) and _bet_to > 0
+	concept_chips.set_value(_bet_to if show else 0)
+
+## Staat er nu een conceptfichereeks in het actiepaneel? (voor tests en toegankelijkheid)
+func concept_visible() -> bool:
+	return concept_chips != null and concept_chips.amount > 0
 
 # ------------------------------------------------------------------ nooit voorlopen op de tafel
 
@@ -1636,6 +2088,12 @@ func _on_hand_started(hand) -> void:
 	_board_todo.clear()
 	_gates.clear()
 	_own_shown = false
+	_peeking = false
+	_peek_token += 1
+	_concept_live = false
+	if concept_chips != null:
+		concept_chips.set_value(0)
+	close_recap()
 	preview.visible = false
 	_hand_on = true
 	pot_panel.visible = true
@@ -1681,6 +2139,8 @@ const FOLD_DIM := Color(0.42, 0.42, 0.42, 0.55)
 func mark_folded() -> void:
 	_folded = true
 	_me_in = false
+	_concept_live = false
+	_update_concept()
 	_set_preview(_hole)
 	for c in _preview_cards:
 		c.modulate = FOLD_DIM
@@ -1728,6 +2188,8 @@ func _on_board(phase: int, cards: Array) -> void:
 
 func _on_showdown(hands: Dictionary) -> void:
 	_shown = hands
+	_concept_live = false
+	_update_concept()
 	_refresh_pre()
 	turn_cap.clear()
 	turn_label.text = ""
@@ -1803,6 +2265,7 @@ func _enable_turn(_seat: int) -> void:
 	slider.min_value = 0
 	slider.max_value = BetSlider.RESOLUTION
 	bet_edit.editable = can_raise
+	_concept_live = can_raise
 	_set_amount(BetSlider.start_amount(_bet_lo, _bet_hi, ctrl.hand.current_bet, ctrl.hand.pot_total(), int(_lg["call_amount"]), ctrl.big_blind))
 
 func _update_turn_label() -> void:
@@ -1833,6 +2296,9 @@ func _set_amount(a: int) -> void:
 	if bet_edit != null and not bet_edit.has_focus():
 		bet_edit.text = str(_bet_to)
 	_update_amount_label()
+	if _human_turn:
+		_concept_live = _lg.get("can_raise", false)
+	_update_concept()
 
 func _on_slider_moved(v: float) -> void:
 	_set_amount(BetSlider.amount_for(v / float(BetSlider.RESOLUTION), _bet_lo, _bet_hi, ctrl.big_blind))
@@ -1878,18 +2344,24 @@ func _on_fold() -> void:
 	if _locked():
 		return
 	_arm_guard()
+	_concept_live = false
+	_update_concept()
 	ctrl.submit_human({"action": "fold"})
 
 func _on_call() -> void:
 	if _locked():
 		return
 	_arm_guard()
+	_concept_live = false
+	_update_concept()
 	ctrl.submit_human({"action": "check" if _lg.get("can_check", false) else "call"})
 
 func _on_raise() -> void:
 	if _locked():
 		return
 	_arm_guard()
+	_concept_live = false
+	_update_concept()
 	var to := _bet_to
 	if to >= _lg["max_raise_to"]:
 		ctrl.submit_human({"action": "allin"})
@@ -1900,6 +2372,8 @@ func _on_allin() -> void:
 	if _locked():
 		return
 	_arm_guard()
+	_concept_live = false
+	_update_concept()
 	ctrl.submit_human({"action": "allin"})
 
 func _on_hand_finished(result: Dictionary) -> void:
@@ -1916,6 +2390,8 @@ func _on_hand_finished(result: Dictionary) -> void:
 	street_label.text = ""
 	_hand_on = false
 	_me_in = false
+	_concept_live = false
+	_update_concept()
 	_clear_reply()
 	_refresh_pre()
 	_refresh_ff()
@@ -1988,6 +2464,7 @@ func _show_last(text: String) -> void:
 
 func _on_session_finished(summary: Dictionary) -> void:
 	_drain(true)
+	close_recap()
 	flow.state = MenuFlow.State.CLOSED
 	_apply_menu(MenuFlow.Out.NONE)
 	emote_panel.visible = false
