@@ -22,8 +22,9 @@ const Mats = preload("res://game/materials.gd")
 signal finished
 
 const DURATION := 4.0             # hele moment (s), van eerste beeld tot aan de klaar-knop (of direct het delen)
-const INTRO_END := 0.22           # deel van de beweging dat het oriëntatiebeeld blijft staan (VT-112)
-const MOVE := Vector2(0.85, 3.55)  # de camera loopt en gaat zitten tussen deze tijden
+const INTRO_END := 0.26           # deel van de beweging dat het oriëntatiebeeld blijft staan (VT-112)
+const MOVE := Vector2(0.95, 3.75)  # review C82: rustiger aanloop en langere, vloeiende beweging naar de stoel
+const CLOSE_SECS := 0.5           # na bevestigen rustig naar de stoel (s)
 const GREET := [1.35, 2.05]       # wanneer de eerste en tweede speler groeten (de tweede alleen als de eerste niet kan)
 const SKIP := 0.3                 # na overslaan: zo snel op de stoel
 const LIGHT := 0.06               # zo donker mag de overgang nog zijn als het delen begint
@@ -31,9 +32,8 @@ const STAND := Vector3(0.28, 1.66, 2.05)      # waar je aankomt: staand, achter 
 const STAND_LOOK := Vector3(-0.05, 0.98, -0.5)
 const WALL_MAX_MS := 6500         # veiligheidsgrens op een trage machine
 const READY_MAX := 14.0           # automatisch verder als er niet op "I'm ready" geklikt wordt (s)
-const CLOSE_SECS := 0.35          # na bevestigen rustig naar de stoel (s)
 const POSE_PREVIEW_SECS := 2.3    # hoe lang de eigen houding vanaf de overkant te zien is (VT-118)
-const POSE_TURN := 0.65           # heen en terug naar dat beeld (s)
+const POSE_TURN := 0.8            # heen en terug naar dat beeld (s)
 
 static var force_confirm := false  # tests: ook in testmodus wachten op "I'm ready"
 

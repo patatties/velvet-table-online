@@ -195,7 +195,8 @@ static func add_glasses(rig) -> MeshInstance3D:
 		return null
 	var half: float = absf(rig.eyes[0].position.x - rig.eyes[1].position.x) * 0.5
 	var ey: float = (rig.eyes[0].position.y + rig.eyes[1].position.y) * 0.5
-	var zf := -0.027                       # glazen ~1,5 cm voor het hoornvlies
+	# review C77: glazen en montuur vrij van neus/gezicht (1,5 cm verder naar voren dan de oogbol), armpoot langs de slaap
+	var zf := -0.044                       # glazen ~1,5 cm voor het hoornvlies
 	var lw := 0.0235                       # halve breedte glas
 	var lh := 0.0175                       # halve hoogte glas
 	var cx := half + 0.003

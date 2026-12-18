@@ -27,10 +27,11 @@ func build() -> void:
 	_build_furniture()
 	_build_decor()
 	_build_table_light()
-	table_spot.light_color = Color(1.0, 0.85, 0.68)
+	# review C67/C68: minder rood-warm spotlicht en sterker, koeler vullicht
+	table_spot.light_color = Color(1.0, 0.88, 0.75)
 	table_spot.light_energy = 5.4
-	table_fill.light_color = Color(1.0, 0.86, 0.72)
-	table_fill.light_energy = 0.55
+	table_fill.light_color = Color(0.9, 0.9, 0.98)
+	table_fill.light_energy = 0.8
 	_build_dressing("modern")
 	_build_city()
 	# stofdeeltjes alleen achter de spelers (bij het glas/terras) en hoog boven de tafel, nooit tussen camera en vilt
@@ -65,8 +66,8 @@ func _build_lights_and_env() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 0.4
-	env.ambient_light_color = Color(0.22, 0.19, 0.2)
-	env.ambient_light_energy = 0.62
+	env.ambient_light_color = Color(0.28, 0.27, 0.3)
+	env.ambient_light_energy = 0.75
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.02
