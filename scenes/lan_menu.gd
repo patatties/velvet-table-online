@@ -56,6 +56,8 @@ var _recent_opt: OptionButton
 var _recents: Array = []
 var _start_btn: Button
 var _host_controls: Control
+var _host_skill_desc: Label
+var _lobby_skill_desc: Label
 var _switching := false
 var before_table := Callable()     # (dan, te laat): main.gd, wacht op het menupersonage
 
@@ -66,6 +68,7 @@ func _ready() -> void:
 	_build_host()
 	_build_browse()
 	_build_lobby()
+	resized.connect(_fit_visible)
 	show_home()
 
 # ------------------------------------------------------------------ hulpjes (zoals het hoofdmenu)
@@ -136,6 +139,17 @@ func _show(box: Control) -> void:
 	if box != _browse_box and _finder != null:
 		_finder.stop_discovery()
 		_finder = null
+	_fit_visible.call_deferred()
+
+## Past het geopende paneel binnen 720p en kleinere vensters, net als het instellingenscherm in het hoofdmenu.
+func _fit_visible() -> void:
+	for b in [_home, _host_box, _browse_box, _lobby_box]:
+		if b == null:
+			continue
+		var ms: Vector2 = b.get_combined_minimum_size()
+		var s := minf(1.0, minf((size.y - 16.0) / maxf(ms.y, 1.0), (size.x - 24.0) / maxf(ms.x, 1.0)))
+		b.pivot_offset = b.size * 0.5
+		b.scale = Vector2(s, s)
 
 func _player_name() -> String:
 	var n := Protocol.clean_name(_name_edit.text)
@@ -185,6 +199,9 @@ func _build_home() -> void:
 	_home = _column()
 	_home.add_child(_overline(tr("Local network")))
 	_title(_home, tr("Play on LAN"), 42)
+	var sub := UiTheme.label(tr("Host a table or join friends on your local network."), 15, UiTheme.GOLD_SOFT)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_home.add_child(sub)
 	var v := _panel(_home)
 	var r := _row(v, tr("Your name"))
 	_name_edit = LineEdit.new()
@@ -326,6 +343,11 @@ func _build_host() -> void:
 	_bots_slider.value_changed.connect(func(x): _bots_label.text = str(int(x)))
 	var r5 := _row(v, tr("Bot skill"))
 	_skill_opt = _skill_option(r5, clampi(Settings.last_level, 0, 2))
+	_host_skill_desc = UiTheme.label(Settings.skill_desc(_skill_opt.selected), 14, UiTheme.GOLD_SOFT)
+	_host_skill_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_host_skill_desc.custom_minimum_size.x = 560
+	v.add_child(_host_skill_desc)
+	_skill_opt.item_selected.connect(func(i): _host_skill_desc.text = Settings.skill_desc(i))
 	var r6 := _row(v, tr("Blinds increase"))
 	_blinds_opt = _blinds_option(r6, 0)
 	_host_info = UiTheme.label(tr("Other players find the table via 'Find Tables' or connect to your IP address."), 14, UiTheme.GOLD_SOFT)
@@ -475,6 +497,11 @@ func _build_lobby() -> void:
 	var r3 := _row(_host_controls, tr("Bot skill"))
 	_lobby_skill = _skill_option(r3, 1)
 	_lobby_skill.item_selected.connect(func(_i): _push_settings())
+	_lobby_skill_desc = UiTheme.label(Settings.skill_desc(_lobby_skill.selected), 14, UiTheme.GOLD_SOFT)
+	_lobby_skill_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lobby_skill_desc.custom_minimum_size.x = 560
+	_host_controls.add_child(_lobby_skill_desc)
+	_lobby_skill.item_selected.connect(func(i): _lobby_skill_desc.text = Settings.skill_desc(i))
 	var r4 := _row(_host_controls, tr("Blinds increase"))
 	_lobby_blinds = _blinds_option(r4, 0)
 	_lobby_blinds.item_selected.connect(func(_i): _push_settings())
@@ -500,6 +527,8 @@ func open_lobby() -> void:
 		_lobby_bots.value = net.host.num_bots
 		_lobby_bots_label.text = str(net.host.num_bots)
 		_lobby_skill.select(clampi(net.host.bot_level, 0, 2))
+		if _lobby_skill_desc != null:
+			_lobby_skill_desc.text = Settings.skill_desc(_lobby_skill.selected)
 		_lobby_blinds.select(maxi(0, BLIND_EVERY.find(net.host.blind_every)))
 		_refresh_lobby()
 

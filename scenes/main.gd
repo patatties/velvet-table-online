@@ -28,6 +28,11 @@ const UpdatesPanel = preload("res://scenes/updates_panel.gd")
 const MenuCharacter = preload("res://scenes/menu_character.gd")
 const FigureBuild = preload("res://game/figure_build.gd")
 const BankNote = preload("res://game/store/bank_note.gd")
+const ChipStack = preload("res://game/chip_stack.gd")
+const Graphics = preload("res://game/graphics.gd")
+const SettingsControls = preload("res://game/ui/settings_controls.gd")
+const TableMap = preload("res://game/ui/table_map.gd")
+const StagePicker = preload("res://game/ui/stage_picker.gd")
 
 const STACKS := Session.STACKS
 ## "Game speed" in weergavevolgorde (rustig, normaal, snel). Settings.tempo_index telt andersom (0 snel ... 2 rustig),
@@ -58,6 +63,44 @@ var _roster: Control
 var _store_from: Control          # scherm waar de store vandaan geopend is (Back gaat daarheen terug)
 var _veil: Control = null        # houdt de knoppen dicht, zie _when_built()
 var _who: Control                 # MenuCharacter: het eigen personage in het hoofdmenu
+var _profile_portrait: TextureRect
+var _profile_name: Label
+var _setup_profile_portrait: TextureRect
+var _setup_profile_name: Label
+var _skill_desc: Label
+var _stage_picker: Control
+var _stack_info: Label
+var _tempo_opt: OptionButton
+var _tempo_eff: Label
+var _map: Control
+var _volume_controls: Array = []
+var _settings_refs := {}
+var _cards_desc: Label
+var _picture_info: Label
+var _cam_reason := "Turn off Fixed camera to change this"
+
+## Korte onderregel onder Play: welke tafel je het laatst koos (review VT-095). Puur uit de bewaarde keuzes.
+static func last_table_text() -> String:
+	var lvl: String = [TranslationServer.translate("Relaxed"), TranslationServer.translate("Normal"), TranslationServer.translate("Sharp")][clampi(Settings.last_level, 0, 2)]
+	var stage := TranslationServer.translate(Stages.title(Settings.last_stage))
+	var finite := TranslationServer.translate("Last table: %d bots · %s chips · %s · %s")
+	return finite % [clampi(Settings.last_bots, 1, 5), ChipStack.format_amount(Settings.last_stack), lvl, stage]
+
+## Blinds met de bijbehorende diepte in big blinds (review VT-100): "Blinds 5/10 · 100 BB".
+static func stack_blinds_text(stack: int) -> String:
+	var old: int = Session.start_stack
+	Session.start_stack = stack
+	var b := Session.blinds()
+	Session.start_stack = old
+	var depth := int(round(float(stack) / float(maxi(b.y, 1))))
+	return TranslationServer.translate("Blinds %d/%d · %d BB") % [b.x, b.y, depth]
+
+## Portret van een personage-uiterlijk (zelfde kleine kaartjes als in de lineup).
+static func look_portrait(look) -> Texture2D:
+	if look == null or int(look.model) < 0:
+		return null
+	var path := "res://assets/avatars/portraits/p%02d.png" % int(look.model)
+	return load(path) if ResourceLoader.exists(path) else null
 
 func _ready() -> void:
 	$VersionLabel.text = BuildInfo.version_string()
@@ -98,6 +141,7 @@ func _ready() -> void:
 	_build_menu()
 	_build_setup()
 	_build_settings()
+	_refresh_profile()
 	_lan = LanMenu.new()
 	add_child(_lan)
 	_lan.back.connect(func(): _show(_menu_box))
@@ -122,6 +166,7 @@ func _ready() -> void:
 	_who.setup(get_node_or_null("MenuBackdrop"), _avatar)
 	get_tree().set_auto_accept_quit(false)      # het kruisje gaat via _quit()
 	_who.edit.connect(func(presets): _open_characters() if presets else _open_avatar(AvatarScreen.MODE_CREATOR))
+	Roster.current().changed.connect(_refresh_profile)
 	match Session.view_mode:     # alleen voor screenshots (--view settings|setup|lan|lanhost)
 		"settings": _show(_settings_box)
 		"setup": _show(_setup_box)
@@ -287,12 +332,78 @@ func _show(box: Control) -> void:
 	# (de avatar- en store-schermen zetten dit zelf ook; hier is het de enige plek die het voor de roster regelt)
 	if box != _store:
 		get_viewport().disable_3d = box == _roster or box == _avatar
-	if box == _menu_box and _play_btn != null and is_inside_tree():
-		_play_btn.grab_focus()
-	elif box == _setup_box and _setup_start_btn != null and is_inside_tree():
-		_setup_start_btn.grab_focus()
-	elif box == _settings_box and _settings_save_btn != null and is_inside_tree():
-		_settings_save_btn.grab_focus()
+	if box == _menu_box and is_inside_tree():
+		_refresh_profile()
+		if _play_btn != null:
+			_play_btn.grab_focus()
+	elif box == _setup_box and is_inside_tree():
+		_refresh_profile()
+		_update_tempo_info()
+		if _setup_start_btn != null:
+			_setup_start_btn.grab_focus()
+	elif box == _settings_box and is_inside_tree():
+		for vc in _volume_controls:
+			vc["reset_snapshot"].call()
+		_update_picture_info()
+		_update_settings_deps()
+		_sync_camera_controls()
+		if _cards_desc != null:
+			_cards_desc.text = Settings.card_mode_desc(Settings.card_mode())
+		if _settings_save_btn != null:
+			_settings_save_btn.grab_focus()
+
+## Profielvak in het hoofdmenu en de regel "Playing as ..." in New Session (review VT-096): laat zien met wie je aanschuift.
+func _refresh_profile() -> void:
+	if _profile_name == null:
+		return
+	var look = AvatarStore.load_current()
+	var nm := str(look.name) if look != null else tr("Player")
+	_profile_name.text = nm
+	if _profile_portrait != null:
+		_profile_portrait.texture = look_portrait(look)
+	if _setup_profile_name != null:
+		_setup_profile_name.text = tr("Playing as %s") % nm
+	if _setup_profile_portrait != null:
+		_setup_profile_portrait.texture = look_portrait(look)
+
+func _profile_box() -> PanelContainer:
+	var prof := PanelContainer.new()
+	prof.add_theme_stylebox_override("panel", UiTheme.glow_box(Color(UiTheme.PANEL_SOLID, 0.62), Color(UiTheme.GOLD_DIM, 0.55), Color(0, 0, 0, 0.25), 8, 1, 10, 10))
+	prof.custom_minimum_size.x = 372
+	prof.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	prof.add_child(h)
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.INK, 0.95), Color(UiTheme.GOLD_DIM, 0.7), 1, 8, 2))
+	h.add_child(frame)
+	_profile_portrait = TextureRect.new()
+	_profile_portrait.custom_minimum_size = Vector2(52, 58)
+	_profile_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_profile_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_profile_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(_profile_portrait)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(v)
+	_profile_name = UiTheme.label("", 18, UiTheme.GOLD_BRIGHT)
+	_profile_name.add_theme_font_override("font", UiTheme.ui_font(600))
+	_profile_name.clip_text = true
+	v.add_child(_profile_name)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	v.add_child(row)
+	var sw := _btn(row, tr("Switch"), func(): _open_characters(), 96.0, 30.0, 13)
+	sw.tooltip_text = tr("Choose another character")
+	UiTheme.ghost_button(sw)
+	var ed := _btn(row, tr("Edit"), func(): _open_avatar(AvatarScreen.MODE_CREATOR), 86.0, 30.0, 13)
+	ed.tooltip_text = tr("Edit this character in the Character Creator")
+	UiTheme.ghost_button(ed)
+	var nw := _btn(row, tr("New"), func(): _who.create_new(), 86.0, 30.0, 13)
+	nw.tooltip_text = tr("Create a new character")
+	UiTheme.ghost_button(nw)
+	return prof
 
 func _build_menu() -> void:
 	_menu_box = _menu_column()
@@ -308,25 +419,24 @@ func _build_menu() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 8
 	_menu_box.add_child(gap)
-	_play_btn = _btn(_menu_box, tr("Play"), func(): _show(_setup_box), 372.0, 70.0, 30)
-	_play_btn.tooltip_text = tr("Play vs Bots")
+	_play_btn = _btn(_menu_box, tr("Play vs Bots"), func(): _show(_setup_box), 372.0, 70.0, 30)
+	_play_btn.tooltip_text = tr("Play at a table against computer opponents")
 	UiTheme.primary_button(_play_btn)
 	_play_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	# onderregel: de laatst gekozen tafel, zodat je vóór de klik weet wat je krijgt (VT-095)
+	var last := UiTheme.label(last_table_text(), 13, UiTheme.GOLD_SOFT)
+	last.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	last.clip_text = true
+	last.custom_minimum_size.x = 372
+	_menu_box.add_child(last)
 	var lan := _btn(_menu_box, tr("Play on LAN"), func(): _show(_lan), 372.0, 50.0, 20)
 	lan.tooltip_text = tr("Play with friends on your local network")
 	UiTheme.ghost_button(lan)
 	lan.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_menu_box.add_child(_profile_box())
 	var gap2 := Control.new()
 	gap2.custom_minimum_size.y = 2
 	_menu_box.add_child(gap2)
-	var row1 := HBoxContainer.new()
-	row1.add_theme_constant_override("separation", 8)
-	row1.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_menu_box.add_child(row1)
-	var ch := _btn(row1, tr("Choose Character"), func(): _open_characters(), 182.0, 44.0, 16)
-	UiTheme.ghost_button(ch)
-	var cr := _btn(row1, tr("Character Creator"), func(): _open_avatar(AvatarScreen.MODE_CREATOR), 182.0, 44.0, 16)
-	UiTheme.ghost_button(cr)
 	var row2 := HBoxContainer.new()
 	row2.add_theme_constant_override("separation", 8)
 	row2.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -391,26 +501,39 @@ func _row(parent: Control, caption: String, cap_w := 160) -> HBoxContainer:
 
 func _build_setup() -> void:
 	_setup_box = _column()
-	_setup_box.add_theme_constant_override("separation", 18)
+	_setup_box.add_theme_constant_override("separation", 16)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UiTheme.glass_panel(0.94, 18))
 	_setup_box.add_child(panel)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 16)
+	v.add_theme_constant_override("separation", 12)
 	panel.add_child(v)
 	var head := VBoxContainer.new()
 	head.add_theme_constant_override("separation", -4)
 	v.add_child(head)
-	var over := UiTheme.overline(tr("Play vs Bots"), 13, UiTheme.GOLD_SOFT)
+	# spelvariant in de kop (VT-100) en de eerste optie duidelijk tegen bots (VT-095)
+	var over := UiTheme.overline(tr("Texas Hold'em · Play vs Bots"), 13, UiTheme.GOLD_SOFT)
 	over.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	head.add_child(over)
 	_title(head, tr("New Session"), 42)
+	var prof_line := HBoxContainer.new()
+	prof_line.alignment = BoxContainer.ALIGNMENT_CENTER
+	prof_line.add_theme_constant_override("separation", 8)
+	head.add_child(prof_line)
+	_setup_profile_portrait = TextureRect.new()
+	_setup_profile_portrait.custom_minimum_size = Vector2(26, 30)
+	_setup_profile_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_setup_profile_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_setup_profile_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	prof_line.add_child(_setup_profile_portrait)
+	_setup_profile_name = UiTheme.label("", 15, UiTheme.CREAM)
+	prof_line.add_child(_setup_profile_name)
 	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 34)
+	cols.add_theme_constant_override("separation", 22)
 	v.add_child(cols)
 	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 10)
-	left.custom_minimum_size.x = 372
+	left.add_theme_constant_override("separation", 8)
+	left.custom_minimum_size.x = 500
 	cols.add_child(left)
 	_section(left, tr("Table"))
 	var r1 := _row(left, tr("Number of bots"), 148)
@@ -423,20 +546,30 @@ func _build_setup() -> void:
 	_bots_slider.custom_minimum_size = Vector2(150, 26)
 	_bots_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bots_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_bots_slider.tooltip_text = tr("Use the arrow keys to add or remove one opponent")
 	r1.add_child(_bots_slider)
 	_bots_label = UiTheme.heading(str(start_bots), 24, UiTheme.GOLD_BRIGHT, 700)
 	_bots_label.custom_minimum_size.x = 30
 	_bots_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	r1.add_child(_bots_label)
-	var r2 := _row(left, tr("Starting stack"), 148)
+	# stack en blinds op één regel met de diepte in big blinds (VT-100)
+	var r2 := _row(left, tr("Stack & blinds"), 148)
 	_stack_option = OptionButton.new()
 	_stack_option.add_theme_font_size_override("font_size", 17)
 	for s in STACKS:
-		_stack_option.add_item(str(s))
+		_stack_option.add_item(ChipStack.format_amount(s))
 	var want_stack: int = Session.start_stack if Session.test_mode else Settings.last_stack
 	_stack_option.select(maxi(0, STACKS.find(want_stack)) if STACKS.has(want_stack) else 1)
-	_stack_option.custom_minimum_size.x = 210
+	_stack_option.custom_minimum_size.x = 132
+	_stack_option.tooltip_text = tr("Starting stack for you and every bot; the blinds follow from it")
 	r2.add_child(_stack_option)
+	_stack_info = UiTheme.label("", 15, UiTheme.GOLD)
+	var pill := PanelContainer.new()
+	pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pill.add_theme_stylebox_override("panel", UiTheme.pill(Color(UiTheme.EMERALD, 0.30), Color(UiTheme.GOLD_DIM, 0.55), 12, 12))
+	pill.add_child(_stack_info)
+	r2.add_child(pill)
 	var r4 := _row(left, tr("Bot skill"), 148)
 	_skill_option = OptionButton.new()
 	_skill_option.add_theme_font_size_override("font_size", 17)
@@ -447,6 +580,13 @@ func _build_setup() -> void:
 	_skill_option.custom_minimum_size.x = 210
 	_skill_option.tooltip_text = tr("How tough the other players play: Relaxed makes few bluffs and pays little attention, Sharp bluffs and pressures more")
 	r4.add_child(_skill_option)
+	# één concrete zin over wat het niveau verandert (VT-101), ververst bij keuze
+	_skill_desc = UiTheme.label(Settings.skill_desc(_skill_option.selected), 14, UiTheme.TEXT_DIM)
+	_skill_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_skill_desc.custom_minimum_size.x = 500
+	left.add_child(_skill_desc)
+	_skill_option.item_selected.connect(func(i):
+		_skill_desc.text = Settings.skill_desc(i))
 	var r5 := _row(left, tr("Location"), 148)
 	_stage_option = OptionButton.new()
 	_stage_option.add_theme_font_size_override("font_size", 17)
@@ -456,27 +596,34 @@ func _build_setup() -> void:
 	_stage_option.select(maxi(0, Stages.ids().find(Stages.resolve(want_stage))))
 	_stage_option.custom_minimum_size.x = 210
 	_stage_option.tooltip_text = tr("Where the table stands: the yacht at sunset, the penthouse lounge or the Monte Carlo salon")
-	_stage_option.item_selected.connect(func(i):
-		Settings.last_stage = Stages.ids()[clampi(i, 0, Stages.ids().size() - 1)]
-		if not Session.test_mode:
-			Settings.save_settings())
 	r5.add_child(_stage_option)
-	var r3 := _row(left, tr("Game speed"), 148)
-	var tempo := OptionButton.new()
-	tempo.add_theme_font_size_override("font_size", 17)
+	_stage_picker = StagePicker.new()
+	_stage_picker.set_selected(Stages.ids()[clampi(_stage_option.selected, 0, Stages.ids().size() - 1)])
+	left.add_child(_stage_picker)
+	_stage_option.item_selected.connect(func(i):
+		_stage_picker.set_selected(Stages.ids()[clampi(i, 0, Stages.ids().size() - 1)])
+		_on_stage_selected(i))
+	_stage_picker.selected.connect(func(id: String):
+		var i := maxi(0, Stages.ids().find(id))
+		_stage_option.select(i)
+		_on_stage_selected(i))
+	var r3 := _row(left, tr("Session speed"), 148)
+	_tempo_opt = OptionButton.new()
+	_tempo_opt.add_theme_font_size_override("font_size", 17)
+	_tempo_opt.add_item(tr("Use settings: %s") % tempo_names()[2 - Settings.tempo_pref])
 	for n in tempo_names():
-		tempo.add_item(n)
-	tempo.select(2 - Settings.tempo_index)
-	tempo.custom_minimum_size.x = 210
-	tempo.tooltip_text = tr("How long the other players think and how long the table pauses after each action")
-	tempo.item_selected.connect(func(i): Settings.tempo_index = 2 - i; Settings.save_settings())
-	r3.add_child(tempo)
-	var info := UiTheme.label("", 15, UiTheme.GOLD)
-	var pill := PanelContainer.new()
-	pill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	pill.add_theme_stylebox_override("panel", UiTheme.pill(Color(UiTheme.EMERALD, 0.30), Color(UiTheme.GOLD_DIM, 0.55), 12, 14))
-	pill.add_child(info)
-	left.add_child(pill)
+		_tempo_opt.add_item(n)
+	_tempo_opt.select(0 if Settings.session_tempo < 0 else 3 - clampi(Settings.session_tempo, 0, 2))
+	_tempo_opt.custom_minimum_size.x = 210
+	_tempo_opt.tooltip_text = tr("Speed for this session only; your saved preference is not changed")
+	_tempo_opt.item_selected.connect(func(i):
+		Settings.session_tempo = -1 if i == 0 else 3 - i
+		_update_tempo_info())
+	r3.add_child(_tempo_opt)
+	_tempo_eff = UiTheme.label("", 14, UiTheme.TEXT_DIM)
+	_tempo_eff.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tempo_eff.custom_minimum_size.x = 500
+	left.add_child(_tempo_eff)
 	var sep := VSeparator.new()
 	sep.add_theme_stylebox_override("separator", UiTheme.box(Color(UiTheme.GOLD_DIM, 0.28), Color(UiTheme.GOLD_DIM, 0.28), 0, 0, 0))
 	sep.custom_minimum_size.x = 1
@@ -486,22 +633,32 @@ func _build_setup() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cols.add_child(right)
 	_section(right, tr("At the table"))
+	# tafelplattegrond vanuit jouw stoel: links/rechts en de dealer kloppen met de tafel (VT-097)
+	_map = TableMap.new()
+	_map.custom_minimum_size = Vector2(356, 146)
+	_map.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	right.add_child(_map)
 	_opponents = OpponentsRow.new(start_bots)
 	_opponents.names = Session.opponents.duplicate()
+	_opponents.count_requested.connect(func(n: int):
+		_bots_slider.value = clampi(n, 1, 5))
+	_opponents.lineup_changed.connect(_update_map)
 	_bots_slider.value_changed.connect(func(v2):
 		_bots_label.text = str(int(v2))
-		_opponents.set_count(int(v2)))
+		_opponents.set_count(int(v2))
+		_update_map())
 	_setup_box.visibility_changed.connect(func():
 		if _setup_box.visible:
-			_opponents.reopen())
+			_opponents.reopen()
+			_update_map()
+			_update_tempo_info()
+			if _skill_desc != null:
+				_skill_desc.text = Settings.skill_desc(_skill_option.selected))
 	right.add_child(_opponents)
+	_update_map()
+	_update_tempo_info()
 	var upd := func():
-		var st: int = STACKS[_stack_option.selected]
-		var old: int = Session.start_stack
-		Session.start_stack = st
-		var b := Session.blinds()
-		Session.start_stack = old
-		info.text = tr("Blinds %d/%d") % [b.x, b.y]
+		_stack_info.text = stack_blinds_text(STACKS[_stack_option.selected])
 	_stack_option.item_selected.connect(func(_i): upd.call())
 	upd.call()
 	var note := BankNote.new(func(): return STACKS[_stack_option.selected])
@@ -528,6 +685,26 @@ func _build_setup() -> void:
 	note.gate = [_setup_start_btn]
 	note.refresh()
 
+func _on_stage_selected(i: int) -> void:
+	Settings.last_stage = Stages.ids()[clampi(i, 0, Stages.ids().size() - 1)]
+	if not Session.test_mode:
+		Settings.save_settings()
+
+func _update_map() -> void:
+	if _map == null or _opponents == null or _bots_slider == null:
+		return
+	_map.set_state(_opponents.names, int(_bots_slider.value), _opponents.locked)
+
+func _update_tempo_info() -> void:
+	if _tempo_eff == null:
+		return
+	if _tempo_opt != null and _tempo_opt.item_count > 0:
+		_tempo_opt.set_item_text(0, tr("Use settings: %s") % tempo_names()[2 - Settings.tempo_pref])
+	var tname: String = tempo_names()[2 - Settings.effective_tempo()]
+	var fold: String = Settings.after_fold_names()[clampi(Settings.after_fold, 0, 2)]
+	var fast: String = tr("on") if Settings.fast_anim else tr("off")
+	_tempo_eff.text = tr("This session: %s speed · Fast animations %s · After I fold: %s") % [tname, fast, fold]
+
 func _start_game() -> void:
 	_when_built(_to_table)
 
@@ -537,6 +714,7 @@ func _to_table() -> void:
 	Session.bot_level = _skill_option.selected
 	Session.stage_id = Stages.ids()[clampi(_stage_option.selected, 0, Stages.ids().size() - 1)]
 	Session.opponents = _opponents.names.duplicate()
+	Settings.apply_session_tempo()
 	if not Session.test_mode:
 		Settings.last_bots = Session.num_bots
 		Settings.last_stack = Session.start_stack
@@ -549,80 +727,122 @@ func _to_table() -> void:
 
 func _build_settings() -> void:
 	_settings_box = _column()
-	_settings_box.add_theme_constant_override("separation", 14)
+	_settings_box.add_theme_constant_override("separation", 12)
 	_title(_settings_box, tr("Settings"), 40)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UiTheme.glass_panel(0.95, 18))
 	_settings_box.add_child(panel)
 	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 14)
+	body.add_theme_constant_override("separation", 12)
 	panel.add_child(body)
 	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 32)
+	cols.add_theme_constant_override("separation", 24)
 	body.add_child(cols)
+	var col_w := SET_CAP_W + 14 + SET_CTRL_W
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 5)
-	v.custom_minimum_size.x = SET_CAP_W + 14 + SET_CTRL_W
+	v.custom_minimum_size.x = col_w
 	cols.add_child(v)
 	var v2 := VBoxContainer.new()
 	v2.add_theme_constant_override("separation", 5)
-	v2.custom_minimum_size.x = SET_CAP_W + 14 + SET_CTRL_W
+	v2.custom_minimum_size.x = col_w
 	cols.add_child(v2)
 	var v3 := VBoxContainer.new()
 	v3.add_theme_constant_override("separation", 5)
-	v3.custom_minimum_size.x = SET_CAP_W + 14 + SET_CTRL_W
+	v3.custom_minimum_size.x = col_w
 	cols.add_child(v3)
-	_section(v, tr("Video and Audio"))
-	_option(v, tr("Window mode"), [tr("Windowed"), tr("Borderless Window"), tr("Fullscreen")], Settings.window_mode, func(i): Settings.window_mode = i)
+
+	# ---- Beeld: alle kwaliteitskeuzes bij elkaar (review VT-103) ----
+	_section(v, tr("Picture"))
+	_settings_refs["window"] = _opt2(v, tr("Window mode"), [tr("Windowed"), tr("Borderless Window"), tr("Fullscreen")], Settings.window_mode, func(i):
+		Settings.window_mode = i
+		_update_settings_deps())
 	var res_names: Array = []
 	for r in Settings.RESOLUTIONS:
 		res_names.append("%d x %d" % [r.x, r.y])
-	_option(v, tr("Resolution (windowed)"), res_names, Settings.resolution_index, func(i): Settings.resolution_index = i)
-	_option(v, tr("Vertical sync"), [tr("On"), tr("Off"), tr("Adaptive")], Settings.vsync_index, func(i): Settings.vsync_index = i)
+	_settings_refs["resolution"] = _opt2(v, tr("Resolution (windowed)"), res_names, Settings.resolution_index, func(i):
+		Settings.resolution_index = i)
+	_opt2(v, tr("Vertical sync"), [tr("On"), tr("Off"), tr("Adaptive")], Settings.vsync_index, func(i): Settings.vsync_index = i)
 	var fps_names: Array = []
 	for f in Settings.FPS_CAPS:
 		fps_names.append(tr("Unlimited") if f == 0 else tr("%d fps") % f)
-	_option(v, tr("Frame rate limit"), fps_names, Settings.fps_cap_index, func(i): Settings.fps_cap_index = i)
-	_volume(v, tr("Master volume"), Settings.volume, func(x): Settings.volume = x)
-	_volume(v, tr("Music"), Settings.music_volume, func(x): Settings.music_volume = x)
-	_volume(v, tr("Effects"), Settings.sfx_volume, func(x):
-		Settings.sfx_volume = x
-		Audio.play("chip_stack", -4.0))
-	_volume(v, tr("Ambience (sea, wind)"), Settings.amb_volume, func(x): Settings.amb_volume = x)
-	_volume(v, tr("Voices"), Settings.voice_volume, func(x): Settings.voice_volume = x)
-	_option(v, tr("Character voices"), Settings.voice_mode_names(), Settings.voice_mode, func(i): Settings.voice_mode = i)
-	_option(v, tr("Dealer announces"), Settings.dealer_mode_names(), Settings.dealer_mode, func(i): Settings.dealer_mode = i)
-	_check(v, tr("Check for updates on startup"), Settings.check_on_startup, func(on): Settings.check_on_startup = on)
-	_section(v2, tr("Scene and Camera"))
-	_option(v2, tr("Graphics quality"), Settings.quality_names(), Settings.quality_index, func(i): Settings.quality_index = i)
-	_option(v2, tr("Render scale"), Settings.render_scale_names(), Settings.render_scale_index, func(i): Settings.render_scale_index = i)
-	_option(v2, tr("Upscaling"), Settings.upscaler_names(), Settings.upscaler_index, func(i): Settings.upscaler_index = i)
-	_option(v2, tr("Time of day"), Settings.time_mode_names(), Settings.time_mode, func(i): Settings.time_mode = i)
-	_option(v2, tr("Start time"), Settings.start_time_names(), Settings.start_time_index, func(i): Settings.start_time_index = i)
-	_check(v2, tr("Ship sway"), Settings.ship_sway, func(on): Settings.ship_sway = on)
-	_check(v2, tr("Cinematic camera shots"), Settings.cinematic, func(on): Settings.cinematic = on)
-	_option(v2, tr("Turn camera"), Settings.turn_camera_names(), Settings.turn_camera, func(i): Settings.turn_camera = i)
-	_check(v2, tr("Camera breathing (subtle)"), Settings.breathing, func(on): Settings.breathing = on)
-	var hint := UiTheme.label(tr("Turning off ship sway and camera breathing helps against motion sickness."), 13, UiTheme.GOLD_SOFT)
+	_opt2(v, tr("Frame rate limit"), fps_names, Settings.fps_cap_index, func(i): Settings.fps_cap_index = i)
+	_opt2(v, tr("Graphics quality"), Settings.quality_names(), Settings.quality_index, func(i): Settings.quality_index = i)
+	_opt2(v, tr("Render scale"), Settings.render_scale_names(), Settings.render_scale_index, func(i): Settings.render_scale_index = i)
+	_opt2(v, tr("Upscaling"), Settings.upscaler_names(), Settings.upscaler_index, func(i): Settings.upscaler_index = i)
+	_picture_info = UiTheme.label("", 15, UiTheme.GOLD_SOFT)
+	_picture_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_picture_info.custom_minimum_size.x = col_w
+	v.add_child(_picture_info)
+	_section(v, tr("Updates"))
+	SettingsControls.toggle(v, tr("Check for updates on startup"), Settings.check_on_startup, func(on): Settings.check_on_startup = on, SET_CAP_W)
+
+	# ---- Geluid: schuiven met percentage, Test en Undo (review VT-108) ----
+	_section(v2, tr("Sound"))
+	_volume_controls.append(SettingsControls.volume(v2, tr("Master volume"), Settings.volume, func(x): Settings.volume = x, SET_CAP_W, SET_CTRL_W, "master"))
+	_volume_controls.append(SettingsControls.volume(v2, tr("Music"), Settings.music_volume, func(x): Settings.music_volume = x, SET_CAP_W, SET_CTRL_W, "music"))
+	_volume_controls.append(SettingsControls.volume(v2, tr("Effects"), Settings.sfx_volume, func(x): Settings.sfx_volume = x, SET_CAP_W, SET_CTRL_W, "sfx"))
+	_volume_controls.append(SettingsControls.volume(v2, tr("Ambience (sea, wind)"), Settings.amb_volume, func(x): Settings.amb_volume = x, SET_CAP_W, SET_CTRL_W, "amb"))
+	_volume_controls.append(SettingsControls.volume(v2, tr("Voices"), Settings.voice_volume, func(x): Settings.voice_volume = x, SET_CAP_W, SET_CTRL_W, "voice"))
+	_opt2(v2, tr("Character voices"), Settings.voice_mode_names(), Settings.voice_mode, func(i): Settings.voice_mode = i)
+	_opt2(v2, tr("Dealer announces"), Settings.dealer_mode_names(), Settings.dealer_mode, func(i): Settings.dealer_mode = i)
+	# ---- Speltempo: basisvoorkeur, sessie-afwijking en "After I fold" uit elkaar (review VT-105) ----
+	_section(v2, tr("Game pace"))
+	_opt2(v2, tr("Game speed"), tempo_names(), 2 - Settings.tempo_pref, func(i):
+		Settings.set_tempo_pref(2 - i)
+		_update_tempo_info())
+	_opt2(v2, tr("After I fold"), Settings.after_fold_names(), Settings.after_fold, func(i):
+		Settings.after_fold = i
+		_update_tempo_info())
+	SettingsControls.toggle(v2, tr("Fast animations"), Settings.fast_anim, func(on):
+		Settings.fast_anim = on
+		_update_tempo_info(), SET_CAP_W)
+	var pace_hint := UiTheme.label(tr("Game speed sets how long bots think and how long the table pauses. Fast animations only shortens card and chip animations; After I fold only changes the rest of the hand after you fold."), 16, UiTheme.GOLD_SOFT)
+	pace_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pace_hint.custom_minimum_size.x = col_w
+	v2.add_child(pace_hint)
+
+	# ---- Camera: één vaste camera boven de losse camerabewegingen (review VT-104) ----
+	_section(v3, tr("Camera"))
+	var fixed_t = SettingsControls.toggle(v3, tr("Fixed camera"), Settings.camera_fixed, func(on):
+		Settings.set_camera_fixed(on)
+		_sync_camera_controls(), SET_CAP_W)
+	fixed_t.tooltip_text = tr("Stops all automatic camera motion. Your own combination comes back when you turn this off; manual zoom still works.")
+	fixed_t.focus_mode = Control.FOCUS_ALL
+	_settings_refs["fixed"] = fixed_t
+	var fixed_hint := UiTheme.label(tr("Fixed camera stops ship sway, cinematic shots, the turn camera, breathing and the all-in reaction. Manual zooming still works."), 16, UiTheme.GOLD_SOFT)
+	fixed_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	fixed_hint.custom_minimum_size.x = col_w
+	v3.add_child(fixed_hint)
+	_settings_refs["sway"] = SettingsControls.toggle(v3, tr("Ship sway"), Settings.ship_sway, func(on): Settings.ship_sway = on, SET_CAP_W)
+	_settings_refs["cinematic"] = SettingsControls.toggle(v3, tr("Cinematic camera shots"), Settings.cinematic, func(on): Settings.cinematic = on, SET_CAP_W)
+	_settings_refs["turn"] = _opt2(v3, tr("Turn camera"), Settings.turn_camera_names(), Settings.turn_camera, func(i): Settings.turn_camera = i)
+	_settings_refs["breathing"] = SettingsControls.toggle(v3, tr("Camera breathing (subtle)"), Settings.breathing, func(on): Settings.breathing = on, SET_CAP_W)
+	_settings_refs["shake"] = SettingsControls.toggle(v3, tr("Camera reacts to all-in"), Settings.camera_shake, func(on): Settings.camera_shake = on, SET_CAP_W)
+	var hint := UiTheme.label(tr("Turning off ship sway and camera breathing helps against motion sickness."), 16, UiTheme.GOLD_SOFT)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.custom_minimum_size.x = SET_CAP_W + 14 + SET_CTRL_W
-	v2.add_child(hint)
-	_section(v3, tr("Game"))
-	_option(v3, tr("Game speed"), tempo_names(), 2 - Settings.tempo_index, func(i): Settings.tempo_index = 2 - i)
-	_option(v3, tr("After I fold"), Settings.after_fold_names(), Settings.after_fold, func(i): Settings.after_fold = i)
-	_check(v3, tr("Fast animations"), Settings.fast_anim, func(on): Settings.fast_anim = on)
-	_check(v3, tr("Camera reacts to all-in"), Settings.camera_shake, func(on): Settings.camera_shake = on)
-	_check(v3, tr("Own cards in the HUD"), Settings.card_preview, func(on): Settings.card_preview = on)
-	_check(v3, tr("Live card camera"), Settings.card_camera, func(on): Settings.card_camera = on)
-	_check(v3, tr("Tips for new players"), Settings.show_tips, func(on):
-		Settings.show_tips = on
-		if on:
-			Settings.tips_seen = false)
-	_check(v3, tr("Hide emotes of other players"), Settings.mute_emotes, func(on): Settings.mute_emotes = on)
-	_option(v3, tr("Card deck"), Settings.card_deck_names(), Settings.card_deck, func(i):
+	hint.custom_minimum_size.x = col_w
+	v3.add_child(hint)
+	_section(v3, tr("Table & cards"))
+	# één keuze voor eigen kaarten met uitleg (review VT-106)
+	_opt2(v3, tr("Your cards"), Settings.card_mode_names(), Settings.card_mode(), func(i):
+		Settings.set_card_mode(i)
+		if _cards_desc != null:
+			_cards_desc.text = Settings.card_mode_desc(Settings.card_mode()))
+	_cards_desc = UiTheme.label(Settings.card_mode_desc(Settings.card_mode()), 15, UiTheme.GOLD_SOFT)
+	_cards_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cards_desc.custom_minimum_size.x = col_w
+	v3.add_child(_cards_desc)
+	_opt2(v3, tr("Card deck"), Settings.card_deck_names(), Settings.card_deck, func(i):
 		Settings.card_deck = i
 		CardArt.apply_deck())
-	_option(v3, tr("HUD width"), [tr("16:9 (centred)"), tr("21:9"), tr("Full screen")], Settings.hud_width, func(i): Settings.hud_width = i)
+	_opt2(v3, tr("HUD width"), [tr("16:9 (centred)"), tr("21:9"), tr("Full screen")], Settings.hud_width, func(i): Settings.hud_width = i)
+	SettingsControls.toggle(v3, tr("Tips for new players"), Settings.show_tips, func(on):
+		Settings.show_tips = on
+		if on:
+			Settings.tips_seen = false, SET_CAP_W)
+	SettingsControls.toggle(v3, tr("Hide emotes of other players"), Settings.mute_emotes, func(on): Settings.mute_emotes = on, SET_CAP_W)
+	_opt2(v3, tr("Social intensity"), Settings.social_intensity_names(), Settings.social_intensity, func(i): Settings.social_intensity = i)
 	var up_wrap := PanelContainer.new()
 	up_wrap.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.PANEL_SOLID, 0.55), Color(UiTheme.GOLD_DIM, 0.32), 1, 10, 12))
 	up_wrap.add_child(UpdatesPanel.new())
@@ -637,6 +857,67 @@ func _build_settings() -> void:
 	_settings_box.resized.connect(_fit_settings)
 	resized.connect(_fit_settings)
 	_fit_settings.call_deferred()
+	_update_picture_info()
+	_update_settings_deps()
+	_sync_camera_controls()
+	_settings_box.visibility_changed.connect(func():
+		if _settings_box.visible:
+			for vc in _volume_controls:
+				vc["reset_snapshot"].call()
+			_update_picture_info()
+			_update_settings_deps()
+			_sync_camera_controls())
+
+## Keuzelijst voor de instellingen: eerst de eigen callback, dan de wijziging toepassen en de afhankelijke bediening bijwerken.
+func _opt2(parent: Control, caption: String, items: Array, selected: int, on_change: Callable) -> OptionButton:
+	return SettingsControls.option(parent, caption, items, selected, func(i):
+		on_change.call(i)
+		Settings.apply(Session.test_mode)
+		_update_picture_info()
+		_update_settings_deps(), SET_CAP_W, SET_CTRL_W)
+
+## "Resolution (windowed)" is alleen te bedienen in het venster; uitgeschakeld krijgt een eigen vorm en uitleg (VT-107).
+func _update_settings_deps() -> void:
+	if _settings_refs.is_empty():
+		return
+	var wo = _settings_refs.get("window")
+	var ro = _settings_refs.get("resolution")
+	if wo != null and ro != null:
+		ro.disabled = wo.selected != 0
+		ro.tooltip_text = tr("Only used in Windowed mode") if ro.disabled else tr("Use the arrow keys to change this setting")
+
+## Echte uitvoerresolutie en interne 3D-renderresolutie (review VT-103), berekend zonder een tafel te laden.
+func _update_picture_info() -> void:
+	if _picture_info == null:
+		return
+	var r: Vector2i = Settings.RESOLUTIONS[clampi(Settings.resolution_index, 0, Settings.RESOLUTIONS.size() - 1)]
+	var rr := Graphics.resolve_scale(Settings.quality_index, r)
+	var sc: float = float(rr[0])
+	var iw := roundi(r.x * sc)
+	var ih := roundi(r.y * sc)
+	var mode: int = int(rr[1])
+	var via := ""
+	if sc < 0.999:
+		via = " · " + ["", "FSR 1.0", "FSR 2.2"][clampi(mode, 0, 2)]
+	_picture_info.text = tr("Output %d x %d · 3D render %d x %d (%d%%)%s") % [r.x, r.y, iw, ih, roundi(sc * 100.0), via] + "\n" + tr("HUD and cards stay sharp at the full output resolution.")
+
+## Houdt de losse cameraknoppen in de pas met "Fixed camera": waarden terugzetten en tijdelijk niet bedienbaar maken.
+func _sync_camera_controls() -> void:
+	if _settings_refs.is_empty() or not _settings_refs.has("sway"):
+		return
+	var fixed: bool = Settings.camera_fixed
+	var pairs := {"sway": Settings.ship_sway, "cinematic": Settings.cinematic, "breathing": Settings.breathing, "shake": Settings.camera_shake}
+	for key in pairs:
+		var t: Button = _settings_refs[key]
+		t.set_value(bool(pairs[key]))
+		t.set_unavailable(tr(_cam_reason) if fixed else "")
+	var turn: OptionButton = _settings_refs["turn"]
+	turn.select(clampi(Settings.turn_camera, 0, 2))
+	turn.disabled = fixed
+	turn.tooltip_text = tr(_cam_reason) if fixed else tr("Use the arrow keys to change this setting")
+	var ft = _settings_refs.get("fixed")
+	if ft != null:
+		ft.set_value(fixed)
 
 ## Het instellingenscherm past bij elk formaat: is het hoger of breder dan het scherm, dan wordt het (alleen dan) iets verkleind.
 func _fit_settings() -> void:
@@ -648,44 +929,8 @@ func _fit_settings() -> void:
 	_settings_box.scale = Vector2(s, s)
 
 
-const SET_CAP_W := 232
-const SET_CTRL_W := 236
-
-func _volume(parent: Control, caption: String, value: float, on_change: Callable) -> void:
-	var r := _row(parent, caption, SET_CAP_W)
-	var s := HSlider.new()
-	s.min_value = 0
-	s.max_value = 100
-	s.step = 1
-	s.value = value * 100.0
-	s.focus_mode = Control.FOCUS_NONE
-	s.custom_minimum_size = Vector2(SET_CTRL_W, 28)
-	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	s.value_changed.connect(func(x):
-		on_change.call(x / 100.0)
-		Settings._apply_volume())
-	r.add_child(s)
-
-func _check(parent: Control, caption: String, value: bool, on_change: Callable) -> void:
-	var r := _row(parent, caption, SET_CAP_W)
-	var c := CheckButton.new()
-	c.button_pressed = value
-	c.focus_mode = Control.FOCUS_NONE
-	c.toggled.connect(func(on): on_change.call(on))
-	r.add_child(c)
-
-func _option(parent: Control, caption: String, items: Array, selected: int, on_change: Callable) -> void:
-	var r := _row(parent, caption, SET_CAP_W)
-	var o := OptionButton.new()
-	o.add_theme_font_size_override("font_size", 16)
-	for it in items:
-		o.add_item(it)
-	o.select(clampi(selected, 0, maxi(0, o.item_count - 1)))
-	o.custom_minimum_size.x = SET_CTRL_W
-	o.item_selected.connect(func(i):
-		on_change.call(i)
-		Settings.apply(Session.test_mode))
-	r.add_child(o)
+const SET_CAP_W := 196
+const SET_CTRL_W := 276
 
 ## Testmodus: scherm van het menu opslaan en afsluiten (alleen met --screenshot en zonder autoplay).
 func _menu_screenshot() -> void:
