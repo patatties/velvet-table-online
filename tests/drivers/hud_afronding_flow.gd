@@ -99,12 +99,15 @@ func _at_human_turn(ctrl, view, hud) -> void:
 	for id in ["recline", "social", "attentive"]:
 		_expect(hud.posture_buttons.has(id) and (hud.posture_buttons[id] as Button).focus_mode == Control.FOCUS_ALL,
 			"houding %s: knop focusbaar" % id)
-	for b in hud.mood_buttons:
-		_expect((b as Button).focus_mode == Control.FOCUS_ALL, "stemmingsknop focusbaar")
-	_expect(hud.gesture_btn != null and hud.gesture_btn.focus_mode == Control.FOCUS_ALL, "gebaarknop focusbaar")
+	# R2-010: stemmingen en gebaren staan in het emotewiel (niet dubbel in de presence-popover); de popover houdt
+	# zithouding en kaartweergave.
+	_expect(hud.mood_buttons.is_empty() and hud.gesture_btn == null, "R2-010: geen dubbele stemmings/gebaarlijst in de popover")
+	for c in hud.emote_panel._mood_box.get_children():
+		if c is Button and c.has_meta("mood"):
+			_expect((c as Button).focus_mode == Control.FOCUS_ALL, "stemmingsknop focusbaar")
 	_expect(hud.card_mode_btn != null and hud.card_mode_btn.focus_mode == Control.FOCUS_ALL, "kaartweergaveknop focusbaar")
 	_expect(hud.presence_panel.get_theme_stylebox("panel") != null, "hoek gebruikt de HUD-paneelstijl")
-	_expect(hud.gesture_btn.text == "Nod" and hud.card_mode_btn.text != "", "knoppen hebben leesbare tekst (%s / %s)" % [hud.gesture_btn.text, hud.card_mode_btn.text])
+	_expect(hud.card_mode_btn.text != "", "kaartweergaveknop heeft leesbare tekst")
 	# houding kiezen via de knop
 	(hud.posture_buttons["recline"] as Button).pressed.emit()
 	_expect(Settings.posture == "recline", "houding: Settings.posture = recline")
@@ -118,16 +121,26 @@ func _at_human_turn(ctrl, view, hud) -> void:
 	_key(hud, KEY_V)
 	_key(hud, KEY_V)
 	_expect(Settings.posture == "recline", "V doorloopt alle drie de houdingen (%s)" % Settings.posture)
-	# stemming
-	(hud.mood_buttons[Social.CONFIDENT] as Button).pressed.emit()
+	# stemming via het emotewiel (R2-010/R2-027): gekozen stemming krijgt een vinkje
+	hud.emote_panel.mood_chosen.emit(Social.CONFIDENT)
 	_expect(Settings.mood == Social.CONFIDENT, "stemming: Settings.mood = Confident")
 	await process_frame
 	if actor != null:
 		_expect(actor.mood == Social.CONFIDENT, "stemming: actor neemt de stemming over (%d)" % actor.mood)
 		_expect(actor.get_posture() == "recline", "stemming verandert de houding niet")
-	# één gebaar
+	# één gebaar uit het wiel
 	_emotes.clear()
-	hud.gesture_btn.pressed.emit()
+	hud.emote_panel.visible = true
+	hud.emote_panel.refresh()
+	var nod_slot := -1
+	for i in 8:
+		if hud.emote_panel.emote_at(i) == Social.NOD:
+			nod_slot = i
+			break
+	_expect(nod_slot >= 0, "R2-011: beschikbare reacties (o.a. Nod) staan in het wiel")
+	if nod_slot >= 0:
+		hud.emote_panel.play_slot(nod_slot)
+	hud.emote_panel.visible = false
 	_expect(_emotes == [Social.NOD], "gebaar-knop stuurt één knik: %s" % str(_emotes))
 	await process_frame
 	if actor != null:
@@ -170,29 +183,22 @@ func _at_human_turn(ctrl, view, hud) -> void:
 	await process_frame
 	_expect(hud.preview.visible, "terug naar HUD-paneel: kaarten zichtbaar")
 	_expect(not view.lift_human_cards and not view.open_own_3d, "stand 0: 3D-kaarten blijven op het vilt")
-	# ---------------- VT-134: concept-inzet
+	# ---------------- R2-025: geen tweede indicator (rode conceptfiches) naast de schuif meer
 	var lg: Dictionary = hud._lg
-	_expect(not lg.is_empty() and lg.get("can_raise", false), "mens kan raisen (concept testbaar)")
+	_expect(not lg.is_empty() and lg.get("can_raise", false), "mens kan raisen (schuif testbaar)")
 	var stack_before: Array = ctrl.disp_stack.duplicate()
 	var bet_before: Array = ctrl.disp_bet.duplicate()
 	var pot_before: int = ctrl.pot_display_total()
 	if lg.get("can_raise", false):
 		hud.guard.until_ms = 0
-		var lo: int = int(hud._bet_lo)
 		hud._on_slider_moved(float(BetSlider.RESOLUTION) * 0.55)
 		await process_frame
-		_expect(hud.concept_visible(), "conceptfiches zichtbaar na het schuiven")
-		_expect(hud.concept_chips.amount == hud._bet_to, "concept volgt het gekozen bedrag")
-		var vals = Hud.ConceptChips.chip_values(hud._bet_to)
-		_expect(vals.size() >= 1 and vals.size() <= Hud.ConceptChips.MAX_SHOWN, "een paar fiches (%s)" % str(vals))
+		_expect(not hud.concept_visible(), "R2-025: geen tweede schuifknop (conceptfiches) naast de lijn")
+		_expect(hud.action_help.text.contains("more"), "R2-024: uitlegregel toont totaal en meerkosten (%s)" % hud.action_help.text)
 		_expect(ctrl.disp_stack == stack_before and ctrl.disp_bet == bet_before and ctrl.pot_display_total() == pot_before,
-			"concept muteert stapel, inzet of pot niet")
-		# bevestigen: het concept verdwijnt meteen en de inzet wordt echt
-		hud.guard.until_ms = 0
-		hud._on_call()
-		_expect(not hud.concept_visible(), "concept verdwijnt bij bevestigen")
+			"schuiven muteert stapel, inzet of pot niet")
 	else:
-		_expect(false, "zonder raise geen concept kunnen testen")
+		_expect(false, "zonder raise geen schuif kunnen testen")
 
 func _after_hand(ctrl, view, hud) -> void:
 	# houding en stemming overleven de inzet/hand

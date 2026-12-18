@@ -28,6 +28,7 @@ const MARGIN := 18.0
 const TOP := 68.0
 
 var dial: Dial
+var header: Label               # R2-005: korte kop boven de opties
 var others := Callable()         # () -> namen van de andere spelers aan tafel
 var _mood_box: GridContainer
 var _mute_box: VBoxContainer
@@ -53,6 +54,11 @@ func _init() -> void:
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	v.add_theme_constant_override("separation", 8)
 	add_child(v)
+	header = UiTheme.label(tr("Reactions"), 12, UiTheme.GOLD)
+	header.name = "WheelHeader"
+	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(header)
 	dial = Dial.new(WIDTH * 0.5 - 4.0)
 	dial.hints = HINTS
 	dial.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -71,7 +77,10 @@ func _init() -> void:
 	inner.add_child(_mood_box)
 	for m in Social.MOOD_COUNT:
 		var b := _button("%d  %s" % [m + 1, Social.mood_names()[m]])
-		b.pressed.connect(func(): mood_chosen.emit(m))
+		b.set_meta("mood", m)
+		b.pressed.connect(func():
+			mood_chosen.emit(m)
+			_refresh_moods())
 		_mood_box.add_child(b)
 	_mute_btn = _button(tr("Mute..."))
 	_mute_btn.tooltip_text = tr("Hide the emotes of other players")
@@ -95,14 +104,42 @@ func _init() -> void:
 			show_mutes(false))
 
 func _fit() -> void:
-	offset_left = -MARGIN - WIDTH
-	offset_right = -MARGIN
-	offset_top = TOP
 	# A29: past altijd binnen het venster (veiligheidsmarge onderaan)
 	var h := (get_child(0) as Control).get_combined_minimum_size().y
 	var parent_h: float = (get_parent() as Control).size.y if get_parent() is Control and (get_parent() as Control).size.y > 0.0 else 720.0
 	h = minf(h, maxf(120.0, parent_h - TOP - MARGIN))
+	offset_top = TOP
 	offset_bottom = TOP + h
+	if anchor_left > 0.5:
+		offset_left = -MARGIN - WIDTH
+		offset_right = -MARGIN
+
+## R2-005: zet het wiel langs de vrije rand (standaard rechts) maar aan de andere kant als daar een speler in beeld
+## verdwijnt: de ontvanger moet zichtbaar blijven. `faces` zijn gezichtsrechthoeken in dezelfde coördinaten.
+func place(parent_size: Vector2, faces: Array) -> void:
+	if parent_size.x < 10.0:
+		return
+	_fit()
+	var content_h: float = minf((get_child(0) as Control).get_combined_minimum_size().y, maxf(120.0, parent_size.y - TOP - MARGIN))
+	var right_x: float = parent_size.x - MARGIN - WIDTH
+	var left_x: float = MARGIN
+	var r_rect := Rect2(right_x, TOP, WIDTH, content_h)
+	var l_rect := Rect2(left_x, TOP, WIDTH, content_h)
+	var r_cost := 0.0
+	var l_cost := 0.0
+	for f in faces:
+		var fr: Rect2 = f
+		r_cost += r_rect.intersection(fr).get_area()
+		l_cost += l_rect.intersection(fr).get_area()
+	var x: float = left_x if l_cost + 1.0 < r_cost else right_x
+	set_anchors_preset(Control.PRESET_TOP_LEFT)
+	offset_left = x
+	offset_right = x + WIDTH
+	offset_top = TOP
+	offset_bottom = TOP + content_h
+	# korte doelnaam boven de opties (de kop van het wiel): R2-005
+	if header != null:
+		header.text = tr("Reactions")
 
 func _button(text: String) -> Button:
 	var b := Button.new()
@@ -112,17 +149,54 @@ func _button(text: String) -> Button:
 	b.custom_minimum_size = Vector2(86, 26)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.add_theme_font_size_override("font_size", 11)
-	for s in ["normal", "hover", "pressed", "disabled"]:
-		var sb: StyleBox = UiTheme.box(UiTheme.BUTTON_HOVER if s == "hover" else (UiTheme.EMERALD if s == "pressed" else UiTheme.BUTTON), Color(UiTheme.GOLD_DIM, 0.6), 1, 5, 4)
-		b.add_theme_stylebox_override(s, sb)
+	# R2-027: hover is alleen een omtrek (geen tweede groene vulling); de gekozen stand heeft een vaste vulling en vinkje.
+	b.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.BUTTON, Color(UiTheme.GOLD_DIM, 0.6), 1, 5, 4))
+	b.add_theme_stylebox_override("hover", UiTheme.box(Color(UiTheme.BUTTON, 0.35), UiTheme.GOLD_BRIGHT, 1, 5, 4))
+	b.add_theme_stylebox_override("pressed", UiTheme.box(UiTheme.EMERALD, UiTheme.GOLD_BRIGHT, 1, 5, 4))
+	b.add_theme_stylebox_override("hover_pressed", UiTheme.box(UiTheme.EMERALD, UiTheme.GOLD_BRIGHT, 1, 5, 4))
+	b.add_theme_stylebox_override("disabled", UiTheme.box(Color(UiTheme.BUTTON, 0.5), Color(UiTheme.GOLD_DIM, 0.35), 1, 5, 4))
 	return b
 
 # ------------------------------------------------------------------ inhoud
 
 func refresh() -> void:
-	dial.slots = Profile.current().loadout()
+	# R2-011: vul lege wielplekken met eigen, beschikbare reacties zodat er geen onbenoemde lege taartpunten staan
+	# (favorieten bewerken kan nog steeds leegte maken, dan blijft de plek duidelijk leeg).
+	var slots: Array = Profile.current().loadout()
+	var used := {}
+	for s in slots:
+		if str(s) != "":
+			used[str(s)] = true
+	var pool: Array = []
+	for it in Items.of_kind("emote") + Items.of_kind("trick"):
+		var id: String = str(it.get("id", ""))
+		if id != "" and not used.has(id) and Profile.current().owns(id):
+			pool.append(id)
+	for i in slots.size():
+		if str(slots[i]) == "" and not pool.is_empty():
+			slots[i] = pool.pop_front()
+	dial.slots = slots
+	if dial.empty_text == "":
+		dial.empty_text = "—"
+	_refresh_moods()
 	_refresh_center()
 	dial.queue_redraw()
+
+## R2-027: de gekozen stemming is zichtbaar als vaste groene vulling met vinkje; hover is alleen een omtrek.
+func _refresh_moods() -> void:
+	var sel: int = clampi(int(Settings.mood), 0, Social.MOOD_COUNT - 1)
+	var kids: Array = _mood_box.get_children()
+	var m := 0
+	for c in kids:
+		var b := c as Button
+		if b == null or c == _mute_btn or not b.has_meta("mood"):
+			continue
+		var idx: int = int(b.get_meta("mood"))
+		var base: String = "%d  %s" % [idx + 1, Social.mood_names()[idx]]
+		b.text = ("✓  " + base) if idx == sel else base
+		b.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.EMERALD if idx == sel else UiTheme.BUTTON, UiTheme.GOLD_BRIGHT if idx == sel else Color(UiTheme.GOLD_DIM, 0.6), 1, 5, 4))
+		b.add_theme_stylebox_override("hover", UiTheme.box(UiTheme.EMERALD if idx == sel else Color(UiTheme.BUTTON, 0.35), UiTheme.GOLD_BRIGHT, 1, 5, 4))
+		m += 1
 
 func _refresh_center() -> void:
 	var i := dial.hot

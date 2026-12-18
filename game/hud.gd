@@ -34,6 +34,7 @@ const EmoteWheel = preload("emote_wheel.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
 const Posture = preload("res://game/avatar/posture.gd")
 const HudLayout = preload("hud_layout.gd")
+const CardRef = preload("res://core/card.gd")
 
 const BankNote = preload("res://game/store/bank_note.gd")      # balans en gratis fiches op het eindscherm
 
@@ -53,6 +54,11 @@ const PREVIEW_SCALE := 0.80
 ## Snelreactie- en hoekpanelen staan standaard ingeklapt (A1/A3); de staat blijft binnen de sessie onthouden.
 static var _presence_open := false
 static var _log_expanded := false
+# R2-016: rustige tafelstand onthouden per camerastand (stoel / bovenaanzicht): log dicht en reacties ingeklapt,
+## tenzij de speler het in die stand zelf open zette.
+static var _log_by_cam := {}
+static var _presence_by_cam := {}
+var _cam_was_over := false
 ## Cursor verstoppen na 2 s inactiviteit tijdens het spel (D90).
 const CURSOR_IDLE := 2.0
 ## Hoe lang de eigen kaarten zichtbaar blijven na de expliciete kijkactie (P) in de stand "alleen zelf kijken".
@@ -110,11 +116,14 @@ var root: Control
 var safe: Control
 var pot_label: Label
 var pot_panel: PanelContainer
+var landing_panel: PanelContainer    # R2-090: compacte status (eigen stoel, blinds, pot) al bij landing, vóór de kaarten
+var landing_label: Label
 var street_label: Label
 var turn_label: Label
 var stack_label: Label
 var my_bet_cap: Label           # eigen inzet in deze ronde (de 3D-fiches liggen onder het eigen paneel)
 var my_bet_label: Label
+var log_col: Control               # kolom linksonder (log + chat); R2-009: hangt aan de echte vensterrand
 var log_panel: PanelContainer
 var log_box: RichTextLabel       # volledige geschiedenis (alleen zichtbaar als het log is uitgeklapt)
 var log_compact: RichTextLabel   # compacte weergave: de laatste 2-3 regels (standaard)
@@ -130,8 +139,21 @@ var slider: HSlider
 var presets: Array = []
 var action_panel: PanelContainer
 var action_box: Control            # de eigen actierij (schuif + knoppen) binnen de ene actiebalk
+var action_help: Label             # R2-018: vaste uitlegregel boven de knoppen (geen muisvolgende tooltip over knoppen)
+var slider_min_lbl: Label          # R2-024: uiteinden van de schuif (minimum verhoging / maximum)
+var slider_max_lbl: Label
+var allin_row: Control             # R2-023: All-in achter een aparte bevestigingsstap, niet naast Raise
+var allin_info: Label
+var btn_allin_cancel: Button
+var btn_more: Button
+var _help_hover := ""
+var _call_limit := -1              # R2-021: begrensde belofte van "Call up to X"
+var _action_serial := 0            # R2-019: elke wissel van de actiebalk verhoogt dit; een ingedrukte knop van daarvóór telt niet
+var _down_btn: Button
+var _down_serial := -1
 var pre_panel: Control             # voor-keuze binnen dezelfde actiebalk (geen tweede paneel, A22)
 var pre_buttons: Dictionary = {}   # PreAction-modus -> Button
+var _pre_labels: Dictionary = {}   # modus -> laatst gezette tekst (R2-022)
 var _action_sep: Control
 var ff_panel: PanelContainer       # na een eigen fold: "Fast-forward" en "Skip to next hand"
 var ff_label: Label
@@ -164,6 +186,7 @@ var end_label: Label
 var emote_panel: EmoteWheel
 var banner: PanelContainer
 var banner_title: Label
+var banner_cards: HBoxContainer   # R2-039: winnaarskaarten in de uitslag
 var banner_sub: Label
 var banner_extra: Label
 var _banner_tw: Tween
@@ -198,6 +221,7 @@ var btn_leave_go: Button
 var _note_tw: Tween
 var _me_in := false            # eigen stoel speelt nog mee in deze hand (niet gefold, niet all-in)
 var _folded := false           # eigen stoel heeft gefold (zelf, voor-actie of tijdsoverschrijding): kaarten gedimd, geen handhint
+var _preview_key := ""          # welke twee kaarten er in het kaartpaneel staan (voor de onthul-fade, R2-035)
 var _hole: Array = []
 var _board: Array = []
 var _hand_on := false
@@ -241,6 +265,7 @@ func setup(controller) -> void:
 	root.add_child(safe)
 	root.resized.connect(_layout_safe)
 	_build_top()
+	_build_landing()
 	_build_icons()
 	_build_quick_bar()
 	_build_presence()
@@ -322,8 +347,19 @@ func _layout_safe() -> void:
 	safe.position = r.position * s
 	safe.size = r.size
 	safe.scale = Vector2(s, s)
+	# R2-009: het log is een optioneel paneel en gebruikt de echte vensterbreedte: het hangt aan de linkerrand
+	# van het venster (op 16:9 gelijk aan de veilige marge; op ultrawide schuift het naar de vrije rand).
+	if log_col != null:
+		log_col.position.x = HudLayout.window_side_x(virt, HudLayout.ZONE_SIDE)
 	if presence_panel != null and presence_panel.visible:
 		_place_presence()
+	if emote_panel != null and emote_panel.visible:
+		_place_emote_wheel()
+	_place_pot()
+	_place_me_panel()
+	if landing_panel != null:
+		landing_panel.scale = Vector2(s, s)
+		landing_panel.position = Vector2(round(HudLayout.window_side_x(virt) * s), round(HudLayout.SAFE_MARGIN * s))
 
 ## Eén paneelstijl voor de hele tafel-HUD (A30): donker glas, dunne gouden hairline, vaste radius/padding.
 func _panel_style(alpha := 0.86, pad_x := 12, pad_y := 8) -> StyleBoxFlat:
@@ -340,15 +376,46 @@ func _caption(text: String, col := UiTheme.GOLD_DIM) -> Label:
 
 # ------------------------------------------------------------------ opbouw
 
+## R2-090: golf A toont de HUD pas bij de eigen kaarten; tijdens de landing (deal gestart, kaarten nog onderweg) staat
+## er al een compacte status: eigen stoel/positie, blinds en pot. De rest blijft gefaseerd na de eigen kaarten komen.
+func _build_landing() -> void:
+	landing_panel = PanelContainer.new()
+	landing_panel.name = "LandingStatus"
+	landing_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	landing_panel.theme = root.theme
+	var sb := _panel_style(0.78, 12, 4)
+	sb.border_color = Color(UiTheme.GOLD, 0.55)
+	sb.set_corner_radius_all(18)
+	landing_panel.add_theme_stylebox_override("panel", sb)
+	landing_label = UiTheme.label("", 14, UiTheme.CREAM)
+	landing_label.add_theme_font_override("font", Mats.ui(600))
+	landing_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	landing_panel.add_child(landing_label)
+	landing_panel.visible = false
+	root.add_child(landing_panel)
+
+## Tekst van de landingsstatus: "You · BB · Pot 15 · Blinds 5/10" (pot via dezelfde getoonde waarde als de potbalk).
+func _refresh_landing() -> void:
+	if landing_panel == null or ctrl == null:
+		return
+	var base: String = tr("Pot %s · Blinds %s/%s") % [ChipStack.format_amount(_shown_pot_value()), ChipStack.format_amount(ctrl.small_blind), ChipStack.format_amount(ctrl.big_blind)]
+	var pos := _my_position()
+	if pos != "":
+		landing_label.text = "%s · %s · %s" % [tr("You"), pos, base]
+	else:
+		landing_label.text = base
+	landing_panel.reset_size()
+	if landing_panel.visible:
+		_layout_safe()
+
 ## Pot: groot en centraal bovenin, met de straat en wie aan de beurt is ernaast.
 func _build_top() -> void:
 	var panel := PanelContainer.new()
 	panel.name = "PotPanel"
 	pot_panel = panel
 	pot_panel.add_to_group("plate_avoid")
-	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.position.y = HudLayout.ZONE_TOP
+	# R2-003: de potbalk schuift opzij wanneer het hoofd van de dealer eronder zit (zie _place_pot).
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := _panel_style(0.84, 16, 4)
 	sb.border_color = Color(UiTheme.GOLD, 0.8)
@@ -471,6 +538,19 @@ func _build_quick_bar() -> void:
 	reply_btn.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 	reply_btn.pressed.connect(_reply_emote)
 	row.add_child(reply_btn)
+	# R2-010: één compacte snelbalk + één uitklapper naar het volledige emotewiel.
+	var more_btn := Button.new()
+	more_btn.name = "QuickMore"
+	more_btn.text = "⋯"
+	more_btn.tooltip_text = tr("All moods and gestures (E)")
+	more_btn.focus_mode = Control.FOCUS_ALL
+	_focus_style(more_btn)
+	more_btn.add_theme_font_size_override("font_size", 13)
+	more_btn.custom_minimum_size = Vector2(26, 26)
+	more_btn.add_theme_stylebox_override("normal", UiTheme.box(Color(UiTheme.BUTTON, 0.82), Color(UiTheme.GOLD_DIM, 0.35), 1, 7, 7))
+	more_btn.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.16), 5, 1, 7, 7))
+	more_btn.pressed.connect(_toggle_emotes)
+	row.add_child(more_btn)
 
 ## Compacte hoek linksonder de snelreacties (review VT-125/126, VT-106): zithouding, stemming, één gebaar en de
 ## kaartweergave. Alles focusbaar (Tab) met zichtbare toetshints; dezelfde UiTheme-knoppenstijl als de HUD.
@@ -544,39 +624,20 @@ func _build_presence() -> void:
 		b.pressed.connect(func(): _set_posture(pid))
 		pr.add_child(b)
 		posture_buttons[id] = b
-	# stemming: dezelfde vijf als het emotewiel, met de bestaande toetsen 1-5
-	var h2 := HBoxContainer.new()
-	h2.add_theme_constant_override("separation", 5)
-	v.add_child(h2)
-	h2.add_child(_caption(tr("MOOD")))
-	h2.add_child(_key_hint("1-5"))
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 3)
-	grid.add_theme_constant_override("v_separation", 3)
-	v.add_child(grid)
-	var mnames: Array = AvatarSocial.mood_names()
-	for m in AvatarSocial.MOOD_COUNT:
-		var mb := _presence_button("%d  %s" % [m + 1, str(mnames[m])], tr("Mood: %s (stays after a hand)") % str(mnames[m]))
-		mb.toggle_mode = true
-		var mm: int = m
-		mb.pressed.connect(func(): _set_mood(mm))
-		grid.add_child(mb)
-		mood_buttons.append(mb)
-	# één gebaar (knikken, toets 6) en kaartweergave op één rij: minder losse pillen (A2)
+	# R2-010: stemmingen en gebaren staan niet meer dubbel in dit paneel; die horen bij het emotewiel (één knop E
+	# opent het). Hier blijft alleen wat niet in het wiel zit: zithouding en kaartweergave.
 	var hg := HBoxContainer.new()
 	hg.add_theme_constant_override("separation", 4)
 	v.add_child(hg)
-	hg.add_child(_caption(tr("GESTURE")))
-	hg.add_child(_key_hint("6"))
-	gesture_btn = _presence_button(tr("Nod"), tr("One-off gesture: nod. Your sitting and mood stay put; more gestures with E"))
-	gesture_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	gesture_btn.pressed.connect(_do_gesture)
-	hg.add_child(gesture_btn)
 	hg.add_child(_caption(tr("CARDS")))
 	card_mode_btn = _presence_button("", "")
 	card_mode_btn.pressed.connect(_cycle_card_mode)
 	hg.add_child(card_mode_btn)
+	var wheel_btn := _presence_button(tr("Moods and gestures…"), tr("Open the emote wheel (E or G)"))
+	wheel_btn.pressed.connect(func():
+		_set_presence_open(false)
+		_toggle_emotes())
+	v.add_child(wheel_btn)
 	var hint := UiTheme.label(tr("Tab: focus · Enter: choose"), 10, Color(UiTheme.GOLD_DIM, 0.85))
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(hint)
@@ -1029,6 +1090,7 @@ func _build_log() -> void:
 	col.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	col.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	col.position = Vector2(HudLayout.ZONE_SIDE, -HudLayout.ZONE_SIDE)
+	log_col = col
 	col.add_theme_constant_override("separation", 4)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	safe.add_child(col)
@@ -1068,6 +1130,7 @@ func _build_log() -> void:
 	last_action.name = "LastAction"
 	last_action.bbcode_enabled = true
 	last_action.fit_content = true
+	last_action.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	last_action.scroll_active = false
 	last_action.custom_minimum_size = Vector2(300, 0)
 	last_action.add_theme_font_override("normal_font", Mats.ui(600))
@@ -1081,6 +1144,7 @@ func _build_log() -> void:
 	log_compact.name = "LogCompact"
 	log_compact.bbcode_enabled = true
 	log_compact.fit_content = true
+	log_compact.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	log_compact.scroll_active = false
 	log_compact.custom_minimum_size = Vector2(300, 0)
 	log_compact.add_theme_font_override("normal_font", Mats.ui(400))
@@ -1095,6 +1159,8 @@ func _build_log() -> void:
 	log_box.name = "LogFull"
 	log_box.scroll_following = true
 	log_box.bbcode_enabled = true
+	# R2-012: hele berichten, netjes over de regels afgebroken; nooit een afgeknipte halve zin.
+	log_box.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# hoogte = een geheel aantal regels, zodat de onderste regel nooit half wordt afgesneden (A12)
 	var pitch := float(ceili(Mats.ui(400).get_height(12) + 1.0))
 	log_box.custom_minimum_size = Vector2(320, floorf(11.0 * pitch))
@@ -1126,14 +1192,55 @@ func _apply_log_state() -> void:
 		last_action.visible = not _log_expanded and last_action.text != ""
 	log_toggle.text = ("▾  " if _log_expanded else "▸  ") + tr("TABLE LOG")
 
+## R2-013: compacte log = de laatste korte regels, zonder de regel die bovenaan al groot staat (niet twee keer).
+static func compact_tail(lines: Array, last_raw: String, n := 2) -> Array:
+	var older: Array = lines.duplicate()
+	if last_raw != "" and not older.is_empty() and older[-1] == last_raw:
+		older.pop_back()
+	return older.slice(maxi(0, older.size() - n))
+
+## R2-036: de twee eigen kaarten in leesvolgorde: hoogste rang links, zodat links-rechts lezen en het onderschrift
+## ("King-Four") dezelfde volgorde hebben. De 3D-kaartobjecten blijven op hun eigen plek.
+static func preview_order(cards: Array) -> Array:
+	if cards.size() < 2:
+		return cards.duplicate()
+	var a: int = int(cards[0])
+	var b: int = int(cards[1])
+	if a < 0 or b < 0:
+		return [a, b]
+	var ra: int = CardRef.rank(a)
+	var rb: int = CardRef.rank(b)
+	if rb > ra or (rb == ra and b > a):
+		return [b, a]
+	return [a, b]
+
+## R2-041: de uitslagregel noemt de eigenaar van de netto winst en zet de eigen verandering op één vaste plek:
+## "Kenji · Net +95  ·  You −45 · 945 left".
+static func win_extra_own(extra: String, owner: String, result: Dictionary, human: int, stacks: Array, fmt: Callable) -> String:
+	var out: String = extra
+	if owner != "" and out.begins_with("Net "):
+		out = owner + " · " + out
+	var net := Winnings.net(result)
+	if human >= 0 and human < net.size() and human < stacks.size() and not Winnings.winners(result).has(human):
+		var own: String = HudLayout.own_result_line(int(net[human]), int(stacks[human]), fmt)
+		out = own if out == "" else (out + "  ·  " + own)
+	return out
+
+## R2-039: de hole cards van de winnaars (uit de getoonde handen) voor in de uitslag.
+static func winner_hands(result: Dictionary, shown: Dictionary) -> Array:
+	var out: Array = []
+	for w in Winnings.winners(result):
+		if shown.has(w):
+			var cards: Array = shown[w]
+			if cards is Array and cards.size() >= 2:
+				out.append([w, preview_order(cards)])
+	return out
+
 func _update_compact_log() -> void:
 	if log_compact == null:
 		return
-	var older: Array = _compact_lines.duplicate()
-	if _last_raw != "" and not older.is_empty() and older[-1] == _last_raw:
-		older.pop_back()
 	var out := ""
-	for s in older.slice(maxi(0, older.size() - 2)):
+	for s in compact_tail(_compact_lines, _last_raw, 2):
 		out += HudText.log_bbcode(str(s)) + "\n"
 	log_compact.text = out.strip_edges(false, true)
 
@@ -1256,6 +1363,14 @@ func _build_actions() -> void:
 	outer.add_theme_constant_override("separation", 0)
 	outer.custom_minimum_size = Vector2(430, 84)
 	action_panel.add_child(outer)
+	# R2-018: één vaste regel boven de knoppen voor uitleg; de knoppen zelf hebben geen muisvolgende tooltip meer
+	# die de buurknop afdekt.
+	action_help = UiTheme.label("", 11, Color(UiTheme.CREAM, 0.9))
+	action_help.name = "ActionHelp"
+	action_help.custom_minimum_size = Vector2(410, 16)
+	action_help.clip_text = true
+	action_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	outer.add_child(action_help)
 	var v := VBoxContainer.new()
 	v.name = "ActionBox"
 	action_box = v
@@ -1263,10 +1378,15 @@ func _build_actions() -> void:
 	v.custom_minimum_size.y = 84
 	outer.add_child(v)
 	var row2 := HBoxContainer.new()
-	row2.add_theme_constant_override("separation", 5)
+	row2.add_theme_constant_override("separation", 4)
 	v.add_child(row2)
+	# R2-024: uiteinden van de schuif benoemd, links de minimum verhoging en rechts je maximum.
+	slider_min_lbl = UiTheme.label("", 10, Color(UiTheme.GOLD, 0.9))
+	slider_min_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slider_min_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row2.add_child(slider_min_lbl)
 	slider = HSlider.new()
-	slider.custom_minimum_size = Vector2(118, 24)
+	slider.custom_minimum_size = Vector2(92, 24)
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.step = 1
@@ -1275,17 +1395,21 @@ func _build_actions() -> void:
 	slider.tooltip_text = tr("Choose your bet (mouse wheel: one big blind per click)")
 	slider.value_changed.connect(_on_slider_moved)
 	row2.add_child(slider)
-	# klein concept van het gekozen bedrag (review VT-134): fiches naast de schuif, niet tegen de rand (A26)
-	concept_chips = ConceptChips.new()
-	concept_chips.tooltip_text = tr("Chip preview of your chosen bet")
-	row2.add_child(concept_chips)
+	slider_max_lbl = UiTheme.label("", 10, Color(UiTheme.GOLD, 0.9))
+	slider_max_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slider_max_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row2.add_child(slider_max_lbl)
+	# R2-025: de rode conceptfiches zijn weg; één ononderbroken lijn met één handvat en een zichtbaar bedrag.
+	concept_chips = null
 	bet_edit = LineEdit.new()
-	bet_edit.custom_minimum_size = Vector2(58, 26)
+	bet_edit.custom_minimum_size = Vector2(54, 26)
 	bet_edit.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	bet_edit.max_length = 15
 	bet_edit.select_all_on_focus = true
 	bet_edit.add_theme_font_size_override("font_size", 13)
 	bet_edit.tooltip_text = tr("Type an amount and press Enter")
+	# R2-028: tekstinvoer heeft een eigen zichtbare focusrand.
+	bet_edit.add_theme_stylebox_override("focus", HudLayout.focus_box())
 	bet_edit.text_submitted.connect(_on_bet_typed)
 	bet_edit.text_changed.connect(func(t: String):
 		var digits := ""
@@ -1318,7 +1442,7 @@ func _build_actions() -> void:
 		b.focus_mode = Control.FOCUS_ALL
 		_focus_style(b)
 		b.add_theme_font_size_override("font_size", 11)
-		b.custom_minimum_size = Vector2(46, 26)
+		b.custom_minimum_size = Vector2(42, 26)
 		b.add_theme_stylebox_override("normal", UiTheme.box(Color(UiTheme.BUTTON, 0.9), Color(UiTheme.GOLD_DIM, 0.4), 1, 6, 5))
 		b.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.16), 5, 1, 6, 5))
 		b.add_theme_stylebox_override("pressed", UiTheme.box(UiTheme.EMERALD, UiTheme.GOLD, 1, 6, 5))
@@ -1327,27 +1451,95 @@ func _build_actions() -> void:
 		row2.add_child(b)
 		presets.append(b)
 	var row := HBoxContainer.new()
+	row.name = "ActionRow"
 	row.add_theme_constant_override("separation", 5)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
 	btn_fold = _money_button(tr("Fold"), tr("Fold and give up this hand (F)"), row, _on_fold)
 	btn_call = _money_button(tr("Check"), tr("Check, or call the current bet (K)"), row, _on_call)
 	btn_raise = _money_button(tr("Raise to"), tr("Bet or raise to the amount shown (R)"), row, _on_raise)
-	btn_allin = _money_button(tr("All-in"), tr("Put all your chips in (A)"), row, _on_allin)
+	# R2-023: All-in staat niet meer naast Raise; het zit achter "More" (⋯) als aparte bevestigingsstap.
+	btn_more = Button.new()
+	btn_more.name = "MoreButton"
+	btn_more.text = "⋯"
+	btn_more.tooltip_text = tr("More actions: all-in")
+	btn_more.focus_mode = Control.FOCUS_ALL
+	_focus_style(btn_more)
+	btn_more.custom_minimum_size = Vector2(42, 46)
+	btn_more.add_theme_font_size_override("font_size", 20)
+	btn_more.add_theme_stylebox_override("normal", UiTheme.box(Color(UiTheme.BUTTON, 0.9), Color(UiTheme.GOLD_DIM, 0.5), 1, 8, 6))
+	btn_more.add_theme_stylebox_override("hover", UiTheme.glow_box(UiTheme.BUTTON_HOVER, UiTheme.GOLD, Color(0.95, 0.72, 0.3, 0.16), 5, 1, 8, 6))
+	btn_more.add_theme_stylebox_override("pressed", UiTheme.box(UiTheme.EMERALD, UiTheme.GOLD, 1, 8, 6))
+	btn_more.pressed.connect(func(): _show_allin_confirm(allin_row != null and not allin_row.visible))
+	row.add_child(btn_more)
+	# aparte bevestigingsstap voor All-in: toon het totaal en de stack die overblijft
+	var ar := HBoxContainer.new()
+	ar.name = "AllinRow"
+	ar.add_theme_constant_override("separation", 6)
+	ar.visible = false
+	allin_row = ar
+	v.add_child(ar)
+	allin_info = UiTheme.label("", 12, UiTheme.GOLD_BRIGHT)
+	allin_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	allin_info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	allin_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ar.add_child(allin_info)
+	btn_allin = Button.new()
+	btn_allin.tooltip_text = tr("Put all your chips in (A)")
+	btn_allin.focus_mode = Control.FOCUS_ALL
+	_focus_style(btn_allin)
+	btn_allin.custom_minimum_size = Vector2(150, 40)
+	btn_allin.pressed.connect(_on_allin)
+	UiTheme.tint_button(btn_allin, UiTheme.DANGER, UiTheme.DANGER_HOVER, Color(0.86, 0.45, 0.30))
+	ar.add_child(btn_allin)
+	btn_allin_cancel = Button.new()
+	btn_allin_cancel.text = tr("Cancel")
+	btn_allin_cancel.focus_mode = Control.FOCUS_ALL
+	_focus_style(btn_allin_cancel)
+	btn_allin_cancel.custom_minimum_size = Vector2(70, 40)
+	btn_allin_cancel.pressed.connect(func(): _show_allin_confirm(false))
+	ar.add_child(btn_allin_cancel)
 	# fold grijs, call/check als primaire actie (smaragd met goud), raise smaragd, all-in rood (A25)
 	UiTheme.tint_button(btn_fold, UiTheme.NEUTRAL, UiTheme.NEUTRAL_HOVER, Color(0.46, 0.48, 0.46))
 	UiTheme.primary_button(btn_call)
 	UiTheme.tint_button(btn_raise, UiTheme.EMERALD, UiTheme.EMERALD_HOVER, UiTheme.GOLD)
 	UiTheme.tint_button(btn_allin, UiTheme.DANGER, UiTheme.DANGER_HOVER, Color(0.86, 0.45, 0.30))
 
+## R2-023: de aparte All-in-stap open of dicht. Toont totaal en wat er overblijft.
+func _show_allin_confirm(on: bool) -> void:
+	if allin_row == null:
+		return
+	if on:
+		var total: int = int(_lg.get("max_raise_to", _bet_hi)) if not _lg.is_empty() else _bet_hi
+		var left: int = maxi(0, int(ctrl.disp_stack[ctrl.human_seat]) - total)
+		allin_info.text = tr("All-in %s · %s left") % [ChipStack.format_amount(total), ChipStack.format_amount(left)]
+		btn_allin.text = "%s %s" % [tr("Confirm all-in"), ChipStack.format_amount(total)]
+	if on != allin_row.visible:
+		_arm_guard()
+	allin_row.visible = on
+
 ## Knop met een bijschrift en (optioneel) een groot bedrag eronder, bv. "Raise to" / "1,234".
+## R2-018: de uitleg staat in meta "help" en verschijnt in de vaste uitlegregel; geen muisvolgende tooltip.
 func _money_button(caption: String, tip: String, parent: Control, cb: Callable) -> Button:
 	var b := Button.new()
-	b.tooltip_text = tip
+	b.tooltip_text = ""
+	b.set_meta("help", tip)
 	b.custom_minimum_size = Vector2(98, 46)
 	b.focus_mode = Control.FOCUS_ALL
+	b.mouse_entered.connect(func():
+		_help_hover = tip
+		_refresh_action_help())
+	b.mouse_exited.connect(func():
+		if _help_hover == tip:
+			_help_hover = ""
+		_refresh_action_help())
 	_focus_style(b)
-	b.pressed.connect(cb)
+	# R2-019: indrukken en loslaten horen bij dezelfde actie en dezelfde beurt/panneelstand; een knop die onder een
+	# al ingedrukte muis of na een dubbelklik verschijnt, negeert de loslaat.
+	b.button_down.connect(func():
+		_down_btn = b
+		_down_serial = _action_serial)
+	b.pressed.connect(func(): _guarded_action(b, cb))
 	parent.add_child(b)
 	var v := VBoxContainer.new()
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1415,6 +1607,8 @@ func _build_pre_actions() -> void:
 				_refresh_pre()      # net iets gedaan: een tweede klik op dezelfde plek telt niet
 				return
 			pre.toggle(mm)
+			if mm == PreAction.CALL_ANY and pre.mode == PreAction.CALL_ANY:
+				_call_limit = _display_to_call()      # R2-021: begrensde belofte "Call up to X"
 			_refresh_pre())
 		row.add_child(b)
 		pre_buttons[m] = b
@@ -1428,23 +1622,36 @@ func _display_to_call() -> int:
 	return maxi(0, hi - mine)
 
 func _refresh_pre() -> void:
-	# bij een showdown valt er niets meer te kiezen; en pas na de deal (A23), nooit tijdens aankomst/pre-deal
-	var show_it: bool = _hand_on and _own_shown and _me_in and not _human_turn and ctrl.human_controlled and _shown.is_empty() and _ui_revealed
+	# bij een showdown of een afgelopen hand valt er niets meer te kiezen; en pas na de deal (A23), nooit tijdens
+	# aankomst/pre-deal. R2-020: zodra de hand over is (of wij niet meer kunnen handelen) verdwijnt het paneel meteen.
+	var hand_over: bool = ctrl.hand == null or ctrl.hand.is_over()
+	var show_it: bool = _hand_on and _own_shown and _me_in and not _human_turn and ctrl.human_controlled and _shown.is_empty() and _ui_revealed and not hand_over
 	pre_panel.visible = show_it
 	if action_panel != null:
 		action_panel.visible = _ui_revealed and _hand_on and ctrl.human_controlled and (action_box.visible or show_it)
 	if not show_it:
+		_refresh_action_help()
 		return
 	var tc := _display_to_call()
-	pre_buttons[PreAction.CHECK_FOLD].text = tr("Check/Fold") if tc == 0 else tr("Fold")
-	pre_buttons[PreAction.CHECK].text = tr("Check")
-	pre_buttons[PreAction.CHECK].visible = tc == 0 or pre.mode == PreAction.CHECK
-	pre_buttons[PreAction.CALL_ANY].text = PreAction.call_any_label(tc, ctrl.disp_stack[ctrl.human_seat], ChipStack.format_amount)
-	pre_buttons[PreAction.FOLD_ANY].text = tr("Fold to any bet")
-	# A24: gelijke knoppen, en lange teksten iets kleiner zodat niets ("Fold to any bet", "Call any (all-in 20,000)") wordt afgeknipt
+	var fmt := Callable(ChipStack, "format_amount")
+	var stack: int = int(ctrl.disp_stack[ctrl.human_seat]) if ctrl.human_seat < ctrl.disp_stack.size() else -1
+	# R2-021/R2-022: eigen taal per situatie; combinaties die in deze toestand gelijk uitpakken worden verborgen.
+	var modes: Array = [PreAction.CHECK_FOLD, PreAction.CHECK, PreAction.CALL_ANY, PreAction.FOLD_ANY]
+	for m in modes:
+		var lim: int = _call_limit if m == PreAction.CALL_ANY else -1
+		var lbl := HudLayout.pre_label(m, tc, stack, fmt, lim)
+		var b: Button = pre_buttons[m]
+		b.text = lbl
+		b.visible = lbl != ""
+		_pre_labels[m] = lbl
+	# A24: gelijke knoppen, en lange teksten iets kleiner zodat niets wordt afgeknipt
 	var maxw := 100.0
+	var any_vis := false
 	for m in pre_buttons:
 		var b: Button = pre_buttons[m]
+		if not b.visible:
+			continue
+		any_vis = true
 		var lbl: String = b.text
 		var fs := 12 if lbl.length() <= 14 else 10
 		b.add_theme_font_size_override("font_size", fs)
@@ -1453,8 +1660,12 @@ func _refresh_pre() -> void:
 			maxw = maxf(maxw, f.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 18.0)
 	for m in pre_buttons:
 		(pre_buttons[m] as Button).custom_minimum_size.x = maxw
-	for m in pre_buttons:
 		pre_buttons[m].set_pressed_no_signal(pre.mode == m)
+	if not any_vis:
+		pre_panel.visible = false
+		if action_panel != null:
+			action_panel.visible = _ui_revealed and _hand_on and ctrl.human_controlled and action_box.visible
+	_refresh_action_help()
 
 ## Na een eigen fold, op de plek van de voor-acties: "Fast-forward ▸▸" als de hand versneld uitspeelt, en de knop
 ## "Skip to next hand" (N). In LAN bepaalt de host het tempo: daar alleen de versnelde weergave, geen doorspoelknop.
@@ -1551,14 +1762,28 @@ func _build_emote_menu() -> void:
 	emote_panel.emote_chosen.connect(func(e): emote_requested.emit(e))
 	emote_panel.mood_chosen.connect(func(m): _set_mood(m))
 	safe.add_child(emote_panel)
+	# R2-010: het wiel vervangt de snelbalk zolang het open is; ook als het wiel via G/E, Esc of een beurtstart dicht
+	# gaat (visible direct), komt de snelbalk terug.
+	emote_panel.visibility_changed.connect(func():
+		if quick_bar != null:
+			quick_bar.visible = not emote_panel.visible)
 	ctrl.emote_played.connect(func(s, e, _lv):
 		if s == ctrl.human_seat:
 			emote_panel.cool(e))
 
 func _toggle_emotes() -> void:
 	emote_panel.visible = not emote_panel.visible
+	if quick_bar != null:
+		quick_bar.visible = not emote_panel.visible      # R2-010: het wiel vervangt de snelbalk zolang het open is
 	if emote_panel.visible:
 		_set_presence_open(false)
+		_place_emote_wheel()
+
+## R2-005: het emotewiel kiest de vrije rand: rechts, of links als rechts een gezicht zou bedekken.
+func _place_emote_wheel() -> void:
+	if emote_panel == null or not emote_panel.visible or safe == null:
+		return
+	emote_panel.place(safe.size, _presence_faces())
 
 ## Korte, rustige melding boven de bedieningspanelen rechtsonder (bv. "Check was cleared because someone bet."):
 ## blijft een paar seconden staan en vervaagt vanzelf. Geen geluid, geen rode kleur.
@@ -1797,6 +2022,14 @@ func _build_banner() -> void:
 	banner_title = UiTheme.heading("", 29, UiTheme.GOLD_BRIGHT, 700)
 	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.add_child(banner_title)
+	# R2-039: de getoonde kaarten van de winnaar, op leesgrootte, in de uitslag zelf.
+	banner_cards = HBoxContainer.new()
+	banner_cards.name = "BannerCards"
+	banner_cards.alignment = BoxContainer.ALIGNMENT_CENTER
+	banner_cards.add_theme_constant_override("separation", 6)
+	banner_cards.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner_cards.visible = false
+	h.add_child(banner_cards)
 	banner_sub = UiTheme.heading("", 22, UiTheme.CREAM, 600)
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.add_child(banner_sub)
@@ -1923,10 +2156,23 @@ func _board_screen_rect() -> Rect2:
 					out = out.expand(sp)
 	return out
 
+var _banner_locked := false  # R2-091: uitslagvak staat vast op zijn schermanker zolang hij zichtbaar is
+var _banner_lock_y := BANNER_Y
+var _banner_lock_low := false
+var _banner_lock_shot := false
+
 ## Plek van de banner (A35): nooit over de bordkaarten. In het bovenaanzicht onder de tafel/boven het eigen paneel;
 ## in de stoelcamera bovenin (waar de pot stond). Schuift ooit weg van een shot.
+## R2-091: één keer bij verschijnen vastgezet; latere camerawissels tijdens de uitbetaling verplaatsen hem niet.
 func _banner_y() -> float:
 	var shot: bool = view != null and (view.close_up() or view.cinema.active or view.debug_pose != null)
+	if _banner_locked:
+		if shot == _banner_lock_shot:
+			_banner_low = _banner_lock_low
+			return _banner_lock_y
+		# een echt filmisch shot (bv. de winnaar in close-up) mag hem nog steeds met een korte fade naar boven halen;
+		# alleen camerawissels van de kijker (stoel/bovenaanzicht) schuiven het anker niet meer op (R2-091)
+		_banner_locked = false
 	_banner_low = view != null and not shot and (view.overview or (_banner_low and banner.modulate.a > 0.0))
 	if not _banner_low:
 		return BANNER_Y
@@ -1968,6 +2214,14 @@ func show_banner(title: String, sub: String, secs := 3.0, extra := "") -> void:
 	banner.size = banner.get_combined_minimum_size()
 	banner.position.x = round((safe.size.x - banner.size.x) * 0.5)
 	banner.pivot_offset = banner.size * 0.5
+	# R2-091: anker nu vastleggen (pot/kaarten/bovenlichaam liggen op dit moment stil; game.gd stelt camerawissels
+	# tijdens de uitbetaling al uit) en daarna niet meer meebewegen met het beeld.
+	_banner_locked = false
+	_banner_lock_y = _banner_y()
+	_banner_lock_low = _banner_low
+	_banner_lock_shot = view != null and (view.close_up() or view.cinema.active or view.debug_pose != null)
+	_banner_locked = true
+	banner.position.y = _banner_lock_y + _banner_slide * (1.0 if _banner_lock_low else -1.0)
 	banner.scale = Vector2(0.985, 0.985)
 	if banner_burst != null:
 		# D94: zachte gloed, geen felle flits
@@ -2000,7 +2254,7 @@ func show_banner(title: String, sub: String, secs := 3.0, extra := "") -> void:
 	_banner_tw.parallel().tween_property(banner, "scale", Vector2.ONE, 0.42 / speed).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	_banner_tw.tween_interval(secs / speed)
 	_banner_tw.tween_property(self, "_banner_a", 0.0, 0.45 / speed)
-	_banner_tw.tween_callback(func(): banner.visible = false)
+	_banner_tw.tween_callback(func(): _hide_banner_now())
 	_banner_tw.tween_property(pot_panel, "modulate:a", 1.0, 0.25 / speed)
 
 ## Nieuwe hand: een banner die nog staat gaat vlot weg (geen tekst van de vorige hand over de nieuwe kaarten).
@@ -2011,8 +2265,12 @@ func fade_banner() -> void:
 		_banner_tw.kill()
 	_banner_tw = create_tween()
 	_banner_tw.tween_property(self, "_banner_a", 0.0, SWAP)
-	_banner_tw.tween_callback(func(): banner.visible = false)
+	_banner_tw.tween_callback(func(): _hide_banner_now())
 	_banner_tw.tween_property(pot_panel, "modulate:a", 1.0, 0.25)
+
+func _hide_banner_now() -> void:
+	banner.visible = false
+	_banner_locked = false
 
 ## De winst-banner blijft staan zolang de pot nog naar de winnaar(s) gaat (WinChips): eerst de uitslag, dan de fiches
 ## en de optellende stack, en pas daarna verdwijnt de banner. Zonder dit was hij bij een grote pot (dealer schuift,
@@ -2051,14 +2309,30 @@ func _set_preview(cards: Array) -> void:
 	var ok: bool = want and atlas != null
 	preview.visible = ok
 	if not ok:
+		_preview_key = ""
 		return
+	# R2-036: leesvolgorde = kaartvolgorde (hoogste links, zoals "King-Four").
+	var ord: Array = preview_order(cards)
 	for k in 2:
-		_preview_cards[k].set_card(cards[k])
+		_preview_cards[k].set_card(ord[k])
+	var key: String = "%d:%d" % [int(ord[0]), int(ord[1])]
 	if _folded:
+		_preview_key = key
 		preview.modulate = FOLD_DIM
-	else:
+		hint_label.modulate.a = 1.0
+		draw_label.modulate.a = 1.0
+		return
+	if key != _preview_key or preview.modulate.a < 0.99:
+		# R2-035: kaarten en handnaam horen bij hetzelfde onthulmoment; de handnaam verschijnt niet eerder leesbaar
+		# dan de kaarten zelf.
+		_preview_key = key
 		preview.modulate = Color(1, 1, 1, 0)
-		create_tween().tween_property(preview, "modulate:a", 1.0, 0.4)
+		hint_label.modulate.a = 0.0
+		draw_label.modulate.a = 0.0
+		var tw := create_tween()
+		tw.tween_property(preview, "modulate:a", 1.0, 0.36)
+		tw.parallel().tween_property(hint_label, "modulate:a", 1.0, 0.22).set_delay(0.18)
+		tw.parallel().tween_property(draw_label, "modulate:a", 1.0, 0.22).set_delay(0.24)
 
 func _update_hint() -> void:
 	var peek_hidden: bool = Settings.card_mode() == 3 and not _peeking
@@ -2083,19 +2357,30 @@ func _process(dt: float) -> void:
 	_place_banner(dt)
 	_update_overview_dim(dt)
 	_update_cursor(dt)
+	_place_t += dt
+	if _place_t >= 0.1:
+		_place_t = 0.0
+		_place_pot()
+		_place_me_panel()
+		_update_own_3d_cards()
+		_remember_cam_state()
 	if tips_panel != null and tips_panel.visible:
 		tips_panel.modulate.a = minf(1.0, tips_panel.modulate.a + dt * 3.5)
 		_tips_t -= dt
 		if _tips_t <= 0.0:
 			_hide_tips()
+	# R2-015: zolang de aankomst om "I'm ready" vraagt, staat er niet óók nog een overslaan-hint onder: één laag beheert
+	# de tekst en de invoer.
+	if _skip_hint != null and _skip_hint.visible and _arrival_ready_visible():
+		_skip_hint.visible = false
 	if me_ring.visible:
 		var s := me_panel.scale.x
 		me_ring.position = me_panel.position + Vector2(me_panel.size.x * (1.0 - s) * 0.5, me_panel.size.y * (1.0 - s)) - Vector2(3, 3)
 		me_ring.size = me_panel.size * s + Vector2(6, 6)
-	# kort ongevoelig na een actie of wissel van paneel: laat dat zien (gedimd), zodat een genegeerde klik niet raadselachtig is
-	var dim := 0.55 if _locked() else 1.0
-	pre_panel.modulate.a = dim
-	action_box.modulate.a = dim
+	# R2-026: een beurt begint niet met gedimde knoppen: zichtbaarheid, invoer en beurtindicatie staan tegelijk aan.
+	# De korte ongevoeligheid na een actie blokkeert alleen de invoer en dimt de knoppen niet.
+	pre_panel.modulate.a = HudLayout.turn_dim(_locked())
+	action_box.modulate.a = HudLayout.turn_dim(_locked())
 	# een "Reply"-vraag blijft niet eindeloos staan
 	if reply_btn != null and reply_btn.visible and _reply_until > 0 and Time.get_ticks_msec() > _reply_until:
 		_clear_reply()
@@ -2140,35 +2425,179 @@ func _update_cursor(dt: float) -> void:
 		_cursor_hidden = false
 
 var _fit_t := 0.0
+var _fit_stand := ""
+var _fit_wait := 0.0
+var _fit_done := false
+var _place_t := 0.0
+var _hidden_own_cards: Array = []
+
+## R2-003: de potbalk hoort nooit over het hoofd van de dealer. Zit dat (bij delen of innen, voorovergebogen) onder
+## de balk, dan schuift de balk binnen het veilige vlak naar de dichtstbijzijnde vrije plek.
+func _place_pot() -> void:
+	if pot_panel == null or safe == null or not pot_panel.visible:
+		return
+	var sz: Vector2 = pot_panel.get_combined_minimum_size()
+	var obstacles: Array = []
+	for n in get_tree().get_nodes_in_group("plate_avoid"):
+		var c := n as Control
+		if c == null or c == pot_panel or not c.is_visible_in_tree() or c.size.x < 2.0:
+			continue
+		var gr := c.get_global_rect()
+		var s := maxf(safe.scale.x, 0.01)
+		obstacles.append(Rect2((gr.position - safe.position) / s, gr.size / s))
+	var hr := _dealer_head_rect()
+	if hr.size.x > 0.0:
+		obstacles.append(hr)
+	var y := HudLayout.ZONE_TOP
+	var want := (safe.size.x - sz.x) * 0.5
+	var bounds := Rect2(HudLayout.ZONE_SIDE, 0.0, maxf(1.0, safe.size.x - HudLayout.ZONE_SIDE * 2.0), safe.size.y)
+	pot_panel.size = sz
+	pot_panel.position = Vector2(round(HudLayout.clear_x(sz, want, y, obstacles, bounds, 10.0)), y)
+
+## Gezichtsrechthoek van de dealer in virtuele HUD-coördinaten (leeg als hij niet in beeld is).
+func _dealer_head_rect() -> Rect2:
+	if view == null or view.get("dealer") == null or view.get("camera") == null:
+		return Rect2()
+	var actor = view.dealer.get("actor")
+	if actor == null or not is_instance_valid(actor) or not actor.visible or actor.rig == null:
+		return Rect2()
+	var hh: Node3D = actor.rig.head_holder
+	if hh == null or not hh.is_inside_tree():
+		return Rect2()
+	var cam: Camera3D = view.camera
+	if cam.is_position_behind(hh.global_position):
+		return Rect2()
+	var s := maxf(safe.scale.x, 0.01)
+	var hs: Vector2 = (cam.unproject_position(hh.global_position) - safe.position) / s
+	var r: float = hs.distance_to((cam.unproject_position(hh.global_position + cam.global_basis.y * 0.12) - safe.position) / s)
+	return Rect2(hs.x - r * 1.25, hs.y - r * 2.0, r * 2.5, r * 3.4)
+
+## R2-002: in het bovenaanzicht ligt het eigen kaartpaneel over je eigen hoofd en bovenlichaam. Het paneel wijkt dan
+## zijwaarts (binnen het veilige vlak); in de stoelcamera staat het gewoon gecentreerd onderin.
+func _place_me_panel() -> void:
+	if me_panel == null or safe == null or not me_panel.visible or view == null or view.get("camera") == null:
+		return
+	var sz: Vector2 = me_panel.get_combined_minimum_size()
+	if sz.x < 10.0:
+		return
+	var want := (safe.size.x - sz.x) * 0.5
+	var x := want
+	var over: bool = view.get("overview") == true and not (view.get("cinema") != null and view.cinema.active)
+	if over and view.seats.size() > 0:
+		var actor = view.seats[0].get("actor")
+		if actor != null and is_instance_valid(actor) and actor.visible and actor.rig != null:
+			var hh: Node3D = actor.rig.head_holder
+			var cam: Camera3D = view.camera
+			if hh != null and hh.is_inside_tree() and not cam.is_position_behind(hh.global_position):
+				var s := maxf(safe.scale.x, 0.01)
+				var hs: Vector2 = (cam.unproject_position(hh.global_position) - safe.position) / s
+				var r: float = hs.distance_to((cam.unproject_position(hh.global_position + cam.global_basis.y * 0.12) - safe.position) / s)
+				# kop + schouders: ruim om het hoofd heen
+				var body := Rect2(hs.x - r * 1.9, hs.y - r * 2.0, r * 3.8, r * 4.6)
+				var y: float = me_panel.position.y
+				var bounds := Rect2(HudLayout.ZONE_SIDE, 0.0, maxf(1.0, safe.size.x - HudLayout.ZONE_SIDE * 2.0), safe.size.y)
+				x = HudLayout.clear_x(sz, want, y, [body], bounds, 14.0)
+	if absf(me_panel.position.x - x) > 0.5:
+		me_panel.position.x = round(x)
+
+## R2-007: de verdwaalde kaart naast de tegel kwam van de opgetilde 3D-kaart achter het 2D-paneel. Golf A tilt de
+## eigen kaarten nog alleen in stand 2 ("On the felt"), waar het HUD-paneel uit staat (`card_preview` uit); in stand 1
+## liggen ze open en plat op het vilt. Er steekt dus geen losse kaart meer naast het paneel uit; de kaarten blijven
+## zichtbaar (de reveal-test eist dat de handhint pas verschijnt als de eigen kaarten er liggen).
+func _update_own_3d_cards() -> void:
+	_restore_own_cards()
+
+func _restore_own_cards() -> void:
+	for c in _hidden_own_cards:
+		if not is_instance_valid(c):
+			continue
+		var n3 := c as Node3D
+		if n3 != null:
+			n3.visible = true
+	_hidden_own_cards.clear()
+
+## R2-016: onthoud de rustige tafelstand per camera. Wisselt de speler tussen stoel- en bovenaanzicht, dan komt in de
+## nieuwe stand de stand terug die daarbij hoorde (standaard: log dicht, reacties één knop; kaarten klein).
+func _remember_cam_state() -> void:
+	if view == null:
+		return
+	var over: bool = view.get("overview") == true
+	if over == _cam_was_over:
+		return
+	var old_key: String = "over" if _cam_was_over else "seat"
+	_log_by_cam[old_key] = _log_expanded
+	_presence_by_cam[old_key] = presence_panel != null and presence_panel.visible
+	_cam_was_over = over
+	var new_key: String = "over" if over else "seat"
+	_log_expanded = bool(_log_by_cam.get(new_key, false))
+	_apply_log_state()
+	_set_presence_open(bool(_presence_by_cam.get(new_key, false)))
 
 ## Het kaartpaneel dekt het bord nooit af: het paneel heeft een vaste hoogte (de draw-regel heeft altijd ruimte), en
 ## staat het bord toch lager dan de bovenkant van het paneel (nabije camera, weinig bots), dan wordt het paneel kleiner
 ## (vanaf de onderrand) tot het eronder past. Liever een klein paneel dan een afgedekt bord.
+## R2-006: we meten tegen het VOLLE bord (alle vijf gereserveerde kaartrechthoeken), niet alleen de kaarten die nu
+## open liggen. Zo verandert het eigen kaartpaneel niet van formaat wanneer de flop, turn of river verschijnt.
 func _fit_me_panel(dt: float) -> void:
-	_fit_t += dt
-	if _fit_t < 0.12 or view == null or view.get("board_cards") == null or view.get("camera") == null:
+	if view == null or view.get("board_cards") == null or view.get("camera") == null:
 		return
-	_fit_t = 0.0
+	# R2-006: één compacte maat per camerastand, gemeten op een vol bord. Niet elke 0,12 s opnieuw (en dus ook niet
+	# veranderen als de flop verschijnt of de camera even meedraait met de beurt); pas bij een echte standwissel.
+	var key: String = ("over" if view.get("overview") == true else ("close" if view.has_method("close_up") and view.close_up() else "seat")) + "|" + str(get_viewport().get_visible_rect().size)
+	if key != _fit_stand:
+		_fit_stand = key
+		_fit_wait = 0.55
+		_fit_done = false
+		return
+	if _fit_done:
+		return
+	if _fit_wait > 0.0:
+		_fit_wait -= dt
+		if _fit_wait > 0.0:
+			return
+	_fit_done = true
 	var cam: Camera3D = view.camera
 	var board_bottom := 0.0
-	for c in view.board_cards:
-		var n3 := c as Node3D
-		if n3 == null or not n3.visible or not n3.is_inside_tree() or cam.is_position_behind(n3.global_position):
-			continue
-		# de echte onderrand: de vier hoeken van de kaart op het vilt (niet een schatting vanaf het hart), ook als hij
-		# schuin ligt of groter is geschaald voor weinig spelers
-		var gt := n3.global_transform
-		# de schaal van de kaart zit al in global_transform; de halve maat is de vaste kaartmaat (63 x 88 mm)
-		for dx in [-0.0315, 0.0315]:
-			for dz in [-0.044, 0.044]:
-				var sp := cam.unproject_position(gt * Vector3(dx, 0.0, dz))
-				board_bottom = maxf(board_bottom, sp.y)
+	var reserved := _reserved_board_bottom(cam)
+	if reserved > 0.0:
+		board_bottom = reserved
+	else:
+		for c in view.board_cards:
+			var n3 := c as Node3D
+			if n3 == null or not n3.visible or not n3.is_inside_tree() or cam.is_position_behind(n3.global_position):
+				continue
+			# de echte onderrand: de vier hoeken van de kaart op het vilt (niet een schatting vanaf het hart), ook als hij
+			# schuin ligt of groter is geschaald voor weinig spelers
+			var gt := n3.global_transform
+			# de schaal van de kaart zit al in global_transform; de halve maat is de vaste kaartmaat (63 x 88 mm)
+			for dx in [-0.0315, 0.0315]:
+				for dz in [-0.044, 0.044]:
+					var sp := cam.unproject_position(gt * Vector3(dx, 0.0, dz))
+					board_bottom = maxf(board_bottom, sp.y)
 	me_panel.pivot_offset = Vector2(me_panel.size.x * 0.5, me_panel.size.y)
 	var f := get_tree().root.get_final_transform()
 	var k := f.get_scale().y
 	var end_phys := (f * Vector2(0.0, me_panel.get_global_rect().end.y)).y
 	var s := panel_fit_scale(board_bottom * k, end_phys, me_panel.size.y * k)
 	me_panel.scale = Vector2(s, s)
+
+## Onderrand van het gereserveerde bord (alle vijf kaarten, volle bordmaat) in schermpixels; 0 als niet te projecteren.
+func _reserved_board_bottom(cam: Camera3D) -> float:
+	if not view.has_method("_board_dest") or view.has_method("_board_scale") == false:
+		return 0.0
+	var sc: float = float(view._board_scale())
+	if sc <= 0.0:
+		return 0.0
+	var bottom := 0.0
+	for idx in 5:
+		var p: Vector3 = view._board_dest(idx)
+		for dx in [-0.0315, 0.0315]:
+			for dz in [-0.044, 0.044]:
+				var w: Vector3 = view.ship.to_global(p + Vector3(dx * sc, 0.0, dz * sc))
+				if cam.is_position_behind(w):
+					return 0.0
+				bottom = maxf(bottom, cam.unproject_position(w).y)
+	return bottom
 
 ## Schaal voor het kaartpaneel (1 = vol): vanaf de onderrand omhoog tot 10 px onder de bordkaarten.
 ## Alle maten in dezelfde eenheid (logische of fysieke pixels): bordonderkant, paneelonderkant en paneelhoogte.
@@ -2259,9 +2688,22 @@ func _press(b: Button, cb: Callable) -> void:
 
 ## Aan de beurt: de eigen actierij binnen de actiebalk; anders weg (dan hangen er ook geen tooltips boven de knoppen).
 ## De actiebalk zelf blijft staan zolang de voor-keuze (andere speler aan de beurt) zichtbaar is (A22).
+## R2-019: een klik telt alleen als de muis op deze knop is ingedrukt in de huidige paneelstand (geen click-through
+## van Call naar een volgende Check, geen loslaten van een oude druk).
+func _guarded_action(b: Button, cb: Callable) -> void:
+	if b != _down_btn or _down_serial != _action_serial:
+		return
+	if _locked():
+		return
+	_down_btn = null
+	cb.call()
+
 func _set_buttons_enabled(on: bool) -> void:
 	if action_box.visible != on:
-		_arm_guard()      # het paneel onder de muis wisselt
+		_action_serial += 1
+		_down_btn = null
+		if not on:
+			_arm_guard()      # het paneel onder de muis wisselt; na het verschijnen van een nieuw paneel geldt een nieuwe druk
 	for b in [btn_fold, btn_call, btn_raise, btn_allin, slider] + presets:
 		if b is Button:
 			b.disabled = not on
@@ -2313,6 +2755,12 @@ func _on_revealed() -> void:
 	if _hand_on:
 		_update_pot()
 	_show_own()
+	# R2-032: zodra de eerste kaart van een nieuwe straat open ligt maar de straat nog niet compleet is, zegt de kop
+	# wat er gebeurt ("Dealing flop") in plaats van de vorige straat.
+	if _follows() and not _board_todo.is_empty() and view.board_open > _board.size() and view.board_open < _board_todo[0][0]:
+		var need: int = int(_board_todo[0][0])
+		var st_idx: int = 1 if need <= 3 else (2 if need == 4 else 3)
+		street_label.text = HudLayout.street_text(st_idx, view.board_open, false)
 	while not _board_todo.is_empty() and (not _follows() or view.board_open >= _board_todo[0][0]):
 		var b: Array = _board_todo.pop_front()
 		street_label.text = ["", tr("PREFLOP"), tr("FLOP"), tr("TURN"), tr("RIVER")][clampi(b[1], 0, 4)]
@@ -2336,6 +2784,8 @@ func _reveal_ui() -> void:
 		return
 	_ui_revealed = true
 	_reveal_token += 1
+	if landing_panel != null:
+		landing_panel.visible = false
 	safe.visible = true
 	safe.modulate.a = 1.0
 	var i := 0
@@ -2359,6 +2809,8 @@ func _update_pot() -> void:
 	pot_label.text = ChipStack.format_amount(view.shown_pot() if _follows() else ctrl.pot_display_total())
 	stack_label.text = ChipStack.format_amount(_my_stack())
 	_update_me_status(_my_bet())
+	if landing_panel != null and landing_panel.visible:
+		_refresh_landing()
 
 ## Eigen positie (D / SB / BB) en de inzetregel van het eigen paneel (review VT-020/021):
 ##   blind  -> "BLIND 10" (niet "BET 10")
@@ -2430,6 +2882,10 @@ func _on_hand_started(hand) -> void:
 	_hand_on = true
 	pot_panel.visible = true
 	pot_panel.modulate.a = 1.0
+	# R2-090: compacte status al bij de landing zichtbaar; de gefaseerde _reveal_ui haalt hem weg bij de eigen kaarten.
+	if not _ui_revealed and landing_panel != null:
+		landing_panel.visible = true
+		_refresh_landing()
 	if turn_badge != null:
 		turn_badge.visible = false
 	fade_banner()
@@ -2441,10 +2897,21 @@ func _on_hand_started(hand) -> void:
 	_me_in = hs != null and hs.in_hand and ctrl.human_controlled
 	_my_bet_is_blind = _my_position() in ["SB", "BB", "D/SB"]
 	_update_log_ctx()
+	# R2-014: de kop van de nieuwe hand begint met de nieuwe button (en blinds in de context), nooit met de uitslag van
+	# de vorige hand. De vorige uitslag staat in de geschiedenis en de (ingeklapte) terugblik.
+	_last_raw = ""
+	if last_action != null:
+		var btn_name: String = ctrl.seat_name(ctrl.hand.button) if ctrl.hand != null and ctrl.hand.seats.size() > ctrl.hand.button else ""
+		last_action.text = HudText.log_bbcode(tr("--- Hand %d, button: %s ---") % [int(ctrl.hands_played if ctrl.get("hands_played") != null else 0), btn_name], "header")
+		last_action.visible = not _log_expanded and last_action.text != ""
+	_update_compact_log()
 	_apply_social()
+	_call_limit = -1
+	_show_allin_confirm(false)
 	if hs != null and not hs.in_hand and hs.stack == 0 and ctrl.get("is_network") == true and not _told_out:
 		_told_out = true
 		_show_note(tr("You are out of chips. Keep watching, or leave the table from the menu."), 8.0)
+	_preview_key = ""
 	_hole = hs.hole.duplicate() if hs != null and hs.in_hand else []
 	_demo_pre()
 	_update_pot()
@@ -2484,11 +2951,33 @@ func mark_folded() -> void:
 func is_folded() -> bool:
 	return _folded
 
+## Wacht een stoel nog op fiches die naar zijn inzetplek moeten (of in de hand zitten)? Het log en het actielabel
+## wachten daarop, zodat tekst en bedragen bij dezelfde stand horen (R2-030/R2-031).
+func _seat_pending_bet(seat: int) -> bool:
+	if view == null or seat < 0 or seat >= view.seats.size():
+		return false
+	return int(view.seats[seat].get("wait", {}).get("stack", 0)) > 0
+
+func _gate_wait(seat: int) -> bool:
+	return not _seat_pending_bet(seat)
+
+func _gate_act(seat: int, id: int) -> bool:
+	return id < 0 or view.act_seen(seat, id)
+
+func _gate_board(n: int) -> bool:
+	return view.board_open >= n
+
 func _on_action(seat: int, entry: Dictionary) -> void:
 	_update_pot()
 	if _follows():
 		var id: int = view.last_act_id(seat)
-		_gates = [func(): return id < 0 or view.act_seen(seat, id)]
+		var kind: String = str(entry.get("t", ""))
+		# R2-031: de geschiedenis schrijft mee met de stackwijziging (fiches van de stapel), niet met het einde van de
+		# armbeweging. Voor een inzet wachten we tot de fiches van de stapel zijn; voor de rest op het actiemoment.
+		if int(entry.get("amount", 0)) > 0 or kind.begins_with("post_"):
+			_gates.append(_gate_wait.bind(seat))
+		else:
+			_gates.append(_gate_act.bind(seat, id))
 	if seat == ctrl.human_seat:
 		var t: String = entry.get("t", "")
 		if t.begins_with("post_"):
@@ -2498,10 +2987,20 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 		if t == "fold" or t == "allin" or ctrl.disp_stack[seat] == 0:
 			_me_in = false
 			pre.new_hand()
+			_call_limit = -1
 			if t == "fold":
 				mark_folded()
-	elif pre.on_bet_changed(_display_to_call()) and PreAction.is_real_bet(entry.get("t", "")):
-		_show_note(tr("Check was cleared because someone bet."))
+	else:
+		var tc_now := _display_to_call()
+		var changed: bool = pre.on_bet_changed(tc_now)
+		# R2-021: "Call up to X" is een begrensde belofte. Verhoogt iemand boven X, dan vervalt de keuze en vragen we
+		# opnieuw; een werkelijk onbeperkte keuze heeft eigen taal ("Fold to any bet (rest of hand)").
+		if pre.mode == PreAction.CALL_ANY and PreAction.is_real_bet(entry.get("t", "")) and _call_limit >= 0 and tc_now > _call_limit:
+			pre.mode = PreAction.NONE
+			_call_limit = -1
+			_show_note(tr("Call up to %s was cleared because someone raised.") % ChipStack.format_amount(tc_now))
+		elif changed and PreAction.is_real_bet(entry.get("t", "")):
+			_show_note(tr("Check was cleared because someone bet."))
 	_refresh_pre()
 
 func _on_board(phase: int, cards: Array) -> void:
@@ -2513,7 +3012,7 @@ func _on_board(phase: int, cards: Array) -> void:
 	var n := _board_all
 	_board_todo.append([n, phase, fresh])
 	if _follows():
-		_gates = [func(): return view.board_open >= n]
+		_gates.append(_gate_board.bind(n))
 	_on_revealed()
 	_update_pot()
 	_refresh_pre()
@@ -2545,11 +3044,16 @@ func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
 	_reveal_ui()
 	_maybe_show_tips()
 	emote_panel.close()
-	me_ring.start(seconds)
+	# R2-008: één primaire beurtfocus. De actiebalk met de beslisknoppen is die focus; het bovenste vak noemt
+	# pot, fase en "Your turn". De extra YOUR TURN-pil boven de kaarten en de tweede gouden ring eromheen vervallen.
 	if turn_badge != null:
-		turn_badge.visible = true
+		turn_badge.visible = false
 	_lg = ctrl.hand.legal_actions(seat)
 	var my_stack: int = ctrl.hand.seats[seat].stack
+	# R2-021: de begrensde "Call up to X" geldt alleen tot X; een latere raise vraagt opnieuw om een keuze.
+	if pre.mode == PreAction.CALL_ANY and _call_limit >= 0 and not _lg.get("can_check", false) and int(_lg.get("to_call", 0)) > _call_limit:
+		pre.mode = PreAction.NONE
+		_show_note(tr("Call up to %s was cleared because someone raised.") % ChipStack.format_amount(_call_limit))
 	var auto := pre.decide(_lg, my_stack)
 	if auto.is_empty() and PreAction.needs_confirm(pre.mode, _lg, my_stack):
 		# Call any zou alles kosten: niet stilletjes meecallen, maar één keer bevestigen met de gewone Call-knop
@@ -2569,6 +3073,9 @@ func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
 		return
 	_enable_turn(seat)
 
+func _shown_pot_value() -> int:
+	return view.shown_pot() if _follows() and view.has_method("shown_pot") else ctrl.pot_display_total()
+
 func _enable_turn(_seat: int) -> void:
 	_set_buttons_enabled(true)
 	btn_fold.disabled = false
@@ -2576,19 +3083,17 @@ func _enable_turn(_seat: int) -> void:
 	_set_money(btn_fold, tr("Fold"), "")
 	_set_money(btn_call, cp[0], cp[1])
 	btn_call.disabled = not (_lg["can_check"] or _lg["can_call"])
-	if not _lg.get("can_check", false) and _lg.get("can_call", false):
-		# de prijs van een call staat ook in de tooltip, met de pot ernaast (review VT-014)
-		var call_amt: int = int(_lg.get("call_amount", 0))
-		var pot_now: int = ctrl.hand.pot_total() + call_amt
-		btn_call.tooltip_text = tr("Call %s into a pot of %s (K)") % [ChipStack.format_amount(call_amt), ChipStack.format_amount(pot_now)]
-	else:
-		btn_call.tooltip_text = tr("Check, or call the current bet (K)")
+	# R2-017/R2-018: de uitleg van Call staat in de vaste uitlegregel boven de knoppen (met de potbalkwaarden),
+	# niet in een muisvolgende tooltip die Raise afdekt.
+	btn_call.set_meta("help", tr("Check, or call the current bet (K)"))
 	var can_raise: bool = _lg["can_raise"] and _lg["max_raise_to"] > ctrl.hand.current_bet
 	btn_raise.disabled = not can_raise
 	btn_raise.visible = can_raise
+	btn_more.visible = _lg["can_raise"] or _lg["can_call"]
+	btn_more.disabled = not (_lg["can_raise"] or _lg["can_call"])
+	_show_allin_confirm(false)
 	btn_allin.disabled = not (_lg["can_raise"] or _lg["can_call"])
-	_set_money(btn_allin, tr("All-in"), ChipStack.format_amount(_lg["max_raise_to"]))
-	btn_allin.tooltip_text = tr("Put all your chips in (A)")
+	btn_allin.text = "%s %s" % [tr("Confirm all-in"), ChipStack.format_amount(_lg["max_raise_to"])]
 	slider.editable = can_raise
 	slider.get_parent().visible = can_raise
 	for b in presets:
@@ -2597,10 +3102,14 @@ func _enable_turn(_seat: int) -> void:
 	_bet_hi = maxi(int(_lg["max_raise_to"]), _bet_lo)
 	if not presets.is_empty():
 		presets[0].text = ChipStack.format_amount(_bet_lo)
+	# R2-024: de uiteinden van de schuif zeggen waar de kleinste verhoging begint en waar je maximum ligt.
+	if slider_min_lbl != null:
+		slider_min_lbl.text = ChipStack.format_amount(_bet_lo)
+		slider_max_lbl.text = ChipStack.format_amount(_bet_hi)
 	slider.min_value = 0
 	slider.max_value = BetSlider.RESOLUTION
 	bet_edit.editable = can_raise
-	_concept_live = can_raise
+	_concept_live = false     # R2-025: geen tweede indicator naast de schuif meer
 	_set_amount(BetSlider.start_amount(_bet_lo, _bet_hi, ctrl.hand.current_bet, ctrl.hand.pot_total(), int(_lg["call_amount"]), ctrl.big_blind))
 
 func _update_turn_label() -> void:
@@ -2616,13 +3125,40 @@ func _on_turn_ended(seat: int) -> void:
 		if turn_badge != null:
 			turn_badge.visible = false
 		pre.after_turn()
+		_call_limit = -1
+		_show_allin_confirm(false)
 		_demo_pre()      # testmodus: preflop ook na een raise weer "Call any", anders foldt de demo op tijd
 		_set_buttons_enabled(false)
 
 func _update_amount_label() -> void:
 	if _human_turn and not _lg.is_empty():
 		var p := HudText.raise_parts(_lg["kind"], _bet_to, _lg["max_raise_to"])
+		if _bet_to >= _bet_hi:
+			# R2-023: de Raise-knop belooft geen stille all-in meer; die gaat via de aparte bevestigingsstap.
+			p = [tr("Bet") if _lg["kind"] == "bet" else tr("Raise to"), ChipStack.format_amount(_bet_to)]
 		_set_money(btn_raise, p[0], p[1])
+	_refresh_action_help()
+
+## R2-017/R2-018/R2-024: de vaste uitlegregel boven de actieknoppen. Standaard de calluitleg met de potbalkwaarden
+## en het gekozen bedrag met de meerkosten; wijst de muis een knop aan, dan die knop zijn uitleg.
+func _refresh_action_help() -> void:
+	if action_help == null:
+		return
+	if _help_hover != "":
+		action_help.text = _help_hover
+		return
+	if not _human_turn or _lg.is_empty():
+		action_help.text = tr("Choose this action in advance for your next turn") if (pre_panel != null and pre_panel.visible) else ""
+		return
+	var fmt := Callable(ChipStack, "format_amount")
+	var parts: Array = []
+	if not _lg.get("can_check", false) and _lg.get("can_call", false):
+		parts.append(HudLayout.call_explain(int(_lg.get("call_amount", 0)), _shown_pot_value(), fmt))
+	elif _lg.get("can_check", false):
+		parts.append(tr("Check"))
+	if _lg.get("can_raise", false) and _lg["max_raise_to"] > _lg.get("min_raise_to", 0):
+		parts.append(HudLayout.bet_summary(_bet_to, _my_bet(), fmt))
+	action_help.text = "  ·  ".join(parts)
 
 ## Het gekozen bedrag instellen (begrensd): schuif, invoerveld en Raise-knop volgen.
 func _set_amount(a: int) -> void:
@@ -2632,7 +3168,7 @@ func _set_amount(a: int) -> void:
 		bet_edit.text = str(_bet_to)
 	_update_amount_label()
 	if _human_turn:
-		_concept_live = _lg.get("can_raise", false)
+		_concept_live = false      # R2-025: geen tweede indicator naast de schuif (conceptfiches vervallen)
 	_update_concept()
 
 func _on_slider_moved(v: float) -> void:
@@ -2682,36 +3218,41 @@ func _on_fold() -> void:
 	if _locked():
 		return
 	_arm_guard()
+	_action_serial += 1
+	_down_btn = null
 	_concept_live = false
-	_update_concept()
 	ctrl.submit_human({"action": "fold"})
 
 func _on_call() -> void:
 	if _locked():
 		return
 	_arm_guard()
+	_action_serial += 1
+	_down_btn = null
 	_concept_live = false
-	_update_concept()
 	ctrl.submit_human({"action": "check" if _lg.get("can_check", false) else "call"})
 
 func _on_raise() -> void:
 	if _locked():
 		return
-	_arm_guard()
-	_concept_live = false
-	_update_concept()
 	var to := _bet_to
 	if to >= _lg["max_raise_to"]:
-		ctrl.submit_human({"action": "allin"})
-	else:
-		ctrl.submit_human({"action": _lg["kind"], "amount": to})
+		# R2-023: een raise die je hele stack kost is een all-in: die gaat nooit stilletjes mee, maar via de
+		# aparte bevestigingsstap met totaal en resterende stack.
+		_show_allin_confirm(true)
+		return
+	_arm_guard()
+	_action_serial += 1
+	_down_btn = null
+	ctrl.submit_human({"action": _lg["kind"], "amount": to})
 
 func _on_allin() -> void:
 	if _locked():
 		return
 	_arm_guard()
+	_action_serial += 1
+	_down_btn = null
 	_concept_live = false
-	_update_concept()
 	ctrl.submit_human({"action": "allin"})
 
 func _on_hand_finished(result: Dictionary) -> void:
@@ -2725,6 +3266,8 @@ func _on_hand_finished(result: Dictionary) -> void:
 		turn_badge.visible = false
 	# geen actieve pot/straat meer na de afrekening (review VT-008): de uitslag-banner toont het resultaat
 	pot_panel.visible = false
+	if landing_panel != null:
+		landing_panel.visible = false
 	street_label.text = ""
 	_hand_on = false
 	_me_in = false
@@ -2746,10 +3289,41 @@ func _on_hand_finished(result: Dictionary) -> void:
 	var bn := HudText.win_banner(result, names, ctrl.human_seat, ctrl.big_blind, view.hand_texts if view != null else {})
 	if not bn["show"]:
 		return
+	# R2-039/R2-040/R2-041: winnaarskaarten op leesgrootte in de uitslag, de handnaam gegroepeerd (paren + kicker),
+	# de netto winst op naam van de winnaar en de eigen verandering op één vaste plek.
+	var fmt := Callable(ChipStack, "format_amount")
+	var wins := Winnings.winners(result)
+	var owner := ""
+	if wins.size() == 1:
+		owner = tr("You") if int(wins[0]) == ctrl.human_seat else str(names[int(wins[0])])
+	bn["extra"] = win_extra_own(str(bn["extra"]), owner, result, ctrl.human_seat, ctrl.disp_stack, fmt)
+	if str(bn["sub"]).contains(","):
+		bn["sub"] = HudLayout.hand_groups(str(bn["sub"]))
+	var wh: Array = winner_hands(result, _shown)
 	# pas na wat er nog te zien moet zijn (bv. de laatste fold bij versneld doorspelen)
 	_queue(func(): return true, func():
+		_set_banner_cards(wh)
 		show_banner(bn["title"], bn["sub"], bn["secs"], bn["extra"])
 		_hold_banner_for_payout(bn["secs"]))
+
+## R2-039: toont de getoonde kaarten van de winnaar(s) in de uitslagbalk, op leesgrootte.
+func _set_banner_cards(hands: Array) -> void:
+	if banner_cards == null:
+		return
+	for c in banner_cards.get_children():
+		banner_cards.remove_child(c)
+		c.queue_free()
+	for entry in hands:
+		for card in entry[1]:
+			var hc = HoleCard.new()
+			hc.set_card(int(card))
+			hc.scale = Vector2(0.44, 0.44)
+			var wrap := Control.new()
+			wrap.custom_minimum_size = (HoleCard.CARD_SIZE + Vector2(HoleCard.PAD, HoleCard.PAD) * 2.0) * 0.44
+			wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			wrap.add_child(hc)
+			banner_cards.add_child(wrap)
+	banner_cards.visible = not hands.is_empty()
 
 func _on_log(text: String) -> void:
 	var kind := HudText.classify(text)
@@ -2757,8 +3331,13 @@ func _on_log(text: String) -> void:
 		_drain(true)          # nieuwe hand: alles van de vorige staat er
 		_update_log_ctx()
 		return                # A14: de handkop staat al in log_ctx; niet dubbel in het log
-	elif LAST_KINDS.has(kind) or kind in ["returned", "win"]:
-		# winst/teruggave ook pas na het bijbehorende tafelmoment (A35: één bron, niet voorlopen op de fiches)
+	elif kind == "info":
+		# R2-012: eenmalige uitleg en meldingen staan in de aparte notitie, niet tussen de handgebeurtenissen in het log.
+		_show_note(text.trim_prefix("! "), 4.0)
+		return
+	elif LAST_KINDS.has(kind) or kind in ["returned", "win", "blind"]:
+		# winst/teruggave ook pas na het bijbehorende tafelmoment (A35: één bron, niet voorlopen op de fiches);
+		# blinds hebben sinds R2-034/R2-031 ook een poort (fiches van de stapel/beide blinds geboekt)
 		_queue(_gates.pop_front() if not _gates.is_empty() else func(): return true, func(): _add_log(text))
 		return
 	_add_log(text)
@@ -2838,6 +3417,16 @@ func _on_session_finished(summary: Dictionary) -> void:
 # ------------------------------------------------------------------ filmische shots
 
 var _skip_hint: Label
+
+## R2-015: staat de aankomst op "I'm ready" (de keuze is in beeld)? Dan is de overslaan-hint niet langer actief.
+func _arrival_ready_visible() -> bool:
+	var p := get_parent()
+	if p == null:
+		return false
+	for c in p.get_children():
+		if c != self and c is CanvasLayer and c.get("awaiting_ready") == true:
+			return true
+	return false
 
 ## Verbergt de bediening tijdens een filmisch shot en toont een kleine "overslaan"-hint.
 func set_cinematic(on: bool) -> void:

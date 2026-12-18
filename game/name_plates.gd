@@ -160,18 +160,65 @@ func count_stack(i: int, to: int, secs := 1.2, from := -1) -> void:
 	var start: int = from if from >= 0 else maxi(int(p["stack_val"]), 0)
 	if p.get("count_tw") != null and (p["count_tw"] as Tween).is_valid():
 		(p["count_tw"] as Tween).kill()
+	if _is_own_human(i):
+		# R2-029: één waarde voor alle saldi: het eigen plaatje zet meteen het eindsaldo neer (zoals het kaartpaneel).
+		p["counting"] = false
+		p["stack_val"] = to
+		p["stack"].text = ChipStack.format_amount(to)
+		stack_counted.emit(i)
+		return
+	# R2-042: geen onverklaarde tussenstanden (994). De hoofdwaarde blijft op het oude saldo staan en wisselt pas bij
+	# de afrekening van oud naar nieuw; een los "+95" animeert intussen naar de stack toe.
 	p["counting"] = true
 	p["stack"].text = ChipStack.format_amount(start)
-	var tw: Tween = (p["holder"] as Control).create_tween()
+	var holder: Control = p["holder"]
+	if p.has("delta_l") and is_instance_valid(p["delta_l"]):
+		(p["delta_l"] as Node).queue_free()
+	var d: int = to - start
+	var dl: Label = null
+	if d != 0:
+		dl = Label.new()
+		dl.text = ("+%s" if d > 0 else "−%s") % ChipStack.format_amount(absi(d))
+		dl.add_theme_font_override("font", Mats.ui(700))
+		dl.add_theme_font_size_override("font_size", int(round(14 * _ui_scale())))
+		dl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+		dl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+		dl.add_theme_constant_override("outline_size", 3)
+		dl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dl.position = Vector2(holder.size.x * 0.5 - 16.0, 6.0)
+		holder.add_child(dl)
+		p["delta_l"] = dl
+	var tw: Tween = holder.create_tween()
 	p["count_tw"] = tw
-	tw.tween_method(func(v: float): p["stack"].text = ChipStack.format_amount(int(round(v))), float(start), float(to), maxf(secs, 0.05)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if dl != null:
+		tw.tween_property(dl, "position:y", dl.position.y - 20.0, maxf(secs, 0.05)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(dl, "modulate:a", 0.0, maxf(secs, 0.05)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	else:
+		tw.tween_interval(maxf(secs, 0.05))
 	tw.tween_callback(func():
 		p["counting"] = false
+		p["stack_val"] = to
 		p["stack"].text = ChipStack.format_amount(to)
+		if dl != null and is_instance_valid(dl):
+			dl.queue_free()
 		stack_counted.emit(i))
 
 func is_counting(i: int) -> bool:
 	return i >= 0 and i < plates.size() and plates[i]["counting"]
+
+## Is dit de eigen (menselijke) stoel? R2-029: die toont hetzelfde eindsaldo als het kaartpaneel, zonder tussentelling.
+func _is_own_human(i: int) -> bool:
+	if view == null or view.get("ctrl") == null:
+		return false
+	var c = view.ctrl
+	return c.get("human_controlled") == true and c.get("human_seat") != null and int(c.human_seat) == i
+
+## R2-030/R2-042: een stoel-ID die nog op zijn fiches wacht (ze zitten nog in de hand of moeten landen).
+func _seat_pending(i: int) -> bool:
+	if view == null or view.get("seats") == null or i < 0 or i >= view.seats.size():
+		return false
+	var w: Dictionary = view.seats[i].get("wait", {})
+	return int(w.get("stack", 0)) > 0 and int(w.get("bet", 0)) > 0
 
 ## Korte opbloei van het stack-getal en het plaatje: groter, lichter goud, een warme gloed (1 = gewoon, ~1,7 = grote pot).
 func bloom(i: int, strength: float) -> void:
@@ -197,6 +244,16 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 	p["shown"] = visible_on and name != ""
 	p["name"].text = name
 	p["stack_val"] = stack_val
+	p["args"] = [name, stack_text, action, state, visible_on, kind, badge, status, stack_val]
+	var own_human := _is_own_human(i)
+	# R2-029: alle saldoweergaven tonen dezelfde waarde. De eigen stoel gebruikt het echte eindsaldo, net als het
+	# kaartpaneel, en telt niet met een tussenstand mee.
+	if own_human and stack_val >= 0:
+		if p.get("counting", false):
+			if p.get("count_tw") != null and (p["count_tw"] as Tween).is_valid():
+				(p["count_tw"] as Tween).kill()
+			p["counting"] = false
+		stack_text = ChipStack.format_amount(stack_val)
 	var sitting := state == "out"
 	var folded := state == "folded"
 	var sc := _ui_scale()
@@ -230,15 +287,21 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		p["badge_l"].text = badge
 		var bsb: StyleBoxFlat = p["bsb"]
 		bsb.bg_color = Color(0.95, 0.91, 0.80) if badge.begins_with("D") else (Color(0.62, 0.74, 0.92) if badge == "SB" else Color(0.92, 0.62, 0.30))
-	p["turn"] = state == "turn"
+	# R2-008: de eigen stoel blijft neutraal; de eigen beurtfocus is de actiebalk (en het bovenste vak).
+	p["turn"] = state == "turn" and not own_human
 	p["win"] = state == "win"
 	p["fade_to"] = FOLD_DIM if folded else (OUT_DIM if sitting else 1.0)
 	var act := (action if action != "" else status) if not sitting else ""
 	# aan de beurt: niet de vorige actie laten staan (bv. "Check" terwijl er inmiddels een inzet ligt), maar
 	# "To act" of de prijs die je moet betalen (review VT-019).
-	if state == "turn" and not sitting:
+	if state == "turn" and not sitting and not own_human:
 		act = _turn_text(i)
 		kind = "turn"
+	# R2-030: een nieuwe actie verschijnt pas als de fiches van de stapel zijn (de bedragen kloppen dan ook).
+	var pending := _seat_pending(i)
+	p["pending_act"] = pending
+	if pending:
+		act = ""
 	if act != p["last_act"] or p.get("pop", false):
 		p["last_act"] = act
 		var was_vis: bool = p["pill"].visible
@@ -343,6 +406,13 @@ func _process(delta: float) -> void:
 	# in het win-shot blijft het plaatje van de winnaar staan: je ziet zijn stack oplopen ("wins X") terwijl de fiches landen
 	var cine_seat: int = view.cinema.shot_seat if (cine and view.cinema._kind in ["win", "reward"]) else -1
 	var close: bool = view.close_up()
+	# R2-030: een actie die op zijn fiches wachtte, verschijnt zodra de fiches van de stapel zijn (bedragen kloppen dan).
+	for i in plates.size():
+		var pp: Dictionary = plates[i]
+		if pp.get("pending_act", false) and not _seat_pending(i) and pp.has("args") and i < view.seats.size():
+			var a: Array = pp["args"]
+			refresh(i, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
+	_guard_bet_labels(cam, vp_size)
 	var vis: Array = []
 	for i in plates.size():
 		var p: Dictionary = plates[i]
@@ -385,7 +455,11 @@ func _process(delta: float) -> void:
 		var head_s := Vector2.INF
 		if p.has("head") and not cam.is_position_behind(p["head"]):
 			head_s = cam.unproject_position(p["rest"])
-			p["lead_s"] = cam.unproject_position((p["head"] as Vector3) - cam.global_basis.y * 0.30)      # schouder: het lijntje eindigt niet in het gezicht
+			# R2-086: tijdens een snelle camerawissel blijft het leider-anker bij de stoel staan (laatst rustige
+			# projectie); pas als het beeld stilstaat (_calm) volgt het de nieuwe projectie.
+			if _calm > CAM_CALM or not p.has("lead_s") or not p.has("rest"):
+				p["lead_s"] = cam.unproject_position((p["head"] as Vector3) - cam.global_basis.y * 0.30)      # schouder: het lijntje eindigt niet in het gezicht
+				p["lead_rest"] = p["rest"]
 		vis.append([holder, Vector2(sz.x + 2.0 * pad, sz.y + (maxf(18.0, pill_sz.y - 3.0) if p["pill"].visible else 0.0)), docked, p, head_s, _last_spot(p, head_s if _calm > CAM_CALM else Vector2.INF), i])
 		var pill: Control = p["pill"]
 		if pill.visible:
@@ -541,9 +615,67 @@ func _process(delta: float) -> void:
 		var near := Vector2(clampf(le.x, r.position.x, r.end.x), clampf(le.y, r.position.y, r.end.y))
 		# plaatje naast het hoofd (op hoofdhoogte): geen lijntje, dat zou dwars over het gezicht lopen
 		var beside := hs.y > r.position.y and hs.y < r.end.y
-		if near.distance_to(le) > 46.0 and not beside and _line_clear(near, le):
+		var dist := near.distance_to(le)
+		if dist > 46.0 and dist <= LEAD_MAX and not beside and _line_clear(near, le):
 			_leaders.append([near, le, float((v[3] as Dictionary)["fade"]) * float((v[3] as Dictionary).get("amul", 1.0))])
 	_leader_layer.queue_redraw()
+
+## Rechthoeken van alle vijf bordkaart-plekken (ook de nog niet gedeelde), plus marge: hier mag nooit een zwevend
+## inzetgetal op staan (R2-004).
+func _board_slot_rects(cam: Camera3D) -> Array:
+	var out: Array = []
+	if view == null or not view.has_method("_board_dest") or not view.has_method("_board_scale") or view.get("ship") == null:
+		return out
+	var sc: float = float(view._board_scale())
+	if sc <= 0.0:
+		return out
+	for idx in 5:
+		var p: Vector3 = view._board_dest(idx)
+		var rect := Rect2()
+		var first := true
+		for dx in [-0.0315, 0.0315]:
+			for dz in [-0.044, 0.044]:
+				var w: Vector3 = view.ship.to_global(p + Vector3(dx * sc, 0.0, dz * sc))
+				if cam.is_position_behind(w):
+					continue
+				var sp := cam.unproject_position(w)
+				if first:
+					rect = Rect2(sp, Vector2.ZERO)
+					first = false
+				else:
+					rect = rect.expand(sp)
+		if not first:
+			out.append(rect.grow(6.0))
+	return out
+
+## R2-004/R2-038: een zwevend inzetgetal (3D-label) mag geen bordkaart raken en blijft niet als "actuele inzet" staan
+## na een fold. Zodra dat dreigt, wordt alleen het label gedempt (de fiches blijven tot het vegen liggen); de
+## actiepil bij de stoel neemt de tekst over.
+func _guard_bet_labels(cam: Camera3D, vp_size: Vector2) -> void:
+	if view == null or view.get("seats") == null:
+		return
+	var board := _board_slot_rects(cam)
+	for j in view.seats.size():
+		var d: Dictionary = view.seats[j]
+		var bs = d.get("bet")
+		if bs == null or not is_instance_valid(bs) or not bs.has_method("label_info") or not bs.has_method("mute_label"):
+			continue
+		if d.get("folded", false):
+			bs.mute_label()       # R2-038: gevouwen speler: getal weg, fiches blijven tot binnenhalen
+			continue
+		if board.is_empty():
+			continue
+		var li: Dictionary = bs.label_info()
+		if li.is_empty() or cam.is_position_behind(li["pos"]):
+			continue
+		var sp := cam.unproject_position(li["pos"])
+		var w := (14.6 * str(li["text"]).length() + 12.0) * vp_size.y / 1080.0
+		var h := 36.0 * vp_size.y / 1080.0
+		var lr := Rect2(sp - Vector2(w * 0.5, h * 0.6), Vector2(w, h)).grow(4.0)
+		for br in board:
+			if lr.intersects(br):
+				bs.mute_label()
+				break
 
 ## Het eigen kaartpaneel van de HUD (leeg als het er niet is).
 func _own_dock() -> Rect2:
@@ -611,6 +743,11 @@ var _cam_last := Transform3D()
 ## terug op hun nieuwe plek zodra het beeld bijna staat. Onderweg zoeken gaf tientallen sprongen per wissel.
 const FLY_OUT := 0.08         # uitfaden (s)
 const FLY_MAX := 1.6          # nooit langer weg dan dit
+const LEAD_MAX := 140.0       # R2-086: een leiderlijntje wordt nooit langer dan dit; anders is het plaatje niet meer duidelijk bij de stoel
+
+## R2-086: mag er een leiderlijntje tussen label en schouder staan?
+static func leader_ok(dist: float) -> bool:
+	return dist > 46.0 and dist <= LEAD_MAX
 const FLY_MOVE := 0.1        # onder deze snelheid (m/s) en draaiing (rad/s) staat het beeld
 const FLY_TURN := 0.06
 var _fly := -1.0              # tijd sinds het begin van de wissel, < 0: geen wissel
