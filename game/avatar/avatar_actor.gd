@@ -8,6 +8,7 @@ const Social = preload("avatar_social.gd")
 const ChipStack = preload("res://game/chip_stack.gd")
 const MocapLayer = preload("mocap_layer.gd")
 const Temperament = preload("avatar_temperament.gd")
+const Posture = preload("posture.gd")
 const HandGuard = preload("hand_guard.gd")
 const AvatarLeave = preload("avatar_leave.gd")
 const Graphics = preload("res://game/graphics.gd")
@@ -125,6 +126,14 @@ var gw_l := 0.0
 var _pose := {}
 var _tempo_bias := 1.0           # persoonlijk tempo (niet iedereen even snel)
 var _back_bias := 0.0            # persoonlijke neiging om achterover te zitten
+var posture := ""                # gekozen zithouding (review VT-121 e.v.), "" = bestaand automatisch rustgedrag
+var _pv := {}                    # vaste houdingvariant van dit personage (steunzijde, polshoek, beenstand, adem)
+var _posture_from := {}          # houdingprofiel aan het begin van een wissel
+var _posture_to := {}            # houdingprofiel waar de wissel naartoe gaat
+var _posture_u := 1.0            # voortgang van de wissel (0..1)
+var _posture_dur := 1.45         # duur van de wissel (seconden, schaalt met posture_speed)
+var _posture_speed := 1.0        # 0,5 = halve snelheid (VT-127)
+var _posture_anchor := {}        # kant -> [pols, Basis] van de steun/vrije hand bij de start van een wissel
 var _reach_lean := 0.0           # extra voorover buigen om een gebaardoel te bereiken
 var _eff :={"R": Vector3.ZERO, "L": Vector3.ZERO}   # waar de polsen nu echt zijn (voor de start van een gebaar)
 # rusthoudingen van de handen (zie _update_rest)
@@ -184,6 +193,8 @@ var _glass_err := Vector3.ZERO
 var _glass_t0 := 0.0
 var _drink_aim := Vector3.INF     # gewenste plek van de handpalm t.o.v. de lippen (avatar-ruimte); INF = uit
 var _drink_side := "R"
+var _drinking := false            # het slokgebaar loopt (ook als het glas al zacht teruggezet wordt)
+var _glass_tw: Tween              # zachte terugzetbeweging van het glas (VT-128)
 var _drink_corr := Vector3.ZERO   # bijsturing van het handdoel (lichaamsmaten verschillen, IK is niet exact)
 # blik (zie look_at_point): prioriteit, uitgestelde blikken, hoofd volgt de ogen met een veer en een korte vertraging
 var _gaze_prio := 0
@@ -223,6 +234,8 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	_phase = rng.randf() * 10.0
 	_person = String(avatar.get_meta("person", ""))
 	_style = Temperament.style_for(_person)
+	# vaste houdingvariant (eigen deterministische trekking, los van de bestaande rng-reeks in setup)
+	_pv = Posture.variant(int(rng.seed), _person)
 	_tempo_bias = rng.randf_range(0.88, 1.12) * float(_style.get("tempo", 1.0))
 	_hand_pref = "R" if rng.randf() < 0.62 else "L"
 	_back_bias = rng.randf_range(-0.1, 0.15)
@@ -661,8 +674,9 @@ func _new_gesture(arms := "R") -> Tween:
 	_remove_chip()
 	if _g_tween != null and _g_tween.is_valid():
 		_g_tween.kill()
+	_drinking = false
 	if _glass_hold:
-		_release_glass()
+		_release_glass(true)      # VT-128: een nieuwe actie zet het glas kort en zacht terug, zonder de beurt te blokkeren
 	if mocap != null:
 		mocap.suspended = true
 		mocap.stop_fidget()
@@ -802,7 +816,11 @@ func gesture_hand_fidget() -> bool:
 ## langzaam weg. Zo vertelt dezelfde fold iets over de speler.
 func gesture_fold(card_local: Vector3) -> void:
 	var c := Vector3(card_local.x, felt_y, card_local.z)
-	var tw := _new_gesture()
+	var side := _arm_side("R")
+	var hp := "hand_r" if side == "R" else "hand_l"
+	var fp := "flex_r" if side == "R" else "flex_l"
+	var pp := "pron_r" if side == "R" else "pron_l"
+	var tw := _new_gesture(side)
 	_must = ["fold_push"]
 	_glance_local(c, 0.8)
 	var fs := String(_style.get("fold", "still"))
@@ -810,16 +828,17 @@ func gesture_fold(card_local: Vector3) -> void:
 	# de officiële fold-actie (kaarten wegschuiven) duurt voor iedereen even lang; de stemming/het karakter zit
 	# in de uitloop erna, niet in het moment dat de kaarten de hand verlaten (VT-131)
 	tw.set_speed_scale(sqrt(_tempo()) * own_speed)
-	tw.tween_property(self, "hand_r", c + Vector3(0.0, 0.02, 0.09), push_dur)
+	tw.tween_property(self, hp, c + Vector3(0.0, 0.02, 0.09), push_dur)
 	tw.parallel().tween_property(self, "lean_add", 0.08, push_dur)
-	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); _ev("fold_push"))
-	tw.tween_property(self, "hand_r", c + Vector3(0.0, 0.0, -0.02 if first_person else -0.07), 0.18).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(self, "flex_r", -0.22, 0.10)
-	tw.tween_property(self, "flex_r", 0.0, 0.22)
+	tw.tween_callback(func(): rig.set_hand_pose(side, "open"); _ev("fold_push"))
+	tw.tween_property(self, hp, c + Vector3(0.0, 0.0, -0.02 if first_person else -0.07), 0.18).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(self, fp, -0.22, 0.10)
+	tw.tween_property(self, fp, 0.0, 0.22)
 	var back := 0.25 if first_person else (0.45 if fs == "quick" else (0.85 if fs == "slow" else 0.6))
 	tw.tween_interval(back / 6.0)
 	tw.tween_property(self, "lean_add", -0.1, back)
-	tw.parallel().tween_property(self, "hand_r", c + Vector3(0.02, 0.03, 0.12), back)
+	tw.parallel().tween_property(self, hp, c + Vector3(0.02, 0.03, 0.12), back)
+	tw.parallel().tween_property(self, pp, 0.92, back)
 	# stemming/karakter na het wegschuiven (zelfde moment, verschillende uitloop)
 	match mood:
 		Social.RELAXED:
@@ -829,8 +848,8 @@ func gesture_fold(card_local: Vector3) -> void:
 			tw.parallel().tween_property(self, "smile_add", 0.22, back)
 			tw.parallel().tween_property(self, "head_nod", -0.06, back)
 			if not first_person and avatar.is_inside_tree():
-				var side := 1.0 if rng.randf() < 0.5 else -1.0
-				look_later(avatar.to_global(Vector3(side * 0.55, 1.18, -0.35)), 1.0, back * 0.5, 1)
+				var look_side := 1.0 if rng.randf() < 0.5 else -1.0
+				look_later(avatar.to_global(Vector3(look_side * 0.55, 1.18, -0.35)), 1.0, back * 0.5, 1)
 		Social.IRRITATED:
 			tw.parallel().tween_property(self, "smile_add", -0.3, back * 0.6)
 			tw.parallel().tween_property(self, "head_shake", 0.12, back * 0.5)
@@ -848,7 +867,10 @@ func gesture_fold(card_local: Vector3) -> void:
 func gesture_bet(stack_local: Vector3, bet_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.07)
 	var b := Vector3(bet_local.x, felt_y, bet_local.z + 0.05)
-	var tw := _new_gesture()
+	var side := _arm_side("R")
+	var hp := "hand_r" if side == "R" else "hand_l"
+	var pp := "pron_r" if side == "R" else "pron_l"
+	var tw := _new_gesture(side)
 	guard.chips_ok = true
 	_must = ["chips_grab", "chips_release"]
 	_glance_local(s, 0.7)
@@ -857,35 +879,35 @@ func gesture_bet(stack_local: Vector3, bet_local: Vector3) -> void:
 		look_later(avatar.to_global(b), 0.9, 0.45, 3)
 	if bool(_style.get("bet_align", false)) and not first_person:
 		# eerst de eigen stapel netjes uitlijnen: twee korte tikjes tegen de zijkant
-		tw.tween_callback(func(): rig.set_hand_pose("R", "cup"))
-		tw.tween_property(self, "hand_r", s + Vector3(0.065, 0.045, 0.0), 0.26)
-		tw.parallel().tween_property(self, "pron_r", 0.4, 0.26)
+		tw.tween_callback(func(): rig.set_hand_pose(side, "cup"))
+		tw.tween_property(self, hp, s + Vector3(0.065, 0.045, 0.0), 0.26)
+		tw.parallel().tween_property(self, pp, 0.4, 0.26)
 		for k in 2:
-			tw.tween_property(self, "hand_r", s + Vector3(0.045, 0.035, 0.0), 0.1).set_ease(Tween.EASE_IN)
+			tw.tween_property(self, hp, s + Vector3(0.045, 0.035, 0.0), 0.1).set_ease(Tween.EASE_IN)
 			tw.tween_callback(func(): _ev("chip_fiddle"))
-			tw.tween_property(self, "hand_r", s + Vector3(0.065, 0.04, 0.0), 0.13)
-		tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.05, 0.0), 0.22)
-		tw.parallel().tween_property(self, "pron_r", 0.75, 0.22)
+			tw.tween_property(self, hp, s + Vector3(0.065, 0.04, 0.0), 0.13)
+		tw.tween_property(self, hp, s + Vector3(0.0, 0.05, 0.0), 0.22)
+		tw.parallel().tween_property(self, pp, 0.75, 0.22)
 	else:
-		tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.05, 0.0), 0.3)
-		tw.parallel().tween_property(self, "pron_r", 0.75, 0.3)
+		tw.tween_property(self, hp, s + Vector3(0.0, 0.05, 0.0), 0.3)
+		tw.parallel().tween_property(self, pp, 0.75, 0.3)
 	tw.parallel().tween_property(self, "lean_add", 0.07, 0.3)
 	tw.parallel().tween_property(self, "head_nod", 0.1, 0.3)
 	var n_fid := 1 if String(_style.get("fold", "")) == "quick" else rng.randi_range(1, 2)
 	for k in n_fid:
-		tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.018, 0.0), 0.1).set_ease(Tween.EASE_IN)
+		tw.tween_property(self, hp, s + Vector3(0.0, 0.018, 0.0), 0.1).set_ease(Tween.EASE_IN)
 		tw.tween_callback(func(): _ev("chip_fiddle"))
-		tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.04, 0.0), 0.12)
-	tw.tween_callback(func(): rig.set_hand_pose("R", "grip"); _ev("chips_grab"))
-	tw.tween_property(self, "hand_r", s, 0.1)
-	tw.parallel().tween_property(self, "pron_r", 0.92, 0.1)
+		tw.tween_property(self, hp, s + Vector3(0.0, 0.04, 0.0), 0.12)
+	tw.tween_callback(func(): rig.set_hand_pose(side, "grip"); _ev("chips_grab"))
+	tw.tween_property(self, hp, s, 0.1)
+	tw.parallel().tween_property(self, pp, 0.92, 0.1)
 	# fiches in de hand (zie TableView: ze volgen de hand), over het vilt naar voren en neerzetten
-	tw.tween_property(self, "hand_r", s + Vector3(0.0, 0.022, -0.04), 0.13).set_ease(Tween.EASE_OUT)
-	tw.tween_property(self, "hand_r", b + Vector3(0.0, 0.018, 0.0), 0.3).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(self, hp, s + Vector3(0.0, 0.022, -0.04), 0.13).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, hp, b + Vector3(0.0, 0.018, 0.0), 0.3).set_ease(Tween.EASE_IN_OUT)
 	tw.parallel().tween_property(self, "head_nod", 0.0, 0.3)
-	tw.tween_property(self, "hand_r", b, 0.08).set_ease(Tween.EASE_IN)
-	tw.tween_callback(func(): rig.set_hand_pose("R", "open"); _ev("chips_release"))
-	tw.tween_property(self, "hand_r", b + Vector3(0.0, 0.03, 0.05), 0.14).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, hp, b, 0.08).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func(): rig.set_hand_pose(side, "open"); _ev("chips_release"))
+	tw.tween_property(self, hp, b + Vector3(0.0, 0.03, 0.05), 0.14).set_ease(Tween.EASE_OUT)
 	tw.tween_interval(0.08)
 	_finish_to_rest(tw, 0.4)
 
@@ -929,7 +951,7 @@ func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 ## Check: met de knokkels van de voorkeurshand twee keer duidelijk op een vrij stuk vilt tikken (VT-053).
 ## Duidelijk anders dan fiches pakken (bij de stapel) of kaarten wegschuiven (bij de kaarten).
 func gesture_check() -> void:
-	var side := _hand_pref
+	var side := _arm_side(_hand_pref)
 	var sg := -1.0 if side == "L" else 1.0
 	var x := sg * 0.11
 	var spot := Vector3(x, felt_y, -(rim_at(x) + 0.10))
@@ -1022,7 +1044,7 @@ func gesture_riffle(stack_local: Vector3) -> void:
 ## aantikken. Alleen een klein handgebaar; er verandert niets aan de stapel of het bedrag.
 func gesture_count(stack_local: Vector3) -> void:
 	var s := Vector3(stack_local.x, felt_y, stack_local.z + 0.06)
-	var side := _hand_pref
+	var side := _arm_side(_hand_pref)
 	var hp := "hand_r" if side == "R" else "hand_l"
 	var pp := "pron_r" if side == "R" else "pron_l"
 	var sg := 1.0 if side == "R" else -1.0
@@ -1060,7 +1082,7 @@ func look_out(side: float, secs := 4.0) -> void:
 
 ## Armen verleggen: een andere rusthouding (handen gevouwen, op de rand, op de kaarten, losjes zoals de mocap).
 func shift_arms() -> bool:
-	if not seated or maxf(gw_r, gw_l) > 0.01:
+	if not seated or maxf(gw_r, gw_l) > 0.01 or posture != "":
 		return false
 	var opts: Array = []
 	for k in REST_KINDS:
@@ -1198,6 +1220,7 @@ func gesture_drink() -> bool:
 	var hp := "hand_r" if side == "R" else "hand_l"
 	var pp := "pron_r" if side == "R" else "pron_l"
 	var tw := _new_gesture(side)
+	_drinking = true
 	tw.tween_callback(func(): look_at_point(g.global_position, 1.4, 3); rig.set_hand_pose(side, "cup"))
 	tw.tween_property(self, hp, wrist + to_sh * 0.03 + Vector3(0, 0.06, 0), 0.6)
 	tw.parallel().tween_property(self, "roll_add", -sg * 0.1, 0.65)
@@ -1239,6 +1262,7 @@ func gesture_drink() -> bool:
 	tw.tween_callback(func(): _release_glass(true); rig.set_hand_pose(side, "open"))
 	tw.tween_property(self, hp, wrist + to_sh * 0.07 + Vector3(0, 0.04, 0), 0.22)
 	_finish_to_rest(tw, 0.55)
+	tw.tween_callback(func(): _drinking = false)
 	return true
 
 func _avatar_local(world: Vector3) -> Vector3:
@@ -1275,6 +1299,8 @@ func _palm_world(side: String) -> Vector3:
 func _grab_glass(side: String) -> void:
 	if _glass.is_empty() or not is_inside_tree() or not is_instance_valid(_glass[0][0]):
 		return
+	if _glass_tw != null and _glass_tw.is_valid():
+		_glass_tw.kill()          # een nog lopende terugzetbeweging stopt: één glas, geen dubbele beweging
 	var g0: Transform3D = (_glass[0][0] as Node3D).global_transform
 	# het glas blijft rechtop in de handpalm (alleen _glass_tilt kantelt het); het kleine verschil tussen waar het
 	# glas staat en waar de palm is, vloeit in een halve tel weg (geen sprong)
@@ -1293,13 +1319,37 @@ func _release_glass(soft := false) -> void:
 	_glass_hold = false
 	_glass_tilt = 0.0
 	_drink_aim = Vector3.INF
+	if _glass_tw != null and _glass_tw.is_valid():
+		_glass_tw.kill()
+		_glass_tw = null
 	for e in _glass:
 		if not is_instance_valid(e[0]):
 			continue
 		if soft and is_inside_tree():
-			create_tween().tween_property(e[0], "transform", e[1], 0.15).set_trans(Tween.TRANS_SINE)
+			_glass_tw = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+			_glass_tw.tween_property(e[0], "transform", e[1], 0.16)
 		else:
 			(e[0] as Node3D).transform = e[1]
+
+## Een hand is gereserveerd zolang die het glas draagt (VT-128). Andere handelingen mogen die hand pas vragen
+## nadat het glas zacht is teruggezet.
+func hand_reserved(side: String) -> bool:
+	return _glass_hold and String(get_meta("glass_side", "R")) == side
+
+## Beurt of nieuwe pose terwijl iemand drinkt: het glas gaat kort en zacht terug en de hand is meteen vrij.
+## De invoer/actie wordt nooit geblokkeerd en er blijft geen lege hand of tweede glas achter.
+func cancel_drink_soft() -> void:
+	if not _glass_hold and not _drinking:
+		return
+	_drinking = false
+	_drink_aim = Vector3.INF
+	if _glass_hold:
+		_release_glass(true)
+	if _g_tween != null and _g_tween.is_valid():
+		_g_tween.kill()
+	var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_finish_to_rest(tw, 0.28)
+	_g_tween = tw
 
 func _update_glass() -> void:
 	if not _glass_hold or not is_inside_tree():
@@ -1440,6 +1490,8 @@ const HAND_LEN := 0.17            # pols tot vingertoppen (Rocketbox, volwassen)
 ## Eigen kaarten liggen op het vilt (avatar-ruimte), of null als ze weg zijn (fold, einde hand).
 func set_cards(local_center) -> void:
 	cards_local = local_center
+	if posture != "":
+		return
 	if local_center == null and rest_kind == "cards":
 		_switch_rest("rail")
 	elif local_center != null and rng.randf() < 0.45 and maxf(gw_r, gw_l) < 0.01 and _rest_next < 1.0e8:
@@ -1452,6 +1504,181 @@ var reach_max := 0.6             # grootste buiging bij het reiken (rad), zie Se
 var first_person := false        # OwnBody: alleen de armen zijn te zien, vanuit de ogen van dit personage
 var recline := 0.0               # 0..1: ontspannen achterover tegen de leuning (OwnBody in het bovenaanzicht)
 var own_speed := 1.0             # vast tempo van de eigen gebaren
+
+## Hand op de dij (vrije hand van een zithouding, of gasten zonder tafel): pols halverwege de dij, vingers naar de knie.
+func _lap_target(side: String) -> Array:
+	var sg := -1.0 if side == "L" else 1.0
+	var hip: Vector3 = rig.bone_root_pos("Bip01 %s Thigh" % side)
+	var knee: Vector3 = rig.bone_root_pos("Bip01 %s Calf" % side)
+	if knee == Vector3.ZERO:
+		knee = hip + Vector3(0, 0, -0.42)
+	var along := (knee - hip).normalized()
+	var wl2 := hip.lerp(knee, 0.42 + _rest_width * 0.3 + float(_pv.get("leg_spread", 0.0)) * 0.5) + Vector3(-sg * 0.015, 0.085, 0.0)
+	var fdir := (along + Vector3(-sg * (0.35 + _rest_turn * 0.5), 0, 0)).normalized()
+	fdir = (fdir + Vector3.DOWN * 0.35).normalized()
+	var palm2 := (Vector3.DOWN + Vector3(sg * 0.25, 0, 0)).normalized()
+	palm2 = (palm2 - fdir * palm2.dot(fdir)).normalized()
+	return [wl2, hand_basis(side, fdir, palm2), _rest_pose[side]]
+
+## Doel van een rustende hand in een gekozen zithouding (VT-122/123/124): de steunarm ligt werkelijk op de rand
+## (of schuin over de zachte rand, of met beide onderarmen breed), de vrije hand rust op de dij. De steunzijde,
+## polshoek en beenstand komen uit de vaste variant van dit personage (VT-129).
+func _posture_target(side: String) -> Array:
+	var cfg := _posture_live_cfg()
+	if cfg.is_empty():
+		cfg = Posture.config(rest_kind, _pv)
+	var sg := -1.0 if side == "L" else 1.0
+	var supp: String = String(cfg.get("support", "R"))
+	var kind: String = String(cfg.get("id", "social"))
+	var turn: float = float(cfg.get("wrist_turn", 0.0)) + _rest_turn * 0.4
+	# kortere armen (de vrouwelijke modellen) krijgen het steunpunt dichter bij de stoel, anders trekt de IK de hand
+	# van de rand af; de mouw blijft zo op de rand rusten zonder erin te verdwijnen (VT-130)
+	var arm_len: float = float(rig.dims.get("upper_len", 0.29)) + float(rig.dims.get("fore_len", 0.26))
+	var rk: float = clampf((arm_len - 0.38) / 0.18, 0.7, 1.0)
+	var pull: float = (1.0 - rk) * 0.11
+	if kind == "recline" and side == supp:
+		# één onderarm laag op de rand, elleboog dichtbij, hand ontspannen op het vilt
+		var x := sg * (0.175 + _rest_width * 0.5) * rk
+		var a := 0.48 + turn
+		var dir := Vector3(-sg * sin(a), 0, -cos(a))
+		var r: Array = _lay_hand(side, Vector2(x, -(rim_at(x) + 0.005 - pull)), dir, 0.0, 0.025, 0.0)
+		r.append("rest_loose")
+		return r
+	if kind == "social" and side == supp:
+		# de steunonderarm ligt schuin over de zachte rand, de hand naar binnen gedraaid
+		var x2 := sg * (0.185 + _rest_width * 0.5) * rk
+		var a2 := 0.52 + turn
+		var dir2 := Vector3(-sg * sin(a2), 0, -cos(a2))
+		var r2: Array = _lay_hand(side, Vector2(x2, -(rim_at(x2) + 0.015 - pull)), dir2, 0.001, 0.025, 0.004)
+		r2.append("rest_loose")
+		return r2
+	if kind == "attentive":
+		# brede onderarmsteun: beide onderarmen op de rand, de steunarm iets breder dan de andere
+		var x3 := sg * ((0.16 if side == supp else 0.185) + _rest_width * 0.5) * rk
+		var a3 := 0.26 + turn
+		var dir3 := Vector3(-sg * sin(a3), 0, -cos(a3))
+		var r3: Array = _lay_hand(side, Vector2(x3, -(rim_at(x3) + 0.0 - pull)), dir3, _rest_lift[side] * 0.5, 0.025, 0.005)
+		r3.append(_rest_pose[side])
+		return r3
+	# vrije hand van recline/social: rust op de bovenbenen
+	return _lap_target(side)
+
+## Kiest de hand waarmee een gebaar werkt: in een gekozen zithouding de vrije hand, zodat de steunarm niet hoeft
+## te bewegen (VT-123/126). Zonder gekozen houding de normale voorkeur.
+func _arm_side(pref := "R") -> String:
+	if posture == "":
+		return pref
+	var cfg := _posture_live_cfg()
+	if cfg.is_empty():
+		return pref
+	return String(cfg.get("free", "L" if pref == "R" else "R"))
+
+## Ligt deze hand nu als steunhand vast op zijn steunpunt (horizontaal verankerd in tafelcoordinaten)?
+## De steunhand van een gekozen houding schuift niet weg voor fiches of de andere hand; de HandGuard mag alleen de
+## hoogte (tafelcontact) bijstellen.
+func _posture_locked(side: String) -> bool:
+	if posture == "" or _rest_w < 0.5 or not _rest_cur.has(side):
+		return false
+	if _posture_u < 1.0 and not _posture_from.is_empty():
+		var old_s: String = String(_posture_from.get("support", ""))
+		var new_s: String = String(_posture_to.get("support", ""))
+		if side == old_s and old_s != new_s:
+			return _posture_u < Posture.STAGE_HAND
+		if side == old_s:
+			return _posture_u < Posture.STAGE_TRUNK
+		if side == new_s:
+			return _posture_u >= Posture.STAGE_HAND
+		return false
+	return side == String(_posture_live_cfg().get("support", ""))
+
+## Kiest een zithouding (review VT-121): "recline", "social" of "attentive". `instant` zet het silhouet direct
+## (voor de voorvertoning); anders verloopt de wissel met gewichtverplaatsing (VT-127). `variant` overschrijft
+## tijdelijk de vaste steunzijde/polshoek/beenstand (bv. spiegelvariant voor een buitenste stoel, VT-123).
+func set_posture(id: String, instant := false, variant = null) -> void:
+	var pid: String = Posture.clean(id) if String(id) != "" else ""
+	if variant is Dictionary:
+		_pv = (variant as Dictionary).duplicate()
+		_pv["support"] = "L" if String(_pv.get("support", "R")) == "L" else "R"
+	var want := pid
+	if want != "" and not Posture.valid(want):
+		want = Posture.DEFAULT
+	if want == posture and not instant:
+		return
+	var old_cfg := _posture_live_cfg()
+	posture = want
+	if posture == "":
+		_posture_from = {}
+		_posture_to = {}
+		_posture_u = 1.0
+		_posture_anchor.clear()
+		if rest_kind in Posture.IDS:
+			_switch_rest("rail")
+		return
+	_posture_to = Posture.config(posture, _pv)
+	if old_cfg.is_empty() or instant or not seated or mocap == null:
+		_posture_from = _posture_to.duplicate()
+		_posture_u = 1.0
+		_posture_anchor.clear()
+		rest_kind = posture
+		_rest_t = 1.0
+		_rest_next = 1.0e9
+		_rest_cur.clear()
+		return
+	_posture_from = old_cfg
+	_posture_u = 0.0
+	_posture_dur = Posture.DUR / maxf(_posture_speed, 0.25)
+	_posture_anchor.clear()
+	for s in ["R", "L"]:
+		if _rest_cur.has(s):
+			_posture_anchor[s] = [_rest_cur[s][0], _rest_cur[s][1]]
+		else:
+			_posture_anchor[s] = [_eff[s], Basis.IDENTITY]
+	rest_kind = posture
+	_rest_t = 1.0
+	_rest_next = 1.0e9
+
+func get_posture() -> String:
+	return posture
+
+## Halve snelheid voor de wissel (VT-127 test) of langzamer in beeld.
+func set_posture_speed(s: float) -> void:
+	_posture_speed = clampf(s, 0.2, 2.0)
+
+func posture_variant() -> Dictionary:
+	return _pv.duplicate()
+
+## Effectieve houding tijdens een wissel: het gewicht verplaatst pas na de eerste handstap (STAGE_HAND) en is
+## bij STAGE_TRUNK volledig bij de nieuwe houding.
+func _posture_live_cfg() -> Dictionary:
+	if posture == "" or _posture_to.is_empty():
+		return {}
+	if _posture_u >= 1.0 or _posture_from.is_empty():
+		return _posture_to
+	var tw := smoothstep(Posture.STAGE_HAND, Posture.STAGE_TRUNK, _posture_u)
+	return Posture.blend(_posture_from, _posture_to, tw)
+
+## Past de houding op de stoel/het lichaam (VT-130): maten voor de voorvertoning en de test.
+func posture_fit(rim_d := -1.0) -> Dictionary:
+	var d := float(rim_d) if rim_d >= 0.0 else (float(rim[6]) if rim.size() > 6 else reach)
+	return Posture.fit(rig.dims, d, posture if posture != "" else Posture.DEFAULT, _pv)
+
+func _posture_update(dt: float) -> void:
+	if posture == "" or _posture_to.is_empty():
+		if "stance_spread" in rig:
+			rig.stance_spread = 0.0
+		if "seat_extra_z" in rig:
+			rig.seat_extra_z = 0.0
+		return
+	if _posture_u < 1.0:
+		_posture_u = minf(_posture_u + dt / maxf(_posture_dur, 0.1), 1.0)
+		if _posture_u >= 1.0:
+			_posture_anchor.clear()
+			_posture_from = _posture_to
+	var cfg := _posture_live_cfg()
+	if "stance_spread" in rig:
+		rig.stance_spread = float(cfg.get("leg_spread", 0.0))
+	if "seat_extra_z" in rig:
+		rig.seat_extra_z = float(cfg.get("pelvis_z", 0.0))
 
 ## Eigen personage (OwnBody): tussen gebaren altijd in deze rusthouding, rustig en iets achterover.
 func settle_low(kind: String, speed: float) -> void:
@@ -1522,6 +1749,8 @@ func _lay_hand(side: String, wrist_xz: Vector2, dir: Vector3, lift := 0.0, curl_
 func _rest_target(side: String) -> Array:
 	var sg := -1.0 if side == "L" else 1.0
 	var kind := rest_kind
+	if Posture.IDS.has(kind):
+		return _posture_target(side)
 	if kind == "cards" and cards_local == null:
 		kind = "rail"
 	if kind == "cards" and side == _guard_side:
@@ -1536,18 +1765,7 @@ func _rest_target(side: String) -> Array:
 		r.append("flat")
 		return r
 	if kind == "lap":
-		# handen op de bovenbenen (gasten zonder tafel): pols halverwege de dij, vingers naar de knie en iets naar binnen
-		var hip: Vector3 = rig.bone_root_pos("Bip01 %s Thigh" % side)
-		var knee: Vector3 = rig.bone_root_pos("Bip01 %s Calf" % side)
-		if knee == Vector3.ZERO:
-			knee = hip + Vector3(0, 0, -0.42)
-		var along := (knee - hip).normalized()
-		var wl2 := hip.lerp(knee, 0.42 + _rest_width * 0.3) + Vector3(-sg * 0.015, 0.085, 0.0)
-		var fdir := (along + Vector3(-sg * (0.35 + _rest_turn * 0.5), 0, 0)).normalized()
-		fdir = (fdir + Vector3.DOWN * 0.35).normalized()
-		var palm2 := (Vector3.DOWN + Vector3(sg * 0.25, 0, 0)).normalized()
-		palm2 = (palm2 - fdir * palm2.dot(fdir)).normalized()
-		return [wl2, hand_basis(side, fdir, palm2), _rest_pose[side]]
+		return _lap_target(side)
 	if kind == "fold":
 		# handen gevouwen op het vilt: links plat en naar binnen gedraaid, rechts er losjes overheen
 		var rim0 := rim_at(0.0)
@@ -1575,7 +1793,7 @@ func _rest_target(side: String) -> Array:
 
 func _update_rest(dt: float) -> void:
 	var busy := maxf(gw_r, gw_l) > 0.01
-	if _t >= _rest_next and not busy:
+	if _t >= _rest_next and not busy and posture == "":
 		_rest_next = _t + rng.randf_range(7.0, 17.0)
 		var total := 0.0
 		for k in REST_KINDS.size():
@@ -1593,20 +1811,67 @@ func _update_rest(dt: float) -> void:
 	var want := 1.0
 	if rest_kind == "mocap" or not seated:
 		want = 0.0
-	if mocap != null and ARM_FIDGETS.has(mocap.current()["fidget"]):
+	if posture == "" and mocap != null and ARM_FIDGETS.has(mocap.current()["fidget"]):
 		want = 0.0
-	want *= 1.0 - smoothstep(0.3, 0.46, _lean_back())
+	if posture == "":
+		want *= 1.0 - smoothstep(0.3, 0.46, _lean_back())
 	_rest_w = move_toward(_rest_w, want, dt * 1.1)
 	var e := smoothstep(0.0, 1.0, _rest_t)
 	# organische drift: rustende handen liggen nooit doodstil (ademhaling + kleine ruis, enkele mm)
 	var br0 := _breath * 2.0 - 1.0
 	for side in ["R", "L"]:
-		var tg := _avoid_stack(_rest_target(side))
+		var is_supp: bool = posture != "" and side == String(_posture_live_cfg().get("support", ""))
+		var tg := _rest_target(side) if is_supp else _avoid_stack(_rest_target(side))
 		var ch := 40 if side == "R" else 44
 		var drift := Vector3(_n(0.16, ch) * 0.004, _n(0.13, ch + 1) * 0.0018 + 0.0009 * br0, _n(0.17, ch + 2) * 0.003)
+		var spin := _n(0.14, ch + 3) * 0.018
 		tg = tg.duplicate()
+		if posture != "":
+			# Gekozen zithouding (VT-122/123/124): de steunhand ligt vast op het steunpunt (geen drift); de vrije hand
+			# mag heel klein meebewegen. Een wissel verloopt in stappen: eerst de vrije hand naar het nieuwe steunpunt,
+			# dan bekken/borst (via _posture_live_cfg), dan pas geeft de oude steunarm vrij (VT-127).
+			var live := _posture_live_cfg()
+			var supp: String = String(live.get("support", "R"))
+			var old_supp: String = String(_posture_from.get("support", supp)) if not _posture_from.is_empty() else supp
+			var loaded: bool = (side == supp)
+			if _posture_u < 1.0 and not _posture_from.is_empty():
+				var anchor: Array = _posture_anchor.get(side, [tg[0], tg[1]])
+				var np: Vector3 = tg[0]
+				var nb: Basis = tg[1]
+				if side == old_supp and old_supp != supp:
+					# oude steunarm: blijft liggen tot de vrije hand steunt, is daarna ontlast en geeft vrij
+					loaded = _posture_u < Posture.STAGE_HAND
+					if _posture_u < Posture.STAGE_HAND:
+						tg[0] = anchor[0]
+						tg[1] = anchor[1]
+					else:
+						var w := smoothstep(Posture.STAGE_HAND, 1.0, _posture_u)
+						tg[0] = (anchor[0] as Vector3).lerp(np, w)
+						tg[1] = Basis((anchor[1] as Basis).get_rotation_quaternion().slerp(nb.get_rotation_quaternion(), w))
+				elif side == old_supp:
+					# dezelfde arm blijft steunen: vast tot de romp klaar is, daarna naar het nieuwe steunpunt
+					loaded = _posture_u < Posture.STAGE_TRUNK
+					if _posture_u < Posture.STAGE_TRUNK:
+						tg[0] = anchor[0]
+						tg[1] = anchor[1]
+					else:
+						var w2 := smoothstep(Posture.STAGE_TRUNK, 1.0, _posture_u)
+						tg[0] = (anchor[0] as Vector3).lerp(np, w2)
+						tg[1] = Basis((anchor[1] as Basis).get_rotation_quaternion().slerp(nb.get_rotation_quaternion(), w2))
+				else:
+					# vrije hand zoekt eerst het nieuwe steunpunt (als die nieuwe steunarm is), daarna vast
+					loaded = _posture_u >= Posture.STAGE_HAND
+					if _posture_u < Posture.STAGE_HAND:
+						var w3 := smoothstep(0.0, Posture.STAGE_HAND, _posture_u)
+						tg[0] = (anchor[0] as Vector3).lerp(np, w3)
+						tg[1] = Basis((anchor[1] as Basis).get_rotation_quaternion().slerp(nb.get_rotation_quaternion(), w3))
+			if not loaded:
+				tg[0] = (tg[0] as Vector3) + drift
+				tg[1] = Basis(Vector3.UP, spin) * (tg[1] as Basis)
+			_rest_cur[side] = tg
+			continue
 		tg[0] = (tg[0] as Vector3) + drift
-		tg[1] = Basis(Vector3.UP, _n(0.14, ch + 3) * 0.018) * (tg[1] as Basis)
+		tg[1] = Basis(Vector3.UP, spin) * (tg[1] as Basis)
 		if _rest_t < 1.0 and _rest_from.has(side):
 			var fr: Array = _rest_from[side]
 			var p: Vector3 = (fr[0] as Vector3).lerp(tg[0], e) + Vector3.UP * sin(_rest_t * PI) * 0.035
@@ -1723,6 +1988,8 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 		hand_w = Basis(guard.mix(side + "rest", hand_w.get_rotation_quaternion(), (rc[1] as Basis).get_rotation_quaternion(), rb))
 	# de andere hand maakt een gebaar: deze ligt zolang opzij op de rand (niet onder of door de andere arm)
 	var pk: float = smoothstep(0.0, 1.0, guard.park[side])
+	if pk > 0.0 and posture != "" and side == String(_posture_live_cfg().get("support", "")):
+		pk = 0.0      # de steunarm van een gekozen zithouding blijft op zijn steunpunt liggen (VT-123/126)
 	if pk > 0.0:
 		var px := sg * (0.16 if side == "R" else 0.18)
 		var pa := 0.7 if side == "R" else 0.25
@@ -1749,6 +2016,10 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 	_fidget_off[side] = _fidget_off[side].lerp(want_off, 1.0 - exp(-60.0 * dt))
 	tgt += _fidget_off[side]
 	tgt = guard.wrist(side, tgt, ws, dt)
+	if _posture_locked(side):
+		var rc_lock: Vector3 = _rest_cur[side][0]
+		tgt.x = rc_lock.x
+		tgt.z = rc_lock.z
 	var pole_m: Vector3 = (lx.origin + off * 0.9) - (ux.origin + hx.origin + off) * 0.5
 	var pole_r := Vector3(sg * 0.75, -0.55, 0.35)      # rust: ellebogen iets naar buiten en omlaag
 	var pole_g := Vector3(sg * elbow_pole.x, elbow_pole.y, elbow_pole.z)
@@ -1843,10 +2114,16 @@ func _update(dt: float) -> void:
 	for key in m:
 		_p[key] = lerpf(_p[key], m[key], k)
 	var tt := _t + _phase
+	var work_w := smoothstep(0.0, 1.0, maxf(gw_r, gw_l))
 	_update_shift(dt)
+	_posture_update(dt)
 	# motion capture: basishouding van romp, benen en armen (de procedurele lagen komen erbovenop)
 	if mocap != null:
-		mocap.set_style(MOOD_TEMPO[mood] * _tempo(), clampf(MOOD_BACK[mood] + _back_bias + float(_tp["back"]), 0.0, 0.45) * (1.0 - maxf(gw_r, gw_l)))
+		var back_style: float = clampf(MOOD_BACK[mood] + _back_bias + float(_tp["back"]), 0.0, 0.45)
+		if posture != "":
+			# gekozen zithouding bepaalt het leunen; de stemming verandert de stoelpositie niet (VT-125)
+			back_style = _lean_back() * (1.0 - 0.45 * work_w)
+		mocap.set_style(MOOD_TEMPO[mood] * _tempo(), back_style * (1.0 - maxf(gw_r, gw_l)))
 		mocap.advance(dt)
 		mocap.pose(_pose)
 		_temper_lean(_pose)
@@ -1974,20 +2251,27 @@ func _update(dt: float) -> void:
 	var kr := 1.0 - exp(-5.0 * dt)
 	_reach_r = lerpf(_reach_r, reach_w["R"], kr)
 	_reach_l = lerpf(_reach_l, reach_w["L"], kr)
-	var spine_pitch: float = lean_base + _p["lean"] + float(_tp["lean"]) + lean_add + _reach_lean - 0.014 * b01 * bamp
+	var pcfg := _posture_live_cfg() if posture != "" else {}
+	var pp_pitch := float(pcfg.get("spine_pitch", 0.0)) * (1.0 - 0.8 * work_w)
+	var pp_yaw := float(pcfg.get("spine_yaw", 0.0)) * (1.0 - work_w)
+	var pp_roll := float(pcfg.get("spine_roll", 0.0)) * (1.0 - work_w)
+	var pp_sh := float(pcfg.get("shoulder", 0.0)) * (1.0 - 0.5 * work_w)
+	var pp_jaw := float(pcfg.get("jaw", 0.0)) * (1.0 - 0.4 * work_w)
+	var pp_head := float(pcfg.get("head_pitch", 0.0)) * (1.0 - 0.6 * work_w)
+	var spine_pitch: float = lean_base + _p["lean"] + float(_tp["lean"]) + lean_add + _reach_lean - 0.014 * b01 * bamp + pp_pitch
 	if recline > 0.0:
 		spine_pitch = lerpf(spine_pitch, RECLINE, recline * (1.0 - smoothstep(0.0, 0.6, maxf(gw_r, gw_l))))
-	var spine_roll: float = _shift.x + _n(0.06, 6) * 0.004 * sw + sin(tt * 0.5) * 0.003 * sw + roll_add
-	var spine_yaw: float = gaze_yaw_body + spine_yaw_add + sway * 0.4 + _shift.y + _n(0.045, 7) * 0.005 * sw + 0.14 * (_reach_r - _reach_l)
+	var spine_roll: float = _shift.x + _n(0.06, 6) * 0.004 * sw + sin(tt * 0.5) * 0.003 * sw + roll_add + pp_roll
+	var spine_yaw: float = gaze_yaw_body + spine_yaw_add + sway * 0.4 + _shift.y + _n(0.045, 7) * 0.005 * sw + 0.14 * (_reach_r - _reach_l) + pp_yaw
 	rig.set_spine(-spine_pitch, spine_roll, spine_yaw)
 	# schouders: gaan mee omhoog bij het inademen, naar voren bij het reiken
 	for s in ["Left", "Right"]:
 		var b: Node3D = rig.bone(s + "UpperArm")
 		var rw := _reach_r if s == "Right" else _reach_l
 		var sh_n := 11 if s == "Left" else 12
-		b.position = _shoulder_base[s] + Vector3(0, _p["sh"] + 0.0055 * b01 * bamp + 0.008 * rw + _n(0.13, sh_n) * 0.0013, -0.045 * rw + _n(0.09, sh_n + 2) * 0.0016)
+		b.position = _shoulder_base[s] + Vector3(0, _p["sh"] + 0.0055 * b01 * bamp + 0.008 * rw + pp_sh + _n(0.13, sh_n) * 0.0013, -0.045 * rw + _n(0.09, sh_n + 2) * 0.0016)
 	# nek en hoofd (het hoofd blijft ongeveer recht als de romp opzij leunt)
-	var head_pitch_total: float = _head_pitch + _p["hp"] + float(_tp["chin"]) + head_nod + spine_pitch * 0.55 + _sacc_head.y + 0.006 * b01 * bamp + _n(0.17, 15) * 0.006 * sw
+	var head_pitch_total: float = _head_pitch + _p["hp"] + float(_tp["chin"]) + head_nod + spine_pitch * 0.55 + _sacc_head.y + 0.006 * b01 * bamp + _n(0.17, 15) * 0.006 * sw + pp_head
 	head_pitch_total = clampf(head_pitch_total, -0.38, 0.15)
 	var head_yaw_total: float = _head_yaw + head_shake + _n(0.09, 16) * 0.006 * sw + _sacc_head.x
 	var head_roll: float = _p["hr"] + _tilt - spine_roll * 0.7 + _n(0.14, 17) * 0.012 * sw + sin(tt * 0.29 + 1.0) * 0.004 * sw
@@ -2027,8 +2311,8 @@ func _update(dt: float) -> void:
 	if q != _last_mouth_q:
 		_last_mouth_q = q
 		rig.set_mouth(q.x, q.y, q.z)
-	# kaak en onderlip: lippen een fractie uit elkaar bij het uitademen, onderlip bij nadenken
-	rig.set_jaw(snappedf(clampf(0.012 + (0.018 + 0.05 * _sigh) * maxf(0.0, -br) * (1.0 - press) + jaw_add, 0.0, 1.0), 0.006),
+	# kaak en onderlip: lippen een fractie uit elkaar bij het uitademen, onderlip bij nadenken; losse kaak in een houding
+	rig.set_jaw(snappedf(clampf(0.012 + (0.018 + 0.05 * _sigh) * maxf(0.0, -br) * (1.0 - press) + jaw_add + pp_jaw, 0.0, 1.0), 0.006),
 		snappedf((0.35 if _lip_kind == 1 else 0.0) * _lip, 0.05))
 	# glow
 	_glow = lerpf(_glow, _glow_target, 1.0 - exp(-5.0 * dt))
@@ -2188,8 +2472,14 @@ func _update_foot(dt: float) -> void:
 	taps["Left"] = _foot_cur if _foot_side == "Left" else 0.0
 	taps["Right"] = _foot_cur if _foot_side == "Right" else 0.0
 
-## Hoe ver iemand nu achterover zit (0..1), zoals de mocap-laag het mengt.
+## Hoe ver iemand nu achterover zit (0..1), zoals de mocap-laag het mengt. In een gekozen zithouding (VT-122)
+## komt het leunen uit de houding zelf en niet uit de stemming; een neutrale stemming zet de stoel niet terug.
 func _lean_back() -> float:
+	if posture != "":
+		var cfg := _posture_live_cfg()
+		if not cfg.is_empty():
+			var jit := 0.04 * (float(_pv.get("breath", 0.5)) - 0.5)
+			return clampf(float(cfg.get("lean_back", 0.0)) + jit, 0.0, 0.6)
 	if mocap == null:
 		return 0.0
 	return clampf(MOOD_BACK[mood] + _back_bias + float(_tp["back"]), 0.0, 0.45) * (1.0 - maxf(gw_r, gw_l))

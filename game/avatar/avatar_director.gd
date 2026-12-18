@@ -20,6 +20,7 @@ const EmotePlay = preload("emote_play.gd")
 const Bot = preload("res://core/bot.gd")
 const GameLog = preload("res://game/game_log.gd")
 const Winnings = preload("res://core/winnings.gd")
+const Settings = preload("res://game/settings.gd")
 
 const OWN_PEEK := 2.5         # s na het begin van de hand (dan is er gedeeld) kijk je in je eigen kaarten
 
@@ -50,6 +51,41 @@ func setup(p_view) -> void:
 		_folded.append(false)
 		_invested.append(0)
 	idle.setup(view.seats.size(), rng.randi() | 1)
+	# eigen blijvende keuzes (review VT-121/125): zithouding en stemming van de speler, los van elkaar en los van
+	# elk gebaar. De HUD/creator bewaart ze in Settings; hier gelden ze vanaf de eerste seconde aan tafel.
+	var hs := _human_seat()
+	var ha = actor(hs)
+	if ha != null:
+		if ha.has_method("set_posture"):
+			ha.set_posture(Settings.posture, true)
+		if ha.has_method("set_base_mood"):
+			ha.set_base_mood(Settings.mood)
+			ha.set_mood(Settings.mood)
+
+func _human_seat() -> int:
+	if view != null and view.get("ctrl") != null and view.ctrl.get("human_seat") != null:
+		return int(view.ctrl.human_seat)
+	return 0
+
+## Eigen zithouding kiezen (ook midden in een hand, review VT-121): de HUD roept dit aan; de stemming blijft staan.
+func on_posture(seat: int, id: String) -> void:
+	var a = actor(seat)
+	if a != null and a.has_method("set_posture"):
+		a.set_posture(id)
+		GameLog.info("zithouding stoel %d: %s" % [seat, String(a.get_posture())])
+
+## Eigen blijvende stemming kiezen (los van de houding, VT-125): zet de stemming en bewaart de keuze voor de volgende keer.
+func user_set_mood(m: int) -> void:
+	Settings.mood = clampi(m, 0, Social.MOOD_COUNT - 1)
+	on_mood(_human_seat(), Settings.mood)
+
+## Eigen zithouding kiezen en bewaren (voor de creator/het menu; later ook de HUD).
+func user_set_posture(id: String) -> void:
+	var hs := _human_seat()
+	var a = actor(hs)
+	if a != null and a.has_method("set_posture"):
+		a.set_posture(id, true)
+		Settings.posture = String(a.get_posture())
 
 ## Over `secs` iets doen, als deze tafel er dan nog is: wie vertrekt laat geplande blikken en gebaren achter.
 func _later(secs: float, fn: Callable) -> void:
@@ -337,6 +373,8 @@ func on_turn_started(seat: int, _is_human: bool) -> void:
 	_recap_add(seat, "turn")
 	var a = actor(seat)
 	if a != null:
+		if a.has_method("cancel_drink_soft"):
+			a.cancel_drink_soft()      # VT-128: glas zacht terug, hand vrij voor de beurt
 		Social.stop(a)            # een emote of truc houdt de beurt niet op
 		a.set_active(true)
 		if _bot(seat):

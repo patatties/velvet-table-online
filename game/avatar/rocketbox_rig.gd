@@ -114,6 +114,8 @@ var _shrug_mouth := 0.0
 var _shrug_lip := 0.0
 var leg_solver := Callable()      # neemt de benen over (opstaan en lopen, zie avatar_leave.gd)
 var seat_shift_x := 0.0           # gewicht verleggen: kleine heupverschuiving opzij (m), door AvatarActor
+var seat_extra_z := 0.0           # zithouding (review VT-122/124): bekken naar voren/achteren op de zitting (m, begrensd)
+var stance_spread := 0.0          # beenstand (review VT-129): voeten iets uiteen (m, begrensd)
 var leg_tap := {"Left": 0.0, "Right": 0.0}   # tikken met de tenen (rad), per voet, door AvatarActor
 var _foot_lock := {}              # "Left"/"Right" -> vergrendelde enkelpositie (wortel-ruimte)
 var curl_open := {"L": 0.0, "R": 0.0}      # 0..1: vingers zoveel rechter dan de houding (HandGuard, rustende hand op het blad)
@@ -328,6 +330,8 @@ func set_hips(y: float, z := 0.0) -> void:
 		var d: Vector3 = mocap_hips * float(dims["thigh_len"])
 		pos += Vector3(clampf(d.x, -0.05, 0.05), clampf(d.y, -0.03, 0.02), clampf(d.z, -0.06, 0.05))
 		pos.x += clampf(seat_shift_x, -0.025, 0.025)
+		# zithouding: bekken schuift een fractie op de zitting (nooit door de zitting of de rugleuning)
+		pos.z += clampf(seat_extra_z, -0.022, 0.04)
 		bones["Hips"].basis = mocap.get("Hips", Basis.IDENTITY)
 	else:
 		bones["Hips"].basis = Basis.IDENTITY
@@ -447,7 +451,9 @@ func _solve_legs_mocap() -> void:
 		var ankle: Vector3 = knee + bl_w * ft.position
 		var bf_w: Basis = bl_w * mf
 		# enkel op de vloer, voor de zitting langs, binnen bereik
-		var tgt := Vector3(ankle.x, floor_y + ankle_h, clampf(ankle.z, hip_w.z - 0.56, FOOT_MIN_Z))
+		var sg := -1.0 if s == "Left" else 1.0
+		var spread := sg * clampf(stance_spread, -0.03, 0.03)
+		var tgt := Vector3(ankle.x + spread, floor_y + ankle_h, clampf(ankle.z, hip_w.z - 0.56, FOOT_MIN_Z))
 		var lk: Vector3 = _foot_lock.get(s, tgt)
 		# vergrendelen: kleine verschuivingen negeren, een bewuste verplaatsing glijdt er rustig heen
 		var gap := lk.distance_to(tgt)
