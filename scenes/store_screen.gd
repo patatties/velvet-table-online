@@ -36,7 +36,7 @@ var profile
 var saved                          # het personage zoals opgeslagen
 var trying                         # idem met wat je past; wordt nooit als geheel opgeslagen
 var selected := ""                 # id van het gekozen item
-var opts := {"dept": "all", "mine": false, "fits": false, "down": false}
+var opts := {"dept": "all", "mine": false, "fits": false, "afford": false, "down": false}
 var stage: Control
 var detail: Control
 var dialog: Control
@@ -56,12 +56,18 @@ var _pages := {}                   # pagina -> Control
 var _tabs := {}                    # pagina -> Button
 var _mine: Button
 var _fits: Button
-var _sort: OptionButton
+var _afford: Button
+var _sort: Button
+var _seat_toggle: Button
+var _fit_panel: PanelContainer
+var _fit_posture := "social"          # R2-108: zittende passtand (zithouding)
+var _fit_seated := false
 var _fit_strip: PanelContainer
 var _fit_text: Label
 var _toast: Label
 var _toast_tween: Tween
 var _preview_in := -1.0
+var _fit_btns := {}                  # houding -> knoppen (voor de actieve stand)
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -85,7 +91,7 @@ func open() -> void:
 	saved = AvatarStore.load_current().duplicate_app()
 	trying = saved.duplicate_app()
 	selected = ""
-	opts = {"dept": "all", "mine": false, "fits": false, "down": false}
+	opts = {"dept": "all", "mine": false, "fits": false, "afford": false, "down": false}
 	if stage == null:
 		stage = Stage.new()
 		add_child(stage)
@@ -93,12 +99,20 @@ func open() -> void:
 		stage.move_done.connect(_on_move_done)
 	get_viewport().disable_3d = true        # het jachtdek van het menu staat erachter en hoeft nu niet getekend
 	stage.set_running(true)
-	stage.show_look(trying, "figure")
+	stage.fit_seated = _fit_seated
+	if _fit_seated:
+		stage.set_fit_posture(_fit_posture)
+	stage.show_look(trying, _page_view())
 	thumbs.open(saved)
 	set_process(true)
 	_mine.set_pressed_no_signal(false)
 	_fits.set_pressed_no_signal(false)
-	_sort.select(0)
+	_afford.set_pressed_no_signal(false)
+	if _seat_toggle != null:
+		_seat_toggle.set_pressed_no_signal(_fit_seated)
+	_sort.set_pressed_no_signal(false)
+	_sort.text = tr("Low first")
+	_sync_fit_buttons()
 	_toast.visible = false
 	show_page("shop")
 	_layout()
@@ -139,6 +153,7 @@ func show_page(p: String) -> void:
 		for c in _pages[p].get_children():
 			if c.has_method("open"):
 				c.open()
+	_sync_fit_buttons()
 	_layout()
 	if stage != null and trying != null and p != was:
 		stage.stop()
@@ -156,6 +171,8 @@ func _page_prop(prop: String, fallback):
 func _page_view() -> String:
 	if page != "shop":
 		return _page_prop("view", "figure")
+	if _fit_seated:
+		return "fit"
 	var it := Items.by_id(selected)
 	return L.view_of(it) if not it.is_empty() else "figure"
 
@@ -196,7 +213,9 @@ func _build() -> void:
 	thumbs.made.connect(func(id):
 		var i := index_of(id)
 		if i >= 0:
-			cards[i].refresh_pic())
+			cards[i].refresh_pic()
+			if id == selected:
+				_reveal.call_deferred())      # R2-106: ook als het plaatje later binnenkomt blijft de gekozen tegel heel in beeld
 	add_child(thumbs)
 	dialog = Dialog.new()
 	dialog.screen = self
@@ -258,6 +277,19 @@ func _build_top() -> void:
 		b.pressed.connect(func(): show_page(k))
 		h.add_child(b)
 		_tabs[k] = b
+	# R2-108: zittende passtand aan/uit (rail, kaartpaar en fiches; drie zitstanden, kaartkijken en één korte inzet)
+	_seat_toggle = small(Button.new(), 16)
+	_seat_toggle.text = tr("Fit at table")
+	_seat_toggle.tooltip_text = tr("Try clothes and accessories sitting at the table, with the rail, your cards and chips, the same way you wear them in a game.")
+	_seat_toggle.toggle_mode = true
+	_seat_toggle.custom_minimum_size = Vector2(0, 36)
+	_seat_toggle.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_seat_toggle.add_theme_color_override("font_pressed_color", UiTheme.GOLD_BRIGHT)
+	_seat_toggle.add_theme_color_override("font_hover_pressed_color", UiTheme.GOLD_BRIGHT)
+	_seat_toggle.add_theme_stylebox_override("pressed", UiTheme.glow_box(Color(UiTheme.EMERALD, 0.96), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.25), 6, 2, 6, 5))
+	_seat_toggle.add_theme_stylebox_override("hover_pressed", UiTheme.glow_box(Color(UiTheme.EMERALD_HOVER, 0.98), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.3), 8, 2, 6, 5))
+	_seat_toggle.toggled.connect(set_fit_seated)
+	h.add_child(_seat_toggle)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(gap)
@@ -313,17 +345,23 @@ func _build_left() -> void:
 	v.add_child(f)
 	_mine = _filter(f, tr("Mine"), tr("Only what you already have"), "mine")
 	_fits = _filter(f, tr("Fits me"), tr("Only what your character can wear"), "fits")
-	_sort = OptionButton.new()
-	_sort.focus_mode = Control.FOCUS_NONE
-	_sort.add_theme_font_size_override("font_size", 16)
-	_sort.add_item(tr("Price: low first"))
-	_sort.add_item(tr("Price: high first"))
-	_sort.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_sort.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_afford = _filter(f, tr("Affordable"), tr("Only what you can pay for now with your Laurels"), "afford")
+	# R2-104: sorteren als compacte schakelknop, zodat de filters "Mine / Fits me / Affordable" op één rij passen
+	_sort = small(Button.new(), 16)
+	_sort.text = tr("Low first")
+	_sort.tooltip_text = tr("Price: low first. Press again for high first.")
+	_sort.toggle_mode = true
 	_sort.custom_minimum_size.y = FILTER_H
-	_sort.clip_text = true
-	_sort.item_selected.connect(func(i): set_option("down", i == 1))
+	_sort.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_sort.add_theme_color_override("font_pressed_color", UiTheme.GOLD_BRIGHT)
+	_sort.add_theme_color_override("font_hover_pressed_color", UiTheme.GOLD_BRIGHT)
+	_sort.add_theme_stylebox_override("pressed", UiTheme.glow_box(Color(UiTheme.EMERALD, 0.95), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.22), 5, 2, 6, 9))
+	_sort.add_theme_stylebox_override("hover_pressed", UiTheme.glow_box(Color(UiTheme.EMERALD_HOVER, 0.98), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.28), 6, 2, 6, 9))
+	_sort.toggled.connect(func(on: bool):
+		set_option("down", on)
+		_sort.text = tr("High first") if on else tr("Low first"))
 	f.add_child(_sort)
+	_build_fit_controls(v)
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -358,6 +396,88 @@ func _filter(p: Control, caption: String, tip: String, opt: String) -> Button:
 	b.toggled.connect(func(on): set_option(opt, on))
 	p.add_child(b)
 	return b
+
+## R2-108: knoppen voor de zittende passtand (drie zitstanden, kaartkijken, korte inzet), boven het schap.
+func _build_fit_controls(parent: Control) -> void:
+	_fit_panel = PanelContainer.new()
+	_fit_panel.name = "FitControls"
+	var sb := UiTheme.box(Color(UiTheme.PANEL_SOLID, 0.8), Color(UiTheme.GOLD_DIM, 0.65), 1, 8, 8)
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	_fit_panel.add_theme_stylebox_override("panel", sb)
+	_fit_panel.visible = false
+	parent.add_child(_fit_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	_fit_panel.add_child(v)
+	var r1 := HBoxContainer.new()
+	r1.add_theme_constant_override("separation", 4)
+	v.add_child(r1)
+	for row in [[tr("Reclining"), "recline", tr("Reclining")], [tr("One arm"), "social", tr("One arm on the table")], [tr("Attentive"), "attentive", tr("Attentive")]]:
+		var b := small(Button.new(), 15)
+		b.text = row[0]
+		b.tooltip_text = row[2]
+		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(0, 30)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.clip_text = true
+		b.add_theme_color_override("font_pressed_color", UiTheme.GOLD_BRIGHT)
+		b.add_theme_color_override("font_hover_pressed_color", UiTheme.GOLD_BRIGHT)
+		b.add_theme_stylebox_override("pressed", UiTheme.glow_box(Color(UiTheme.EMERALD, 0.95), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.22), 5, 2, 6, 6))
+		b.add_theme_stylebox_override("hover_pressed", UiTheme.glow_box(Color(UiTheme.EMERALD_HOVER, 0.98), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.28), 6, 2, 6, 6))
+		var pid: String = row[1]
+		b.pressed.connect(func(): set_fit_posture(pid))
+		r1.add_child(b)
+		if not _fit_btns.has(pid):
+			_fit_btns[pid] = []
+		_fit_btns[pid].append(b)
+	var r2 := HBoxContainer.new()
+	r2.add_theme_constant_override("separation", 4)
+	v.add_child(r2)
+	var peek := small(Button.new(), 15)
+	peek.text = tr("Look at cards")
+	peek.tooltip_text = tr("Pick up the corner of your cards and look, just like at the table.")
+	peek.custom_minimum_size = Vector2(0, 30)
+	peek.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	peek.clip_text = true
+	peek.pressed.connect(func(): stage.peek_cards())
+	r2.add_child(peek)
+	var bet := small(Button.new(), 15)
+	bet.text = tr("Place a bet")
+	bet.tooltip_text = tr("Make one short betting move with the clothes you are trying on.")
+	bet.custom_minimum_size = Vector2(0, 30)
+	bet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bet.clip_text = true
+	bet.pressed.connect(func(): stage.bet_once())
+	r2.add_child(bet)
+	_sync_fit_buttons()
+
+func _sync_fit_buttons() -> void:
+	if _fit_panel == null:
+		return
+	for pid in _fit_btns:
+		for b in _fit_btns[pid]:
+			b.set_pressed_no_signal(String(pid) == _fit_posture)
+	_fit_panel.visible = _fit_seated and page == "shop"
+
+## R2-108: zittende passtand aan of uit (rail, kaartpaar, fiches en het echte personage in de gekozen kleding).
+func set_fit_seated(on: bool) -> void:
+	_fit_seated = on
+	if _seat_toggle != null:
+		_seat_toggle.set_pressed_no_signal(on)
+	if stage != null:
+		stage.fit_seated = on
+		stage.set_fit_posture(_fit_posture)
+		if profile != null and trying != null:
+			stage.show_look(trying, _page_view())
+	_sync_fit_buttons()
+	_layout()
+
+func set_fit_posture(pid: String) -> void:
+	_fit_posture = pid
+	if stage != null:
+		stage.set_fit_posture(pid)
+	_sync_fit_buttons()
 
 func _build_strips() -> void:
 	# boven het personage: wat je past. Onder: melding.
@@ -395,8 +515,11 @@ func _layout() -> void:
 	_left.offset_top = TOP
 	_left.offset_bottom = -EDGE
 	# Schap (B51): de zichtbare hoogte is precies een heel aantal rijen (geen halve rij onderaan);
-	# de rest scrollt met de zichtbare scrollbalk.
-	var avail_h := size.y - TOP - EDGE - 14.0 - FILTER_H - 8.0
+	# de rest scrollt met de zichtbare scrollbalk. In de zittende passtand komen de passtandknoppen erboven.
+	var extra := 0.0
+	if _fit_panel != null and _fit_panel.visible:
+		extra = _fit_panel.get_combined_minimum_size().y + 8.0
+	var avail_h := size.y - TOP - EDGE - 14.0 - FILTER_H - 8.0 - extra
 	var row_h := Card.H + 8.0
 	var rows := maxi(1, int(floor((avail_h + 8.0) / row_h)))
 	_scroll.custom_minimum_size.y = rows * row_h - 8.0
@@ -428,7 +551,9 @@ func _fill() -> void:
 		c.queue_free()
 	_mine.set_pressed_no_signal(opts.get("mine", false))
 	_fits.set_pressed_no_signal(opts.get("fits", false))
-	_sort.select(1 if opts.get("down", false) else 0)
+	_afford.set_pressed_no_signal(opts.get("afford", false))
+	_sort.set_pressed_no_signal(opts.get("down", false))
+	_sort.text = tr("High first") if opts.get("down", false) else tr("Low first")
 	for d in L.departments(Items.ITEMS):
 		var b := small(Button.new(), 16)
 		b.text = tr(d["desc"])
@@ -460,8 +585,13 @@ func _fill() -> void:
 	_empty.visible = cards.is_empty()
 	_scroll.visible = not cards.is_empty()
 	if cards.is_empty():
-		_empty.text = tr("You have no tricks yet. Once you own one, you can practise it here.") if opts["dept"] == L.PRACTICE \
-			else tr("Nothing here with these filters.")
+		if opts["dept"] == L.PRACTICE:
+			_empty.text = tr("You have no tricks yet. Once you own one, you can practise it here.")
+		elif opts.get("afford", false):
+			# R2-104: uitleg hoe je de eerste Laurels verdient, zonder verplicht aankoopvenster
+			_empty.text = tr("Nothing here is affordable with %s Laurels yet. You earn Laurels by playing hands: every hand you are dealt, every showdown, every pot you win and every opponent you knocked out adds to your balance. Filter on All to see everything you can try on freely.") % L.num(profile.balance())
+		else:
+			_empty.text = tr("Nothing here with these filters.")
 	_scroll.scroll_vertical = 0
 	_refresh()
 	_want_pics()
@@ -540,15 +670,21 @@ func select(id: String, wait := false) -> void:
 	else:
 		_preview()
 	_refresh()
+	_reveal.call_deferred()
 
 ## Kiest een item van buiten de store (avatarscherm): het schap loopt er ook naartoe.
 func go_to(id: String) -> void:
 	select(id)
-	var i := index_of(id)
-	if i >= 0:
-		await get_tree().process_frame       # het raster moet eerst zijn plek hebben
-		if profile != null and i < cards.size():
-			_scroll.ensure_control_visible(cards[i])
+	await get_tree().process_frame       # het raster moet eerst zijn plek hebben
+	_reveal()
+
+## R2-106: de gekozen tegel (met titel en prijs) helemaal in het schapvlak zetten, ook na pijlen of een laag plaatje.
+func _reveal() -> void:
+	if profile == null or page != "shop" or _scroll == null:
+		return
+	var i := index_of(selected)
+	if i >= 0 and i < cards.size():
+		_scroll.ensure_control_visible(cards[i])
 
 func _preview() -> void:
 	_preview_in = -1.0
@@ -747,6 +883,7 @@ func _go(i: int) -> void:
 		return
 	select(cards[i].item["id"], true)
 	_scroll.ensure_control_visible(cards[i])
+	_reveal.call_deferred()
 
 func _step_department(d: int) -> void:
 	var list := L.departments(Items.ITEMS).map(func(x): return x["id"])

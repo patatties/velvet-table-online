@@ -12,6 +12,7 @@ var screen
 var _v: VBoxContainer
 var _primary := Callable()
 var _secondary := Callable()
+var _action := ""                   # R2-105: wat Enter nu doet, uitgeschreven bij de selectie
 
 func _ready() -> void:
 	var sb: StyleBoxFlat = screen.panel_box()
@@ -53,6 +54,7 @@ func secondary() -> void:
 func show_item(it: Dictionary) -> void:
 	_primary = Callable()
 	_secondary = Callable()
+	_action = ""
 	for c in _v.get_children():
 		_v.remove_child(c)
 		c.queue_free()
@@ -76,18 +78,24 @@ func show_item(it: Dictionary) -> void:
 	_v.add_child(n)
 	_text(L.text(it, "desc"))
 	if not own:
-		_price_row(L.price(it))
+		_price_row(L.price(it), screen.profile.balance())
 	if L.is_move(it):
 		_move(it, id, own)
 	else:
 		_wearable(it, id, own)
+	_enter_hint()
+
+## R2-105: één regel die zegt wat Enter doet bij deze selectie (passen is altijd vrij; kopen noemt bedrag en rest).
+func _enter_hint() -> void:
+	if _action != "":
+		_text(tr("Enter: %s") % _action, 15, UiTheme.GOLD_SOFT)
 
 func _intro() -> void:
 	_v.add_child(UiTheme.heading(tr("Have a look around"), 28, UiTheme.GOLD_BRIGHT))
-	_text(tr("Choose anything to try it on. Nothing changes on your character until you wear something that is yours."), 17)
+	_text(tr("Choose anything to try it on for free. Nothing changes on your character until you wear something that is yours."), 17)
 	_text(tr("You earn Laurels by playing hands. They are only for this store and can't be bought."), 17)
 	_v.add_child(HSeparator.new())
-	for r in [[tr("Drag"), tr("Turn your character")], [tr("Mouse wheel"), tr("Zoom")], [tr("Arrow keys"), tr("Browse")], [tr("Enter"), tr("Buy or use")],
+	for r in [[tr("Drag"), tr("Turn your character")], [tr("Mouse wheel"), tr("Zoom")], [tr("Arrow keys"), tr("Browse")], [tr("Enter"), tr("Do the highlighted action")],
 			[tr("Space"), tr("Play a move again")], [tr("Page Up/Down"), tr("Department")], [tr("Esc"), tr("Back")]]:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 10)
@@ -106,13 +114,20 @@ func _text(t: String, px := 17, col := UiTheme.CREAM) -> void:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_v.add_child(l)
 
-func _price_row(p: int) -> void:
+func _price_row(p: int, balance := -1) -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 8)
 	_v.add_child(h)
 	h.add_child(Icons.new("laurel", 26))
 	h.add_child(UiTheme.label(L.num(p), 24, UiTheme.GOLD_BRIGHT))
 	h.add_child(UiTheme.label(tr("Laurels"), 16, Color(UiTheme.CREAM, 0.8)))
+	if balance >= 0 and p > balance:
+		# R2-104: tekort direct bij het geselecteerde product
+		var short := UiTheme.label(tr("· %s short") % L.num(p - balance), 17, UiTheme.GOLD_BRIGHT)
+		short.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		short.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		short.clip_text = true
+		h.add_child(short)
 
 func _button(t: String, cb: Callable, main := false) -> Button:
 	var b: Button = screen.small(Button.new(), 18 if main else 16)
@@ -122,17 +137,25 @@ func _button(t: String, cb: Callable, main := false) -> Button:
 		b.custom_minimum_size.y = 42
 		UiTheme.tint_button(b, UiTheme.EMERALD, UiTheme.EMERALD_HOVER, UiTheme.GOLD)
 		_primary = cb
+		_action = t
 	_v.add_child(b)
 	return b
 
 func _buy_button(id: String, can_wear := true) -> void:
-	if L.price(Items.by_id(id)) > screen.profile.balance():
-		_text(screen.need_text(id), 17, UiTheme.GOLD_BRIGHT)
+	var p: int = L.price(Items.by_id(id))
+	var bal: int = screen.profile.balance()
+	if p > bal:
+		var short_n := p - bal
+		_text(tr("Still %s short.") % L.num(short_n), 17, UiTheme.GOLD_BRIGHT)
 		if can_wear:
-			_text(tr("You can try it for as long as you like."), 16, Color(UiTheme.CREAM, 0.75))
-		_primary = func(): screen.toast(screen.need_text(id))
+			_text(tr("You can try it on for free, for as long as you like."), 16, Color(UiTheme.CREAM, 0.75))
+		_primary = func():
+			screen._preview()
+			screen.toast(screen.need_text(id))
+		_action = tr("Try on (free) · %s short") % L.num(short_n)
 		return
-	_button(tr("Buy"), func(): screen.dialog.confirm(id), true)
+	# R2-105: bedrag én wat er overblijft vóór de bevestiging; de bevestiging herhaalt hetzelfde
+	_button(tr("Buy %s → %s left") % [L.num(p), L.num(bal - p)], func(): screen.dialog.confirm(id), true)
 
 # ------------------------------------------------------------------ wat je draagt
 
@@ -148,7 +171,7 @@ func _wearable(it: Dictionary, id: String, own: bool) -> void:
 	elif L.wears(screen.saved, it):
 		_text(tr("You are wearing this."), 16, UiTheme.GOLD_BRIGHT)
 		if L.can_remove(it):
-			_button(tr("Take off"), func(): screen.wear(id, false))
+			_button(tr("Take off"), func(): screen.wear(id, false), true)
 	elif why == "":
 		_button(tr("Wear"), func(): screen.wear(id), true)
 	elif fits_now:            # past alleen bij iets anders dat je nu ook past (patroon op een outfit)
@@ -167,7 +190,7 @@ func _move(it: Dictionary, id: String, own: bool) -> void:
 	elif it["kind"] == "celebration":
 		if screen.profile.celebration() == id:
 			_text(tr("This plays when you win a big pot."), 16, UiTheme.GOLD_BRIGHT)
-			_button(tr("Stop using"), func(): screen.use_celebration(""))
+			_button(tr("Stop using"), func(): screen.use_celebration(""), true)
 		else:
 			_button(tr("Use when I win"), func(): screen.use_celebration(id), true)
 	else:
@@ -183,12 +206,14 @@ func _move(it: Dictionary, id: String, own: bool) -> void:
 				b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				b.pressed.connect(q[1])
 				h.add_child(b)
+			_primary = func(): screen.dialog.wheel(id)
+			_action = tr("Move")
 		else:
 			_button(tr("Put on emote wheel"), func(): screen.dialog.wheel(id), true)
 	if it["kind"] == "trick":
 		_practice(id, own, lv, exists)
 	elif exists:
-		_button(tr("Show again"), _secondary)
+		_button(tr("Show again"), _secondary, true)
 
 func _practice(id: String, own: bool, lv: int, exists: bool) -> void:
 	_v.add_child(HSeparator.new())
@@ -219,7 +244,7 @@ func _practice(id: String, own: bool, lv: int, exists: bool) -> void:
 	_text(tr("%d of %d times for level %d") % [p["uses"], p["next"], lv + 1] if p["next"] > 0 else tr("You have mastered this trick."),
 		15, Color(UiTheme.CREAM, 0.85))
 	var busy: bool = screen.practising == id
-	var b2 := _button(tr("Practising...") if busy else tr("Practise"), screen.practise)
+	var b2 := _button(tr("Practising...") if busy else tr("Practise"), screen.practise, exists and not busy)
 	b2.disabled = busy or not exists
 	if p["next"] > 0:
 		_text(tr("Practice counted today: %d of %d") % [p["today"], p["per_day"]], 16, Color(UiTheme.CREAM, 0.85))
