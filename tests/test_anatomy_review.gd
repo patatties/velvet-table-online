@@ -199,12 +199,14 @@ func test_mesh_correcties_en_instellingen() -> void:
 	var b = _actor(7, 7)     # bm02: zachtere normal map op de schouder
 	var mat: ShaderMaterial = b.rig.body.get_surface_override_material(0)
 	var nd_bm02 = mat.get_shader_parameter("normal_depth")
-	assert_true(nd_bm02 != null and absf(float(nd_bm02) - 0.55) < 0.01, "bm02: normal depth 0.55")
+	# review R2-063: de schouderplooien van Kenji (bm02) zijn nog zachter (was 0.55 uit VT-076)
+	assert_true(nd_bm02 != null and absf(float(nd_bm02) - 0.45) < 0.01, "bm02: normal depth 0.45 (R2-063)")
 	_free(b)
 	var c = _actor(6, 7)     # bm01: gewone normal depth
 	var mat2: ShaderMaterial = c.rig.body.get_surface_override_material(0)
 	var nd_bm01 = mat2.get_shader_parameter("normal_depth")
-	assert_true(nd_bm01 == null or absf(float(nd_bm01) - 1.0) < 0.01, "bm01: normal depth 1.0")
+	# review R2-064: Caspers zwarte pak (bm01) krijgt meer reliëf in de revers (was 1.0)
+	assert_true(nd_bm01 == null or absf(float(nd_bm01) - 1.12) < 0.01, "bm01: normal depth 1.12 (R2-064)")
 	_free(c)
 	var sh := FileAccess.get_file_as_string("res://game/shaders/rocketbox_common.gdshaderinc")
 	assert_true(sh.contains("sheen") and sh.contains("dark"), "zwarte stof krijgt een eigen glans en niveau (VT-082)")

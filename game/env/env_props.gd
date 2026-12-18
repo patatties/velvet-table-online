@@ -134,6 +134,23 @@ static func fill_mesh(kind: String, level: float) -> Mesh:
 				p = PackedVector2Array([Vector2(0, 0.0985), Vector2(0.03, 0.11), Vector2(lerpf(0.035, 0.042, level), y3), Vector2(0, y3)])
 		return MeshUtil.lathe(p, 24))
 
+## Dunne rand van het glas (review R2-052): vangt licht zodat de bovenrand te volgen is tegen de achtergrond.
+## Maten passen bij glass_mesh: [straal van de rand, hoogte van de rand].
+static func rim_mesh(kind: String) -> Mesh:
+	return cached("rim_" + kind, func():
+		var r := 0.034
+		var y := 0.205
+		match kind:
+			"tumbler": r = 0.041; y = 0.088
+			"highball": r = 0.033; y = 0.150
+			"coupe": r = 0.050; y = 0.130
+			"flute": r = 0.030; y = 0.235
+			_: r = 0.034; y = 0.205
+		var e := r * 0.92
+		var p := PackedVector2Array([Vector2(e, y - 0.0016), Vector2(r, y - 0.0012), Vector2(r + 0.0004, y - 0.0002),
+			Vector2(r, y + 0.0010), Vector2(e, y + 0.0016)])
+		return MeshUtil.lathe(p, 28))
+
 ## Fles (champagne/wijn/sterke drank) als eenvoudig draaimodel.
 static func bottle_mesh(kind: String) -> Mesh:
 	return cached("bottle_" + kind, func():

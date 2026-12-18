@@ -35,6 +35,7 @@ const LogText = preload("log_text.gd")
 
 const Dims = preload("table_dims.gd")
 const RocketboxCatalog = preload("res://game/avatar/rocketbox_catalog.gd")
+const RbBuilder = preload("res://game/avatar/rocketbox_avatar_builder.gd")
 const AvatarAppearance = preload("res://game/avatar/avatar_appearance.gd")
 const YachtDressing = preload("res://game/env/yacht_dressing.gd")
 const DealerScript = preload("dealer.gd")
@@ -499,16 +500,19 @@ func _build_table() -> void:
 
 ## Vlakke, matte strook/onderlegger op het vilt met een dunne messing rand (bordstrook, potmat, fichebakmat).
 func _flat_mat(name: String, w: float, d: float, at: Vector3, fill: Color, trim: Color) -> void:
-	# review C78: een vlakke pad met echte rechte normaal (MeshUtil.flat_pad). Een rounded_box met een dikte kleiner
-	# dan de afrondingsstraal kreeg schuine normals en werd ten onrechte bijna zwart belicht.
+	# review C78 + R2-046: vlakke pad met echte rechte normaal (MeshUtil.flat_pad) en een aparte ring-rand
+	# (MeshUtil.flat_frame) die er exact naast ligt in plaats van eronder. Twee overlappende vlakken 0,2 mm uit elkaar
+	# gaven op afstand z-fighting: hele fan-driehoeken van de vulling wonnen of verloren, dat waren de zwarte wiggen.
+	# Beide liggen nu 0,9 mm boven het vilt (kaarten op 2 mm), zodat ook de bordkaarten er ruim boven liggen.
 	var tm := _mat(trim, 0.42, 0.65)
 	tm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var fm := _mat(fill, 0.96, 0.0)
 	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var a := _add_mesh(MeshUtil.flat_pad(Vector3(w + 0.014, 0.002, d + 0.014), 0.012, 3), tm, Vector3(at.x, TOP_Y + 0.0007, at.z))
+	var y := TOP_Y + 0.0003
+	var a := _add_mesh(MeshUtil.flat_frame(Vector3(w + 0.014, 0.0012, d + 0.014), 0.007, 0.012, 3, 0.010), tm, Vector3(at.x, y, at.z))
 	a.name = name + "Trim"
 	a.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var b := _add_mesh(MeshUtil.flat_pad(Vector3(w, 0.002, d), 0.010, 3), fm, Vector3(at.x, TOP_Y + 0.0009, at.z))
+	var b := _add_mesh(MeshUtil.flat_pad(Vector3(w, 0.0012, d), 0.010, 3), fm, Vector3(at.x, y, at.z))
 	b.name = name
 	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -644,6 +648,11 @@ func _build_avatar(i: int, look) -> Node3D:
 func _build_seats() -> void:
 	builder = AvatarBuilder.new()
 	var n: int = ctrl.table.seats.size()
+	# review R2-045: kapsels en huid van alle stoelen vooraf laden, vóór de eerste camerarit (aankomst)
+	var pre: Array = []
+	for pi in n:
+		pre.append(ctrl.seat_appearance(pi).model)
+	RbBuilder.prewarm(pre)
 	var thetas := seat_thetas(n)
 	var chair_mat := Mats.leather(Color(0.17, 0.045, 0.06), true, false)
 	chair_mat.set_shader_parameter("stitch_v", Vector2(0.12, 0.88))
@@ -700,6 +709,21 @@ func _build_seats() -> void:
 		d["action"] = ""
 		d["folded"] = false
 		seats.append(d)
+	# review R2-043: welke kanten hebben een buur? Daar blijft het reikgebied van de hand binnen de eigen zone.
+	for i in seats.size():
+		var l_nb := false
+		var r_nb := false
+		for j in seats.size():
+			if i == j:
+				continue
+			var rel: Vector3 = (seats[i]["root"] as Node3D).transform.affine_inverse() * (seats[j]["root"] as Node3D).position
+			if absf(rel.x) < 0.12:
+				continue
+			if rel.x < 0.0:
+				l_nb = true
+			else:
+				r_nb = true
+		(seats[i]["actor"] as Node).call("set_neighbor_sides", l_nb, r_nb)
 	_spread_bet_spots()
 	# dealer button
 	dealer_button = Node3D.new()
@@ -1807,14 +1831,32 @@ func _on_swept() -> void:
 				pot_stack.set_amount(ctrl.disp_pot))
 		if not moves.is_empty():
 			Audio.event_at(ship, POT_POS, "chip_sweep")
-	if any and dealer != null:
-		# de dealer reikt naar de inzetten en haalt ze met beide handen naar de pot
+	if any and dealer != null and dealer.gestures_on():
+		# de dealer reikt zijwaarts naar de inzetten, verzamelt ze tussen de handen en haalt ze dan naar de pot
+		# (review R2-055: geen kom rond lege ruimte; verre inzetten schuiven eerst naar het verzamelpunt)
 		var pts: Array = []
 		for mv in moves:
 			pts.append(mv[0].position)
 		dealer.sweep(pts)
-		dealer.when("sweep_pull", slide, 0.7)
+		var gps: Array = dealer.sweep_gather_points()
+		var gather := func():
+			for mv in moves:
+				var bs2 = mv[0]
+				if not is_instance_valid(bs2) or bs2.amount == 0:
+					continue
+				var a: Vector3 = gps[0]
+				var b: Vector3 = gps[1]
+				var gp: Vector3 = a if bs2.position.distance_to(a) <= bs2.position.distance_to(b) else b
+				var tg := _tween()
+				tg.tween_property(bs2, "position", Vector3(gp.x, bs2.position.y, gp.z), 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+		dealer.when("sweep_gather", gather, 0.78)
+		dealer.when("sweep_pull", slide, 1.05)
 	else:
+		if any and dealer != null:
+			var pts0: Array = []
+			for mv in moves:
+				pts0.append(mv[0].position)
+			dealer.sweep(pts0)
 		slide.call()
 	if moves.is_empty() and ctrl.disp_pot > 0 and pot_stack.amount == 0:
 		pot_stack.set_amount(ctrl.disp_pot)
@@ -1841,6 +1883,18 @@ func _is_runout() -> bool:
 		if ctrl.disp_stack[i] > 0:
 			with_chips += 1
 	return live >= 2 and with_chips <= 1
+
+## Vlucht van een bordkaart (review R2-056): de kaart glijdt laag van de hand naar het vilt, draait pas laat om zijn
+## lange rand (rotatie.z) en heeft een kort contactmoment bij landing. w 0..1 -> [positie, rotatie].
+static func board_flight(from: Vector3, dest: Vector3, w: float, yaw0: float, tilt: float) -> Array:
+	var e := 1.0 - pow(1.0 - w, 2.2)
+	var p: Vector3 = from.lerp(dest, e)
+	# meteen dalen naar viltniveau, dan laag blijven (kleine boog, geen zwevende deur)
+	var h := maxf(from.y - dest.y, 0.0) * (1.0 - smoothstep(0.0, 0.4, w)) + sin(w * PI) * 0.010 * (1.0 - w)
+	p.y = dest.y + maxf(h, 0.0)
+	var flip := smoothstep(0.62, 0.98, w)
+	var rot := Vector3(tilt * smoothstep(0.55, 0.95, w), lerp_angle(yaw0, 0.0, e), PI * (1.0 - flip))
+	return [p, rot]
 
 func _on_board(_phase: int, cards: Array) -> void:
 	board_expected += cards.size()
@@ -1877,16 +1931,14 @@ func _on_board(_phase: int, cards: Array) -> void:
 			card.visible = true
 			card.set_meta("from", card.position))
 		# De kaart komt uit de hand van de dealer en draait tijdens die worp open; hij draait niet pas na het
-		# landen zelfstandig om op het vilt (review VT-037).
+		# landen zelfstandig om op het vilt (review VT-037). Review R2-056: hij glijdt laag over het vilt en
+		# draait pas laat om zijn lange rand (kort contactmoment), niet als een rechtopstaande deur halverwege de worp.
 		var y0 := randf_range(-0.35, 0.35)
 		var tilt: float = BOARD_OV_TILT if overview else 0.0
 		t.tween_method(func(w: float):
-			var e := 1.0 - pow(1.0 - w, 3.0)
-			var p: Vector3 = (card.get_meta("from", dest) as Vector3).lerp(dest, e)
-			p.y += sin(w * PI) * 0.045
-			card.position = p
-			var flip := smoothstep(0.16, 0.72, w)
-			card.rotation = Vector3(tilt * smoothstep(0.2, 0.9, w), lerp_angle(y0, 0.0, e), PI * (1.0 - flip)), 0.0, 1.0, 0.42)
+			var f: Array = board_flight(card.get_meta("from", dest), dest, w, y0, tilt)
+			card.position = f[0]
+			card.rotation = f[1], 0.0, 1.0, 0.42)
 		t.tween_callback(func():
 			card.position = dest
 			card.rotation = Vector3(tilt, 0.0, 0.0)

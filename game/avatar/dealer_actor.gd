@@ -8,6 +8,7 @@ extends "avatar_actor.gd"
 ## Rustige zit-idles en alleen rondkijken: een dealer zit stil en professioneel (geen "rollhead": hoofd achterover).
 const CALM_BASES := ["breathe", "neutral1", "neutral2"]
 const CALM_FIDGETS := ["look"]
+const MeshKit = preload("res://game/avatar/mesh_kit.gd")
 
 const THROW := 1.15          # m armbeweging per seconde worp bij het delen
 const SWEEP_REACH := 0.2     # zo ver (m) van de pot gaan de handen de inzetten tegemoet
@@ -31,6 +32,7 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 		mocap.fidget_scale = 2.5
 	_make_bowtie()
 	_place_bowtie()
+	_add_nape_locks()
 
 ## Extra kinlift: de mocap-basishouding (iemand die aan tafel zit) kijkt met het hoofd omlaag naar de tafel; een
 ## dealer houdt zijn kin hoger en kijkt de spelers aan. De lift komt bovenop het hoofddraaien van de blik.
@@ -55,54 +57,95 @@ func _make_bowtie() -> void:
 		return
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# vleugelhelft (rechterkant): breed uitlopend met een inkeping aan de buitenrand, buitenste rand iets naar achter
-	# zodat de das om de hals heen krult; de linkervleugel is het spiegelbeeld.
-	var wing := [Vector2(0.005, 0.007), Vector2(0.018, 0.012), Vector2(0.050, 0.021), Vector2(0.043, 0.000),
-		Vector2(0.050, -0.021), Vector2(0.018, -0.012), Vector2(0.005, -0.007)]
+	# vleugelhelft (rechterkant): kleiner dan eerst (review R2-062: de uiteinden liepen tegen de kaaklijn) en
+	# vlakker langs de kraag; de linkervleugel is het spiegelbeeld.
+	var wing := [Vector2(0.004, 0.006), Vector2(0.015, 0.010), Vector2(0.041, 0.017), Vector2(0.036, 0.000),
+		Vector2(0.041, -0.017), Vector2(0.015, -0.010), Vector2(0.004, -0.006)]
 	for sg in [1.0, -1.0]:
 		for tri in [[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5], [0, 5, 6]]:
 			for k in tri:
 				var p: Vector2 = wing[k]
-				var zz: float = -0.016 + 0.008 * clampf((absf(p.x) - 0.005) / 0.045, 0.0, 1.0)
+				var zz: float = -0.013 + 0.006 * clampf((absf(p.x) - 0.004) / 0.045, 0.0, 1.0)
 				st.add_vertex(Vector3(p.x * sg, p.y, zz))
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
+	# satijn: eigen, iets gladdere respons dan het vest (review R2-062)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.017, 0.017, 0.022)
-	mat.roughness = 0.30
-	mat.metallic = 0.12
+	mat.roughness = 0.22
+	mat.metallic = 0.08
+	mat.metallic_specular = 0.75
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bowtie = Node3D.new()
 	_bowtie.name = "BowTie"
 	_bowtie.add_child(mi)
-	# knoop in het midden
+	# knoop in het midden: eigen materiaalrespons (strakker satijn dan de vleugels)
 	var knot := MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	sm.radius = 0.013
-	sm.height = 0.026
+	sm.radius = 0.012
+	sm.height = 0.024
 	sm.radial_segments = 12
 	sm.rings = 6
 	knot.mesh = sm
-	knot.scale = Vector3(0.72, 1.08, 0.55)
-	knot.position = Vector3(0.0, 0.0, -0.020)
-	knot.material_override = mat
+	knot.scale = Vector3(0.72, 1.02, 0.50)
+	knot.position = Vector3(0.0, 0.0, -0.017)
+	var kmat := mat.duplicate() as StandardMaterial3D
+	kmat.roughness = 0.15
+	kmat.metallic = 0.22
+	knot.material_override = kmat
 	knot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bowtie.add_child(knot)
 	add_child(_bowtie)
 
 func _place_bowtie() -> void:
-	if _bowtie == null or rig == null:
+	if _bowtie == null or rig == null or not is_inside_tree():
 		return
 	var neck: Node3D = rig.bone("Neck")
 	if neck == null:
 		return
+	# bevestigd op het overhemd (kraag), onder de hals: iets lager dan de halsbasis, iets verder naar voren en
+	# gekanteld zodat de vleugels op de kraag liggen; bij zijwaarts kijken volgt de das de romp, niet de kaak
 	var gb: Basis = global_transform.basis.orthonormalized()
 	var fwd: Vector3 = -gb.z
 	var up: Vector3 = gb.y
-	_bowtie.global_transform = Transform3D(gb, neck.global_position + fwd * 0.074 + up * 0.014)
+	var bb: Basis = gb * Basis(Vector3.RIGHT, 0.16)
+	_bowtie.global_transform = Transform3D(bb, neck.global_position + fwd * 0.086 - up * 0.004)
+
+## review R2-059: de achterkant van het dealerkapsel had geen losse lokken (gladde bol met een paar stroken aan de
+## kruin), terwijl van voren losse krullen bij de slaap staan. Hier komen dunne, gebogen lokken rond de nek en het
+## achterhoofd (zelfde donkere haar), aan het hoofd bevestigd zodat ze met elke hoofdbeweging meegaan.
+func _add_nape_locks() -> void:
+	if rig == null or rig.head_holder == null or rig.head_holder.has_node("NapeLocks"):
+		return
+	var r: Vector3 = rig.dims.get("head_r", Vector3(0.09, 0.14, 0.11)) as Vector3
+	var c: Vector3 = rig.dims.get("head_c_off", Vector3.ZERO) as Vector3
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.045, 0.038, 0.034)
+	mat.roughness = 0.9
+	mat.metallic_specular = 0.2
+	var mi := MeshInstance3D.new()
+	mi.name = "NapeLocks"
+	mi.mesh = _nape_locks_mesh(r, c)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rig.head_holder.add_child(mi)
+
+static func _nape_locks_mesh(r: Vector3, c: Vector3) -> ArrayMesh:
+	var acc := MeshKit.Acc.new()
+	# 7 lokken over de achterkant van het hoofd, van net onder de kruin naar de nek; de lengte en zwaai wisselen
+	for k in 7:
+		var u := (float(k) / 6.0) * 2.0 - 1.0                      # -1..1 over de breedte
+		var ang := u * 1.05
+		var top := c + Vector3(sin(ang) * r.x * 0.86, r.y * 0.42, cos(ang) * r.z * 0.72 + r.z * 0.18)
+		var mid := c + Vector3(sin(ang) * r.x * 0.92, -r.y * 0.10, cos(ang) * r.z * 0.92 + r.z * 0.20)
+		var low := c + Vector3(sin(ang) * r.x * (0.78 + 0.08 * sin(float(k) * 1.7)), -r.y * (0.86 + 0.10 * cos(float(k) * 2.1)), cos(ang) * r.z * 0.80 + r.z * 0.26)
+		var pts: Array = [top, top.lerp(mid, 0.55) + Vector3(sin(ang) * 0.006, 0.0, 0.004), mid, mid.lerp(low, 0.55) + Vector3(0.0, 0.0, 0.006), low]
+		var rad: Array = [0.010, 0.011 - 0.001 * (k % 2), 0.0095, 0.007, 0.0025]
+		acc.add("locks", MeshKit.tube(pts, rad, 6, false))
+	return acc.commit({"locks": null})
 
 func _update(dt: float) -> void:
 	super._update(dt)
@@ -245,27 +288,39 @@ func gesture_sweep(points: Array, pot: Vector3) -> void:
 	var p0 := Vector3(pot.x, felt_y, pot.z)
 	r = (r / nr) if nr > 0 else p0 + Vector3(0.14, 0, -0.08)
 	l = (l / nl) if nl > 0 else p0 + Vector3(-0.14, 0, -0.08)
-	# niet verder dan nodig: de fiches komen de handen tegemoet
+	# verzamelpunten: binnen handbereik, ieder aan zijn eigen kant van de pot (review R2-055)
 	r = p0 + (r - p0).limit_length(SWEEP_REACH)
 	l = p0 + (l - p0).limit_length(SWEEP_REACH)
 	r.y = felt_y
 	l.y = felt_y
+	sweep_gather["R"] = r + Vector3(0.0, 0.012, 0.0)
+	sweep_gather["L"] = l + Vector3(0.0, 0.012, 0.0)
 	var tw := _new_gesture("RL")
 	if _w_tween != null:
 		_w_tween.set_speed_scale(2.4 * speed)     # arm snel overnemen: anders haalt de hand aan het eind in met een ruk
 	_glance_local((r + l) * 0.5, 1.0)
 	tw.tween_callback(func(): rig.set_hand_pose("R", "rake"); rig.set_hand_pose("L", "rake"))
+	# fase 1: zijwaarts verzamelen — de handen gaan naar de inzetten toe, nog open
 	tw.tween_property(self, "hand_r", r + Vector3(0.02, 0.035, -0.04), 0.3)
 	tw.parallel().tween_property(self, "hand_l", l + Vector3(-0.02, 0.035, -0.04), 0.3)
 	tw.parallel().tween_property(self, "lean_add", 0.2, 0.3)
 	tw.parallel().tween_property(self, "pron_r", 0.5, 0.3)
 	tw.parallel().tween_property(self, "pron_l", 0.5, 0.3)
-	tw.tween_callback(func(): rig.set_hand_pose("R", "cup"); rig.set_hand_pose("L", "cup"); _ev("sweep_pull"))
+	# fase 2: contact — handen sluiten om de stapel die tussen de handen ligt, korte tel (sweep_gather)
+	tw.tween_property(self, "hand_r", r, 0.12).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(self, "hand_l", l, 0.12)
+	tw.tween_callback(func(): rig.set_hand_pose("R", "cup"); rig.set_hand_pose("L", "cup"); _ev("sweep_gather"))
+	tw.tween_interval(0.08)
+	# fase 3: naar binnen — de verzamelde stapel beweegt tussen de handen mee naar de pot (sweep_pull)
+	tw.tween_callback(func(): _ev("sweep_pull"))
 	tw.tween_property(self, "hand_r", p0 + Vector3(0.07, 0.012, 0.06), 0.42).set_ease(Tween.EASE_IN_OUT)
 	tw.parallel().tween_property(self, "hand_l", p0 + Vector3(-0.07, 0.012, 0.06), 0.42)
 	tw.parallel().tween_property(self, "lean_add", 0.08, 0.42)
 	tw.tween_interval(0.12)
 	_finish_to_rest(tw, 0.4)
+
+## Waar de handen de inzetten verzamelen (avatar-ruimte: x, z), zie TableView voor het verzamelen van de fiches.
+var sweep_gather := {"R": Vector3.ZERO, "L": Vector3.ZERO}
 
 ## Pot naar de winnaar schuiven: handen achter de pot, dan in de richting van de winnaar duwen ("push"). De fiches
 ## schuiven in `dur` s over de hele afstand (WinChips._slide, zelfde verloop); de handen gaan zo ver mee als ze reiken.

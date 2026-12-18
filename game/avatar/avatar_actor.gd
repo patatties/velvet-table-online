@@ -138,6 +138,7 @@ var _reach_lean := 0.0           # extra voorover buigen om een gebaardoel te be
 var _eff :={"R": Vector3.ZERO, "L": Vector3.ZERO}   # waar de polsen nu echt zijn (voor de start van een gebaar)
 # rusthoudingen van de handen (zie _update_rest)
 var top_view := false             # bovenaanzicht: hoofd iets omhoog, minder diep over de tafel (review C66)
+var neighbor_side := {"L": false, "R": false}   # zit er een buur aan die kant? (review R2-043: kleiner reikgebied aan die zijde)
 var _arrival_hold := false        # aankomst/pre-deal: handen rusten op de rand, niet in kaarthouding (review C81)
 var cards_local = null            # midden van de eigen kaarten op het vilt (avatar-ruimte); null = geen kaarten
 var stack_cols: Array = []        # kolommen van die stapel: [[x, z, bovenkant], ...] (avatar-ruimte), zie HandGuard.aside
@@ -247,8 +248,14 @@ func setup(p_avatar: Node3D, p_seated := true, seed_value := 0) -> void:
 	# voor elke seed hetzelfde blijven als voorheen
 	var rr := RandomNumberGenerator.new()
 	rr.seed = (int(rng.seed) * 2246822519 + 31) & 0x7FFFFFFF
-	_rest_pose["R"] = REST_POSE_VARIANTS[rr.randi() % REST_POSE_VARIANTS.size()]
-	_rest_pose["L"] = REST_POSE_VARIANTS[rr.randi() % REST_POSE_VARIANTS.size()]
+	# per persoon andere rusthandvormen (review R2-054): links en rechts altijd verschillend, en nooit twee
+	# handen allebei dezelfde gekromde vingers over de rail
+	var rpa: int = rr.randi() % REST_POSE_VARIANTS.size()
+	var rpb: int = rr.randi() % (REST_POSE_VARIANTS.size() - 1)
+	if rpb >= rpa:
+		rpb += 1
+	_rest_pose["R"] = REST_POSE_VARIANTS[rpa]
+	_rest_pose["L"] = REST_POSE_VARIANTS[rpb]
 	_rest_lift["R"] = rr.randf_range(0.0, 0.004)
 	_rest_lift["L"] = rr.randf_range(0.0, 0.004)
 	_head_share = rng.randf_range(0.62, 0.84)
@@ -447,6 +454,23 @@ func _update_shadows() -> void:
 		d.size = Vector3(0.15 + h * 0.35, 0.24, ln + 0.04 + h * 0.35)
 		d.basis = Basis(Vector3.UP, atan2(-dir.x, -dir.z))
 		d.position = Vector3(c.x, surf + 0.02, c.z)
+
+## Welke kanten een buur hebben (review R2-043): aan die zijde blijft de hand binnen de eigen speelzone.
+func set_neighbor_sides(left: bool, right: bool) -> void:
+	neighbor_side["L"] = left
+	neighbor_side["R"] = right
+
+## Begrens de zijdelingse reik van een hand: aan een kant met een buur niet voorbij de eigen zone, anders duikt de
+## hand in de mouw van de buur (call/fold/bovenaanzicht, review R2-043).
+func _reach_limit(side: String, p: Vector3) -> Vector3:
+	if not neighbor_side.get(side, false):
+		return p
+	var lim := 0.20
+	if side == "R":
+		p.x = minf(p.x, lim)
+	else:
+		p.x = maxf(p.x, -lim)
+	return p
 
 func rim_at(x: float) -> float:
 	if rim.size() < 2:
@@ -969,27 +993,34 @@ func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 func gesture_check() -> void:
 	var side := _arm_side(_hand_pref)
 	var sg := -1.0 if side == "L" else 1.0
-	# review C63: klop naast het eigen kaartpaar (niet erover): verder opzij en iets dichter bij de rand, met ruimte
-	# boven het vilt zodat de knokkels niet door de kaarten zakken
-	var x := sg * 0.16
-	var spot := Vector3(x, felt_y + 0.004, -(rim_at(x) + 0.065))
+	# review C63 + R2-048: klop naast het eigen kaartpaar, maar dichter bij de speler en lager boven het vilt; de
+	# beweging komt uit schouder, elleboog en onderarmdraai samen in plaats van een haakse pols. De andere hand
+	# wordt door guard.park op zijn eigen rustplek aan de andere kant vastgehouden (niet ernaast/over de knokkels).
+	var x := sg * 0.115
+	var spot := Vector3(x, felt_y - 0.006, -(rim_at(x) + 0.048))
 	var hp := "hand_r" if side == "R" else "hand_l"
 	var pp := "pron_r" if side == "R" else "pron_l"
 	var fp := "flex_r" if side == "R" else "flex_l"
 	var tw := _new_gesture(side)
 	_glance_local(spot, 1.0)
-	var over := spot + Vector3(0.0, 0.06, 0.12)
+	var over := spot + Vector3(0.0, 0.038, 0.085)
+	var touch := spot + Vector3(0.0, 0.008, 0.085)
 	tw.tween_property(self, hp, over, 0.24)
-	tw.parallel().tween_property(self, pp, 0.55, 0.24)
-	tw.parallel().tween_property(self, fp, -1.15, 0.24)
-	tw.parallel().tween_property(self, "lean_add", 0.05, 0.24)
+	tw.parallel().tween_property(self, pp, 0.72, 0.24)
+	tw.parallel().tween_property(self, fp, -0.52, 0.24)
+	tw.parallel().tween_property(self, "lean_add", 0.04, 0.24)
+	tw.parallel().tween_property(self, "roll_add", -sg * 0.05, 0.24)
+	tw.parallel().tween_property(self, "spine_yaw_add", -sg * 0.04, 0.24)
 	tw.tween_callback(func(): rig.set_hand_pose(side, "fist"))
-	tw.tween_property(self, hp, spot + Vector3(0.0, 0.015, 0.11), 0.10).set_ease(Tween.EASE_IN)
+	tw.tween_property(self, hp, touch, 0.10).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(self, fp, -0.62, 0.10)
 	tw.tween_callback(func(): _ev("knock"))
 	tw.tween_property(self, hp, over, 0.13)
-	tw.tween_property(self, hp, spot + Vector3(0.0, 0.015, 0.11), 0.10).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(self, fp, -0.46, 0.13)
+	tw.tween_property(self, hp, touch, 0.10).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(self, fp, -0.62, 0.10)
 	tw.tween_callback(func(): _ev("knock"))
-	tw.tween_property(self, hp, over + Vector3(0.0, 0.02, 0.02), 0.16)
+	tw.tween_property(self, hp, over + Vector3(0.0, 0.015, 0.02), 0.16)
 	_finish_to_rest(tw, 0.32)
 
 ## Twijfelen: met een paar fiches van de eigen stapel spelen (optillen en laten vallen).
@@ -1210,76 +1241,125 @@ func gesture_lose() -> void:
 ## mond, kantelen (hoofd iets achterover), terugzetten op precies dezelfde plek. false als er geen glas is of de
 ## handen bezig zijn.
 const TILT := 0.9
+
+## Onderlip in hoofdruimte (t.o.v. de head_holder). sg: eigen kant van het glas (-1 links, +1 rechts).
+static func _lip_off(sg: float) -> Vector3:
+	return Vector3(sg * 0.004, -0.078, -0.040)
+
+## Onderlip in avatar-ruimte (volgt het hoofd, ook als het kantelt).
+func _lip_local(sg: float) -> Vector3:
+	return local_xf(rig.head_holder) * _lip_off(sg)
+
 func gesture_drink() -> bool:
 	if not seated or mocap == null or maxf(gw_r, gw_l) > 0.01 or _glass_hold or not _find_glass():
 		return false
 	var g: Node3D = _glass[0][0]
 	var gp: Vector3 = _avatar_local(g.global_position)
 	var side := "R" if gp.x >= 0.0 else "L"
+	var free := "L" if side == "R" else "R"
 	var sg := 1.0 if side == "R" else -1.0
 	var pre := "Right" if side == "R" else "Left"
 	var sh: Vector3 = local_xf(rig.bone(pre + "UpperArm")).origin
-	# glashoogte: een tumbler hou je halverwege vast, een wijn- of champagneglas laag aan de kelk
+	# glashaogte en dikte: eigen greep per glas (tumbler/highball halverwege de wand, steelglas laag aan kelk/bovenste steel,
+	# coupe aan de steel; review R2-052). De rand van het glas is het doel, niet de kelk.
 	var gh := 0.1
+	var gr := 0.033
 	if g is VisualInstance3D:
-		gh = clampf((g as VisualInstance3D).get_aabb().size.y * g.scale.y, 0.05, 0.3)
-	var grip_h := gh * (0.42 if gh < 0.14 else 0.38)
+		var ab: AABB = (g as VisualInstance3D).get_aabb()
+		gh = clampf(ab.size.y * g.scale.y, 0.05, 0.3)
+		gr = clampf(ab.size.x * 0.5 * g.scale.x, 0.02, 0.055)
+	var stemmed := gh > 0.12
+	var grip_h := clampf(gh * 0.56, 0.0, 0.135) if stemmed else gh * 0.42
 	_glass_h = grip_h
+	var rim_off := gh - grip_h
 	var grip := gp + Vector3(0, grip_h, 0)
 	var to_sh := Vector3(sh.x - grip.x, 0, sh.z - grip.z).normalized()
 	var wrist := grip + to_sh * 0.07 + Vector3(0, 0.02, 0)
-	# lippen ~7,5 cm onder en iets voor het midden tussen de ogen; het glas (rechtop in de palm) vlak ervoor en eronder
-	var eyes: Vector3 = local_xf(rig.head_holder).origin
-	var lips := Vector3(0.0, eyes.y - 0.075, eyes.z - 0.03)    # midden: tijdens het drinken kijkt iemand recht vooruit
-	# handpalm (grip_point ligt ~8 cm voorbij de pols, in de richting van de onderarm) vlak voor en onder de lippen;
-	# de elleboog hangt dan onder en buiten de schouder
-	var palm := lips + Vector3(0, -(gh - grip_h) - 0.012, -0.04)
-	var elbow := sh + Vector3(sg * 0.07, -0.24, -0.03)
-	var at_mouth := palm - (palm - elbow).normalized() * 0.085
+	# Handdoel van de pols voor een gewenste handpalmplek (de handpalm ligt voorbij de pols, richting tafel).
+	var wrist_at := func(palm: Vector3) -> Vector3: return palm + to_sh * 0.07 + Vector3(0, 0.02, 0)
+	# lippen: onderlip net onder en iets voor het midden tussen de ogen; het glas staat rechtop voor het gezicht
+	var lip: Vector3 = _lip_local(sg)
+	# _drink_aim is de handpalm-offset t.o.v. de lippen van dat moment (niet t.o.v. de vaste beginstand van het
+	# hoofd): de lippen kantelen/terugdraaien met het hoofd, de verticale glas-offset blijft daarbij rechtop.
+	# contact: de bovenrand van het glas (grip + rim_off) raakt de onderlip; de handpalm zit daar rim_off onder.
+	# De glasas ligt iets naar de eigen kant van het handpalm-midden, zodat de vingers om de buitenwand sluiten
+	# (niet met een vuist onder de bodem). Iets dikkere glazen (tumbler) krijgen zo meer ruimte dan een steelglas.
+	var palm_rel0 := Vector3(sg * gr * 0.28, -rim_off, 0.004)
+	var pre_off := Vector3(0, -0.022, -0.036)                       # eerst het glas, net voor en onder de lip
+	var palm_contact := lip + palm_rel0
+	var palm_pre := palm_contact + pre_off
+	# tussenpunt aan de buitenkant van de elleboog, aan de eigen kant: het traject gaat niet over de fiches van de buur
+	var mid := Vector3(sg * 0.17, sh.y - 0.15, minf(grip.z, lip.z) + 0.17)
+	# andere hand: vaste rustplek aan de eigen kant zolang er gedronken wordt (review R2-049)
+	var fr: Array = _rest_target(free)
 	var hp := "hand_r" if side == "R" else "hand_l"
 	var pp := "pron_r" if side == "R" else "pron_l"
-	var tw := _new_gesture(side)
+	var fhp := "hand_l" if side == "R" else "hand_r"
+	var fpp := "pron_l" if side == "R" else "pron_r"
+	var tw := _new_gesture("RL")
 	_drinking = true
-	tw.tween_callback(func(): look_at_point(g.global_position, 1.4, 3); rig.set_hand_pose(side, "cup"))
+	_drink_side = side
+	# de vrije arm gaat naar zijn eigen rustpunt en blijft daar
+	tw.tween_property(self, fhp, fr[0], 0.35)
+	tw.parallel().tween_property(self, fpp, 0.92, 0.35)
+	tw.parallel().tween_callback(func(): rig.set_hand_pose(free, str(fr[2]) if fr.size() > 2 else "relaxed"))
+	# kijk niet te ver opzij naar het bijzettafeltje: de mond blijft dan (bijna) op de eigen kant van het lichaam
+	# en het glas komt via de eigen kant naar de lippen (review R2-051)
+	tw.tween_callback(func(): _glance_local(Vector3(sg * 0.09, gp.y + 0.12, -0.45), 1.4); rig.set_hand_pose(side, "grip"))
 	tw.tween_property(self, hp, wrist + to_sh * 0.03 + Vector3(0, 0.06, 0), 0.6)
 	tw.parallel().tween_property(self, "roll_add", -sg * 0.1, 0.65)
 	tw.parallel().tween_property(self, "spine_yaw_add", -sg * 0.16, 0.65)
 	tw.parallel().tween_property(self, pp, 0.0, 0.5)
 	tw.tween_property(self, hp, wrist, 0.22).set_ease(Tween.EASE_OUT)
-	tw.tween_callback(func(): rig.set_hand_pose(side, "grip"); _grab_glass(side))
-	tw.tween_interval(0.1)
-	# naar de mond, onderweg de romp weer recht
-	tw.tween_callback(func(): _glance_local(lips + Vector3(0, -0.04, -0.6), 2.4))
-	tw.parallel().tween_property(self, hp, at_mouth, 0.8)
-	tw.parallel().tween_property(self, "roll_add", 0.0, 0.75)
-	tw.parallel().tween_property(self, "spine_yaw_add", 0.0, 0.75)
-	tw.parallel().tween_property(self, "lean_add", 0.03, 0.75)
-	tw.tween_callback(func(): _glance_local(lips + Vector3(0, -0.04, -0.6), 1.6); _drink_aim = palm - lips; _drink_side = side)
-	# rand raakt de onderlip, dan kantelt het glas om dat contactpunt en volgt de kin mee (VT-058)
-	tw.tween_property(self, "_glass_tilt", TILT, 0.45)
-	tw.parallel().tween_property(self, "head_nod", -0.17, 0.45)
-	tw.parallel().tween_property(self, hp, at_mouth + Vector3(0, (gh - grip_h) * (1.0 - cos(TILT)), -(gh - grip_h) * sin(TILT)), 0.45)
-	tw.parallel().tween_property(self, "_drink_aim", palm - lips + Vector3(0, (gh - grip_h) * (1.0 - cos(TILT)), -(gh - grip_h) * sin(TILT)), 0.45)
+	tw.tween_callback(func(): _grab_glass(side))
+	tw.tween_interval(0.08)
+	# via de eigen kant (buiten de elleboog) omhoog naar de mond; romp weer recht
+	tw.tween_callback(func(): _glance_local(lip + Vector3(0, -0.04, -0.6), 2.4))
+	tw.parallel().tween_property(self, hp, wrist_at.call(mid), 0.42)
+	tw.parallel().tween_property(self, "roll_add", 0.0, 0.42)
+	tw.parallel().tween_property(self, "spine_yaw_add", 0.0, 0.42)
+	tw.parallel().tween_property(self, "lean_add", 0.025, 0.42)
+	# De hand volgt de lippen van dít moment: de polsdoel wordt elke tik bijgewerkt (lippen + offset), zodat
+	# het glas het hoofd direct volgt als dat terugdraait of kantelt, in plaats van achter een statisch doel aan te
+	# lopen (review R2-050/051).
+	var seg := func(from_off: Vector3, to_off: Vector3, dur: float, ease_mode: int) -> void:
+		tw.tween_method(func(w: float):
+			var off: Vector3 = from_off.lerp(to_off, w)
+			_drink_aim = off
+			set(hp, wrist_at.call(_lip_local(sg) + off)), 0.0, 1.0, dur).set_ease(ease_mode)
+	var base_off: Vector3 = palm_rel0
+	var pre_abs: Vector3 = base_off + pre_off
+	var start_off: Vector3 = pre_abs + Vector3(0, 0.04, 0.06)
+	seg.call(start_off, pre_abs, 0.34, Tween.EASE_IN_OUT)
+	# kort contact: de rand raakt de onderlip, dan pas kantelt het glas en volgt het hoofd een klein stuk (R2-050)
+	seg.call(pre_abs, base_off, 0.16, Tween.EASE_OUT)
+	tw.parallel().tween_property(self, "head_nod", -0.045, 0.16)
+	tw.tween_callback(func(): _glance_local(lip + Vector3(0, -0.04, -0.6), 1.6))
+	var tilt_delta := Vector3(0, rim_off * (1.0 - cos(TILT)), -rim_off * sin(TILT))
+	seg.call(base_off, base_off + tilt_delta, 0.45, Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(self, "_glass_tilt", TILT, 0.45)
+	tw.parallel().tween_property(self, "head_nod", -0.13, 0.45)
 	tw.tween_interval(0.35)
-	# kleine slikpauze: keel/kaak even mee, glas blijft aan de lip
 	tw.tween_property(self, "jaw_add", 0.06, 0.16)
-	tw.parallel().tween_property(self, "head_nod", -0.19, 0.16)
+	tw.parallel().tween_property(self, "head_nod", -0.15, 0.16)
 	tw.tween_property(self, "jaw_add", 0.0, 0.22)
-	tw.parallel().tween_property(self, "head_nod", -0.17, 0.22)
+	tw.parallel().tween_property(self, "head_nod", -0.13, 0.22)
 	tw.tween_interval(0.2)
 	tw.tween_property(self, "_glass_tilt", 0.0, 0.35)
-	tw.parallel().tween_property(self, "head_nod", 0.03, 0.4)
-	tw.tween_interval(0.25)
-	# terugzetten (de bijsturing naar de mond zakt weg)
+	tw.parallel().tween_property(self, "head_nod", 0.025, 0.4)
+	seg.call(base_off + tilt_delta, base_off, 0.35, Tween.EASE_IN_OUT)
+	tw.tween_interval(0.22)
+	# terug via de eigen kant naar de onderzetter (zelfde plek), los en weg (R2-052)
 	tw.tween_callback(func(): _drink_aim = Vector3.INF)
-	tw.tween_callback(func(): look_at_point(g.global_position, 1.2, 3))
-	tw.tween_property(self, hp, wrist + Vector3(0, 0.045, 0), 0.75)
-	tw.parallel().tween_property(self, "roll_add", -sg * 0.1, 0.75)
-	tw.parallel().tween_property(self, "spine_yaw_add", -sg * 0.16, 0.75)
-	tw.parallel().tween_property(self, "head_nod", 0.0, 0.5)
+	tw.tween_callback(func(): _glance_local(Vector3(sg * 0.09, gp.y + 0.12, -0.45), 1.2))
+	tw.tween_property(self, hp, wrist_at.call(mid), 0.38)
+	tw.parallel().tween_property(self, "head_nod", 0.0, 0.4)
+	tw.tween_property(self, hp, wrist + Vector3(0, 0.045, 0), 0.45)
+	tw.parallel().tween_property(self, "roll_add", -sg * 0.1, 0.45)
+	tw.parallel().tween_property(self, "spine_yaw_add", -sg * 0.16, 0.45)
 	tw.tween_property(self, hp, wrist, 0.18).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func(): _release_glass(true); rig.set_hand_pose(side, "open"))
-	tw.tween_property(self, hp, wrist + to_sh * 0.07 + Vector3(0, 0.04, 0), 0.22)
+	tw.tween_property(self, hp, wrist + to_sh * 0.09 + Vector3(0, 0.05, 0), 0.25)
 	_finish_to_rest(tw, 0.55)
 	tw.tween_callback(func(): _drinking = false)
 	return true
@@ -1815,12 +1895,18 @@ func _rest_target(side: String) -> Array:
 		var r3: Array = _lay_hand("R", Vector2(wr.x, wr.z), dirR, 0.032 + _rest_lift["R"], 0.045)
 		r3.append("cup" if _rest_pose["R"] in ["rest", "rest_curl"] else "rest_loose")
 		return r3
-	# rail: onderarm op de rand, hand iets naar binnen gedraaid op het vilt
+	# rail: onderarm op de rand, hand iets naar binnen gedraaid op het vilt. De kromming volgt de afstand tot de rand
+	# (review R2-054): een hand die ver over het vilt ligt spreidt/strekt meer, een hand dicht op de rand blijft losjes
+	# gebogen; de handvorm per persoon (rest_flat/loose/curl/pinky/rest) bepaalt de rust van handpalm, vingertoppen en pols.
 	var x := sg * (0.16 + _rest_width)
 	var a2 := 0.72 + _rest_turn + (0.12 if side == "L" else 0.0)   # niet spiegelbeeldig: links iets meer gedraaid
 	var dir2 := Vector3(-sg * sin(a2), 0, -cos(a2))
-	var r4: Array = _lay_hand(side, Vector2(x, -(rim_at(x) + 0.012)), dir2, _rest_lift[side])
-	r4.append(_rest_pose[side])
+	var rp: String = str(_rest_pose[side])
+	var drop: float = float({"rest_flat": 0.016, "rest_loose": 0.030, "rest_pinky": 0.021, "rest_curl": 0.040}.get(rp, 0.026))
+	var over_rail := clampf(absf(x) / 0.22, 0.0, 1.0)             # verder opzij = iets meer over het vilt
+	drop *= lerpf(1.08, 0.90, over_rail)
+	var r4: Array = _lay_hand(side, Vector2(x, -(rim_at(x) + 0.012)), dir2, _rest_lift[side], drop)
+	r4.append(rp)
 	return r4
 
 func _update_rest(dt: float) -> void:
@@ -2028,6 +2114,7 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 		var pr: Array = _lay_hand(side, Vector2(px, -(rim_at(px) + 0.012)), Vector3(-sg * sin(pa), 0, -cos(pa)))
 		wrist = wrist.lerp(pr[0], pk)
 		hand_w = Basis(guard.mix(side + "park", hand_w.get_rotation_quaternion(), (pr[1] as Basis).get_rotation_quaternion(), pk))
+	gesture_target = _reach_limit(side, gesture_target)
 	var tgt := wrist.lerp(gesture_target, ws)
 	if ws > 0.0:
 		tgt = table_safe(tgt) if tgt.y < gesture_target.y else tgt
@@ -2054,7 +2141,9 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 		tgt.z = rc_lock.z
 	var pole_m: Vector3 = (lx.origin + off * 0.9) - (ux.origin + hx.origin + off) * 0.5
 	var pole_r := Vector3(sg * 0.75, -0.55, 0.35)      # rust: ellebogen iets naar buiten en omlaag
-	var pole_g := Vector3(sg * elbow_pole.x, elbow_pole.y, elbow_pole.z)
+	# aan een kant met een buur blijft de elleboog naar binnen/beneden: anders zwaait hij in de mouw van de buur
+	var ep_out: float = elbow_pole.x * (0.35 if neighbor_side.get(side, false) else 1.0)
+	var pole_g := Vector3(sg * ep_out, elbow_pole.y, elbow_pole.z)
 	var pole := pole_m.normalized().lerp(pole_r.normalized(), rb).lerp(pole_g.normalized(), minf(ws * elbow_hold, 1.0))
 	pole = guard.elbow(side, pole, ux.origin, tgt, dt)
 	var bl: Basis = rig.solve_chain(up, low, hand, tgt, pole, ux.basis, lx.basis)
@@ -2116,6 +2205,11 @@ func _fidget_push(side: String, kind: String) -> Vector3:
 	var hh: Transform3D = local_xf(rig.head_holder)
 	var c: Vector3 = hh.origin + hh.basis * (rig.dims.get("head_c_off", Vector3.ZERO) as Vector3)
 	var r: Vector3 = (rig.dims.get("head_r", Vector3(0.1, 0.14, 0.12)) as Vector3) + Vector3(0.010, 0.010, 0.010)
+	# review R2-053: met een hoed is het raakvlak de buitenkant van de hoed (kort tikje tegen de rand), niet het haar
+	var hat: bool = bool(rig.dims.get("hat_on", false))
+	if hat:
+		r += Vector3(0.032, 0.048, 0.032)
+		c.y += 0.020
 	var neck: Vector3 = local_xf(rig.bone("Neck")).origin
 	for f in 5:
 		var tip: Vector3 = rig.bone_root_pos("Bip01 %s Finger%d2" % [side, f])
@@ -2364,11 +2458,11 @@ func _update(dt: float) -> void:
 	var off_l := Vector3(sin(tt * 0.7 + 2.0) * 0.0012 + _n(0.24, 27) * 0.0026, 0.002 * br + _n(0.18, 28) * 0.0016, sin(tt * 0.5) * 0.0012 + _n(0.22, 29) * 0.0026)
 	# drinken: handdoel bijsturen tot de handpalm (met het glas) echt voor de mond is
 	if _drink_aim != Vector3.INF and _glass_hold and avatar.is_inside_tree():
-		# relatief t.o.v. de lippen van nu (het hoofd beweegt mee, bv. achterover bij het kantelen, en de
-		# romp richt zich op tijdens het gebaar): de lippen liggen vast aan de head_holder
-		var eyes: Vector3 = local_xf(rig.head_holder).origin
-		var lips_now := Vector3(0.0, eyes.y - 0.075, eyes.z - 0.03)
-		var err: Vector3 = lips_now + _drink_aim - _avatar_local(_palm_world(_drink_side))
+		# _drink_aim is de offset t.o.v. de lippen van nu (hoofdruimte): zo volgt het glas het hoofd als dat
+		# terugdraait of kantelt, en blijft de rand aan de lip (review R2-050)
+		var sg_now := 1.0 if _drink_side == "R" else -1.0
+		var want: Vector3 = local_xf(rig.head_holder) * _lip_off(sg_now) + _drink_aim
+		var err: Vector3 = want - _avatar_local(_palm_world(_drink_side))
 		_drink_corr = (_drink_corr + err * minf(1.0, 7.0 * dt)).limit_length(0.30)
 	else:
 		_drink_corr = _drink_corr.lerp(Vector3.ZERO, 1.0 - exp(-5.0 * dt))

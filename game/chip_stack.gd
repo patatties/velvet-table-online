@@ -107,6 +107,9 @@ static func _ensure() -> void:
 		if emblem != null:
 			m.set_shader_parameter("emblem_tex", emblem)
 			m.set_shader_parameter("has_emblem", true)
+		# review R2-068: het zijpatroon van de fiche is vereenvoudigd (rustig, laag contrast, snel fadend op afstand);
+		# het bovenvlak (embleem en inlay) houdt het volledige detail.
+		m.set_shader_parameter("side_simple", 1.0)
 		_mats[d] = m
 
 static func breakdown(value: int) -> Array:

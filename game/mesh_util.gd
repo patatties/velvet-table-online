@@ -151,6 +151,79 @@ static func flat_pad(size: Vector3, radius: float, segs := 3, skirt := true) -> 
 	st.generate_tangents()
 	return st.commit()
 
+## Platte rand (lijst) rond een vlakke pad (review R2-046): boven- en onderkant als ring, met dezelfde buiten- en
+## binnenomtrek als de pad ernaast, zodat er geen twee vlakken op elkaar liggen die om de diepte kunnen vechten
+## (de zwarte wiggen in het bordvlak waren z-fighting tussen de rand en de vulling, 0,2 mm uit elkaar).
+static func flat_frame(size: Vector3, border: float, radius: float, segs := 3, inner_radius := -1.0) -> ArrayMesh:
+	var hx := size.x * 0.5
+	var hz := size.z * 0.5
+	var hy := size.y * 0.5
+	var r1 := clampf(radius, 0.0, minf(hx, hz))
+	var ix := maxf(hx - border, 0.0)
+	var iz := maxf(hz - border, 0.0)
+	var r2 := clampf(inner_radius if inner_radius >= 0.0 else r1 - border, 0.0, minf(ix, iz))
+	var outer := _rounded_outline(hx, hz, r1, segs)
+	var inner := _rounded_outline(ix, iz, r2, segs)
+	var n := outer.size()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for side: float in [1.0, -1.0]:
+		var up: Vector3 = Vector3.UP * side
+		var y: float = hy * side
+		for i in n:
+			var a := outer[i]
+			var b := outer[(i + 1) % n]
+			var c := inner[(i + 1) % n]
+			var d := inner[i]
+			var pts := [a, b, c, d]
+			for p in pts:
+				st.set_normal(up); st.set_uv(Vector2(0.5 + p.x / size.x, 0.5 + p.y / size.z)); st.add_vertex(Vector3(p.x, y, p.y))
+		var base := 0 if side > 0.0 else n * 4
+		for i in n:
+			var q := base + i * 4
+			if side > 0.0:
+				st.add_index(q); st.add_index(q + 1); st.add_index(q + 2)
+				st.add_index(q); st.add_index(q + 2); st.add_index(q + 3)
+			else:
+				st.add_index(q); st.add_index(q + 2); st.add_index(q + 1)
+				st.add_index(q); st.add_index(q + 3); st.add_index(q + 2)
+	# buiten- en binnenrand (dunne zijvlakken)
+	var vc := n * 8
+	for ring in [[outer, false], [inner, true]]:
+		var pts2: PackedVector2Array = ring[0]
+		var inward: bool = ring[1]
+		for i in n:
+			var p0 := pts2[i]
+			var p1 := pts2[(i + 1) % n]
+			var e := p1 - p0
+			var nn := Vector3(e.y, 0.0, -e.x).normalized()
+			if not inward:
+				nn = -nn
+			var b0 := vc
+			vc += 4
+			st.set_normal(nn); st.set_uv(Vector2(0, 0)); st.add_vertex(Vector3(p0.x, hy, p0.y))
+			st.set_normal(nn); st.set_uv(Vector2(0, 1)); st.add_vertex(Vector3(p0.x, -hy, p0.y))
+			st.set_normal(nn); st.set_uv(Vector2(1, 0)); st.add_vertex(Vector3(p1.x, hy, p1.y))
+			st.set_normal(nn); st.set_uv(Vector2(1, 1)); st.add_vertex(Vector3(p1.x, -hy, p1.y))
+			if inward:
+				st.add_index(b0); st.add_index(b0 + 2); st.add_index(b0 + 1)
+				st.add_index(b0 + 2); st.add_index(b0 + 3); st.add_index(b0 + 1)
+			else:
+				st.add_index(b0); st.add_index(b0 + 1); st.add_index(b0 + 2)
+				st.add_index(b0 + 2); st.add_index(b0 + 1); st.add_index(b0 + 3)
+	st.generate_tangents()
+	return st.commit()
+
+static func _rounded_outline(hx: float, hz: float, r: float, segs: int) -> PackedVector2Array:
+	var o := PackedVector2Array()
+	var cs := [Vector2(hx - r, hz - r), Vector2(-(hx - r), hz - r), Vector2(-(hx - r), -(hz - r)), Vector2(hx - r, -(hz - r))]
+	var a0 := [0.0, PI * 0.5, PI, PI * 1.5]
+	for k in 4:
+		for s in segs + 1:
+			var a: float = float(a0[k]) + (PI * 0.5) * float(s) / segs
+			o.append((cs[k] as Vector2) + Vector2(cos(a), sin(a)) * r)
+	return o
+
 ## Buis langs een ellips (x = a*sin t, z = b*cos t) op hoogte y.
 static func oval_tube(a: float, b: float, r: float, y: float, segs := 160, sides := 16, u_total := 10.0, flat := 1.0) -> ArrayMesh:
 	var st := SurfaceTool.new()

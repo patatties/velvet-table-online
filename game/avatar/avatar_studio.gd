@@ -16,6 +16,21 @@ var _cam_target := Vector3(0, 1.0, 0)
 func _init() -> void:
 	name = "AvatarStudio"
 
+## Zachte donkere vlek voor de contactschaduw onder de schoenen (radiale alfa, zwart).
+static func _foot_blob() -> Texture2D:
+	var g := Gradient.new()
+	g.set_color(0, Color(0.0, 0.0, 0.0, 0.72))
+	g.set_color(1, Color(0.0, 0.0, 0.0, 0.0))
+	g.add_point(0.55, Color(0.0, 0.0, 0.0, 0.32))
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 64
+	t.height = 64
+	return t
+
 func build(with_world_env := true) -> void:
 	if with_world_env:
 		var we := WorldEnvironment.new()
@@ -115,6 +130,23 @@ func build(with_world_env := true) -> void:
 	floor_mesh.material_override = fm
 	floor_mesh.position = Vector3(0, -0.062, 0)
 	add_child(floor_mesh)
+	# review R2-067: contactschaduw onder de schoenen op het plateau (de platformrand was licht en eronder ontbrak
+	# een donkere lijn, waardoor de schoenen los van de vloer leken). Kind van de turntable zodat hij meedraait; in de
+	# tafelstand zakt de turntable onder de vloer en valt deze schaduw weg.
+	var foot_sh := MeshInstance3D.new()
+	foot_sh.name = "FootContactShadow"
+	var fq := PlaneMesh.new()
+	fq.size = Vector2(0.54, 0.40)
+	foot_sh.mesh = fq
+	var fsmat := StandardMaterial3D.new()
+	fsmat.albedo_texture = _foot_blob()
+	fsmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fsmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fsmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	foot_sh.material_override = fsmat
+	foot_sh.position = Vector3(0, 0.0014, -0.02)
+	foot_sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	turntable.add_child(foot_sh)
 	# lichten
 	key = SpotLight3D.new()
 	key.light_color = Color(1.0, 0.88, 0.72)

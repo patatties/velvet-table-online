@@ -77,7 +77,9 @@ func build(app) -> Node3D:
 static func _setup_anatomy(rig, body: MeshInstance3D, head: MeshInstance3D, body_mat: ShaderMaterial, mats: Dictionary, id: String) -> void:
 	rig.body = body
 	rig.head_mesh = head
-	rig._elbow_radius = 0.085
+	# review R2-047: Yara's elleboog had een scherpe richel waar de mouw over de onderarm schoof; bij fp02 een
+	# bredere, zachtere correctiezone (langere afstand waarover de vorm bijbuigt) en iets minder amplitude.
+	rig._elbow_radius = 0.112 if id == "fp02" else 0.085
 	body_mat.set_shader_parameter("elbow_l_pos", rig._elbow_rest["L"])
 	body_mat.set_shader_parameter("elbow_r_pos", rig._elbow_rest["R"])
 	body_mat.set_shader_parameter("elbow_radius", rig._elbow_radius)
@@ -118,6 +120,19 @@ static func _setup_anatomy(rig, body: MeshInstance3D, head: MeshInstance3D, body
 					m.set_shader_parameter("hair_back_y", 0.05)
 					m.set_shader_parameter("hair_break", 1.0 if id == "fp02" else 0.0)
 
+## review R2-045: laad scenes, texturen en materialen van deze modellen vooraf, zodat kapsel en huid klaar zijn
+## vóór de eerste camerarit (geen laadwissel tijdens de begroeting).
+static func prewarm(ids: Array) -> void:
+	for v in ids:
+		var idx := int(v)
+		if not Catalog.available(idx):
+			continue
+		_scene(idx)
+		var dir := Catalog.dir_of(idx)
+		for n in ["body_color", "body_normal", "body_spec", "head_color", "head_normal", "head_spec", "hair", "hand_mask"]:
+			_tex(dir, n)
+		_materials(idx, false)
+
 static func _scene(idx: int) -> PackedScene:
 	var id: String = Catalog.entry(idx)["id"]
 	if not _scenes.has(id):
@@ -142,9 +157,21 @@ static func _materials(idx: int, lite: bool) -> Dictionary:
 	body.set_shader_parameter("normal_tex", _tex(dir, "body_normal"))
 	body.set_shader_parameter("spec_tex", _tex(dir, "body_spec"))
 	body.set_shader_parameter("skin_sss", 0.5)          # gelijk aan het hoofd
-	# review VT-076: bij dit model zitten de ingebakken plooien op de schouder te sterk in de normal map
-	if e["id"] == "bm02":
-		body.set_shader_parameter("normal_depth", 0.55)
+	# Per personage (review R2-057..065; 0/standaard = ongewijzigd voor de andere modellen):
+	match str(e["id"]):
+		"bm02":
+			# Kenji's jasmouw: de ingebakken waaierplooien op de schouder zachter (was 0.55, review VT-076/R2-063)
+			body.set_shader_parameter("normal_depth", 0.45)
+			body.set_shader_parameter("crease_soft", 0.45)
+		"bm01":
+			# Caspers zwarte pak: revers en romp krijgen iets meer niveau, stofglans en reliëf (R2-064)
+			body.set_shader_parameter("normal_depth", 1.12)
+			body.set_shader_parameter("dark_add", Vector3(0.019, 0.020, 0.024))
+			body.set_shader_parameter("sheen_gain", 0.085)
+		"fp02":
+			# Yara's jurk: fijne ruit op de bewegende schouder/afstand verzachten en contrast iets omlaag (R2-065)
+			body.set_shader_parameter("cloth_soft", 0.68)
+			body.set_shader_parameter("cloth_flat", 0.14)
 	var sm: Array = SkinMatch.DATA.get(e["id"], [])
 	if not sm.is_empty():
 		body.set_shader_parameter("face_skin", sm[0])
@@ -162,12 +189,36 @@ static func _materials(idx: int, lite: bool) -> Dictionary:
 	head.set_shader_parameter("skin_sss", 0.5)
 	var hair := ShaderMaterial.new()
 	hair.shader = load(HAIR_SHADER)
-	hair.set_shader_parameter("albedo_tex", _tex(dir, "hair"))
+	var htex: Texture2D = _tex(dir, "hair")
+	hair.set_shader_parameter("albedo_tex", htex)
 	var fringe := ShaderMaterial.new()
 	fringe.shader = load(HAIR_FRINGE_SHADER)
-	fringe.set_shader_parameter("albedo_tex", _tex(dir, "hair"))
+	fringe.set_shader_parameter("albedo_tex", htex)
 	fringe.render_priority = 1
 	hair.next_pass = fringe
+	# review R2-045: tekstuurmaat voor de mip-dekking van de haarkaarten; daarna per kapsel de eigen instellingen
+	var ts := Vector2(htex.get_width(), htex.get_height()) if htex != null else Vector2(2048.0, 2048.0)
+	for hm in [hair, fringe]:
+		hm.set_shader_parameter("tex_size", ts)
+		hm.set_shader_parameter("alpha_lod", 0.55)
+	match str(e["id"]):
+		"fp02":
+			# Yara's krullen (R2-045/R2-057/R2-058): silhouetbreuk sterker en onregelmatiger, ruis over de banen,
+			# en de losse lok voor de wang/ooghoek weggeknipt (zelfde silhouet bij elk detailniveau, geen losse krul)
+			for hm in [hair, fringe]:
+				hm.set_shader_parameter("hair_break_amp", 0.0130)
+				hm.set_shader_parameter("hair_grain", 0.85)
+				hm.set_shader_parameter("trim_on", 1.0)
+				hm.set_shader_parameter("trim_box", Vector4(1.470, 1.665, 0.0, 0.0))
+				hm.set_shader_parameter("trim_y", 0.158)
+				hm.set_shader_parameter("trim_x", 0.030)
+		"bm02":
+			# Kenji's haar (R2-060, preset model 7 = bm02): geen spiegelende platen bovenop de schedel; doffer en donkerder
+			for hm in [hair, fringe]:
+				hm.set_shader_parameter("spec", 0.018)
+				hm.set_shader_parameter("rough", 0.95)
+				hm.set_shader_parameter("albedo_gain", 0.82)
+				hm.set_shader_parameter("alpha_cut", 0.38)
 	# bril die bij het model hoort (eigen oppervlak + textuur): montuur ondoorzichtig, glazen half doorzichtig
 	var glasses := StandardMaterial3D.new()
 	if ResourceLoader.exists(dir + "glasses.webp"):

@@ -26,11 +26,33 @@ uniform float elbow_radius = 0.0;
 instance uniform vec3 elbow_l_dir = vec3(0.0);
 instance uniform vec3 elbow_r_dir = vec3(0.0);
 
+// review R2-043/044: huid onder een handschoen iets naar binnen (langs de normaal), zodat er bij elke afstand en
+// detailstand geen huid door het leer heen steekt; de handschoen is een laag van ~2 mm om dezelfde huid heen.
+uniform float glove_hide = 0.0;
+
+// review R2-057..065: stof- en materiaalcorrecties per personage (0 = uit, de standaardwaarden gelden voor iedereen).
+uniform float cloth_soft = 0.0;       // 0..1: fijn patroon (Yara's jurk) op afstand/mip-breedte verzachten tegen moiré
+uniform float cloth_flat = 0.0;       // 0..1: contrast van de print iets omlaag
+uniform float crease_soft = 0.0;      // 0..1: gebakken plooien in de normal map verzachten (Kenji's mouw)
+uniform vec3 dark_add = vec3(0.011, 0.012, 0.015);   // niveau in zwarte stof (Caspars revers/romp, review VT-082/R2-064)
+uniform float sheen_gain = 0.055;     // zachte stofglans langs de randen
+// review R2-061: monogram op de rug van het dealervest leesbaar (VT in plaats van gespiegeld TV). xy = midden (x, z),
+// zw = halve breedte/hoogte in modelruimte. De rug is y < 0 (het personage kijkt naar +y in rusthouding).
+uniform float emblem_back_on = 0.0;
+uniform vec4 emblem_back = vec4(0.084, 1.318, 0.028, 0.026);
+
+varying vec3 v_model;
+
 void vertex() {
+	v_model = VERTEX;
 	if (elbow_radius > 0.0) {
 		float wl = 1.0 - smoothstep(0.0, elbow_radius, distance(VERTEX, elbow_l_pos));
 		float wr = 1.0 - smoothstep(0.0, elbow_radius, distance(VERTEX, elbow_r_pos));
 		VERTEX += elbow_l_dir * wl + elbow_r_dir * wr;
+	}
+	if (glove_hide > 0.0) {
+		float hw = smoothstep(0.42, 0.52, abs(VERTEX.x));
+		VERTEX -= NORMAL * glove_hide * hw;
 	}
 }
 
@@ -65,7 +87,15 @@ float skin_mask(vec3 c) {
 }
 
 void fragment() {
-	vec3 c = texture(albedo_tex, UV).rgb * albedo_gain;
+	vec3 c = texture(albedo_tex, UV).rgb;
+	if (cloth_soft > 0.0) {
+		// waar een texel kleiner wordt dan een beeldpunt (schouder in beweging, afstand): mip-vervaagde kleur meemengen
+		float dens = max(fwidth(UV.x), fwidth(UV.y));
+		float k = cloth_soft * smoothstep(0.0006, 0.0025, dens);
+		c = mix(c, textureLod(albedo_tex, UV, 2.5).rgb, k);
+		c = mix(vec3(dot(c, vec3(0.3333))), c, 1.0 - cloth_flat);
+	}
+	c *= albedo_gain;
 	float sk = skin_mask(c);
 	if (face_skin.r > 0.0) {
 		float hand = texture(hand_mask, UV).r;
@@ -78,10 +108,31 @@ void fragment() {
 	// Zwarte stof (bv. het smokingjasje, review VT-082) blijft zwart maar krijgt net genoeg niveau om revers,
 	// mouw en romp van elkaar te scheiden; huid blijft ongemoeid.
 	float dark = 1.0 - smoothstep(0.0, 0.10, dot(ALBEDO, vec3(0.3333)));
-	ALBEDO += vec3(0.011, 0.012, 0.015) * dark * (1.0 - sk);
+	ALBEDO += dark_add * dark * (1.0 - sk);
+	// review R2-061: rugembleem van het dealervest: gespiegeld 'TV' overschrijven met een leesbaar 'VT' (zelfde
+	// borduurstreken als tools/make_dealer_texture.gd, in modelruimte en met gespiegelde u omdat je van achteren kijkt)
+	if (emblem_back_on > 0.5 && v_model.y < -0.012) {
+		float eu = (v_model.x - emblem_back.x) / emblem_back.z;
+		float ev = (v_model.z - emblem_back.y) / emblem_back.w;
+		if (abs(eu) <= 1.08 && abs(ev) <= 1.12) {
+			float u = -eu;
+			float best = 9.0;
+			if (ev > -0.82 && ev < 0.82) {
+				float t = (0.80 - ev) / 1.60;
+				best = min(best, abs(u - (-0.82 + 0.34 * t)));
+				best = min(best, abs(u - (-0.18 - 0.34 * t)));
+			}
+			if (u > 0.08 && u < 0.94 && abs(ev - 0.60) < 0.13) best = 0.0;
+			if (abs(u - 0.53) < 0.12 && ev > -0.82 && ev < 0.82) best = 0.0;
+			float e = 1.0 - smoothstep(0.075, 0.115, best);
+			ALBEDO = mix(vec3(0.024, 0.024, 0.028), vec3(0.62, 0.47, 0.20), e * 0.92);
+		}
+	}
 	float s = texture(spec_tex, UV).r;
 #ifndef LITE
-	NORMAL_MAP = texture(normal_tex, UV).rgb;
+	vec3 nm = texture(normal_tex, UV).rgb;
+	if (crease_soft > 0.0) nm = mix(nm, textureLod(normal_tex, UV, 3.0).rgb, crease_soft);
+	NORMAL_MAP = nm;
 	NORMAL_MAP_DEPTH = normal_depth;
 	SSS_STRENGTH = skin_sss * sk * mix(1.0, clamp(skin_gain.g, 0.0, 1.0), UV2.x);      // donkere huid strooit minder: anders te rood
 #endif
@@ -90,5 +141,5 @@ void fragment() {
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	// zachte stofglans langs de randen (wol/satijn krijgen een eigen glansbreedte, los van de huid)
 	float sheen = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
-	EMISSION = glow_color * glow * rim * (1.0 - sk) + vec3(0.40, 0.43, 0.50) * sheen * 0.055 * (1.0 - sk);
+	EMISSION = glow_color * glow * rim * (1.0 - sk) + vec3(0.40, 0.43, 0.50) * sheen * sheen_gain * (1.0 - sk);
 }

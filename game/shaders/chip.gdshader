@@ -13,6 +13,7 @@ uniform float edge_duty = 0.4;      // deel van elk segment dat inleg is
 uniform int chip_value = 0;         // coupurewaarde, als cijfer in de middenschijf
 uniform sampler2D emblem_tex : hint_default_transparent, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform bool has_emblem = false;
+uniform float side_simple = 0.0;    // review R2-068: 1 = rustig, laag-contrast zijpatroon (het bovenvlak blijft gedetailleerd)
 
 varying vec3 lp;
 varying vec3 ln;
@@ -89,7 +90,8 @@ float value_label(vec2 p) {
 float stripe_mask(float ang, float fw) {
 	float segf = ang * float(segments);
 	// ver van de camera valt een blokje kleiner uit dan een pixel: dan vloeit het patroon uit (geen beeldgruis)
-	float fade = clamp(1.0 - (fw - 0.12) * 1.8, 0.0, 1.0);
+	// review R2-068: eerder uitfaden (vanaf fw 0.08), zodat de witte randjes op afstand geen zaagpatroon meer maken
+	float fade = clamp(1.0 - (fw - 0.08) * 2.2, 0.0, 1.0);
 	float fw_c = clamp(fw, 0.0001, 0.5);
 	float s = fract(segf);
 	float d = abs(s - 0.5);
@@ -133,9 +135,12 @@ void fragment() {
 			col = mix(col, base_color * mix(0.8, 0.3, smoothstep(0.35, 0.6, lum)), e * 0.45);
 		}
 	} else {
-		// zijkant en afschuining: strepen in de lengte
+		// zijkant en afschuining: strepen in de lengte. Review R2-068: het drukke zaagpatroon op de zijkant is
+		// vereenvoudigd (laag contrast, snel fadend met de kijkafstand); het bovenvlak hierboven houdt embleem, inlay
+		// en het coupurecijfer volledig.
 		float stripe = stripe_mask(ang, fw);
-		col = mix(base_color * 0.9, stripe_color, stripe);
+		float vis = mix(1.0, 0.18, clamp(side_simple, 0.0, 1.0));
+		col = mix(base_color * mix(0.90, 0.80, clamp(side_simple, 0.0, 1.0)), stripe_color, stripe * vis);
 	}
 	ALBEDO = col;
 	ROUGHNESS = rough;

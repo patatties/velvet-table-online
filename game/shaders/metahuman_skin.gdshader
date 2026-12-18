@@ -33,6 +33,15 @@ uniform vec3 hair_color : source_color = vec3(0.09, 0.062, 0.042);
 uniform float hairline = 0.75;
 #include "metahuman_roots.gdshaderinc"
 #include "creator_makeup.gdshaderinc"
+// review R2-044: huid onder een handschoen iets naar binnen (zelfde regel als rocketbox_common.gdshaderinc)
+uniform float glove_hide = 0.0;
+
+void vertex() {
+	if (glove_hide > 0.0) {
+		float hw = smoothstep(0.42, 0.52, abs(VERTEX.x));
+		VERTEX -= NORMAL * glove_hide * hw;
+	}
+}
 
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb;
