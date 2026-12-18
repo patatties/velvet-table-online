@@ -2139,7 +2139,32 @@ func _flatten_own_cards() -> void:
 		c.remove_meta("lifted")
 		_present_step(_tween_on(c), c, 0, r)
 
-## Winnende vijf kaarten (van alle winnaars bij de showdown) laten oplichten; de rest iets dimmen.
+## R2-040: welke kaarten van de winnende vijf horen bij een groep (paar/drie/vier) en welke zijn de rustigere
+## kicker(s)? Geeft {kaart: gloedfactor}: gegroepeerde kaarten 1,0, losse kickers 0,48; bij straat/flush/hoog
+## (geen groepen) allemaal 0,9. Zo licht de goudmarkering op het vilt de paren sterker op dan de kicker.
+static func five_glow(five: Array) -> Dictionary:
+	var cnt := {}
+	for c in five:
+		if int(c) < 0:
+			continue
+		var r: int = int(c) % 13 + 2
+		cnt[r] = int(cnt.get(r, 0)) + 1
+	var has_group := false
+	for r in cnt:
+		if int(cnt[r]) >= 2:
+			has_group = true
+	var out := {}
+	for c in five:
+		if int(c) < 0:
+			out[c] = 0.8
+			continue
+		var r2: int = int(c) % 13 + 2
+		out[c] = (1.0 if int(cnt[r2]) >= 2 else 0.48) if has_group else 0.9
+	return out
+
+## Winnende vijf kaarten (van alle winnaars bij de showdown) laten oplichten; de rest iets dimmen. R2-040: de vijf
+## blijven bij elkaar horen (de winnaar zijn hole cards doen mee) en zijn gegroepeerd: paren/drie/vier branden
+## sterker dan de losse kicker, die rustiger oplicht en minder optilt.
 func _highlight_winners(winners: Array) -> void:
 	var board := _board_ints()
 	var holes := {}
@@ -2150,26 +2175,36 @@ func _highlight_winners(winners: Array) -> void:
 		holes[i] = hole
 	var fives := Showdown.winning_fives(holes, board, winners)
 	var lit_board := Showdown.lit_board(fives, board)
+	var board_glow := {}
+	var seat_glow := {}
+	for i in fives:
+		var sg: Dictionary = five_glow(fives[i])
+		seat_glow[i] = sg
+		for c in fives[i]:
+			board_glow[c] = maxf(float(board_glow.get(c, 0.0)), float(sg.get(c, 0.9)))
 	var lit: Array = []
 	for c in board_cards:
-		lit.append([c, lit_board.has(c.card)])
+		lit.append([c, lit_board.has(c.card), float(board_glow.get(c.card, 1.0))])
 	for i in seats.size():
 		if seats[i]["folded"]:
 			continue
 		for c in seats[i]["cards"]:
 			if c.visible and c.is_open():
-				lit.append([c, fives.has(i) and fives[i].has(c.card)])
+				var on_hole: bool = seat_glow.has(i) and (seat_glow[i] as Dictionary).has(c.card)
+				lit.append([c, on_hole, float((seat_glow[i] as Dictionary).get(c.card, 1.0)) if on_hole else 1.0])
 	for pair in lit:
 		var c = pair[0]
 		var on: bool = pair[1]
+		var k: float = pair[2]
 		var t := _tween_on(c)
 		if on:
 			_win_cards.append(c)
-			t.tween_method(func(g: float): c.set_glow(g), 0.0, 1.0, 0.5).set_trans(Tween.TRANS_SINE)
+			t.tween_method(func(g: float): c.set_glow(g), 0.0, k, 0.5).set_trans(Tween.TRANS_SINE)
 			if not c.has_meta("lifted"):
-				t.parallel().tween_property(c, "position:y", c.position.y + 0.02, 0.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+				# gegroepeerde kaarten (k = 1) tillen iets meer op dan de rustige kicker (k = 0,48)
+				t.parallel().tween_property(c, "position:y", c.position.y + 0.010 + 0.010 * k, 0.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 				if board_cards.has(c):
-					t.parallel().tween_property(c, "position:z", c.position.z + 0.025, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+					t.parallel().tween_property(c, "position:z", c.position.z + 0.012 + 0.013 * k, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		else:
 			t.tween_method(func(g: float): c.set_dim(g), 0.0, 1.0, 0.5)
 

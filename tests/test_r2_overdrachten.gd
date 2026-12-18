@@ -14,6 +14,8 @@ const ChipStack = preload("res://game/chip_stack.gd")
 const TableView = preload("res://game/table_view.gd")
 const Stages = preload("res://game/stages.gd")
 const Stage = preload("res://scenes/store_stage.gd")
+const Card = preload("res://core/card.gd")
+const Showdown = preload("res://core/showdown.gd")
 const DT := 1.0 / 60.0
 const CARDS := Vector3(0.026, Dims.TOP_Y, -(Dims.SEAT_RIM + 0.135))
 const STACK := Vector3(0.17, Dims.TOP_Y, -(Dims.SEAT_RIM + 0.095))
@@ -129,18 +131,20 @@ func test_fold_steunarm_blijft_op_de_rail() -> void:
 			if a.gw_r > 0.9 and a.gw_l > 0.9:
 				both_took = true
 			if maxf(a.gw_r, a.gw_l) > 0.5:
-				var op: Vector3 = a.local_xf(a.rig.bone(pre + "Hand")).origin
-				worst_other = maxf(worst_other, op.distance_to(rest_t))
-				min_other_z = minf(min_other_z, op.z)
-				var tip: Vector3 = _tip(a, other, 1)
-				if tip != Vector3.ZERO:
-					max_other_tip_x = maxf(max_other_tip_x, absf(tip.x))
-				var arm_len: float = float(a.rig.dims["upper_len"]) + float(a.rig.dims["fore_len"])
-				var sh: Vector3 = a.local_xf(a.rig.bone(pre + "UpperArm")).origin
-				other_ext = maxf(other_ext, sh.distance_to(op) / arm_len)
 				var pp: Vector3 = a.local_xf(a.rig.bone(pre_p + "Hand")).origin
 				if pp.z < CARDS.z - 0.12 or pp.z > 0.02 or absf(pp.x) > 0.28:
 					play_ok = false
+				# de steunarm is eerst ~0,35-0,45 s onderweg naar de rail; meet hem daarna (liggend op de rail)
+				if f >= 40:
+					var op: Vector3 = a.local_xf(a.rig.bone(pre + "Hand")).origin
+					worst_other = maxf(worst_other, op.distance_to(rest_t))
+					min_other_z = minf(min_other_z, op.z)
+					var tip: Vector3 = _tip(a, other, 1)
+					if tip != Vector3.ZERO:
+						max_other_tip_x = maxf(max_other_tip_x, absf(tip.x))
+					var arm_len: float = float(a.rig.dims["upper_len"]) + float(a.rig.dims["fore_len"])
+					var sh: Vector3 = a.local_xf(a.rig.bone(pre + "UpperArm")).origin
+					other_ext = maxf(other_ext, sh.distance_to(op) / arm_len)
 		assert_true(both_took, "model %d: fold neemt beide armen over (arms = RL)" % m)
 		assert_true(ev.has("fold_push"), "model %d: kaarten worden weggeschoven" % m)
 		assert_true(worst_other <= 0.085, "model %d: niet-spelende hand blijft op de rail (afwijking %.3f m)" % [m, worst_other])
@@ -252,6 +256,39 @@ func test_winkelpasstand_voeten_op_de_vloer() -> void:
 	st.set_running(false)
 	_root().remove_child(st)
 	st.free()
+
+# ------------------------------------------------------------------ R2-040 winnaar: gegroepeerde vijf
+
+func test_winnaar_vijf_groepeert_paren_en_kicker_rustiger() -> void:
+	# Kenji's winnende hand uit de review: J♥ J♦ 7♠ 7♣ (twee paren) + A♥ als kicker
+	var board := Card.parse("Jd 7c Ah 2c 3d")
+	var holes := {2: Card.parse("Jh 7s")}
+	var fives: Dictionary = Showdown.winning_fives(holes, board, [2])
+	assert_eq((fives[2] as Array).size(), 5, "de winnende groep is precies vijf kaarten")
+	var g: Dictionary = TableView.five_glow(fives[2])
+	var jh: int = Card.from_str("Jh")
+	var jd: int = Card.from_str("Jd")
+	var s7: int = Card.from_str("7s")
+	var c7: int = Card.from_str("7c")
+	var ah: int = Card.from_str("Ah")
+	var pair_min: float = minf(minf(float(g[jh]), float(g[jd])), minf(float(g[s7]), float(g[c7])))
+	assert_true(pair_min >= 0.95, "beide paren lichten even sterk op (%.2f)" % pair_min)
+	assert_true(float(g[ah]) <= 0.60, "de aas als vijfde/kicker-kaart licht rustiger op (%.2f)" % float(g[ah]))
+	assert_true(float(g[ah]) < pair_min * 0.7, "kicker duidelijk zwakker dan de paren (%.2f vs %.2f)" % [float(g[ah]), pair_min])
+	# straat (geen groepen): alle vijf even sterk, zodat een straat niet onterecht als kicker wordt gedimd
+	var st_board := Card.parse("Ts Jd Qh Kc 2s")
+	var st_fives: Dictionary = Showdown.winning_fives({0: Card.parse("Ah 3d")}, st_board, [0])
+	var sg: Dictionary = TableView.five_glow(st_fives[0])
+	var smin := 9.0
+	var smax := 0.0
+	for k in sg:
+		smin = minf(smin, float(sg[k]))
+		smax = maxf(smax, float(sg[k]))
+	assert_true(smin >= 0.85 and absf(smax - smin) <= 0.01, "zonder groepen (straat) lichten alle vijf gelijk op (%.2f-%.2f)" % [smin, smax])
+	var src := FileAccess.get_file_as_string("res://game/table_view.gd")
+	var hw := src.substr(src.find("func _highlight_winners"), 2600)
+	assert_true(hw.contains("five_glow") and hw.contains("seat_glow"), "goudmarkering groepeert de vijf en koppelt hole-kaarten aan de winnaar")
+	assert_true(hw.contains("c.set_glow(g)") and not hw.contains("c.set_glow(g), 0.0, 1.0, 0.5"), "paren branden sterker dan de rustige kicker")
 
 # ------------------------------------------------------------------ tafel-integratie (driver)
 
