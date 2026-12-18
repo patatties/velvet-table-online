@@ -52,7 +52,7 @@ msgstr ""
 msgid " with %s"
 msgstr ""
 
-#: scenes/main.gd:941
+#: scenes/main.gd:987
 msgid "%d fps"
 msgstr ""
 
@@ -64,7 +64,7 @@ msgstr ""
 msgid "%d of %d lines recorded"
 msgstr ""
 
-#: scenes/store_detail.gd:219
+#: scenes/store_detail.gd:244
 msgid "%d of %d times for level %d"
 msgstr ""
 
@@ -104,11 +104,11 @@ msgstr ""
 msgid "%s checks"
 msgstr ""
 
-#: scenes/menu_character.gd:197, scenes/menu_character.gd:214, scenes/roster_screen.gd:221
+#: scenes/menu_character.gd:237, scenes/menu_character.gd:254, scenes/roster_screen.gd:221
 msgid "%s chips"
 msgstr ""
 
-#: scenes/menu_character.gd:195, scenes/roster_screen.gd:223
+#: scenes/menu_character.gd:235, scenes/roster_screen.gd:223
 msgid "%s chips, %s at a table"
 msgstr ""
 
@@ -144,7 +144,7 @@ msgstr ""
 msgid "%s is back at the table."
 msgstr ""
 
-#: scenes/store_screen.gd:635
+#: scenes/store_screen.gd:771
 msgid "%s is on your wheel, place %d."
 msgstr ""
 
@@ -224,7 +224,7 @@ msgstr ""
 msgid "%s wins %d%s"
 msgstr ""
 
-#: scenes/lan_menu.gd:362, scenes/main.gd:1131
+#: scenes/lan_menu.gd:362, scenes/main.gd:1177
 msgid "%s's Table"
 msgstr ""
 
@@ -244,7 +244,7 @@ msgstr ""
 msgid "%s: %s"
 msgstr ""
 
-#: scenes/store_screen.gd:666
+#: scenes/store_screen.gd:802
 msgid "%s: you are now at level %d, %s."
 msgstr ""
 
@@ -272,7 +272,7 @@ msgstr ""
 msgid "--- Hand %d, button: %s ---"
 msgstr ""
 
-#: scenes/main.gd:1012
+#: scenes/main.gd:1058
 msgid "16:9 (centred)"
 msgstr ""
 
@@ -280,7 +280,7 @@ msgstr ""
 msgid "1st"
 msgstr ""
 
-#: scenes/main.gd:1012
+#: scenes/main.gd:1058
 msgid "21:9"
 msgstr ""
 
@@ -392,15 +392,19 @@ msgstr ""
 msgid "Actions only"
 msgstr ""
 
-#: game/game_settings_panel.gd:69, scenes/main.gd:938
+#: game/game_settings_panel.gd:69, scenes/main.gd:984
 msgid "Adaptive"
 msgstr ""
 
-#: scenes/opponents_row.gd:270
+#: scenes/opponents_row.gd:325
 msgid "Add one opponent and move the bot slider"
 msgstr ""
 
-#: game/game_settings_panel.gd:53, scenes/main.gd:967
+#: scenes/store_screen.gd:348
+msgid "Affordable"
+msgstr ""
+
+#: game/game_settings_panel.gd:53, scenes/main.gd:1013
 msgid "After I fold"
 msgstr ""
 
@@ -408,8 +412,16 @@ msgstr ""
 msgid "After a big win"
 msgstr ""
 
+#: scenes/main.gd:878
+msgid "After your fold: %s"
+msgstr ""
+
 #: scenes/creator_panel.gd:179
 msgid "Age"
+msgstr ""
+
+#: scenes/opponents_row.gd:316
+msgid "All bots locked"
 msgstr ""
 
 #: game/store/bank_note.gd:55
@@ -432,7 +444,7 @@ msgstr ""
 msgid "Amber"
 msgstr ""
 
-#: game/game_settings_panel.gd:47, scenes/main.gd:958
+#: game/game_settings_panel.gd:47, scenes/main.gd:1004
 msgid "Ambience (sea, wind)"
 msgstr ""
 
@@ -448,7 +460,7 @@ msgstr ""
 msgid "And more"
 msgstr ""
 
-#: scenes/main.gd:847
+#: scenes/main.gd:893
 msgid "Anyone"
 msgstr ""
 
@@ -456,7 +468,7 @@ msgstr ""
 msgid "Applause"
 msgstr ""
 
-#: scenes/store_detail.gd:90
+#: scenes/store_detail.gd:98
 msgid "Arrow keys"
 msgstr ""
 
@@ -464,11 +476,11 @@ msgstr ""
 msgid "At least 2 players (or bots) are needed."
 msgstr ""
 
-#: scenes/main.gd:756, scenes/store_logic.gd:21
+#: scenes/main.gd:792, scenes/store_logic.gd:21
 msgid "At the table"
 msgstr ""
 
-#: game/hud.gd:539
+#: game/hud.gd:539, scenes/store_screen.gd:416, scenes/store_screen.gd:416
 msgid "Attentive"
 msgstr ""
 
@@ -504,7 +516,7 @@ msgstr ""
 msgid "Back"
 msgstr ""
 
-#: scenes/store_screen.gd:375
+#: scenes/store_screen.gd:495
 msgid "Back to my look"
 msgstr ""
 
@@ -588,6 +600,10 @@ msgstr ""
 msgid "Bets"
 msgstr ""
 
+#: core/bot_profiles.gd:71
+msgid "Bets big and clearly enjoys the show."
+msgstr ""
+
 #: game/log_text.gd:33
 msgid "Big blind %s"
 msgstr ""
@@ -648,7 +664,7 @@ msgstr ""
 msgid "Blinds %d/%d"
 msgstr ""
 
-#: scenes/main.gd:106
+#: scenes/main.gd:111
 msgid "Blinds %d/%d · %d BB"
 msgstr ""
 
@@ -708,11 +724,11 @@ msgstr ""
 msgid "Bordeaux"
 msgstr ""
 
-#: scenes/main.gd:930
+#: scenes/main.gd:976
 msgid "Borderless Window"
 msgstr ""
 
-#: scenes/lan_menu.gd:344, scenes/lan_menu.gd:497, scenes/main.gd:677
+#: scenes/lan_menu.gd:344, scenes/lan_menu.gd:497, scenes/main.gd:692
 msgid "Bot skill"
 msgstr ""
 
@@ -776,7 +792,7 @@ msgstr ""
 msgid "Brown leather with a silver clasp."
 msgstr ""
 
-#: scenes/store_detail.gd:90, scenes/store_screen.gd:247
+#: scenes/store_detail.gd:98, scenes/store_screen.gd:266
 msgid "Browse"
 msgstr ""
 
@@ -796,12 +812,12 @@ msgstr ""
 msgid "Burgundy tweed blazer, glasses"
 msgstr ""
 
-#: scenes/store_detail.gd:135, scenes/store_dialog.gd:143
+#: scenes/store_dialog.gd:143
 msgid "Buy"
 msgstr ""
 
-#: scenes/store_detail.gd:90
-msgid "Buy or use"
+#: scenes/store_detail.gd:158
+msgid "Buy %s → %s left"
 msgstr ""
 
 #: scenes/store_dialog.gd:126
@@ -848,15 +864,19 @@ msgstr ""
 msgid "Calm"
 msgstr ""
 
-#: scenes/main.gd:979
+#: core/bot_profiles.gd:73
+msgid "Calm and steady, with firm bets when he joins in."
+msgstr ""
+
+#: scenes/main.gd:1025
 msgid "Camera"
 msgstr ""
 
-#: game/game_settings_panel.gd:67, scenes/main.gd:993
+#: game/game_settings_panel.gd:67, scenes/main.gd:1039
 msgid "Camera breathing (subtle)"
 msgstr ""
 
-#: game/game_settings_panel.gd:68, scenes/main.gd:994
+#: game/game_settings_panel.gd:68, scenes/main.gd:1040
 msgid "Camera reacts to all-in"
 msgstr ""
 
@@ -868,7 +888,7 @@ msgstr ""
 msgid "Can't reach the update server. Check your internet connection."
 msgstr ""
 
-#: scenes/menu_character.gd:118, scenes/roster_screen.gd:252, scenes/store_dialog.gd:143
+#: scenes/menu_character.gd:147, scenes/roster_screen.gd:252, scenes/store_dialog.gd:143
 msgid "Cancel"
 msgstr ""
 
@@ -884,7 +904,7 @@ msgstr ""
 msgid "Caramel"
 msgstr ""
 
-#: scenes/main.gd:1009
+#: scenes/main.gd:1055
 msgid "Card deck"
 msgstr ""
 
@@ -908,6 +928,10 @@ msgstr ""
 msgid "Champagne"
 msgstr ""
 
+#: scenes/main.gd:825
+msgid "Change the starting stack in the list above; your seat uses your own chip balance up to that amount."
+msgstr ""
+
 #: scenes/avatar_screen.gd:837
 msgid "Character"
 msgstr ""
@@ -916,7 +940,7 @@ msgstr ""
 msgid "Character Creator"
 msgstr ""
 
-#: scenes/main.gd:960
+#: scenes/main.gd:1006
 msgid "Character voices"
 msgstr ""
 
@@ -944,7 +968,7 @@ msgstr ""
 msgid "Check for updates"
 msgstr ""
 
-#: scenes/main.gd:951
+#: scenes/main.gd:997
 msgid "Check for updates on startup"
 msgstr ""
 
@@ -1036,12 +1060,12 @@ msgstr ""
 msgid "Choose a place on your wheel"
 msgstr ""
 
-#: scenes/main.gd:486
+#: scenes/menu_character.gd:165, scenes/menu_character.gd:266
 msgid "Choose another character"
 msgstr ""
 
-#: scenes/store_detail.gd:87
-msgid "Choose anything to try it on. Nothing changes on your character until you wear something that is yours."
+#: scenes/store_detail.gd:95
+msgid "Choose anything to try it on for free. Nothing changes on your character until you wear something that is yours."
 msgstr ""
 
 #: game/hud.gd:1409
@@ -1052,7 +1076,7 @@ msgstr ""
 msgid "Choose your bet (mouse wheel: one big blind per click)"
 msgstr ""
 
-#: game/game_settings_panel.gd:65, scenes/main.gd:991
+#: game/game_settings_panel.gd:65, scenes/main.gd:1037
 msgid "Cinematic camera shots"
 msgstr ""
 
@@ -1172,7 +1196,7 @@ msgstr ""
 msgid "Couldn't replace the game file. The old version was kept."
 msgstr ""
 
-#: scenes/main.gd:488
+#: scenes/menu_character.gd:169
 msgid "Create a new character"
 msgstr ""
 
@@ -1204,7 +1228,7 @@ msgstr ""
 msgid "Daily goal"
 msgstr ""
 
-#: scenes/store_screen.gd:247
+#: scenes/store_screen.gd:266
 msgid "Daily goals"
 msgstr ""
 
@@ -1220,11 +1244,11 @@ msgstr ""
 msgid "Dark upper rims, gold below. You have done the maths."
 msgstr ""
 
-#: game/ui/table_map.gd:81
+#: game/ui/table_map.gd:95
 msgid "Dealer"
 msgstr ""
 
-#: scenes/main.gd:961
+#: scenes/main.gd:1007
 msgid "Dealer announces"
 msgstr ""
 
@@ -1236,11 +1260,11 @@ msgstr ""
 msgid "Deals as soon as you confirm"
 msgstr ""
 
-#: scenes/menu_character.gd:135, scenes/menu_character.gd:148, scenes/roster_screen.gd:112
+#: scenes/menu_character.gd:174, scenes/menu_character.gd:187, scenes/roster_screen.gd:112
 msgid "Delete"
 msgstr ""
 
-#: scenes/menu_character.gd:271, scenes/roster_screen.gd:281
+#: scenes/menu_character.gd:334, scenes/roster_screen.gd:281
 msgid "Delete %s?"
 msgstr ""
 
@@ -1252,7 +1276,7 @@ msgstr ""
 msgid "Dense"
 msgstr ""
 
-#: scenes/store_detail.gd:91
+#: scenes/store_detail.gd:99
 msgid "Department"
 msgstr ""
 
@@ -1292,6 +1316,10 @@ msgstr ""
 msgid "Disappointed"
 msgstr ""
 
+#: scenes/store_detail.gd:98
+msgid "Do the highlighted action"
+msgstr ""
+
 #: game/store/goals_panel.gd:76
 msgid "Done"
 msgstr ""
@@ -1316,12 +1344,16 @@ msgstr ""
 msgid "Downloading v%s… %d%%"
 msgstr ""
 
-#: scenes/store_detail.gd:90
+#: scenes/store_detail.gd:98
 msgid "Drag"
 msgstr ""
 
 #: game/store/items_wear.gd:32
 msgid "Dress watch"
+msgstr ""
+
+#: scenes/main.gd:878
+msgid "During your hand: %s · Fast animations %s"
 msgstr ""
 
 #: scenes/creator_panel.gd:170
@@ -1340,15 +1372,15 @@ msgstr ""
 msgid "Ebony"
 msgstr ""
 
-#: scenes/main.gd:487
+#: scenes/menu_character.gd:166
 msgid "Edit"
 msgstr ""
 
-#: scenes/main.gd:487
+#: scenes/menu_character.gd:167
 msgid "Edit this character in the Character Creator"
 msgstr ""
 
-#: game/game_settings_panel.gd:46, scenes/main.gd:957
+#: game/game_settings_panel.gd:46, scenes/main.gd:1003
 msgid "Effects"
 msgstr ""
 
@@ -1380,7 +1412,7 @@ msgstr ""
 msgid "Emote"
 msgstr ""
 
-#: scenes/store_screen.gd:247
+#: scenes/store_screen.gd:266
 msgid "Emote wheel"
 msgstr ""
 
@@ -1400,7 +1432,7 @@ msgstr ""
 msgid "Empty this spot"
 msgstr ""
 
-#: scenes/store_detail.gd:90
+#: scenes/store_detail.gd:98
 msgid "Enter"
 msgstr ""
 
@@ -1409,6 +1441,10 @@ msgid "Enter an IP address, optionally with a port (e.g. 192.168.1.20:%d)."
 msgstr ""
 
 #: scenes/store_detail.gd:91
+msgid "Enter: %s"
+msgstr ""
+
+#: scenes/store_detail.gd:99
 msgid "Esc"
 msgstr ""
 
@@ -1532,11 +1568,11 @@ msgstr ""
 msgid "Fair"
 msgstr ""
 
-#: game/game_settings_panel.gd:49, scenes/main.gd:44
+#: game/game_settings_panel.gd:49, scenes/main.gd:46
 msgid "Fast"
 msgstr ""
 
-#: scenes/main.gd:970
+#: scenes/main.gd:1016
 msgid "Fast animations"
 msgstr ""
 
@@ -1568,7 +1604,11 @@ msgstr ""
 msgid "Fist pump"
 msgstr ""
 
-#: scenes/store_screen.gd:315
+#: scenes/store_screen.gd:282
+msgid "Fit at table"
+msgstr ""
+
+#: scenes/store_screen.gd:347
 msgid "Fits me"
 msgstr ""
 
@@ -1580,11 +1620,11 @@ msgstr ""
 msgid "Fives"
 msgstr ""
 
-#: game/game_settings_panel.gd:60, scenes/main.gd:980
+#: game/game_settings_panel.gd:60, scenes/main.gd:1026
 msgid "Fixed camera"
 msgstr ""
 
-#: scenes/main.gd:986
+#: scenes/main.gd:1032
 msgid "Fixed camera stops ship sway, cinematic shots, the turn camera, breathing and the all-in reaction. Manual zooming still works."
 msgstr ""
 
@@ -1672,7 +1712,7 @@ msgstr ""
 msgid "Fours"
 msgstr ""
 
-#: scenes/main.gd:942
+#: scenes/main.gd:988
 msgid "Frame rate limit"
 msgstr ""
 
@@ -1696,11 +1736,11 @@ msgstr ""
 msgid "Full house"
 msgstr ""
 
-#: scenes/main.gd:1012
+#: scenes/main.gd:1058
 msgid "Full screen"
 msgstr ""
 
-#: scenes/main.gd:930
+#: scenes/main.gd:976
 msgid "Fullscreen"
 msgstr ""
 
@@ -1716,15 +1756,15 @@ msgstr ""
 msgid "Game menu"
 msgstr ""
 
-#: scenes/main.gd:963
+#: scenes/main.gd:1009
 msgid "Game pace"
 msgstr ""
 
-#: game/game_settings_panel.gd:50, scenes/main.gd:964
+#: game/game_settings_panel.gd:50, scenes/main.gd:1010
 msgid "Game speed"
 msgstr ""
 
-#: scenes/main.gd:973
+#: scenes/main.gd:1019
 msgid "Game speed sets how long bots think and how long the table pauses. Fast animations only shortens card and chip animations; After I fold only changes the rest of the hand after you fold."
 msgstr ""
 
@@ -1788,7 +1828,7 @@ msgstr ""
 msgid "Got it"
 msgstr ""
 
-#: scenes/main.gd:943
+#: scenes/main.gd:989
 msgid "Graphics quality"
 msgstr ""
 
@@ -1820,7 +1860,7 @@ msgstr ""
 msgid "HUD + felt"
 msgstr ""
 
-#: scenes/main.gd:1075
+#: scenes/main.gd:1121
 msgid "HUD and cards stay sharp at the full output resolution."
 msgstr ""
 
@@ -1836,7 +1876,7 @@ msgstr ""
 msgid "HUD panel + open on the felt"
 msgstr ""
 
-#: scenes/main.gd:1012
+#: scenes/main.gd:1058
 msgid "HUD width"
 msgstr ""
 
@@ -1888,7 +1928,7 @@ msgstr ""
 msgid "Hat"
 msgstr ""
 
-#: game/arrival.gd:397, scenes/store_detail.gd:86
+#: game/arrival.gd:397, scenes/store_detail.gd:94
 msgid "Have a look around"
 msgstr ""
 
@@ -1928,7 +1968,7 @@ msgstr ""
 msgid "Hide emotes of %s"
 msgstr ""
 
-#: scenes/main.gd:1017
+#: scenes/main.gd:1063
 msgid "Hide emotes of other players"
 msgstr ""
 
@@ -1948,7 +1988,11 @@ msgstr ""
 msgid "High Card, %s"
 msgstr ""
 
-#: scenes/main.gd:502
+#: scenes/store_screen.gd:362, scenes/store_screen.gd:556
+msgid "High first"
+msgstr ""
+
+#: scenes/main.gd:511
 msgid "High-stakes atmosphere. Nothing to lose."
 msgstr ""
 
@@ -1972,7 +2016,7 @@ msgstr ""
 msgid "How are you sitting?"
 msgstr ""
 
-#: scenes/lan_menu.gd:383, scenes/main.gd:686
+#: scenes/lan_menu.gd:383, scenes/main.gd:701
 msgid "How tough the other players play: Relaxed makes few bluffs and pays little attention, Sharp bluffs and pressures more"
 msgstr ""
 
@@ -1988,7 +2032,7 @@ msgstr ""
 msgid "I'm ready"
 msgstr ""
 
-#: scenes/store_screen.gd:500
+#: scenes/store_screen.gd:630
 msgid "In use"
 msgstr ""
 
@@ -2004,7 +2048,7 @@ msgstr ""
 msgid "Irritated"
 msgstr ""
 
-#: scenes/menu_character.gd:271, scenes/roster_screen.gd:281
+#: scenes/menu_character.gd:334, scenes/roster_screen.gd:281
 msgid "It cannot be undone."
 msgstr ""
 
@@ -2044,7 +2088,7 @@ msgstr ""
 msgid "Join"
 msgstr ""
 
-#: scenes/menu_character.gd:147, scenes/roster_screen.gd:110
+#: scenes/menu_character.gd:186, scenes/roster_screen.gd:110
 msgid "Keep"
 msgstr ""
 
@@ -2052,8 +2096,12 @@ msgstr ""
 msgid "Keep playing"
 msgstr ""
 
-#: scenes/opponents_row.gd:115
+#: scenes/opponents_row.gd:121
 msgid "Keep this opponent when the others are rerolled"
+msgstr ""
+
+#: core/bot_profiles.gd:70
+msgid "Keeps firing chips at the pot, hand after hand."
 msgstr ""
 
 #: game/store/items_wear.gd:52
@@ -2104,7 +2152,7 @@ msgstr ""
 msgid "Last hand · Hand %d"
 msgstr ""
 
-#: scenes/main.gd:96
+#: scenes/main.gd:101
 msgid "Last table: %d bots · %s chips · %s · %s"
 msgstr ""
 
@@ -2124,11 +2172,11 @@ msgstr ""
 msgid "Laurel medallion"
 msgstr ""
 
-#: scenes/store_detail.gd:115, scenes/store_screen.gd:268
+#: scenes/store_detail.gd:123, scenes/store_screen.gd:300
 msgid "Laurels"
 msgstr ""
 
-#: scenes/store_screen.gd:270
+#: scenes/store_screen.gd:302
 msgid "Laurels are for the store only. Your table chips are separate."
 msgstr ""
 
@@ -2152,11 +2200,11 @@ msgstr ""
 msgid "Left cheek"
 msgstr ""
 
-#: game/ui/table_map.gd:107
+#: game/ui/table_map.gd:129
 msgid "Left of you"
 msgstr ""
 
-#: scenes/main.gd:737
+#: scenes/main.gd:773
 msgid "Left-hand neighbour"
 msgstr ""
 
@@ -2164,7 +2212,7 @@ msgstr ""
 msgid "Level %d"
 msgstr ""
 
-#: scenes/store_screen.gd:502
+#: scenes/store_screen.gd:632
 msgid "Level %d of 3"
 msgstr ""
 
@@ -2208,15 +2256,15 @@ msgstr ""
 msgid "Local network"
 msgstr ""
 
-#: scenes/main.gd:696
+#: scenes/main.gd:711
 msgid "Location"
 msgstr ""
 
-#: scenes/opponents_row.gd:115, scenes/opponents_row.gd:284
+#: scenes/opponents_row.gd:121, scenes/opponents_row.gd:342
 msgid "Lock"
 msgstr ""
 
-#: scenes/opponents_row.gd:284
+#: scenes/opponents_row.gd:342
 msgid "Locked"
 msgstr ""
 
@@ -2228,12 +2276,20 @@ msgstr ""
 msgid "Long scar"
 msgstr ""
 
+#: scenes/store_screen.gd:438
+msgid "Look at cards"
+msgstr ""
+
 #: game/hud.gd:907
 msgid "Looks at cards"
 msgstr ""
 
 #: game/settings.gd:363
 msgid "Low"
+msgstr ""
+
+#: scenes/store_screen.gd:114, scenes/store_screen.gd:351, scenes/store_screen.gd:362
+msgid "Low first"
 msgstr ""
 
 #: game/avatar/creator_catalog.gd:50
@@ -2260,12 +2316,20 @@ msgstr ""
 msgid "Make it rain"
 msgstr ""
 
+#: scenes/store_screen.gd:447
+msgid "Make one short betting move with the clothes you are trying on."
+msgstr ""
+
 #: game/avatar/creator_random.gd:13
 msgid "Make-up"
 msgstr ""
 
 #: scenes/voice_panel.gd:76
 msgid "Male"
+msgstr ""
+
+#: scenes/menu_character.gd:159
+msgid "Manage"
 msgstr ""
 
 #: scenes/creator_panel.gd:183
@@ -2276,7 +2340,7 @@ msgstr ""
 msgid "Master"
 msgstr ""
 
-#: game/game_settings_panel.gd:44, scenes/main.gd:955
+#: game/game_settings_panel.gd:44, scenes/main.gd:1001
 msgid "Master volume"
 msgstr ""
 
@@ -2312,7 +2376,7 @@ msgstr ""
 msgid "Min"
 msgstr ""
 
-#: scenes/store_screen.gd:314
+#: scenes/store_screen.gd:346
 msgid "Mine"
 msgstr ""
 
@@ -2340,7 +2404,7 @@ msgstr ""
 msgid "More"
 msgstr ""
 
-#: scenes/store_detail.gd:90
+#: scenes/store_detail.gd:98
 msgid "Mouse wheel"
 msgstr ""
 
@@ -2356,7 +2420,7 @@ msgstr ""
 msgid "Mouth width"
 msgstr ""
 
-#: scenes/store_detail.gd:180
+#: scenes/store_detail.gd:203, scenes/store_detail.gd:210
 msgid "Move"
 msgstr ""
 
@@ -2364,7 +2428,7 @@ msgstr ""
 msgid "Moves everything at once. Fine-tune each part below."
 msgstr ""
 
-#: game/game_settings_panel.gd:45, scenes/main.gd:956
+#: game/game_settings_panel.gd:45, scenes/main.gd:1002
 msgid "Music"
 msgstr ""
 
@@ -2400,6 +2464,10 @@ msgstr ""
 msgid "Navy suit, tie"
 msgstr ""
 
+#: core/bot_profiles.gd:72
+msgid "Neat and polite; speaks up rarely."
+msgstr ""
+
 #: game/avatar/avatar_appearance.gd:24, scenes/creator_items.gd:14, scenes/store_logic.gd:31
 msgid "Necklace"
 msgstr ""
@@ -2416,15 +2484,19 @@ msgstr ""
 msgid "Neutral"
 msgstr ""
 
-#: scenes/main.gd:488
+#: core/bot_profiles.gd:69
+msgid "Never believes you; happily pays to see your cards."
+msgstr ""
+
+#: scenes/menu_character.gd:168
 msgid "New"
 msgstr ""
 
-#: scenes/menu_character.gd:133, scenes/roster_screen.gd:119
+#: scenes/roster_screen.gd:119
 msgid "New Character"
 msgstr ""
 
-#: game/hud.gd:1534, scenes/main.gd:617
+#: game/hud.gd:1534, scenes/main.gd:625
 msgid "New Session"
 msgstr ""
 
@@ -2432,11 +2504,11 @@ msgstr ""
 msgid "New at the table?"
 msgstr ""
 
-#: scenes/menu_character.gd:107
+#: scenes/menu_character.gd:136
 msgid "Next character"
 msgstr ""
 
-#: scenes/store_screen.gd:668
+#: scenes/store_screen.gd:804
 msgid "Nicely done. Practice for today is complete, so this one didn't count."
 msgstr ""
 
@@ -2464,7 +2536,7 @@ msgstr ""
 msgid "No winner"
 msgstr ""
 
-#: scenes/store_screen.gd:641
+#: scenes/store_screen.gd:777
 msgid "No winning moment chosen."
 msgstr ""
 
@@ -2516,7 +2588,7 @@ msgstr ""
 msgid "Not a fingerprint on the chips."
 msgstr ""
 
-#: game/store/bank_note.gd:66, scenes/menu_character.gd:199
+#: game/store/bank_note.gd:66, scenes/menu_character.gd:239
 msgid "Not saved yet, trying again..."
 msgstr ""
 
@@ -2536,7 +2608,11 @@ msgstr ""
 msgid "Nothing"
 msgstr ""
 
-#: scenes/store_screen.gd:464
+#: scenes/store_screen.gd:592
+msgid "Nothing here is affordable with %s Laurels yet. You earn Laurels by playing hands: every hand you are dealt, every showdown, every pot you win and every opponent you knocked out adds to your balance. Filter on All to see everything you can try on freely."
+msgstr ""
+
+#: scenes/store_screen.gd:594
 msgid "Nothing here with these filters."
 msgstr ""
 
@@ -2548,7 +2624,7 @@ msgstr ""
 msgid "Nude"
 msgstr ""
 
-#: scenes/main.gd:642
+#: scenes/main.gd:650
 msgid "Number of bots"
 msgstr ""
 
@@ -2576,27 +2652,35 @@ msgstr ""
 msgid "On the felt (3D, lifted)"
 msgstr ""
 
-#: scenes/store_detail.gd:176
+#: scenes/store_detail.gd:199
 msgid "On your emote wheel, place %d."
 msgstr ""
 
-#: scenes/store_screen.gd:503
+#: scenes/store_screen.gd:633
 msgid "On your wheel"
 msgstr ""
 
-#: scenes/store_detail.gd:208
+#: scenes/store_detail.gd:233
 msgid "Once this trick is yours you start as a beginner, and get better by doing it."
 msgstr ""
 
-#: game/hud.gd:539
+#: game/hud.gd:539, scenes/store_screen.gd:416
 msgid "One arm"
+msgstr ""
+
+#: scenes/store_screen.gd:416
+msgid "One arm on the table"
 msgstr ""
 
 #: game/store/items_wear.gd:28
 msgid "One green stone in a halo of diamonds."
 msgstr ""
 
-#: scenes/main.gd:1199
+#: core/bot_profiles.gd:66
+msgid "One hand full of fireworks, the next completely quiet."
+msgstr ""
+
+#: scenes/main.gd:1245
 msgid "One moment..."
 msgstr ""
 
@@ -2608,15 +2692,19 @@ msgstr ""
 msgid "One-off gesture: nod. Your sitting and mood stay put; more gestures with E"
 msgstr ""
 
-#: scenes/main.gd:1060
+#: scenes/main.gd:1106
 msgid "Only used in Windowed mode"
 msgstr ""
 
-#: scenes/store_screen.gd:314
+#: scenes/store_screen.gd:346
 msgid "Only what you already have"
 msgstr ""
 
-#: scenes/store_screen.gd:315
+#: scenes/store_screen.gd:348
+msgid "Only what you can pay for now with your Laurels"
+msgstr ""
+
+#: scenes/store_screen.gd:347
 msgid "Only what your character can wear"
 msgstr ""
 
@@ -2664,7 +2752,7 @@ msgstr ""
 msgid "Outfit color"
 msgstr ""
 
-#: scenes/main.gd:1075
+#: scenes/main.gd:1121
 msgid "Output %d x %d · 3D render %d x %d (%d%%)%s"
 msgstr ""
 
@@ -2680,7 +2768,7 @@ msgstr ""
 msgid "PREFLOP"
 msgstr ""
 
-#: scenes/store_detail.gd:91
+#: scenes/store_detail.gd:99
 msgid "Page Up/Down"
 msgstr ""
 
@@ -2720,11 +2808,19 @@ msgstr ""
 msgid "Pick a base character. Face, hair and clothing come with the model."
 msgstr ""
 
-#: scenes/opponents_row.gd:56
-msgid "Pick new opponents for every seat that is not locked. Locked seats keep their character."
+#: scenes/opponents_row.gd:60
+msgid "Pick new opponents for the seats that are not locked. Locked seats keep their character."
 msgstr ""
 
-#: scenes/main.gd:929
+#: scenes/main.gd:676
+msgid "Pick the starting stack here. Bots always start with this amount; your seat sits down with your own chip balance, up to this amount. The blinds follow from the stack."
+msgstr ""
+
+#: scenes/store_screen.gd:439
+msgid "Pick up the corner of your cards and look, just like at the table."
+msgstr ""
+
+#: scenes/main.gd:975
 msgid "Picture"
 msgstr ""
 
@@ -2742,6 +2838,10 @@ msgstr ""
 
 #: game/avatar/creator_catalog.gd:49
 msgid "Pixie"
+msgstr ""
+
+#: scenes/store_screen.gd:446
+msgid "Place a bet"
 msgstr ""
 
 #: scenes/creator_panel.gd:184
@@ -2780,7 +2880,7 @@ msgstr ""
 msgid "Play Again"
 msgstr ""
 
-#: scenes/store_detail.gd:91
+#: scenes/store_detail.gd:99
 msgid "Play a move again"
 msgstr ""
 
@@ -2788,7 +2888,7 @@ msgstr ""
 msgid "Play a short sample at this level"
 msgstr ""
 
-#: scenes/main.gd:511
+#: scenes/main.gd:520
 msgid "Play at a table against computer opponents"
 msgstr ""
 
@@ -2796,7 +2896,7 @@ msgstr ""
 msgid "Play on %d different days"
 msgstr ""
 
-#: scenes/lan_menu.gd:2, scenes/lan_menu.gd:201, scenes/main.gd:523
+#: scenes/lan_menu.gd:2, scenes/lan_menu.gd:201, scenes/main.gd:532
 msgid "Play on LAN"
 msgstr ""
 
@@ -2804,19 +2904,19 @@ msgstr ""
 msgid "Play out the rest of this hand at once (N)"
 msgstr ""
 
-#: scenes/main.gd:510
+#: scenes/main.gd:519
 msgid "Play vs Bots"
 msgstr ""
 
-#: scenes/main.gd:524
+#: scenes/main.gd:533
 msgid "Play with friends on your local network"
 msgstr ""
 
-#: scenes/lan_menu.gd:210, scenes/main.gd:449, scenes/main.gd:1128
+#: scenes/lan_menu.gd:210, scenes/main.gd:477, scenes/main.gd:1174
 msgid "Player"
 msgstr ""
 
-#: scenes/main.gd:454
+#: scenes/main.gd:492
 msgid "Playing as %s"
 msgstr ""
 
@@ -2852,15 +2952,15 @@ msgstr ""
 msgid "Pot won"
 msgstr ""
 
-#: scenes/store_detail.gd:195, scenes/store_logic.gd:26
+#: scenes/store_detail.gd:220, scenes/store_logic.gd:26
 msgid "Practice corner"
 msgstr ""
 
-#: scenes/store_detail.gd:225
+#: scenes/store_detail.gd:250
 msgid "Practice counted today: %d of %d"
 msgstr ""
 
-#: scenes/store_detail.gd:222
+#: scenes/store_detail.gd:247
 msgid "Practise"
 msgstr ""
 
@@ -2868,7 +2968,7 @@ msgstr ""
 msgid "Practised"
 msgstr ""
 
-#: scenes/store_detail.gd:222
+#: scenes/store_detail.gd:247
 msgid "Practising..."
 msgstr ""
 
@@ -2880,7 +2980,7 @@ msgstr ""
 msgid "Press P to look at your cards"
 msgstr ""
 
-#: scenes/menu_character.gd:100
+#: scenes/menu_character.gd:129
 msgid "Previous character"
 msgstr ""
 
@@ -2888,12 +2988,8 @@ msgstr ""
 msgid "Price"
 msgstr ""
 
-#: scenes/store_screen.gd:320
-msgid "Price: high first"
-msgstr ""
-
-#: scenes/store_screen.gd:319
-msgid "Price: low first"
+#: scenes/store_screen.gd:352
+msgid "Price: low first. Press again for high first."
 msgstr ""
 
 #: game/avatar/rocketbox_catalog.gd:18
@@ -2908,11 +3004,11 @@ msgstr ""
 msgid "Put all your chips in (A)"
 msgstr ""
 
-#: scenes/opponents_row.gd:53
+#: scenes/opponents_row.gd:57
 msgid "Put back the lineup from before the last change"
 msgstr ""
 
-#: scenes/store_detail.gd:187, scenes/store_dialog.gd:159
+#: scenes/store_detail.gd:212, scenes/store_dialog.gd:159
 msgid "Put on emote wheel"
 msgstr ""
 
@@ -2924,11 +3020,15 @@ msgstr ""
 msgid "Queens"
 msgstr ""
 
+#: core/bot_profiles.gd:62
+msgid "Quiet and patient; sees only a few hands."
+msgstr ""
+
 #: game/store/items_cloth.gd:19
 msgid "Quiet from afar, sharp up close."
 msgstr ""
 
-#: scenes/main.gd:537
+#: scenes/main.gd:545
 msgid "Quit"
 msgstr ""
 
@@ -2956,6 +3056,10 @@ msgstr ""
 msgid "Raises"
 msgstr ""
 
+#: core/bot_profiles.gd:65
+msgid "Raises often, in small steps. Likes to keep the pressure on."
+msgstr ""
+
 #: scenes/avatar_screen.gd:437
 msgid "Random"
 msgstr ""
@@ -2976,7 +3080,7 @@ msgstr ""
 msgid "Recent tables"
 msgstr ""
 
-#: game/hud.gd:539
+#: game/hud.gd:539, scenes/store_screen.gd:416, scenes/store_screen.gd:416
 msgid "Reclining"
 msgstr ""
 
@@ -3000,15 +3104,27 @@ msgstr ""
 msgid "Relaxed: tight and predictable. Bots fold sooner, bluff less and pay less attention to what you did."
 msgstr ""
 
-#: scenes/menu_character.gd:134, scenes/roster_screen.gd:208
+#: scenes/menu_character.gd:173, scenes/roster_screen.gd:208
 msgid "Rename"
 msgstr ""
 
-#: scenes/main.gd:944
+#: scenes/main.gd:990
 msgid "Render scale"
 msgstr ""
 
-#: scenes/opponents_row.gd:120, scenes/opponents_row.gd:286
+#: scenes/opponents_row.gd:316
+msgid "Replace %d free bot"
+msgstr ""
+
+#: scenes/opponents_row.gd:316
+msgid "Replace %d free bots"
+msgstr ""
+
+#: scenes/opponents_row.gd:59
+msgid "Replace free bots"
+msgstr ""
+
+#: scenes/opponents_row.gd:126, scenes/opponents_row.gd:344
 msgid "Replace only this opponent with someone new"
 msgstr ""
 
@@ -3028,11 +3144,7 @@ msgstr ""
 msgid "Reply to the last reaction from your neighbour"
 msgstr ""
 
-#: scenes/opponents_row.gd:55
-msgid "Reroll unlocked"
-msgstr ""
-
-#: scenes/opponents_row.gd:270
+#: scenes/opponents_row.gd:325
 msgid "Reserved for a player on your local network"
 msgstr ""
 
@@ -3044,7 +3156,7 @@ msgstr ""
 msgid "Reset this section"
 msgstr ""
 
-#: scenes/main.gd:936
+#: scenes/main.gd:982
 msgid "Resolution (windowed)"
 msgstr ""
 
@@ -3056,7 +3168,7 @@ msgstr ""
 msgid "Restart to update"
 msgstr ""
 
-#: scenes/opponents_row.gd:53
+#: scenes/opponents_row.gd:57
 msgid "Restore lineup"
 msgstr ""
 
@@ -3076,7 +3188,7 @@ msgstr ""
 msgid "Right eye"
 msgstr ""
 
-#: game/ui/table_map.gd:108
+#: game/ui/table_map.gd:130
 msgid "Right of you"
 msgstr ""
 
@@ -3116,12 +3228,16 @@ msgstr ""
 msgid "Same"
 msgstr ""
 
-#: scenes/avatar_screen.gd:455, scenes/menu_character.gd:117, scenes/roster_screen.gd:250
+#: scenes/avatar_screen.gd:455, scenes/menu_character.gd:146, scenes/roster_screen.gd:250
 msgid "Save"
 msgstr ""
 
-#: scenes/main.gd:1026
+#: scenes/main.gd:1072
 msgid "Save and Back"
+msgstr ""
+
+#: core/bot_profiles.gd:64
+msgid "Says little and pushes big chips forward."
 msgstr ""
 
 #: scenes/lan_menu.gd:440
@@ -3164,7 +3280,7 @@ msgstr ""
 msgid "Session over"
 msgstr ""
 
-#: scenes/main.gd:717
+#: scenes/main.gd:732
 msgid "Session speed"
 msgstr ""
 
@@ -3172,7 +3288,7 @@ msgstr ""
 msgid "Set a chip spinning on the felt and let it ring out."
 msgstr ""
 
-#: game/game_settings_panel.gd:29, game/hud.gd:1623, scenes/main.gd:534
+#: game/game_settings_panel.gd:29, game/hud.gd:1623, scenes/main.gd:542
 msgid "Settings"
 msgstr ""
 
@@ -3188,7 +3304,7 @@ msgstr ""
 msgid "Shadow strength"
 msgstr ""
 
-#: scenes/lan_menu.gd:379, scenes/lan_menu.gd:403, scenes/main.gd:94
+#: scenes/lan_menu.gd:379, scenes/lan_menu.gd:403, scenes/main.gd:99
 msgid "Sharp"
 msgstr ""
 
@@ -3200,7 +3316,7 @@ msgstr ""
 msgid "Shaved"
 msgstr ""
 
-#: scenes/main.gd:990
+#: scenes/main.gd:1036
 msgid "Ship sway"
 msgstr ""
 
@@ -3212,7 +3328,7 @@ msgstr ""
 msgid "Show a pair or better %d times"
 msgstr ""
 
-#: scenes/store_detail.gd:191
+#: scenes/store_detail.gd:216
 msgid "Show again"
 msgstr ""
 
@@ -3262,6 +3378,10 @@ msgstr ""
 
 #: game/store/items_emotes.gd:16
 msgid "Single out the player who is acting."
+msgstr ""
+
+#: core/bot_profiles.gd:63
+msgid "Sits still, then suddenly wakes up with a big bet."
 msgstr ""
 
 #: game/hud.gd:541, scenes/avatar_screen.gd:224
@@ -3340,7 +3460,7 @@ msgstr ""
 msgid "Smooth, dark, with one pale vein."
 msgstr ""
 
-#: game/game_settings_panel.gd:56, scenes/main.gd:1018
+#: game/game_settings_panel.gd:56, scenes/main.gd:1064
 msgid "Social intensity"
 msgstr ""
 
@@ -3356,11 +3476,11 @@ msgstr ""
 msgid "Solitaire diamond"
 msgstr ""
 
-#: scenes/main.gd:954
+#: scenes/main.gd:1000
 msgid "Sound"
 msgstr ""
 
-#: scenes/store_detail.gd:91
+#: scenes/store_detail.gd:99
 msgid "Space"
 msgstr ""
 
@@ -3372,7 +3492,7 @@ msgstr ""
 msgid "Spades"
 msgstr ""
 
-#: scenes/main.gd:726
+#: scenes/main.gd:741
 msgid "Speed for this session only; your saved preference is not changed"
 msgstr ""
 
@@ -3388,7 +3508,7 @@ msgstr ""
 msgid "Spot %d"
 msgstr ""
 
-#: scenes/main.gd:659
+#: scenes/main.gd:667
 msgid "Stack & blinds"
 msgstr ""
 
@@ -3400,7 +3520,7 @@ msgstr ""
 msgid "Star brooch"
 msgstr ""
 
-#: scenes/lan_menu.gd:514, scenes/main.gd:811
+#: scenes/lan_menu.gd:514, scenes/main.gd:850
 msgid "Start"
 msgstr ""
 
@@ -3408,27 +3528,35 @@ msgstr ""
 msgid "Starting stack"
 msgstr ""
 
-#: scenes/main.gd:668
-msgid "Starting stack for you and every bot; the blinds follow from it"
+#: scenes/main.gd:764
+msgid "Stay at the table and watch the rest of the hand after you fold. Off fast-forwards to the end."
+msgstr ""
+
+#: core/bot_profiles.gd:68
+msgid "Stays in nearly every hand and rarely walks away."
 msgstr ""
 
 #: game/store/items_wear.gd:31
 msgid "Steel watch"
 msgstr ""
 
+#: scenes/store_detail.gd:149
+msgid "Still %s short."
+msgstr ""
+
 #: scenes/voice_panel.gd:179
 msgid "Stop"
 msgstr ""
 
-#: scenes/store_detail.gd:170
+#: scenes/store_detail.gd:193
 msgid "Stop using"
 msgstr ""
 
-#: game/game_settings_panel.gd:63, scenes/main.gd:983
+#: game/game_settings_panel.gd:63, scenes/main.gd:1029
 msgid "Stops all automatic camera motion. Your own combination comes back when you turn this off; manual zoom still works."
 msgstr ""
 
-#: scenes/main.gd:531, scenes/store_screen.gd:242
+#: scenes/main.gd:539, scenes/store_screen.gd:261
 msgid "Store"
 msgstr ""
 
@@ -3468,11 +3596,11 @@ msgstr ""
 msgid "Sunset"
 msgstr ""
 
-#: scenes/opponents_row.gd:120
+#: scenes/opponents_row.gd:126
 msgid "Swap"
 msgstr ""
 
-#: scenes/main.gd:486
+#: scenes/menu_character.gd:164
 msgid "Switch"
 msgstr ""
 
@@ -3492,11 +3620,11 @@ msgstr ""
 msgid "Tab: focus · Enter: choose"
 msgstr ""
 
-#: game/hud.gd:924, scenes/main.gd:641
+#: game/hud.gd:924, scenes/main.gd:649
 msgid "Table"
 msgstr ""
 
-#: scenes/main.gd:999
+#: scenes/main.gd:1045
 msgid "Table & cards"
 msgstr ""
 
@@ -3516,11 +3644,11 @@ msgstr ""
 msgid "Take it off"
 msgstr ""
 
-#: scenes/store_detail.gd:151
+#: scenes/store_detail.gd:174
 msgid "Take off"
 msgstr ""
 
-#: scenes/store_detail.gd:180
+#: scenes/store_detail.gd:203
 msgid "Take off wheel"
 msgstr ""
 
@@ -3528,7 +3656,7 @@ msgstr ""
 msgid "Take your time. Really."
 msgstr ""
 
-#: scenes/store_screen.gd:628
+#: scenes/store_screen.gd:764
 msgid "Taken off: %s"
 msgstr ""
 
@@ -3552,7 +3680,7 @@ msgstr ""
 msgid "Test"
 msgstr ""
 
-#: scenes/main.gd:614
+#: scenes/main.gd:622
 msgid "Texas Hold'em · Play vs Bots"
 msgstr ""
 
@@ -3564,7 +3692,7 @@ msgstr ""
 msgid "That action is not available right now."
 msgstr ""
 
-#: scenes/store_detail.gd:226
+#: scenes/store_detail.gd:251
 msgid "That was enough for today. You can keep going for fun, and using it at the table still counts."
 msgstr ""
 
@@ -3656,7 +3784,7 @@ msgstr ""
 msgid "The update's checksums are missing. Nothing was installed."
 msgstr ""
 
-#: scenes/store_detail.gd:162
+#: scenes/store_detail.gd:185
 msgid "There is no preview of this move yet."
 msgstr ""
 
@@ -3680,11 +3808,11 @@ msgstr ""
 msgid "Thin scar"
 msgstr ""
 
-#: scenes/menu_character.gd:271, scenes/roster_screen.gd:281
+#: scenes/menu_character.gd:334, scenes/roster_screen.gd:281
 msgid "This also removes the %s chips.\nIt cannot be undone."
 msgstr ""
 
-#: scenes/store_screen.gd:616
+#: scenes/store_screen.gd:752
 msgid "This can't be taken off."
 msgstr ""
 
@@ -3696,16 +3824,12 @@ msgstr ""
 msgid "This is not a Velvet Table table."
 msgstr ""
 
-#: scenes/store_screen.gd:600
+#: scenes/store_screen.gd:736
 msgid "This item is not available."
 msgstr ""
 
-#: scenes/store_detail.gd:169, scenes/store_screen.gd:641
+#: scenes/store_detail.gd:192, scenes/store_screen.gd:777
 msgid "This plays when you win a big pot."
-msgstr ""
-
-#: scenes/main.gd:836
-msgid "This session: %s speed · Fast animations %s · After I fold: %s"
 msgstr ""
 
 #: net/net_host.gd:388
@@ -3760,7 +3884,7 @@ msgstr ""
 msgid "Tip of the hat"
 msgstr ""
 
-#: scenes/main.gd:1013
+#: scenes/main.gd:1059
 msgid "Tips for new players"
 msgstr ""
 
@@ -3776,7 +3900,7 @@ msgstr ""
 msgid "To the store"
 msgstr ""
 
-#: scenes/store_detail.gd:155
+#: scenes/store_detail.gd:178
 msgid "To wear this, first wear the outfit you are trying on."
 msgstr ""
 
@@ -3792,19 +3916,27 @@ msgstr ""
 msgid "Tournament style: the blinds double after every level"
 msgstr ""
 
-#: scenes/store_screen.gd:525
+#: scenes/store_screen.gd:283
+msgid "Try clothes and accessories sitting at the table, with the rail, your cards and chips, the same way you wear them in a game."
+msgstr ""
+
+#: scenes/store_detail.gd:155
+msgid "Try on (free) · %s short"
+msgstr ""
+
+#: scenes/store_screen.gd:655
 msgid "Trying a different look"
 msgstr ""
 
-#: scenes/store_screen.gd:507
+#: scenes/store_screen.gd:637
 msgid "Trying on"
 msgstr ""
 
-#: scenes/store_screen.gd:523
+#: scenes/store_screen.gd:653
 msgid "Trying on %d items"
 msgstr ""
 
-#: scenes/store_screen.gd:525
+#: scenes/store_screen.gd:655
 msgid "Trying on: %s"
 msgstr ""
 
@@ -3812,7 +3944,7 @@ msgstr ""
 msgid "Turn"
 msgstr ""
 
-#: game/game_settings_panel.gd:66, scenes/main.gd:992
+#: game/game_settings_panel.gd:66, scenes/main.gd:1038
 msgid "Turn camera"
 msgstr ""
 
@@ -3820,11 +3952,11 @@ msgstr ""
 msgid "Turn off Fixed camera to change this"
 msgstr ""
 
-#: scenes/store_detail.gd:90
+#: scenes/store_detail.gd:98
 msgid "Turn your character"
 msgstr ""
 
-#: scenes/main.gd:995
+#: scenes/main.gd:1041
 msgid "Turning off ship sway and camera breathing helps against motion sickness."
 msgstr ""
 
@@ -3868,11 +4000,11 @@ msgstr ""
 msgid "Undo"
 msgstr ""
 
-#: scenes/main.gd:941
+#: scenes/main.gd:987
 msgid "Unlimited"
 msgstr ""
 
-#: scenes/opponents_row.gd:286
+#: scenes/opponents_row.gd:344
 msgid "Unlock this opponent first"
 msgstr ""
 
@@ -3892,7 +4024,7 @@ msgstr ""
 msgid "Update v%s is ready. It will be installed when you close the game."
 msgstr ""
 
-#: scenes/main.gd:950, scenes/updates_panel.gd:35
+#: scenes/main.gd:996, scenes/updates_panel.gd:35
 msgid "Updates"
 msgstr ""
 
@@ -3908,7 +4040,7 @@ msgstr ""
 msgid "Upper lip"
 msgstr ""
 
-#: scenes/main.gd:945
+#: scenes/main.gd:991
 msgid "Upscaling"
 msgstr ""
 
@@ -3916,11 +4048,11 @@ msgstr ""
 msgid "Upswept corners, smoked lenses."
 msgstr ""
 
-#: scenes/main.gd:721, scenes/main.gd:832
+#: scenes/main.gd:736, scenes/main.gd:871
 msgid "Use settings: %s"
 msgstr ""
 
-#: scenes/main.gd:652
+#: scenes/main.gd:660
 msgid "Use the arrow keys to add or remove one opponent"
 msgstr ""
 
@@ -3928,15 +4060,15 @@ msgstr ""
 msgid "Use the arrow keys to adjust; changes are saved with Save and Back"
 msgstr ""
 
-#: game/game_settings_panel.gd:108, game/ui/settings_controls.gd:43, scenes/main.gd:1060
+#: game/game_settings_panel.gd:108, game/ui/settings_controls.gd:43, scenes/main.gd:1106
 msgid "Use the arrow keys to change this setting"
 msgstr ""
 
-#: scenes/store_detail.gd:172, scenes/store_dialog.gd:161
+#: scenes/store_detail.gd:195, scenes/store_dialog.gd:161
 msgid "Use when I win"
 msgstr ""
 
-#: scenes/store_detail.gd:227
+#: scenes/store_detail.gd:252
 msgid "Using it at the table counts too."
 msgstr ""
 
@@ -3956,7 +4088,7 @@ msgstr ""
 msgid "Version"
 msgstr ""
 
-#: game/game_settings_panel.gd:69, scenes/main.gd:938
+#: game/game_settings_panel.gd:69, scenes/main.gd:984
 msgid "Vertical sync"
 msgstr ""
 
@@ -3964,7 +4096,7 @@ msgstr ""
 msgid "Voice"
 msgstr ""
 
-#: game/game_settings_panel.gd:48, scenes/main.gd:959
+#: game/game_settings_panel.gd:48, scenes/main.gd:1005
 msgid "Voices"
 msgstr ""
 
@@ -3996,7 +4128,7 @@ msgstr ""
 msgid "Watch"
 msgstr ""
 
-#: scenes/store_detail.gd:196
+#: scenes/store_detail.gd:221
 msgid "Watch it at each level:"
 msgstr ""
 
@@ -4004,11 +4136,15 @@ msgstr ""
 msgid "Watches"
 msgstr ""
 
+#: core/bot_profiles.gd:67
+msgid "Watches a lot, then puts a sudden big bet on the table."
+msgstr ""
+
 #: game/avatar/emotes/social.gd:16, game/store/items_emotes.gd:11
 msgid "Wave"
 msgstr ""
 
-#: scenes/store_detail.gd:153
+#: scenes/store_detail.gd:176
 msgid "Wear"
 msgstr ""
 
@@ -4016,7 +4152,7 @@ msgstr ""
 msgid "Wear now"
 msgstr ""
 
-#: scenes/store_screen.gd:505
+#: scenes/store_screen.gd:635
 msgid "Wearing"
 msgstr ""
 
@@ -4032,7 +4168,7 @@ msgstr ""
 msgid "Well played."
 msgstr ""
 
-#: scenes/main.gd:705
+#: scenes/main.gd:720
 msgid "Where the table stands: the yacht at sunset, the penthouse lounge or the Monte Carlo salon"
 msgstr ""
 
@@ -4044,7 +4180,7 @@ msgstr ""
 msgid "Who could have known?"
 msgstr ""
 
-#: scenes/main.gd:742
+#: scenes/main.gd:778
 msgid "Who sits directly to your left at the table; the others take the remaining seats"
 msgstr ""
 
@@ -4072,11 +4208,11 @@ msgstr ""
 msgid "Win with a straight or better"
 msgstr ""
 
-#: scenes/main.gd:930
+#: scenes/main.gd:976
 msgid "Window mode"
 msgstr ""
 
-#: scenes/main.gd:930
+#: scenes/main.gd:976
 msgid "Windowed"
 msgstr ""
 
@@ -4120,15 +4256,19 @@ msgstr ""
 msgid "Yes!"
 msgstr ""
 
-#: game/table_controller.gd:126, game/ui/table_map.gd:88
+#: game/table_controller.gd:126, game/ui/table_map.gd:104
 msgid "You"
 msgstr ""
 
-#: scenes/store_screen.gd:598
+#: scenes/main.gd:127
+msgid "You %s · %d BB  ·  Bots %s · %d BB"
+msgstr ""
+
+#: scenes/store_screen.gd:734
 msgid "You already have this."
 msgstr ""
 
-#: scenes/menu_character.gd:206, scenes/roster_screen.gd:213
+#: scenes/menu_character.gd:246, scenes/menu_character.gd:266, scenes/roster_screen.gd:213
 msgid "You always keep at least one character"
 msgstr ""
 
@@ -4156,11 +4296,11 @@ msgstr ""
 msgid "You are the host: the table closes for everyone."
 msgstr ""
 
-#: scenes/store_detail.gd:149
+#: scenes/store_detail.gd:172
 msgid "You are wearing this."
 msgstr ""
 
-#: scenes/store_screen.gd:628
+#: scenes/store_screen.gd:764
 msgid "You are wearing: %s"
 msgstr ""
 
@@ -4172,19 +4312,19 @@ msgstr ""
 msgid "You call %d"
 msgstr ""
 
-#: scenes/menu_character.gd:204, scenes/roster_screen.gd:156
+#: scenes/menu_character.gd:244, scenes/roster_screen.gd:156
 msgid "You can have up to %d characters"
 msgstr ""
 
-#: scenes/store_detail.gd:132
-msgid "You can try it for as long as you like."
+#: scenes/store_detail.gd:151
+msgid "You can try it on for free, for as long as you like."
 msgstr ""
 
 #: game/log_text.gd:21
 msgid "You check"
 msgstr ""
 
-#: scenes/store_detail.gd:88
+#: scenes/store_detail.gd:96
 msgid "You earn Laurels by playing hands. They are only for this store and can't be bought."
 msgstr ""
 
@@ -4204,11 +4344,11 @@ msgstr ""
 msgid "You have been eliminated"
 msgstr ""
 
-#: scenes/store_detail.gd:219
+#: scenes/store_detail.gd:244
 msgid "You have mastered this trick."
 msgstr ""
 
-#: scenes/store_screen.gd:463
+#: scenes/store_screen.gd:589
 msgid "You have no tricks yet. Once you own one, you can practise it here."
 msgstr ""
 
@@ -4220,7 +4360,7 @@ msgstr ""
 msgid "You left the table."
 msgstr ""
 
-#: scenes/store_screen.gd:604
+#: scenes/store_screen.gd:740
 msgid "You need %s more Laurels."
 msgstr ""
 
@@ -4264,7 +4404,7 @@ msgstr ""
 msgid "You: %s"
 msgstr ""
 
-#: scenes/main.gd:1001
+#: scenes/main.gd:1047
 msgid "Your cards"
 msgstr ""
 
@@ -4276,11 +4416,11 @@ msgstr ""
 msgid "Your cards stay hidden: face down on the felt and no HUD panel. Press P to look at your own cards for a moment. Table mates only see that peek when peeking is public at this table."
 msgstr ""
 
-#: scenes/store_screen.gd:619
+#: scenes/store_screen.gd:755
 msgid "Your character could not be saved."
 msgstr ""
 
-#: scenes/lan_menu.gd:626, scenes/main.gd:1191
+#: scenes/lan_menu.gd:626, scenes/main.gd:1237
 msgid "Your character is still loading. Please try again."
 msgstr ""
 
@@ -4304,7 +4444,7 @@ msgstr ""
 msgid "Your game ends and you go back to the main menu."
 msgstr ""
 
-#: scenes/store_detail.gd:211
+#: scenes/store_detail.gd:236
 msgid "Your level: %d of 3, %s"
 msgstr ""
 
@@ -4336,11 +4476,11 @@ msgstr ""
 msgid "Your wheel"
 msgstr ""
 
-#: scenes/creator_items.gd:50, scenes/store_screen.gd:495
+#: scenes/creator_items.gd:50, scenes/store_screen.gd:625
 msgid "Yours"
 msgstr ""
 
-#: scenes/store_detail.gd:90
+#: scenes/store_detail.gd:98
 msgid "Zoom"
 msgstr ""
 
@@ -4352,8 +4492,20 @@ msgstr ""
 msgid "\nBot skill: %s"
 msgstr ""
 
+#: scenes/main.gd:877
+msgid "fast-forward to the end"
+msgstr ""
+
 #: scenes/avatar_screen.gd:1017
 msgid "female"
+msgstr ""
+
+#: scenes/main.gd:877
+msgid "go straight to the next hand"
+msgstr ""
+
+#: scenes/main.gd:876
+msgid "keep watching"
 msgstr ""
 
 #: scenes/avatar_screen.gd:1017
@@ -4372,11 +4524,11 @@ msgstr ""
 msgid "none"
 msgstr ""
 
-#: scenes/main.gd:835
+#: scenes/main.gd:874
 msgid "off"
 msgstr ""
 
-#: scenes/main.gd:835
+#: scenes/main.gd:874
 msgid "on"
 msgstr ""
 
@@ -4402,6 +4554,10 @@ msgstr ""
 
 #: game/hud_text.gd:204, game/hud_text.gd:213
 msgid "you"
+msgstr ""
+
+#: scenes/store_detail.gd:126
+msgid "· %s short"
 msgstr ""
 
 #: game/hud.gd:1314
