@@ -148,7 +148,7 @@ func _fit_visible() -> void:
 			continue
 		var ms: Vector2 = b.get_combined_minimum_size()
 		var s := minf(1.0, minf((size.y - 16.0) / maxf(ms.y, 1.0), (size.x - 24.0) / maxf(ms.x, 1.0)))
-		b.pivot_offset = b.size * 0.5
+		b.pivot_offset = b.size * 0.5 if b.size.x > 1.0 and b.size.y > 1.0 else ms * 0.5
 		b.scale = Vector2(s, s)
 
 func _player_name() -> String:

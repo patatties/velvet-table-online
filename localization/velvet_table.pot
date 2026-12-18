@@ -2424,7 +2424,7 @@ msgstr ""
 msgid "Olive"
 msgstr ""
 
-#: game/game_settings_panel.gd:55, game/ui/access_toggle.gd:57, game/ui/access_toggle.gd:66
+#: game/game_settings_panel.gd:55, game/ui/access_toggle.gd:57, game/ui/access_toggle.gd:67
 msgid "On"
 msgstr ""
 
