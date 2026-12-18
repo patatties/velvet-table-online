@@ -2757,7 +2757,8 @@ func _on_log(text: String) -> void:
 		_drain(true)          # nieuwe hand: alles van de vorige staat er
 		_update_log_ctx()
 		return                # A14: de handkop staat al in log_ctx; niet dubbel in het log
-	elif LAST_KINDS.has(kind) or kind == "returned":
+	elif LAST_KINDS.has(kind) or kind in ["returned", "win"]:
+		# winst/teruggave ook pas na het bijbehorende tafelmoment (A35: één bron, niet voorlopen op de fiches)
 		_queue(_gates.pop_front() if not _gates.is_empty() else func(): return true, func(): _add_log(text))
 		return
 	_add_log(text)
