@@ -284,35 +284,45 @@ static func set_camera_fixed(on: bool) -> void:
 	camera_fixed = on
 
 ## Kaartweergave (VT-106): 0 = scherp HUD-paneel, 1 = HUD-paneel plus eigen kaarten open op het vilt,
-## 2 = geen HUD-paneel, kaarten in 3D op het vilt (omhoog getild naar de camera).
+## 2 = geen HUD-paneel, kaarten in 3D op het vilt (omhoog getild naar de camera), 3 = alleen zelf kijken (P):
+## eigen kaarten dicht op het vilt en het kaartvenster verborgen tot de expliciete kijkactie.
 static func card_mode_names() -> Array:
-	return [TranslationServer.translate("HUD panel (sharp 2D cards)"), TranslationServer.translate("HUD panel + open on the felt"), TranslationServer.translate("On the felt (3D, lifted)")]
+	return [TranslationServer.translate("HUD panel (sharp 2D cards)"), TranslationServer.translate("HUD panel + open on the felt"), TranslationServer.translate("On the felt (3D, lifted)"), TranslationServer.translate("Only you: peek with P")]
+
+## Korte namen voor de HUD-knop die dezelfde keuze doorloopt (geen tweede schakelaar).
+static func card_mode_short_names() -> Array:
+	return [TranslationServer.translate("HUD panel"), TranslationServer.translate("HUD + felt"), TranslationServer.translate("On the felt"), TranslationServer.translate("Only you (P)")]
 
 static func card_mode() -> int:
 	if not card_preview:
-		return 2
+		return 2 if card_camera else 3
 	return 1 if card_camera else 0
 
 static func set_card_mode(m: int) -> void:
-	match clampi(m, 0, 2):
+	match clampi(m, 0, 3):
 		0:
 			card_preview = true
 			card_camera = false
 		1:
 			card_preview = true
 			card_camera = true
-		_:
+		2:
 			card_preview = false
 			card_camera = true
+		_:
+			card_preview = false
+			card_camera = false
 
 static func card_mode_desc(m: int) -> String:
-	match clampi(m, 0, 2):
+	match clampi(m, 0, 3):
 		0:
 			return TranslationServer.translate("Your two cards stay in a sharp, high-contrast HUD panel. Only you see this panel; table mates see your cards face down.")
 		1:
 			return TranslationServer.translate("The sharp HUD panel, plus your own cards lying face up on the felt. Table mates see the 3D cards, never your HUD panel.")
-		_:
+		2:
 			return TranslationServer.translate("No HUD panel: your cards lie on the felt and tip up toward you like at a physical table. Table mates still see your cards face down.")
+		_:
+			return TranslationServer.translate("Your cards stay hidden: face down on the felt and no HUD panel. Press P to look at your own cards for a moment. Table mates only see that peek when peeking is public at this table.")
 
 ## Eén concrete zin over wat het tafelniveau van de bots echt verandert (VT-101).
 static func skill_desc(level: int) -> String:
