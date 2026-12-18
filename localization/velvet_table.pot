@@ -520,7 +520,7 @@ msgstr ""
 msgid "BUTTON: %s"
 msgstr ""
 
-#: game/emote_wheel.gd:326, game/game_settings_panel.gd:76, scenes/avatar_screen.gd:450
+#: game/emote_wheel.gd:332, game/game_settings_panel.gd:76, scenes/avatar_screen.gd:450
 msgid "Back"
 msgstr ""
 
@@ -1440,7 +1440,7 @@ msgstr ""
 msgid "Emote: %s"
 msgstr ""
 
-#: game/emote_wheel.gd:208, scenes/store_logic.gd:23
+#: game/emote_wheel.gd:214, scenes/store_logic.gd:23
 msgid "Emotes"
 msgstr ""
 
@@ -1764,7 +1764,7 @@ msgstr ""
 msgid "Fullscreen"
 msgstr ""
 
-#: game/emote_wheel.gd:209
+#: game/emote_wheel.gd:215
 msgid "G: close"
 msgstr ""
 
@@ -1980,7 +1980,7 @@ msgstr ""
 msgid "Herringbone"
 msgstr ""
 
-#: game/emote_wheel.gd:323
+#: game/emote_wheel.gd:329
 msgid "Hide emotes of %s"
 msgstr ""
 
@@ -1988,7 +1988,7 @@ msgstr ""
 msgid "Hide emotes of other players"
 msgstr ""
 
-#: game/emote_wheel.gd:317
+#: game/emote_wheel.gd:323
 msgid "Hide everyone's emotes"
 msgstr ""
 
@@ -2224,7 +2224,7 @@ msgstr ""
 msgid "Left-hand neighbour"
 msgstr ""
 
-#: game/emote_wheel.gd:206
+#: game/emote_wheel.gd:212
 msgid "Level %d"
 msgstr ""
 
@@ -3412,7 +3412,7 @@ msgstr ""
 msgid "Sitting"
 msgstr ""
 
-#: game/name_plates.gd:267, game/table_view.gd:1381
+#: game/name_plates.gd:267, game/table_view.gd:1397
 msgid "Sitting out"
 msgstr ""
 
@@ -4568,7 +4568,7 @@ msgstr ""
 msgid "out of chips"
 msgstr ""
 
-#: game/table_view.gd:2195
+#: game/table_view.gd:2258
 msgid "returned %s"
 msgstr ""
 
@@ -4580,7 +4580,7 @@ msgstr ""
 msgid "v%s is ready. Restart now, or it installs when you quit."
 msgstr ""
 
-#: game/table_view.gd:2189
+#: game/table_view.gd:2252
 msgid "wins %s"
 msgstr ""
 
