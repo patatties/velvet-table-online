@@ -251,9 +251,14 @@ func test_eigen_keuze_blijft_staan() -> void:
 
 func test_client_meldt_alleen_een_echte_keuze() -> void:
 	var was = AvatarStore.override
+	# Isoleer personage én roster: een eerdere test/run mag hier geen gekozen personage achterlaten.
+	var env := {}
+	var tmp := OS.get_cache_dir().path_join("vt_leeg_%d" % OS.get_process_id())
+	for k in ["VT_AVATAR_FILE", "VT_ROSTER_FILE"]:
+		env[k] = OS.get_environment(k)
+		OS.set_environment(k, tmp + "_" + k.to_lower() + ".cfg")
 	AvatarStore.override = null
-	if not FileAccess.file_exists(Paths.avatar_file()):
-		assert_eq(NetSession.own_look(), {}, "nooit gekozen: de host kiest")
+	assert_eq(NetSession.own_look(), {}, "nooit gekozen: de host kiest")
 	AvatarStore.override = AvatarAppearance.presets()[2]
 	assert_eq(NetSession.own_look(), AvatarAppearance.presets()[2].to_wire())
 	AvatarStore.override = null
@@ -261,6 +266,8 @@ func test_client_meldt_alleen_een_echte_keuze() -> void:
 	AvatarStore.save(AvatarAppearance.presets()[0], f)
 	assert_eq(NetSession.own_look(f), AvatarAppearance.presets()[0].to_wire(), "bewust de standaard gekozen telt ook")
 	DirAccess.remove_absolute(f)
+	for k in env:
+		OS.set_environment(k, env[k])
 	AvatarStore.override = was
 
 func test_wachtkamer_toont_bots_bij_de_clients() -> void:

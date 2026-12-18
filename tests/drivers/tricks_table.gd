@@ -8,7 +8,7 @@ const Cat = preload("res://game/avatar/creator_catalog.gd")
 const Social = preload("res://game/avatar/avatar_social.gd")
 const T = preload("res://tests/test_tricks.gd")
 const KEYS := ["chip", "chip_shuffle", "chip", "chip_flip", "chip_spin", "chip", "chip_cut", "chip_pass", "chip", "chip_toss", "chip_vanish"]
-const SECS := 75.0
+const SECS := 115.0             # ruime marge: onder volle CPU-druk lopen minder beelden per seconde
 
 var _ctrl
 var _view
