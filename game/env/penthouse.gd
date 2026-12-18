@@ -34,8 +34,8 @@ func build() -> void:
 	_build_dressing("modern")
 	_build_city()
 	# stofdeeltjes alleen achter de spelers (bij het glas/terras) en hoog boven de tafel, nooit tussen camera en vilt
-	StageKit.dust(world, Vector3(0, 2.55, -2.9), Vector3(9.5, 1.2, 2.2), 32, Color(1.0, 0.82, 0.6), 0.010, 0.45)
-	StageKit.dust(world, Vector3(0, 1.8, -6.6), Vector3(11.0, 2.0, 2.4), 24, Color(0.88, 0.9, 1.0), 0.010, 0.35)
+	StageKit.dust(world, Vector3(0, 2.55, -2.9), Vector3(9.5, 1.2, 2.2), 26, Color(1.0, 0.82, 0.6), 0.005, 0.20)
+	StageKit.dust(world, Vector3(0, 1.8, -6.6), Vector3(11.0, 2.0, 2.4), 20, Color(0.88, 0.9, 1.0), 0.005, 0.16)
 	apply_tod(tod)
 
 # ------------------------------------------------------------------ lucht en omgeving
@@ -371,14 +371,16 @@ func _build_city() -> void:
 			var top := pos + Vector3(0, h + 1.6, 0)
 			_mi(world, _box(Vector3(0.6, 0.6, 0.6)), beacon, top, Vector3.ZERO, Vector3.ONE, false)
 			_beacon_mats.append(beacon)
-	# een paar lagere gebouwen dichterbij voor diepte (daken duidelijk onder ooghoogte)
+	# een paar lagere gebouwen dichterbij voor diepte (daken duidelijk onder ooghoogte).
+	# Eigen, rustige materiaal: spaarzaam verlichte daken achter de gezichten (review VT-088/089).
+	var low_mat := StageKit.city_material(0.10, 1.25, 9.0, Color(0.012, 0.013, 0.02), 2.6, 2.1, haze, 90.0, 360.0)
 	for i in 14:
 		var a2 := deg_to_rad(lerpf(-78.0, 78.0, float(i) / 13.0) + rng.randf_range(-4.0, 4.0))
 		var d2 := rng.randf_range(75.0, 120.0)
 		var w2 := rng.randf_range(8.0, 16.0)
 		var h2 := rng.randf_range(7.0, 15.0)
 		var pos2 := Vector3(sin(a2) * d2, -18.0, -cos(a2) * d2)
-		var mi2 := _mi(world, StageKit.uv_box(Vector3(w2, h2, rng.randf_range(8.0, 14.0))), mats[(i + 1) % mats.size()], pos2, Vector3(0, rng.randf_range(0, 30), 0))
+		var mi2 := _mi(world, StageKit.uv_box(Vector3(w2, h2, rng.randf_range(8.0, 14.0))), low_mat, pos2, Vector3(0, rng.randf_range(0, 30), 0))
 		mi2.name = "LowBlock"
 		mi2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 

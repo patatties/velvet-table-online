@@ -15,7 +15,7 @@ const DECK_X := 7.0
 const DECK_Z0 := -5.2        # achterschip (ver van de camera)
 const DECK_Z1 := 5.2
 const SEA_Y := -1.95
-const SUN_AZIMUTH_DEG := 38.0   # iets verder naar stuurboord: de zonneglitter valt naast de hoofden, niet erachter (VT-087)
+const SUN_AZIMUTH_DEG := 43.0   # verder naar stuurboord: de zonneglitter valt naast de hoofden, niet erachter (VT-087)
 const E_START := 11.0         # zonshoogte (graden) bij t = 0 (gouden uur)
 const E_END := -16.0          # bij t = 1 (vroege avond)
 const SKY_DIR := "res://assets/environment/sky/"
@@ -81,7 +81,7 @@ func build() -> void:
 	seascape.build(self)
 	_build_moon()
 	# fijne stofdeeltjes hoog achter de spelers, nooit tussen camera en vilt (review VT-092)
-	StageKit.dust(world, Vector3(0, 2.45, -2.8), Vector3(8.0, 1.2, 2.4), 26, Color(1.0, 0.82, 0.62), 0.010, 0.42)
+	StageKit.dust(world, Vector3(0, 2.45, -2.8), Vector3(8.0, 1.2, 2.4), 24, Color(1.0, 0.82, 0.62), 0.005, 0.22)
 	_build_table_light()
 	apply_tod(tod)
 
@@ -451,11 +451,11 @@ func _build_table_light() -> void:
 	var deck_bounce := OmniLight3D.new()
 	deck_bounce.name = "DeckBounce"
 	deck_bounce.position = Vector3(0.0, 0.95, 2.3)
-	deck_bounce.light_color = Color(1.0, 0.82, 0.66)
-	deck_bounce.light_energy = 0.55
+	deck_bounce.light_color = Color(1.0, 0.85, 0.72)
+	deck_bounce.light_energy = 0.78
 	deck_bounce.light_specular = 0.12
-	deck_bounce.omni_range = 7.5
-	deck_bounce.omni_attenuation = 1.1
+	deck_bounce.omni_range = 8.5
+	deck_bounce.omni_attenuation = 1.05
 	deck_bounce.shadow_enabled = false
 	ship.add_child(deck_bounce)
 	# spot voor de speler aan de beurt (standaard uit)
