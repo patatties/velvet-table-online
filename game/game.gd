@@ -66,7 +66,7 @@ func _ready() -> void:
 	Fade.fade_in(get_tree(), 1.1)
 	hud.menu_requested.connect(_to_menu)
 	hud.restart_requested.connect(_play_again)
-	hud.camera_requested.connect(view.toggle_camera)
+	hud.camera_requested.connect(_on_camera_request)
 	hud._on_log(tr("Press E for moods and emotes."))
 	# tafelregel voor spieken (review VT-133): bij de start voor iedereen gelijk uitgelegd
 	var peek_rule: bool = Session.peek_public
@@ -157,6 +157,7 @@ func _ready() -> void:
 		# eerst aankomen; delen begint pas als het beeld licht is
 		var arrival := Arrival.new()
 		add_child(arrival)
+		arrival.intro_guard = self
 		arrival.finished.connect(ctrl.start)
 		arrival.begin(view, hud)
 		if arrival.full:
@@ -342,6 +343,7 @@ var _fps_min_fps := 9999.0
 var _fps_demo_next := 4.0
 
 func _process(dt: float) -> void:
+	_tick_camera_request(dt)
 	if not Session.fps_report:
 		return
 	_fps_t += dt
@@ -444,3 +446,78 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if ctrl != null and ctrl.has_method("can_skip") and ctrl.can_skip():
 			ctrl.skip_hand()
 			get_viewport().set_input_as_handled()
+
+# ------------------------------------------------------------------ aankomst-invoer en camerawissel (R2-089/091)
+
+## R2-089: de intro verwerkt de afsluitende invoer (overslaan/klaar). Daarna mag dezelfde ingehouden toets (echo)
+## of de loslating van de muisklik niet meteen in de speellaag landen. Andere toetsen blijven gewoon beschikbaar.
+var _intro_keys := {}          # keycode -> true zolang ingehouden na de intro
+var _intro_btns := {}          # muisbutton -> true tot loslaten
+
+func note_intro_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed:
+		_intro_keys[event.keycode] = true
+	elif event is InputEventMouseButton and event.pressed:
+		_intro_btns[event.button_index] = true
+
+## Mag deze gebeurtenis stil ingeslagen worden (en zo nodig de administratie bijwerken)? Puur te testen zonder viewport.
+func intro_swallow(event: InputEvent) -> bool:
+	if event is InputEventKey:
+		var k: int = event.keycode
+		if not _intro_keys.has(k):
+			return false
+		if not event.pressed:
+			_intro_keys.erase(k)       # loslaten: een nieuwe druk telt daarna weer gewoon
+		elif not event.echo:
+			_intro_keys.erase(k)       # een nieuwe (niet-echo) druk mag weer door
+			return false
+		return true
+	if event is InputEventMouseButton:
+		var b: int = event.button_index
+		if not _intro_btns.has(b):
+			return false
+		if not event.pressed:
+			_intro_btns.erase(b)
+		return true
+	return false
+
+func _input(event: InputEvent) -> void:
+	if intro_swallow(event):
+		get_viewport().set_input_as_handled()
+
+## R2-091: uitbetaling zonder tussenstops. Tijdens de uitbetaling wordt de camerawissel uitgesteld; meerdere
+## klikken in dezelfde tijd laten alleen de laatste keuze gelden (geen tussenstand in de 3D-camera).
+var _cam_pending := false
+var _cam_goal := -1            # 0 = stoel, 1 = overzicht
+var _cam_wait_t := 0.0
+
+func _on_camera_request() -> void:
+	var cur: bool = bool(view.overview) if view != null else false
+	var target: bool = not cur
+	if _cam_pending and _cam_goal >= 0:
+		target = not bool(_cam_goal)      # laatste invoer wint, ten opzichte van de vorige wens
+	_cam_goal = 1 if target else 0
+	_cam_pending = true
+	_cam_wait_t = 0.0
+
+func _payout_busy() -> bool:
+	if view == null:
+		return false
+	var w = view.get("win_chips")
+	if w != null and w.has_method("busy") and w.busy():
+		return true
+	return false
+
+## R2-091: pas toepassen als de uitbetaling klaar is (en één keer, met de laatst gekozen stand).
+func _tick_camera_request(dt: float) -> void:
+	if not _cam_pending or _cam_goal < 0 or view == null:
+		return
+	if _payout_busy():
+		_cam_wait_t += dt
+		return
+	_cam_pending = false
+	var want: bool = _cam_goal == 1
+	var cur: bool = bool(view.overview)
+	if want != cur:
+		view.toggle_camera()
+	_cam_goal = -1

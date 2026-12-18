@@ -87,7 +87,7 @@ func _case_arrival() -> void:
 	var n1_ok := _inside(v, pos0, look0, v.seats[1]["root"].position + Vector3(0, 1.0, 0))
 	var n4_ok := _inside(v, pos0, look0, v.seats[4]["root"].position + Vector3(0, 1.0, 0))
 	_expect(own_ok and stack_ok and n1_ok and n4_ok, "oriëntatiebeeld: eigen stoel=%s stapel=%s buren=%s/%s (VT-112)" % [str(own_ok), str(stack_ok), str(n1_ok), str(n4_ok)])
-	_expect(arrival._seat_mark != null and arrival._seat_mark.text == "Your seat", "eigen stoel heeft een naamkaartje (VT-112)")
+	_expect(arrival._seat_mark == null and arrival._seat_glow != null, "R2-083: geen zwevende titel, rugleuning licht op")
 	# VT-114: twee al lopende bezigheden, verschillend per start
 	var life: Array = arrival.view.director.last_arrival_life
 	var kinds: Array = []
@@ -123,12 +123,18 @@ func _case_arrival() -> void:
 	var mp: Rect2 = scn.hud.me_panel.get_global_rect() if scn.hud.me_panel != null else Rect2()
 	_expect(pr.size.x > 0.0 and pr.position.y < 200.0, "hint staat in de vrije bovenstrook (%s)" % str(pr))
 	_expect(not pr.intersects(ap) and not pr.intersects(mp), "hint bedekt geen keuze of kaarten (%s)" % str(pr))
-	# VT-118: eigen houding vanaf de overkant, kaarten nog niet gedeeld
+	# R2-084/085: de camera blijft op de stoel (geen automatisch tegenshot); kaarten nog niet gedeeld
 	await create_timer(1.2).timeout
 	var back_now: float = scn.view.rig.transform.origin.distance_to(scn.view.SEAT_CAM_POS)
-	_expect(back_now > 1.2, "camera toont de eigen stoel vanaf de overkant (%.2f m)" % back_now)
-	_expect(scn.view.own_body.full(), "eigen personage helemaal te zien (VT-118)")
-	_expect(scn.view.seats[0]["cards"].is_empty(), "kaarten nog niet gedeeld tijdens de houding (VT-118)")
+	_expect(back_now < 0.25, "camera blijft op de eigen stoel, geen tegenshot (%.2f m)" % back_now)
+	_expect(scn.view.seats[0]["cards"].is_empty(), "kaarten nog niet gedeeld tijdens het wachten (VT-118)")
+	# R2-084: het tegenshot kan nog wel vrijwillig (portretweergave)
+	arrival._toggle_portrait()
+	await create_timer(0.95).timeout
+	var port_d: float = scn.view.rig.transform.origin.distance_to(scn.view.SEAT_CAM_POS)
+	_expect(port_d > 1.2 and scn.view.own_body.full(), "vrijwillige portretweergave toont het hele personage (%.2f m)" % port_d)
+	await create_timer(3.0).timeout
+	_expect(scn.view.rig.transform.origin.distance_to(scn.view.SEAT_CAM_POS) < 0.25, "portretweergave keert terug naar de stoel")
 	# bevestigen: eerst nog even op de knop wachten (niet automatisch), dan meteen delen
 	var t_confirm := Time.get_ticks_msec() / 1000.0
 	arrival._confirm()

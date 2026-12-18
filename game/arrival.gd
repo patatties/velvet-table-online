@@ -17,6 +17,8 @@ const Fade = preload("res://game/fade.gd")
 const UiTheme = preload("res://game/ui_theme.gd")
 const Voice = preload("res://game/voice.gd")
 const AvatarSocial = preload("res://game/avatar/avatar_social.gd")
+const Posture = preload("res://game/avatar/posture.gd")
+const SeatCam = preload("res://game/seat_cam.gd")
 const Mats = preload("res://game/materials.gd")
 
 signal finished
@@ -56,7 +58,16 @@ var _box: Control
 var _ready_panel: Control
 var _ready_btn: Button
 var _nod_btn: Button
-var _seat_mark: Label3D
+var _seat_mark: Label3D = null    # R2-083: geen zwevende titel meer; de rugleuning licht kort op
+var _seat_glow: MeshInstance3D
+var _glow_mat: StandardMaterial3D
+var _plates0 := true
+var _portrait_t := -1.0           # vrijwillige portretweergave (R2-084): alleen op verzoek, niet vanzelf
+var _posture_btns: Dictionary = {}
+var _portrait_btn: Button
+var intro_guard = null            # game.gd: houdt de toets/klik van de intro tegen tot loslaten (R2-089)
+var _intro_choice := {"pair": -1.0, "pos": Vector3.ZERO, "look": Vector3.ZERO}
+var _welcomed_name := ""
 var _welcomed_seat := -1
 var _t0 := 0
 
@@ -87,17 +98,22 @@ func begin(p_view, p_hud) -> void:
 		return
 	hud.set_cinematic(true)
 	view.rig.transform = pose(0.0)
+	if view.plates != null:
+		_plates0 = view.plates.visible
 	# de tafel heeft al leven voordat je gaat zitten (VT-114): twee al lopende bezigheden, verschillend per start
 	if view.director != null:
 		view.director.arrival_life()
-	# één welkom van de dichtstbijzijnde tafelgenoot (VT-115)
-	_welcomed_seat = _nearest_guest()
-	_greeters = [_welcomed_seat] if _welcomed_seat > 0 else []
-	_seat_mark = _make_seat_mark()
+	# één welkom van de tafelgenoot die vanuit het stoelbeeld goed te zien is (R2-088)
+	_welcomed_seat = _choose_greeter()
+	_welcomed_name = _seat_name(_welcomed_seat) if _welcomed_seat > 0 else ""
+	_greeters = []                      # begroeten gebeurt pas als de camera op de stoel staat (R2-088)
+	_seat_glow = _make_seat_glow()
 	_build_text()
 	_build_ready()
 
 ## Camera op moment `w` (0..1): eerst het oriëntatiebeeld (eigen stoel, stapel en buren), dan lopen en gaan zitten.
+## R2-084/085: de baan blijft achter de eigen stoel en zakt van daar naar speelhoogte; het hoofdvolume van de eigen
+## avatar wordt nooit doorsneden (geen tegenshot meer in de standaardroute).
 func pose(w: float) -> Transform3D:
 	var to: Vector3 = view.SEAT_CAM_POS
 	var look: Vector3 = view.SEAT_CAM_TARGET
@@ -105,26 +121,108 @@ func pose(w: float) -> Transform3D:
 	var sit := smoothstep(0.34, 1.0, w)
 	var pos := Vector3(lerpf(STAND.x, to.x, walk), lerpf(STAND.y, to.y, sit), lerpf(STAND.z, to.z, walk))
 	var target := STAND_LOOK.lerp(look, smoothstep(0.3, 1.0, w))
-	var seated: Transform3D = view._cam_transform(pos, target)
 	var iv := intro_view()
 	var k := smoothstep(0.0, INTRO_END, w)
 	return view._cam_transform((iv[0] as Vector3).lerp(pos, k), (iv[1] as Vector3).lerp(target, k))
 
-## Oriëntatiebeeld (VT-112): vanaf de eigen kant van de tafel zie je je eigen (lege) stoel, je eigen stapel, de
-## dealerbutton en beide buren tegelijk, zodat duidelijk is welke plek van jou is. -> [plek, kijkpunt]
+## NDC-projectie van een punt in een virtueel camerabeeld (x,y in -1..1, y omhoog).
+func _ndc(pos: Vector3, look: Vector3, point: Vector3, fov_deg: float, aspect := 16.0 / 9.0) -> Vector2:
+	var b := Basis.looking_at(look - pos, Vector3.UP)
+	var q := b.inverse() * (point - pos)
+	var depth := -q.z
+	if depth <= 0.05:
+		return Vector2(9.0, 9.0)
+	var tv := tan(deg_to_rad(fov_deg) * 0.5)
+	return Vector2(q.x / (depth * tv * aspect), q.y / (depth * tv))
+
+func _intro_fov() -> float:
+	if view != null and view.get("camera") != null:
+		var f: float = float(view.camera.fov)
+		if f > 5.0:
+			return f
+	return SeatCam.lens(view.seats.size()) if view != null else 54.0
+
+func _head_point(i: int) -> Vector3:
+	var d: Dictionary = view.seats[i]
+	var a = d.get("actor")
+	if a != null and "rig" in a and a.rig != null and a.rig.get("head_holder") is Node3D:
+		var hh: Node3D = a.rig.head_holder
+		if hh.is_inside_tree():
+			return hh.global_position
+	return (d["root"] as Node3D).to_global(Vector3(0.0, 1.22, 0.0))
+
+## Oriëntatiebeeld (VT-112, R2-087): vanaf de eigen kant van de tafel zie je je eigen (lege) stoel, je eigen stapel,
+## de dealerbutton en alle buren. Kies uit een kleine set kandidaten het beeld waarin alle gezichten binnen het kader
+## vallen en elkaar niet bedekken (Yara niet achter Casper). -> [plek, kijkpunt]
 func intro_view() -> Array:
 	var p0: Vector3 = view.seats[0]["root"].position
-	var look := p0 + Vector3(0.0, 0.85, -0.25)
+	var look0 := p0 + Vector3(0.0, 0.85, -0.25)
 	if view.seats.size() > 1:
-		look = look.lerp(Vector3(0.0, view.TOP_Y + 0.15, 0.0), 0.25)
-		look.y = 0.85
-	return [p0 + Vector3(0.0, 1.66, 1.55), look]
+		look0 = look0.lerp(Vector3(0.0, view.TOP_Y + 0.15, 0.0), 0.25)
+		look0.y = 0.85
+	var def_pos := p0 + Vector3(0.0, 1.66, 1.55)
+	var fov := _intro_fov()
+	var n: int = view.seats.size()
+	var heads: Array = []
+	for i in n:
+		heads.append(_head_point(i))
+	var req: Array = [p0 + Vector3(0.0, 0.9, 0.0)]
+	if view.seats[0].has("stack_pos"):
+		req.append(view.ship.to_global(view.seats[0]["stack_pos"] + Vector3(0.0, 0.08, 0.0)))
+	if n > 1:
+		req.append(heads[1])
+		req.append(heads[n - 1])
+	var best_score := -1.0e9
+	var best_pos := def_pos
+	var best_look := look0
+	var best_pair := -1.0
+	for dx in [-0.9, -0.45, 0.0, 0.45, 0.9]:
+		for dy in [1.45, 1.75, 2.05]:
+			for dz in [1.25, 1.55, 1.85]:
+				var cand: Vector3 = p0 + Vector3(dx, dy, dz)
+				var ok := true
+				for r in req:
+					var q := _ndc(cand, look0, r, fov)
+					if absf(q.x) > 0.92 or absf(q.y) > 0.92:
+						ok = false
+						break
+				if not ok:
+					continue
+				var proj: Array = []
+				for i in n:
+					var qp := _ndc(cand, look0, heads[i], fov)
+					if absf(qp.x) > 0.86 or absf(qp.y) > 0.82:
+						ok = false
+						break
+					proj.append(qp)
+				if not ok:
+					continue
+				# kleinste afstand tussen twee gezichten op het scherm (voorkomt dat iemand achter een ander valt)
+				var min_pair := 9.0
+				for i in range(1, n):
+					for j in range(i + 1, n):
+						min_pair = minf(min_pair, (proj[i] as Vector2).distance_to(proj[j]))
+				if min_pair < 0.16:
+					continue
+				var dist: float = cand.distance_to(def_pos)
+				var score: float = min_pair - 0.02 * dist
+				if score > best_score:
+					best_score = score
+					best_pos = cand
+					best_look = look0
+					best_pair = min_pair
+	if best_score < -1.0e8:
+		best_pos = def_pos
+		best_pair = -1.0
+	_intro_choice = {"pair": best_pair, "pos": best_pos, "look": best_look}
+	return [best_pos, best_look]
 
 func intro_pose() -> Transform3D:
 	var iv := intro_view()
 	return view._cam_transform(iv[0], iv[1])
 
 ## Eigen houding vanaf de overkant (VT-118): aan de andere kant van de tafel, terugkijkend op de eigen stoel.
+## R2-084: alleen nog als vrijwillige portretweergave (knop "Seated preview"), nooit vanzelf in de aankomst.
 ## Ver genoeg voor het hele personage (OwnBody.FULL); de kaarten zijn nog niet gedeeld.
 func pose_preview() -> Transform3D:
 	var p0: Vector3 = view.seats[0]["root"].position
@@ -136,6 +234,13 @@ func pose_preview() -> Transform3D:
 	dir = dir.normalized()
 	var pos := p0 - dir * 2.35 + Vector3(0.35, 1.32, 0.0)
 	return view._cam_transform(pos, target)
+
+func _seat_name(i: int) -> String:
+	if i <= 0 or view == null or view.ctrl == null:
+		return ""
+	if view.ctrl.has_method("seat_name"):
+		return String(view.ctrl.seat_name(i))
+	return ""
 
 ## Dichtstbijzijnde tafelgenoot met een zichtbaar personage (deze begroet je als eerste).
 func _nearest_guest() -> int:
@@ -151,23 +256,53 @@ func _nearest_guest() -> int:
 			best = i
 	return best
 
-## Naamkaartje boven de eigen lege stoel tijdens de aankomst (VT-112).
-func _make_seat_mark() -> Label3D:
-	var l := Label3D.new()
-	l.name = "SeatMark"
-	var place_l: Vector3 = view.seats[0]["root"].position
-	l.position = place_l + Vector3(0.0, 1.82, 0.0)
-	l.text = tr("Your seat")
-	l.font = Mats.serif_bold()
-	l.font_size = 64
-	l.pixel_size = 0.0011
-	l.modulate = UiTheme.GOLD_BRIGHT
-	l.outline_size = 12
-	l.outline_modulate = Color(0.03, 0.02, 0.02, 0.85)
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.no_depth_test = true
-	view.ship.add_child(l)
-	return l
+## R2-088: kies een buur die vanuit het stoelbeeld duidelijk in kader staat (niet achter de dealer of buiten beeld).
+func _choose_greeter() -> int:
+	if view == null or view.seats.size() <= 1:
+		return -1
+	var cam: Camera3D = view.camera
+	if cam == null or not cam.is_inside_tree():
+		return _nearest_guest()
+	var b: Transform3D = view.base_transform()
+	var cands: Array = []
+	for i in range(1, view.seats.size()):
+		if view.seats[i].get("actor") == null or not (view.seats[i]["avatar"] as Node3D).is_visible_in_tree():
+			continue
+		var q := _ndc(b.origin, b.origin - b.basis.z, _head_point(i), _intro_fov())
+		var d: float = (view.seats[i]["root"] as Node3D).position.distance_to((view.seats[0]["root"] as Node3D).position)
+		var inside: bool = absf(q.x) <= 0.82 and absf(q.y) <= 0.8
+		cands.append([inside, -d, i])
+	if cands.is_empty():
+		return _nearest_guest()
+	# zichtbare buren eerst, daarna de dichtstbijzijnde
+	cands.sort_custom(func(a, c):
+		if a[0] != c[0]:
+			return a[0]
+		return float(a[1]) < float(c[1]))
+	return int(cands[0][2])
+
+## R2-083: in plaats van een zwevende "Your seat"-titel licht de eigen rugleuning kort op (het eigen naamplaatje
+## staat al op de stoel). De rest van de bovenruimte blijft leeg.
+func _make_seat_glow() -> MeshInstance3D:
+	var root: Node3D = view.seats[0]["root"]
+	var mi := MeshInstance3D.new()
+	mi.name = "SeatBackGlow"
+	var bm := BoxMesh.new()
+	var lift: float = 0.48 - 0.5
+	bm.size = Vector3(0.55, 0.63, 0.115)
+	mi.mesh = bm
+	mi.position = Vector3(0.0, 0.8 + lift, 0.365)
+	mi.rotation_degrees = Vector3(8.0, 0.0, 0.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(UiTheme.GOLD_BRIGHT.r, UiTheme.GOLD_BRIGHT.g, UiTheme.GOLD_BRIGHT.b, 0.0)
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_glow_mat = m
+	mi.material_override = m
+	root.add_child(mi)
+	return mi
 
 func _build_text() -> void:
 	var v := VBoxContainer.new()
@@ -225,15 +360,47 @@ func _build_ready() -> void:
 	row.add_child(_ready_btn)
 	_nod_btn = Button.new()
 	_nod_btn.name = "NodBack"
-	_nod_btn.text = tr("Nod back")
+	# R2-088: noem de afzender in de knop; los van de deal-knop ("I'm ready") zodat terugknikken niet de hand start.
+	_nod_btn.text = (tr("Nod back") + " · " + _welcomed_name) if _welcomed_seat > 0 and _welcomed_name != "" else tr("Nod back")
 	_nod_btn.tooltip_text = tr("Nod back to the player who welcomed you (N)")
 	_nod_btn.focus_mode = Control.FOCUS_NONE
-	_nod_btn.custom_minimum_size = Vector2(130, 40)
+	_nod_btn.custom_minimum_size = Vector2(170, 40)
 	_nod_btn.add_theme_font_size_override("font_size", 15)
 	UiTheme.ghost_button(_nod_btn)
 	_nod_btn.pressed.connect(nod_back)
 	row.add_child(_nod_btn)
 	_nod_btn.visible = _welcomed_seat > 0
+	# R2-094: pose-optie bij het welkom (vóór het delen), zodat de eerste hand in de gekozen houding begint.
+	var pro := HBoxContainer.new()
+	pro.alignment = BoxContainer.ALIGNMENT_CENTER
+	pro.add_theme_constant_override("separation", 8)
+	v.add_child(pro)
+	var plabel := UiTheme.label(tr("How are you sitting?"), 13, UiTheme.GOLD_SOFT)
+	plabel.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	pro.add_child(plabel)
+	for pid in Posture.IDS:
+		var pb := Button.new()
+		pb.name = "Sit_" + String(pid)
+		pb.text = tr(Posture.title(String(pid)))
+		pb.toggle_mode = true
+		pb.focus_mode = Control.FOCUS_NONE
+		pb.custom_minimum_size = Vector2(92, 30)
+		pb.add_theme_font_size_override("font_size", 12)
+		UiTheme.ghost_button(pb)
+		pb.set_pressed_no_signal(String(pid) == Posture.clean(Settings.posture))
+		pb.pressed.connect(_choose_posture.bind(String(pid)))
+		pro.add_child(pb)
+		_posture_btns[String(pid)] = pb
+	_portrait_btn = Button.new()
+	_portrait_btn.name = "SeatedPreview"
+	_portrait_btn.text = tr("Seated preview")
+	_portrait_btn.tooltip_text = tr("Have a look around")
+	_portrait_btn.focus_mode = Control.FOCUS_NONE
+	_portrait_btn.custom_minimum_size = Vector2(132, 30)
+	_portrait_btn.add_theme_font_size_override("font_size", 12)
+	UiTheme.ghost_button(_portrait_btn)
+	_portrait_btn.pressed.connect(_toggle_portrait)
+	pro.add_child(_portrait_btn)
 	var tip := UiTheme.label(tr("Deals as soon as you confirm"), 13, UiTheme.GOLD_SOFT)
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(tip)
@@ -259,6 +426,7 @@ func _process(delta: float) -> void:
 		_close_t += delta
 		var ck := smoothstep(0.0, 1.0, _close_t / CLOSE_SECS)
 		view.rig.transform = _close_from.interpolate_with(view.base_transform() if not view.overview else _close_from, ck)
+		_update_plates(true)
 		if _box != null:
 			_box.modulate.a = minf(_box.modulate.a, 1.0 - ck)
 		if _ready_panel != null:
@@ -272,49 +440,91 @@ func _process(delta: float) -> void:
 	if _skip_from >= 0.0:
 		var k := smoothstep(0.0, 1.0, (t - _skip_from) / SKIP)
 		view.rig.transform = _skip_pose.interpolate_with(view.base_transform(), k)
+		_update_plates(true)
 		_box.modulate.a = minf(_box.modulate.a, 1.0 - k)
 		if k >= 1.0 and (late or Fade.darkness() <= LIGHT):
 			_finish()
 		return
-	view.rig.transform = pose(clampf((t - MOVE.x) / (MOVE.y - MOVE.x), 0.0, 1.0))
+	var w := clampf((t - MOVE.x) / (MOVE.y - MOVE.x), 0.0, 1.0)
+	view.rig.transform = pose(w)
+	# R2-086: tijdens de snelle intro-beweging geen naamkaarten met lange verbindingslijnen; rustig beeld wel.
+	_update_plates(w > INTRO_END and w < 0.999)
+	_tick_glow()
 	_box.modulate.a = smoothstep(0.7, 1.2, t) * (1.0 - smoothstep(DURATION - 0.5, DURATION, t))
-	while _greeted < _greeters.size() and t >= GREET[min(_greeted, GREET.size() - 1)]:
-		_greet(_greeters[_greeted], _greeted)
-		_greeted += 1
 	if t >= DURATION and Fade.darkness() <= LIGHT:
 		if confirm:
 			_enter_ready()
 		else:
 			_finish()
 
-## Vanaf hier staat de camera op de stoel (en toont even de eigen houding) tot de speler bevestigt (VT-111/118).
+## R2-083: de rugleuning van de eigen stoel licht kort op bij het binnenkomen.
+func _tick_glow() -> void:
+	if _glow_mat == null:
+		return
+	var a: float = 0.24 * smoothstep(0.0, 0.25, t) * (1.0 - smoothstep(1.5, 2.4, t))
+	_glow_mat.albedo_color = Color(UiTheme.GOLD_BRIGHT.r, UiTheme.GOLD_BRIGHT.g, UiTheme.GOLD_BRIGHT.b, a)
+
+func _update_plates(moving: bool) -> void:
+	if view == null or view.plates == null or not _plates0:
+		return
+	view.plates.visible = not moving
+
+## Vanaf hier staat de camera op de stoel (zonder automatisch tegenshot, R2-084) tot de speler bevestigt.
 func _enter_ready() -> void:
 	awaiting_ready = true
 	_ready_t = t
 	_box.visible = false
 	_ready_panel.visible = true
 	_ready_panel.modulate.a = 0.0
-	if _seat_mark != null:
-		_seat_mark.visible = false
+	_update_plates(false)
+	_tick_glow()
+	# R2-088: begroet nu pas, met de camera rustig op de stoel en een zichtbare buur als afzender
+	if _welcomed_seat > 0:
+		_greet(_welcomed_seat, 0)
+		_greeted = 1
 	_ready_btn.grab_focus()
 
 func _tick_ready(delta: float) -> void:
 	_ready_panel.modulate.a = minf(1.0, _ready_panel.modulate.a + delta * 3.0)
 	var pt := t - _ready_t
 	var seated: Transform3D = view.base_transform()
-	var prev: Transform3D = pose_preview()
 	var tf: Transform3D = seated
-	if pt < POSE_TURN:
-		tf = seated.interpolate_with(prev, smoothstep(0.0, 1.0, pt / POSE_TURN))
-	elif pt < POSE_TURN + POSE_PREVIEW_SECS:
-		tf = prev
-	elif pt < POSE_TURN * 2.0 + POSE_PREVIEW_SECS:
-		tf = prev.interpolate_with(seated, smoothstep(0.0, 1.0, (pt - POSE_TURN - POSE_PREVIEW_SECS) / POSE_TURN))
-	# zolang de eigen houding in beeld is, geen kaartpaneel en geen privékaarten (die zijn hier nog niet gedeeld)
+	# R2-084/085: de camera blijft op de stoel staan; het tegenshot is alleen een vrijwillige portretweergave.
+	if _portrait_t >= 0.0:
+		_portrait_t += delta
+		var prev: Transform3D = pose_preview()
+		if _portrait_t < POSE_TURN:
+			tf = seated.interpolate_with(prev, smoothstep(0.0, 1.0, _portrait_t / POSE_TURN))
+		elif _portrait_t < POSE_TURN + POSE_PREVIEW_SECS:
+			tf = prev
+		elif _portrait_t < POSE_TURN * 2.0 + POSE_PREVIEW_SECS:
+			tf = prev.interpolate_with(seated, smoothstep(0.0, 1.0, (_portrait_t - POSE_TURN - POSE_PREVIEW_SECS) / POSE_TURN))
+		else:
+			_portrait_t = -1.0
 	hud.set_cinematic(true)
+	_tick_glow()
 	view.rig.transform = tf
 	if pt >= READY_MAX:
 		_confirm()
+
+## Vrijwillige portretweergave (R2-084): even vanaf de overkant naar de eigen stoel kijken; de camera keert daarna
+## terug naar de stoel. Alleen op verzoek (knop), nooit automatisch.
+func _toggle_portrait() -> void:
+	if not awaiting_ready or _closing:
+		return
+	_portrait_t = 0.0
+
+## R2-094: kies de zithouding al bij het welkom; de eerste hand begint in dezelfde houding. De camera blijft staan;
+## de director toont het bovenlichaam kort in de optionele inset (R2-079).
+func _choose_posture(id: String) -> void:
+	var pid := Posture.clean(id)
+	Settings.posture = pid
+	if not Session.test_mode:
+		Settings.save_settings()
+	if view != null and view.director != null and view.director.has_method("on_posture"):
+		view.director.on_posture(0, pid)
+	for k in _posture_btns:
+		(_posture_btns[k] as Button).set_pressed_no_signal(String(k) == pid)
 
 ## "I'm ready" (Enter, Spatie of klik): rustig naar de stoel en dan begint het delen meteen.
 func _confirm() -> void:
@@ -325,7 +535,7 @@ func _confirm() -> void:
 	_close_from = view.rig.transform
 	Fade.hurry(0.2)
 
-## Terug knikken naar de begroeting (VT-115): één knik, lokaal en over LAN.
+## Terug knikken naar de begroeting (VT-115): één knik, lokaal en over LAN. Start nooit de deal (R2-088).
 func nod_back() -> void:
 	if _nod_btn != null:
 		_nod_btn.visible = false
@@ -361,6 +571,12 @@ func skip() -> void:
 		_skip_pose = view.rig.transform
 		Fade.hurry(0.2)
 
+## Afsluitende invoer van de intro doorgeven aan game.gd, zodat dezelfde (ingehouden) toets of muisklik niet meteen
+## in de speellaag doorwerkt; andere invoer blijft gewoon beschikbaar (R2-089).
+func _note_input(event: InputEvent) -> void:
+	if intro_guard != null and intro_guard.has_method("note_intro_input"):
+		intro_guard.note_intro_input(event)
+
 func _input(event: InputEvent) -> void:
 	if done or not full or _closing:
 		return
@@ -369,14 +585,18 @@ func _input(event: InputEvent) -> void:
 	if not press:
 		return
 	if awaiting_ready:
+		if event is InputEventMouseButton and _ready_panel != null and _ready_panel.get_global_rect().has_point(event.position):
+			return                   # klik op de knoppen (houding, voorvertoning, knikken, klaar): GUI handelt dit af
+		_note_input(event)
 		if event is InputEventKey and event.keycode == KEY_N:
 			nod_back()
 		elif event is InputEventKey and event.keycode == KEY_ESCAPE:
 			_confirm()
 		else:
-			_confirm()               # Enter/Spatie/klik: "I'm ready"
+			_confirm()               # Enter/Spatie/klik buiten het paneel: "I'm ready"
 		get_viewport().set_input_as_handled()
 		return
+	_note_input(event)
 	skip()
 	get_viewport().set_input_as_handled()
 
@@ -388,8 +608,10 @@ func _finish() -> void:
 		if not view.overview and not view.cinema.active:
 			view.rig.transform = view.base_transform()
 		hud.set_cinematic(view.cinema.active)
-		if _seat_mark != null and is_instance_valid(_seat_mark):
-			_seat_mark.queue_free()
+		if _seat_glow != null and is_instance_valid(_seat_glow):
+			_seat_glow.queue_free()
+		if view.plates != null and _plates0:
+			view.plates.visible = true
 		if view.own_body != null:
 			view.own_body.refresh()
 	finished.emit()
