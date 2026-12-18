@@ -146,8 +146,10 @@ func show_look(app, p_view: String) -> void:
 		if _snap:
 			yaw = _yaw_goal
 	var light: float = VIEWS[view].get("light", 1.0)          # dicht op een witte handschoen is de volle studiolamp te veel
+	# rec-ui (B56): iets meer studio-licht, zodat het personage naast de donkere panelen niet wegvalt
+	var boost := 1.18 if light >= 1.0 else light
 	for l in _lamps:
-		l.light_energy = _lamps[l] * light
+		l.light_energy = _lamps[l] * boost
 	_calm(VIEWS[view].get("calm", false))
 	_show_hands(VIEWS[view].get("hands", ""))
 

@@ -24,12 +24,13 @@ const Dialog = preload("store_dialog.gd")
 
 signal back
 
-const TOP := 66.0                  # onder de bovenbalk
-const EDGE := 14.0
-const DETAIL_W := 300.0
-const DEPT_W := 142.0
-const CARD_W := 158.0
+const TOP := 62.0                  # onder de bovenbalk
+const EDGE := 12.0
+const DETAIL_W := 320.0
+const DEPT_W := 148.0
+const CARD_W := 150.0
 const KEY_PAUSE := 0.14            # met de pijlen doorlopen: pas passen als je even stilstaat
+const FILTER_H := 34.0             # hoogte van de filterrij boven het schap (B51: vaste maat voor hele rijen)
 
 var profile
 var saved                          # het personage zoals opgeslagen
@@ -216,6 +217,7 @@ static func small(b: Button, px := 16) -> Button:
 		b.add_theme_stylebox_override(st[0], UiTheme.box(st[1], st[2], st[3], 6, 9))
 	return b
 
+## Bovenbalk (B55): hoger en prominenter (Laurels-saldo groter), tabs van gelijke hoogte en duidelijke actieve tab.
 func _build_top() -> void:
 	var bar := PanelContainer.new()
 	var sb := panel_box()
@@ -233,19 +235,25 @@ func _build_top() -> void:
 	bar.add_child(h)
 	var bk := small(Button.new(), 17)
 	bk.text = tr("Back")
-	bk.custom_minimum_size.x = 84
+	bk.custom_minimum_size = Vector2(84, 36)
 	bk.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bk.pressed.connect(func(): back.emit())
 	h.add_child(bk)
 	var t := UiTheme.heading(tr("Store"), 30)
 	t.custom_minimum_size.x = 96
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(t)
 	for p in [["shop", tr("Browse")], ["goals", tr("Daily goals")], ["wheel", tr("Emote wheel")]]:
 		var b := small(Button.new(), 16)
 		b.text = p[1]
 		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(0, 36)          # alle tabs even hoog
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.add_theme_color_override("font_pressed_color", UiTheme.GOLD_BRIGHT)
+		b.add_theme_color_override("font_hover_pressed_color", UiTheme.GOLD_BRIGHT)
+		b.add_theme_stylebox_override("pressed", UiTheme.glow_box(Color(UiTheme.EMERALD, 0.96), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.25), 6, 2, 6, 5))
+		b.add_theme_stylebox_override("hover_pressed", UiTheme.glow_box(Color(UiTheme.EMERALD_HOVER, 0.98), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.3), 8, 2, 6, 5))
 		var k: String = p[0]
 		b.pressed.connect(func(): show_page(k))
 		h.add_child(b)
@@ -253,10 +261,12 @@ func _build_top() -> void:
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(gap)
-	h.add_child(Icons.new("laurel", 30, UiTheme.GOLD))
-	_balance = UiTheme.label("", 24, UiTheme.GOLD_BRIGHT)
+	h.add_child(Icons.new("laurel", 34, UiTheme.GOLD))
+	_balance = UiTheme.label("", 27, UiTheme.GOLD_BRIGHT)
+	_balance.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(_balance)
-	var unit := UiTheme.label(tr("Laurels"), 20, UiTheme.GOLD)      # voluit: dit zijn geen tafelfiches
+	var unit := UiTheme.label(tr("Laurels"), 19, UiTheme.GOLD_SOFT)      # voluit: dit zijn geen tafelfiches
+	unit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	unit.tooltip_text = tr("Laurels are for the store only. Your table chips are separate.")
 	unit.mouse_filter = Control.MOUSE_FILTER_STOP
 	h.add_child(unit)
@@ -282,16 +292,24 @@ func _build_left() -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
 	_left.add_child(h)
+	# categoriekolom (B53): vaste rijhoogte, duidelijke actieve categorie en een eigen scrollbalk bij lange lijsten
+	var dept_scroll := ScrollContainer.new()
+	dept_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dept_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	dept_scroll.custom_minimum_size.x = DEPT_W + 12
+	dept_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	h.add_child(dept_scroll)
 	_depts = VBoxContainer.new()
-	_depts.custom_minimum_size.x = DEPT_W
-	_depts.add_theme_constant_override("separation", 6)
-	h.add_child(_depts)
+	_depts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_depts.add_theme_constant_override("separation", 4)
+	dept_scroll.add_child(_depts)
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 8)
 	h.add_child(v)
 	var f := HBoxContainer.new()
 	f.add_theme_constant_override("separation", 6)
+	f.custom_minimum_size.y = FILTER_H
 	v.add_child(f)
 	_mine = _filter(f, tr("Mine"), tr("Only what you already have"), "mine")
 	_fits = _filter(f, tr("Fits me"), tr("Only what your character can wear"), "fits")
@@ -301,12 +319,16 @@ func _build_left() -> void:
 	_sort.add_item(tr("Price: low first"))
 	_sort.add_item(tr("Price: high first"))
 	_sort.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sort.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_sort.custom_minimum_size.y = FILTER_H
 	_sort.clip_text = true
 	_sort.item_selected.connect(func(i): set_option("down", i == 1))
 	f.add_child(_sort)
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_scroll.size_flags_vertical = Control.SIZE_FILL
+	_scroll.clip_contents = true
 	v.add_child(_scroll)
 	_scroll.get_v_scroll_bar().value_changed.connect(func(_v): _want_pics())
 	var pad := MarginContainer.new()
@@ -317,7 +339,7 @@ func _build_left() -> void:
 	_grid.add_theme_constant_override("h_separation", 8)
 	_grid.add_theme_constant_override("v_separation", 8)
 	pad.add_child(_grid)
-	_empty = UiTheme.label("", 16, Color(UiTheme.CREAM, 0.8))
+	_empty = UiTheme.label("", 16, Color(UiTheme.CREAM, 0.85))
 	_empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_empty.visible = false
 	v.add_child(_empty)
@@ -327,6 +349,12 @@ func _filter(p: Control, caption: String, tip: String, opt: String) -> Button:
 	b.text = caption
 	b.tooltip_text = tip
 	b.toggle_mode = true
+	b.custom_minimum_size.y = FILTER_H
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.add_theme_color_override("font_pressed_color", UiTheme.GOLD_BRIGHT)
+	b.add_theme_color_override("font_hover_pressed_color", UiTheme.GOLD_BRIGHT)
+	b.add_theme_stylebox_override("pressed", UiTheme.glow_box(Color(UiTheme.EMERALD, 0.95), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.22), 5, 2, 6, 9))
+	b.add_theme_stylebox_override("hover_pressed", UiTheme.glow_box(Color(UiTheme.EMERALD_HOVER, 0.98), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.28), 6, 2, 6, 9))
 	b.toggled.connect(func(on): set_option(opt, on))
 	p.add_child(b)
 	return b
@@ -359,22 +387,28 @@ func _build_strips() -> void:
 func _layout() -> void:
 	if detail == null:
 		return
-	var cols := 2 if size.x < 1600.0 else (3 if size.x < 2200.0 else 4)
+	var cols := 2 if size.x < 1150.0 else (3 if size.x < 2200.0 else 4)
 	_grid.columns = cols
-	var lw := DEPT_W + 12 + cols * CARD_W + (cols - 1) * 8 + 18 + 24 + 8
+	var lw := 48.0 + DEPT_W + cols * CARD_W + (cols - 1) * 8 + 20.0
 	_left.offset_left = EDGE
 	_left.offset_right = EDGE + lw
 	_left.offset_top = TOP
 	_left.offset_bottom = -EDGE
+	# Schap (B51): de zichtbare hoogte is precies een heel aantal rijen (geen halve rij onderaan);
+	# de rest scrollt met de zichtbare scrollbalk.
+	var avail_h := size.y - TOP - EDGE - 14.0 - FILTER_H - 8.0
+	var row_h := Card.H + 8.0
+	var rows := maxi(1, int(floor((avail_h + 8.0) / row_h)))
+	_scroll.custom_minimum_size.y = rows * row_h - 8.0
 	detail.position = Vector2(size.x - EDGE - DETAIL_W, TOP)
-	detail.fit(DETAIL_W, size.y - TOP - EDGE)
-	var free := Rect2(EDGE + lw, TOP, size.x - lw - DETAIL_W - EDGE * 2, size.y - TOP)
+	detail.fit(DETAIL_W, size.y - TOP - EDGE, TOP)
+	var free := Rect2(EDGE + lw, TOP, size.x - lw - DETAIL_W - EDGE * 2, size.y - TOP - EDGE)
 	if stage != null:
 		stage.free_area = free
 		if page != "shop":                      # tabblad met een paneel links
 			var left: float = EDGE * 2 + _page_prop("panel_w", 0.0)
-			stage.free_area = Rect2(left, TOP, size.x - left, size.y - TOP)
-	var w := minf(free.size.x - 24, 400)
+			stage.free_area = Rect2(left, TOP, size.x - left, size.y - TOP - EDGE)
+	var w := minf(free.size.x - 16, 400)
 	_fit_strip.position = Vector2(free.get_center().x - w * 0.5, TOP)
 	_fit_strip.size = Vector2(w, 0)
 	_toast.position = Vector2(free.get_center().x - w * 0.5, size.y - 84)
@@ -400,7 +434,15 @@ func _fill() -> void:
 		b.text = tr(d["desc"])
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.toggle_mode = true
+		b.custom_minimum_size.y = 34                 # gelijke rijhoogte (B53)
+		b.clip_text = true
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.set_pressed_no_signal(opts["dept"] == d["id"])
+		# actieve categorie: smaragd met dubbele gouden rand en lichte tekst (duidelijker dan alleen een tint)
+		b.add_theme_color_override("font_pressed_color", UiTheme.GOLD_BRIGHT)
+		b.add_theme_color_override("font_hover_pressed_color", UiTheme.GOLD_BRIGHT)
+		b.add_theme_stylebox_override("pressed", UiTheme.glow_box(Color(UiTheme.EMERALD, 0.96), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.22), 5, 2, 6, 7))
+		b.add_theme_stylebox_override("hover_pressed", UiTheme.glow_box(Color(UiTheme.EMERALD_HOVER, 0.98), UiTheme.GOLD_BRIGHT, Color(0.95, 0.72, 0.3, 0.28), 6, 2, 6, 7))
 		var id: String = d["id"]
 		b.pressed.connect(func(): set_option("dept", id))
 		_depts.add_child(b)

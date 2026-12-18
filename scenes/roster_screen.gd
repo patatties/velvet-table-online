@@ -67,7 +67,7 @@ func _build() -> void:
 	col.grow_vertical = Control.GROW_DIRECTION_BOTH
 	col.add_theme_constant_override("separation", 12)
 	add_child(col)
-	var over := UiTheme.overline(tr("Your characters"), 13, UiTheme.GOLD_SOFT)
+	var over := UiTheme.overline(tr("Your characters"), 15, UiTheme.GOLD_SOFT)
 	over.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(over)
 	var title := UiTheme.heading(tr("Choose Character"), 46, UiTheme.GOLD, 700)

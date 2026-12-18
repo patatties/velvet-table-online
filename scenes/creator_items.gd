@@ -6,6 +6,7 @@ extends VBoxContainer
 const UiTheme = preload("res://game/ui_theme.gd")
 const Items = preload("res://game/store/item_catalog.gd")
 const Profile = preload("res://game/store/profile.gd")
+const ChipStack = preload("res://game/chip_stack.gd")
 
 ## item = {} is "niets".
 signal picked(kind: String, item: Dictionary)
@@ -46,8 +47,8 @@ func sync(fit: String, worn: Dictionary) -> void:
 			var have: bool = p.owns(it["id"])
 			(b.get_meta("lock") as Control).visible = not have
 			var l: Label = b.get_meta("price")
-			l.text = (tr("Yours") if have else tr("%d Laurels") % it["price"])
-			l.add_theme_color_override("font_color", UiTheme.GOLD_DIM if have else UiTheme.GOLD_BRIGHT)
+			l.text = (tr("Yours") if have else tr("%s Laurels") % ChipStack.format_amount(int(it["price"])))
+			l.add_theme_color_override("font_color", UiTheme.GOLD_SOFT if have else UiTheme.GOLD_BRIGHT)
 
 func refill() -> void:
 	_fit = "?"
@@ -92,7 +93,7 @@ func _button(it: Dictionary) -> Button:
 	v.offset_left = 7
 	v.offset_right = -7
 	b.add_child(v)
-	var n := UiTheme.label(none_text if it.is_empty() else tr(it["name"]), 14)
+	var n := UiTheme.label(none_text if it.is_empty() else tr(it["name"]), 15)
 	n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART      # lange namen over twee regels, nooit afgekapt
 	n.add_theme_constant_override("line_spacing", -4)
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -107,7 +108,7 @@ func _button(it: Dictionary) -> Button:
 	v.add_child(row)
 	var lock := Lock.new()
 	row.add_child(lock)
-	var l := UiTheme.label("", 12, UiTheme.GOLD_DIM)
+	var l := UiTheme.label("", 15, UiTheme.GOLD_SOFT)
 	row.add_child(l)
 	b.set_meta("lock", lock)
 	b.set_meta("price", l)

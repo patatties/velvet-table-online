@@ -25,6 +25,7 @@ const Tricks = preload("res://game/avatar/emotes/tricks.gd")
 const Catalog = preload("res://game/avatar/rocketbox_catalog.gd")
 const Posture = preload("res://game/avatar/posture.gd")
 const Settings = preload("res://game/settings.gd")
+const ChipStack = preload("res://game/chip_stack.gd")
 const Dims = preload("res://game/table_dims.gd")
 const VoicePanel = preload("res://scenes/voice_panel.gd")
 
@@ -393,11 +394,11 @@ func _build_left() -> void:
 	_left = PanelContainer.new()
 	_left.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	_left.anchor_right = 0.0
-	_left.offset_left = 18
-	_left.offset_top = 18
-	_left.offset_bottom = -18
-	_left.custom_minimum_size.x = 510      # zelfde breedte in elke sectie
-	_left.offset_right = 470
+	_left.offset_left = 14
+	_left.offset_top = 14
+	_left.offset_bottom = -14
+	_left.custom_minimum_size.x = 470      # zelfde breedte in elke sectie
+	_left.offset_right = 484
 	_left.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.PANEL, 0.92), UiTheme.GOLD_DIM, 1, 10, 14))
 	add_child(_left)
 	var v := VBoxContainer.new()
@@ -426,7 +427,7 @@ func _build_left() -> void:
 	_creator_box = _build_creator()
 	_creator_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(_creator_box)
-	_status = UiTheme.label("", 15, UiTheme.GOLD_DIM)
+	_status = UiTheme.label("", 16, UiTheme.GOLD_SOFT)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_build_need())
 	v.add_child(_status)
@@ -462,29 +463,29 @@ func _build_left() -> void:
 	mood_box.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	mood_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	mood_box.grow_vertical = Control.GROW_DIRECTION_BOTH
-	mood_box.offset_right = -18
-	mood_box.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.PANEL, 0.8), UiTheme.GOLD_DIM, 1, 8, 10))
+	mood_box.offset_right = -14
+	mood_box.add_theme_stylebox_override("panel", UiTheme.box(Color(UiTheme.PANEL, 0.86), Color(UiTheme.GOLD_DIM, 0.85), 1, 8, 10))
 	add_child(mood_box)
 	var mh := VBoxContainer.new()
 	mh.add_theme_constant_override("separation", 5)
 	mood_box.add_child(mh)
-	mh.add_child(UiTheme.label(tr("Mood"), 14, UiTheme.GOLD_DIM))
+	mh.add_child(UiTheme.label(tr("Mood"), 15, UiTheme.GOLD_SOFT))
 	for m in Social.MOOD_COUNT:
 		var mb := Button.new()
 		mb.text = Social.mood_names()[m]
 		mb.focus_mode = Control.FOCUS_NONE
-		CreatorPanel.slim(mb, 15, 12)
+		CreatorPanel.slim(mb, 15, 8)
 		var mi: int = m
 		mb.pressed.connect(func(): _pick_mood(mi))
 		mh.add_child(mb)
 	# zithouding (review VT-121/125/130): drie duidelijke silhouetten, apart van stemming en emote
-	mh.add_child(UiTheme.label(tr("How are you sitting?"), 14, UiTheme.GOLD_DIM))
+	mh.add_child(UiTheme.label(tr("How are you sitting?"), 15, UiTheme.GOLD_SOFT))
 	for pid in Posture.IDS:
 		var pb := Button.new()
 		pb.text = tr(Posture.title(pid))
 		pb.toggle_mode = true
 		pb.focus_mode = Control.FOCUS_NONE
-		CreatorPanel.slim(pb, 15, 12)
+		CreatorPanel.slim(pb, 15, 8)
 		var pi: String = pid
 		pb.pressed.connect(func(): _pick_posture(pi))
 		mh.add_child(pb)
@@ -494,18 +495,23 @@ func _build_left() -> void:
 	sb.toggle_mode = true
 	sb.focus_mode = Control.FOCUS_NONE
 	sb.pressed.connect(func(): _set_seated_preview(not _seated))
-	CreatorPanel.slim(sb, 14, 10)
+	CreatorPanel.slim(sb, 15, 8)
 	mh.add_child(sb)
-	_choice_label = UiTheme.label("", 13, UiTheme.CREAM)
+	_choice_label = UiTheme.label("", 15, UiTheme.CREAM)
+	_choice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_choice_label.custom_minimum_size.x = 200
 	mh.add_child(_choice_label)
 	_sync_choices()
-	mh.add_child(UiTheme.label(tr("Your wheel"), 14, UiTheme.GOLD_DIM))
-	_moves_box = VBoxContainer.new()
-	_moves_box.add_theme_constant_override("separation", 5)
+	mh.add_child(UiTheme.label(tr("Your wheel"), 15, UiTheme.GOLD_SOFT))
+	_moves_box = GridContainer.new()
+	_moves_box.columns = 2
+	_moves_box.add_theme_constant_override("h_separation", 4)
+	_moves_box.add_theme_constant_override("v_separation", 4)
+	_moves_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mh.add_child(_moves_box)
 	_fill_moves()
 
-var _moves_box: VBoxContainer
+var _moves_box: GridContainer
 var _moves_of: Array = []
 
 ## Wat er op het emotewiel van de speler staat, om te proberen. Trucs op het vilt niet: hier is geen tafel.
@@ -521,7 +527,10 @@ func _fill_moves() -> void:
 		var b := Button.new()
 		b.text = tr(ItemCatalog.by_id(id)["name"])
 		b.focus_mode = Control.FOCUS_NONE
-		CreatorPanel.slim(b, 15, 12)
+		CreatorPanel.slim(b, 15, 6)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.x = 0
+		b.clip_text = true
 		b.pressed.connect(func():
 			if _actor != null:
 				_actor.set_meta(SocialEmotes.AT, _studio.camera.global_position)      # wijzen en proosten naar de kijker
@@ -581,7 +590,7 @@ func _build_need() -> Control:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	_need.add_child(v)
-	_need_text = UiTheme.label("", 14)
+	_need_text = UiTheme.label("", 15)
 	_need_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_need_text)
 	var row := HBoxContainer.new()
@@ -592,7 +601,7 @@ func _build_need() -> Control:
 		b.text = q[0]
 		b.focus_mode = Control.FOCUS_NONE
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		CreatorPanel.slim(b, 14)
+		CreatorPanel.slim(b, 15)
 		b.pressed.connect(q[1])
 		row.add_child(b)
 	_controls["to_store"] = row.get_child(1)
@@ -610,10 +619,10 @@ func _need_update() -> void:
 	var sum := 0
 	for id in l:
 		var it: Dictionary = ItemCatalog.by_id(id)
-		names.append("%s (%d)" % [tr(it["name"]), it["price"]])
+		names.append("%s (%s)" % [tr(it["name"]), ChipStack.format_amount(int(it["price"]))])
 		sum += int(it["price"])
 	_need_text.text = tr("Not yours yet: %s. Buy it in the store or take it off before you save.") % ", ".join(names) \
-		+ "\n" + tr("Needed: %d Laurels. You have %d.") % [sum, Profile.current().balance()]
+		+ "\n" + tr("Needed: %s Laurels. You have %s.") % [ChipStack.format_amount(sum), ChipStack.format_amount(Profile.current().balance())]
 
 func _flash_need() -> void:
 	_need_update()
@@ -688,7 +697,7 @@ func _build_presets() -> Control:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
 	v.add_theme_constant_override("separation", 10)
-	v.add_child(UiTheme.label(tr("Choose a character. You can customize it afterwards."), 15, UiTheme.GOLD_DIM))
+	v.add_child(UiTheme.label(tr("Choose a character. You can customize it afterwards."), 15, UiTheme.GOLD_SOFT))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 10)
@@ -827,7 +836,7 @@ func _build_creator() -> Control:
 		v = _panel.outfit_box
 	var mcap := _cap(tr("Character") if _panel == null else tr("Outfit"))
 	v.add_child(mcap)
-	var hint := UiTheme.label(tr("Pick a base character. Face, hair and clothing come with the model.") if _panel == null else tr("Body and clothing. Without your own face you get this character as is."), 14, UiTheme.GOLD_DIM)
+	var hint := UiTheme.label(tr("Pick a base character. Face, hair and clothing come with the model.") if _panel == null else tr("Body and clothing. Without your own face you get this character as is."), 15, UiTheme.GOLD_SOFT)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(hint)
 	var nav := HBoxContainer.new()
