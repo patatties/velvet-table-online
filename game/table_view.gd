@@ -49,7 +49,9 @@ const Runout = preload("res://core/runout.gd")
 const OwnBody = preload("own_body.gd")
 const Winnings = preload("res://core/winnings.gd")
 const CardGuards = preload("res://game/avatar/wear/card_guards.gd")
-var A := Dims.A               # halve lengte van de tafel (x), tot de middellijn van de leren rand (per aantal spelers, zie Dims.table_size)
+const CameraDirector = preload("res://game/camera_director.gd")
+const PeekCam = preload("res://game/peek_cam.gd")
+var A := Dims.A               # halve lengte van de tafel (x), tot de middellijn van de rand (PKR: vaste ovale tafel)
 var B := Dims.B               # halve diepte (z)
 const TOP_Y := Dims.TOP_Y     # bovenkant van het vilt
 const FELT_PRINT := "res://assets/brand/felt_print.png"
@@ -75,9 +77,9 @@ var BOARD_STEP: float:
 ## Plekken per stoel in stoelruimte: [x (rechts van de speler), afstand voorbij de middellijn van de rand]
 const CARD_SPOT := [0.026, 0.135]
 const STACK_SPOT := [0.17, 0.095]
-const OWN_STACK_SPOT := [0.23, 0.22]       # de eigen stapel iets verder op tafel: aan een kleine tafel staat hij anders achter het actiepaneel
-const OWN_STACK_WIDE := [0.245, 0.225]    # vanaf vier spelers (ruime tafel) ook iets verder opzij, naast het kaartpaneel op een breed scherm
-const BET_SPOT := [-0.03, 0.28]
+const OWN_STACK_SPOT := [0.23, 0.30]      # de eigen stapel iets verder op tafel: aan een kleine tafel staat hij anders achter het actiepaneel
+const OWN_STACK_WIDE := [0.27, 0.315]    # vanaf vier spelers (ruime tafel) ook iets verder opzij, naast het kaartpaneel op een breed scherm
+const BET_SPOT := [-0.03, 0.17]           # PKR: inzetten dicht voor de speler bij de rand (niet op de bordstrook, ook op de korte zijden)
 const BUTTON_SPOT := [-0.2, 0.21]
 ## Stoelcamera (standaard): op ooghoogte van de speler aan tafel (zitting 0,48 m, ogen ~1,2 m), iets achter de rand,
 ## kijkt over het bord naar de overkant. De tafel vult de onderste helft, de tegenstanders staan groot in beeld.
@@ -90,11 +92,9 @@ const SEAT_CAM_FOV := 54.0       # verticaal bij 16:9 (horizontaal ~84 graden)
 const CAM_MAX_HFOV := 96.0       # bredere schermen (21:9, 32:9): horizontaal nooit breder, verticaal wordt dan kleiner
 var SEAT_CAM_POS := Vector3(0.0, SEAT_CAM_EYE_Y, 0.9)
 var SEAT_CAM_TARGET := Vector3(0.0, SEAT_CAM_LOOK_Y, -0.45)
-const OVERVIEW_FULL := Vector3(0.0, 3.0, 1.8)    # hoog en ver genoeg voor alle stoelen (ook de voorste, review C65); de hanglamp blijft net buiten beeld
-var OVERVIEW_POS := OVERVIEW_FULL      # voor de 6-max-tafel; kleinere tafels: dichterbij (zie _build_camera)
-# review R2-092: richtpunt iets richting de overkant en hoger, zodat kruin/hoed van iedereen binnen beeld valt en er
-# onderin minder tapijt staat; de vijf bordkaarten blijven op dezelfde plek en grootte leesbaar.
-const OVERVIEW_TARGET := Vector3(0.0, 0.70, -0.04)
+const OVERVIEW_FULL := Vector3(0.0, 3.0, 1.8)    # oude stand (fallback); PKR-stand komt uit SeatCam.overview_look
+var OVERVIEW_POS := OVERVIEW_FULL      # hoog ~3,2 m, ~50 graden omlaag (zie SeatCam.overview_look)
+var OVERVIEW_TARGET := Vector3(0.0, 0.70, -0.04)
 const AVATAR_COLORS := [Color(0.16, 0.19, 0.30), Color(0.34, 0.14, 0.14), Color(0.13, 0.27, 0.22), Color(0.30, 0.24, 0.12), Color(0.24, 0.14, 0.30), Color(0.14, 0.22, 0.30)]
 const SKIN_COLORS := [Color(0.78, 0.60, 0.50), Color(0.55, 0.38, 0.28), Color(0.86, 0.70, 0.60), Color(0.42, 0.28, 0.2), Color(0.72, 0.55, 0.42), Color(0.9, 0.75, 0.65)]
 
@@ -136,6 +136,35 @@ var _win_cards: Array = []
 var hand_texts := {}            # stoel -> Nederlandse handnaam bij de showdown
 var lift_human_cards := true    # eigen kaarten in 3D optillen naar de camera; uit als de HUD ze groot toont (hud.gd)
 var open_own_3d := false        # eigen kaarten op het vilt open (gezicht naar boven) voor de kaartcamera in de HUD
+## PKR-stand (implementatieplan §0.4): eigen kaarten liggen dicht (gesloten) op het vilt; de faces zie je via de
+## peek-camera (klik op je kaarten of LOOK AT CARDS / P). Uit te zetten voor de oude HUD-kaartstanden (tests).
+var pkr_own_closed := true
+## Geen dealer-personage in beeld in de PKR-stand: kaarten komen uit de schoen (deck) in het midden. De dealer-node
+## blijft bestaan (stem/gebaar-API en tests), maar zijn stoel en personage zijn verborgen.
+var show_dealer := false
+
+# ---- PKR-cameramodi (implementatieplan §0.3 en §2.1)
+signal camera_mode_changed(mode: String)
+signal camera_beat(kind: String, seat: int)      # elke director-beat (ook voor HUD/inset)
+signal peek_requested(seat: int)                 # klik op eigen holecards (of LOOK AT CARDS)
+signal peek_started(seat: int)
+signal peek_finished(seat: int)
+const CAMERA_MODES := ["dynamic", "first_person", "overview", "orbit", "south", "west", "north", "east"]
+var camera_mode := "dynamic"                     # standaard: automatische regie (PKR DYNAMIC)
+var camera_director                              # CameraDirector (nieuw): actiegestuurde beats in dynamic
+var peek_cam                                     # PeekCam (nieuw): SubViewport met close-up van de eigen kaarten
+var orbit_yaw := SeatCam.ORBIT_REST_YAW          # rad, 0 = vanaf zuid
+var orbit_pitch := SeatCam.ORBIT_REST_PITCH      # graden omlaag (8..65)
+var orbit_dist := SeatCam.ORBIT_REST_DIST        # meter tot tafelcentrum (2,0..6,5)
+var _orbit_drag := false
+var _mode_from := Transform3D.IDENTITY           # camerastand bij het begin van een overgang
+var _mode_t := 1.0                               # 0..1 overgangsvoortgang (cubic ease-in-out)
+var _mode_secs := 0.6                            # duur van de huidige overgang (0,45-0,9 s)
+var _mode_fov_from := 54.0
+var _dyn_from := Transform3D.IDENTITY            # terugkeer uit een handmatige stand naar dynamic
+var _dyn_t := 1.0
+var _dyn_secs := 0.6
+var pot_label: Label3D                           # bedraglabel bij de pot op tafel ($X ($X))
 
 func spd() -> float:
 	# ff_mult: na een eigen fold speelt de rest van de hand versneld af ("After I fold")
@@ -189,6 +218,14 @@ func setup(controller) -> void:
 	_build_seats()
 	_build_camera()
 	Graphics.apply(Session.quality if Session.quality >= 0 else Settings.quality_index, yacht, get_viewport())
+	camera_director = CameraDirector.new()
+	camera_director.name = "CameraDirector"
+	add_child(camera_director)
+	camera_director.setup(self)
+	peek_cam = PeekCam.new()
+	peek_cam.name = "PeekCam"
+	add_child(peek_cam)
+	peek_cam.setup(self)
 	cinema = Cinematic.new()
 	cinema.name = "Cinematic"
 	add_child(cinema)
@@ -430,15 +467,16 @@ func _cyl(radius: float, height: float) -> CylinderMesh:
 
 func _build_table() -> void:
 	_layout_dealer_area()
-	var st: Dictionary = yacht.table_style() if yacht.has_method("table_style") else {}
-	var wood: Material = st.get("wood", Mats.wood(Color(0.06, 0.025, 0.015), Color(0.20, 0.09, 0.045), 0, 50.0, 2.5))
-	var wood_v: Material = st.get("wood_v", wood if st.has("wood") else Mats.wood(Color(0.06, 0.025, 0.015), Color(0.20, 0.09, 0.045), 1, 45.0, 3.0))
-	if not st.has("wood_v") and not st.has("wood"):
-		(wood_v as ShaderMaterial).set_shader_parameter("clearcoat_amount", 0.5)
-		(wood_v as ShaderMaterial).set_shader_parameter("roughness_base", 0.5)
-	var leather: Material = st.get("rail", Mats.leather(Color(0.085, 0.04, 0.032), true))
-	var brass: Material = st.get("brass", Mats.brass())
-	var felt := Mats.felt(st.get("felt_color", Color(0.024, 0.126, 0.085)))
+	# PKR-stijl (eigen materialen, geen PKR-assets): donker hout met zilveren biezen, dikke zwarte/leren rand,
+	# teeal vilt, groene kussens op houten frames.
+	var wood := Mats.wood(Color(0.045, 0.028, 0.020), Color(0.17, 0.10, 0.06), 0, 50.0, 2.5)
+	(wood as ShaderMaterial).set_shader_parameter("clearcoat_amount", 0.45)
+	(wood as ShaderMaterial).set_shader_parameter("roughness_base", 0.48)
+	var wood_v := Mats.wood(Color(0.04, 0.025, 0.018), Color(0.14, 0.085, 0.05), 1, 45.0, 3.0)
+	var leather: Material = Mats.leather(Color(0.030, 0.026, 0.024), true)      # dikke donkere rand
+	var silver: Material = Mats.std(Color(0.66, 0.68, 0.70), 0.26, 0.92)         # zilveren biezen
+	var brass: Material = silver
+	var felt := Mats.felt(Color(0.025, 0.29, 0.285))                              # teeal vilt (PKR)
 	var R := Dims.RAIL_R
 	var rail_bottom := Dims.RAIL_Y - Dims.RAIL_FLAT * R
 	# houten zijkant (gelakt) onder de rand: 7 cm hoog, iets binnen de rand (knieruimte eronder)
@@ -452,18 +490,19 @@ func _build_table() -> void:
 	var ph := apron_y / 0.82
 	var pw := 0.62
 	_add_mesh(MeshUtil.lathe(ped, 64), wood_v, Vector3(0, 0.0, 0), Vector3(pw, ph, pw))
-	_add_mesh(MeshUtil.lathe(PackedVector2Array([Vector2(0.2, 0.0), Vector2(0.2, 0.0), Vector2(0.235, 0.0), Vector2(0.235, 0.04), Vector2(0.2, 0.04)]), 48), brass, Vector3(0, 0.34 * ph, 0), Vector3(pw, ph, pw))
-	_add_mesh(_cyl(1.0, 0.012), brass, Vector3(0, 0.007, 0), Vector3(0.64 * pw, 1, 0.64 * pw))
+	_add_mesh(MeshUtil.lathe(PackedVector2Array([Vector2(0.2, 0.0), Vector2(0.2, 0.0), Vector2(0.235, 0.0), Vector2(0.235, 0.04), Vector2(0.2, 0.04)]), 48), silver, Vector3(0, 0.34 * ph, 0), Vector3(pw, ph, pw))
+	_add_mesh(_cyl(1.0, 0.012), silver, Vector3(0, 0.007, 0), Vector3(0.64 * pw, 1, 0.64 * pw))
 	# vilt
 	_add_mesh(_cyl(1.0, 0.03), felt, Vector3(0, TOP_Y - 0.015, 0), Vector3(A - R * 0.6, 1, B - R * 0.6))
-	# leren rand met stiknaden + messing biezen
+	# dikke donkere rand met zilveren biezen (binnen en buiten) en een houten buitenband
 	_add_mesh(MeshUtil.oval_tube(A, B, R, Dims.RAIL_Y, 200, 20, 4.2, Dims.RAIL_FLAT), leather)
-	_add_mesh(MeshUtil.oval_tube(A - R, B - R, 0.006, TOP_Y + 0.002, 200, 8), brass)
-	_add_mesh(MeshUtil.oval_tube(A + R * 0.95, B + R * 0.95, 0.006, rail_bottom + 0.012, 200, 8), brass)
+	_add_mesh(MeshUtil.oval_tube(A, B, R + 0.012, Dims.RAIL_Y - 0.004, 200, 12, 4.2, Dims.RAIL_FLAT * 0.72), wood)
+	_add_mesh(MeshUtil.oval_tube(A - R, B - R, 0.006, TOP_Y + 0.002, 200, 8), silver)
+	_add_mesh(MeshUtil.oval_tube(A + R * 0.95, B + R * 0.95, 0.006, rail_bottom + 0.012, 200, 8), silver)
 	# gouden wedlijn op het vilt (~20 cm binnen de rand)
-	var line := _mat(Color(0.8, 0.62, 0.25), 0.4, 0.8)
+	var line := _mat(Color(0.78, 0.66, 0.34), 0.4, 0.8)
 	line.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_add_mesh(MeshUtil.oval_tube(A - 0.27, B - 0.25, 0.002, TOP_Y + 0.001, 160, 5), line)
+	_add_mesh(MeshUtil.oval_tube(A - 0.23, B - 0.20, 0.002, TOP_Y + 0.001, 160, 5), line)
 	# logo als ingeweven goudopdruk in het vilt (huisstijl, zie tools/brand), in de vrije strook tussen de bordkaarten
 	# en de wedlijn. Het bord heeft een eigen rustige strook (BOARD_MARGIN): het logo raakt de flop nooit en is iets
 	# kleiner en donkerder, zodat de kaartsymbolen voorrang houden (review VT-036).
@@ -481,24 +520,32 @@ func _build_table() -> void:
 		felt.set_shader_parameter("print_rect", Vector4(0.0, cz, half_w, half_d))
 		felt.set_shader_parameter("print_strength", 0.72)
 		felt.set_shader_parameter("has_print", true)
-	# dealerstapel (52 kaarten van 63 x 88 mm), links voor de dealer
-	var deck := _add_mesh(MeshUtil.rounded_box(Vector3(Dims.CARD_SIZE.x - 0.001, 0.016, Dims.CARD_SIZE.y - 0.001), 0.003, 2), _mat(Color(0.86, 0.83, 0.76), 0.7), Vector3(DECK_POS.x, TOP_Y + 0.008, DECK_POS.z))
-	deck.rotation.y = PI - 0.25
+	# schoen/kaartenstapel in het midden (rechts van de pot), muck links; geen fichebak van een dealer meer
+	var deck := _add_mesh(MeshUtil.rounded_box(Vector3(Dims.CARD_SIZE.x + 0.012, 0.024, Dims.CARD_SIZE.y + 0.012), 0.004, 2), _mat(Color(0.075, 0.075, 0.085), 0.35, 0.55), Vector3(DECK_POS.x, TOP_Y + 0.012, DECK_POS.z))
+	deck.rotation.y = PI - 0.20
 	deck.name = "Deck"
+	var deck_inner := _add_mesh(MeshUtil.rounded_box(Vector3(Dims.CARD_SIZE.x - 0.001, 0.016, Dims.CARD_SIZE.y - 0.001), 0.003, 2), _mat(Color(0.86, 0.83, 0.76), 0.7), Vector3(0, 0.004, 0), Vector3.ONE, deck)
+	deck_inner.name = "DeckCards"
 	var top_card := CardNode.new()
 	top_card.set_card(-1)
 	top_card.set_open(false)
 	top_card.table_shadow = false
-	top_card.position = Vector3(0, 0.0085, 0)
+	top_card.position = Vector3(0, 0.0135, 0)
 	deck.add_child(top_card)
 	deck_node = deck
-	_build_tray(wood_v, brass)
-	# rustige eigen strook voor de bordkaarten (max vijf + slagschaduw) en een eigen mat voor de pot, zodat bord, pot,
-	# muck, pak en de fichebak van de dealer los van elkaar te lezen zijn (review VT-029/034/036)
-	var bw := 4.0 * BOARD_STEP + Dims.CARD_SIZE.x * BOARD_SCALE + BOARD_MARGIN * 2.0
-	var bd := Dims.CARD_SIZE.y * BOARD_SCALE + BOARD_MARGIN * 2.0
-	_flat_mat("BoardMat", bw, bd, Vector3(0.0, TOP_Y, BOARD_Z), Color(0.024, 0.122, 0.082), Color(0.46, 0.35, 0.14))
-	_flat_mat("PotMat", 0.37, 0.125, POT_POS, Color(0.023, 0.112, 0.076), Color(0.46, 0.35, 0.14))
+	# PKR: geen donkere bord-/potplaten; het teeal vilt is één rustig vlak met het huisfeltlogo en de bordkaarten
+	# bedraglabel bij de pot op tafel: $X ($Y) zoals PKR ($X = wat er nu in de pot ligt, $Y = totaal van de straat)
+	pot_label = Label3D.new()
+	pot_label.font = Mats.ui(600)
+	pot_label.font_size = 44
+	pot_label.pixel_size = 0.00070
+	pot_label.outline_size = 16
+	pot_label.outline_modulate = Color(0.01, 0.06, 0.06, 0.9)
+	pot_label.modulate = Color(0.96, 0.96, 0.92)
+	pot_label.position = POT_POS + Vector3(0.0, 0.13, 0.0)
+	pot_label.rotation_degrees = Vector3(-58, 0, 0)
+	pot_label.visible = false
+	ship.add_child(pot_label)
 
 ## Vlakke, matte strook/onderlegger op het vilt met een dunne messing rand (bordstrook, potmat, fichebakmat).
 func _flat_mat(name: String, w: float, d: float, at: Vector3, fill: Color, trim: Color) -> void:
@@ -522,12 +569,12 @@ func _flat_mat(name: String, w: float, d: float, at: Vector3, fill: Color, trim:
 ## (gezien vanuit de dealer), de pot op een eigen mat daarvoor en dan het bord. Pak en muck staan verder opzij, zodat
 ## de pot (en zijn mat) een eigen rustige plek houdt tussen bord en bak (review VT-034/035).
 func _layout_dealer_area() -> void:
-	var edge := -B + Dims.RAIL_R            # binnenkant van de rand aan de dealerkant
 	var lay := layout_values(A, B, BOARD_SCALE)
-	TRAY_POS = Vector3(0.0, TOP_Y, edge + 0.012 + TRAY_SIZE.y * 0.5)
-	DECK_POS = Vector3(0.30, TOP_Y + 0.012, edge + 0.20)
-	MUCK_POS = Vector3(-0.30, TOP_Y + 0.002, edge + 0.19)
+	# PKR-stand: geen dealer achter de tafel. De pot staat in het midden op zijn mat; de schoen (deck) links
+	# daarvan en de muck rechts, op dezelfde hoogte (de maten in layout_values blijven voor de tests bestaan).
 	POT_POS = Vector3(0.0, TOP_Y, lay.pot_z)
+	DECK_POS = Vector3(0.33, TOP_Y + 0.012, lay.pot_z - 0.01)
+	MUCK_POS = Vector3(-0.33, TOP_Y + 0.002, lay.pot_z - 0.01)
 
 ## Maten van bord, bordstrook, potmat en de vrije logo-strook voor een tafel (A, B) en bordschaal. Eén bron voor
 ## _layout_dealer_area, _build_table en de tests (zodat de bordkaarten nooit het logo raken, review VT-029/036).
@@ -616,19 +663,27 @@ const CHAIR_LIFT := Dims.SEAT_TOP - 0.5    # zitting op 0,48 m (echte stoelhoogt
 ## tafelrand, zodat de stoel onder de rand kan staan (speler zit dicht aan tafel).
 func _build_chair(root: Node3D, chair_mat: Material, post_mat: Material) -> void:
 	var up := Vector3(0, CHAIR_LIFT, 0)
+	# groen kussen op een houten frame (PKR): zitting, rugleuning en armsteunen groen gestoffeerd, poten en
+	# rugframe donker hout
 	_add_mesh(MeshUtil.rounded_box(Vector3(0.54, 0.11, 0.52), 0.04, 5), chair_mat, Vector3(0, 0.445, 0.1) + up, Vector3.ONE, root)
-	var back := _add_mesh(MeshUtil.rounded_box(Vector3(0.52, 0.6, 0.1), 0.05, 5), chair_mat, Vector3(0, 0.8, 0.36) + up, Vector3.ONE, root)
+	var back := _add_mesh(MeshUtil.rounded_box(Vector3(0.52, 0.56, 0.10), 0.05, 5), chair_mat, Vector3(0, 0.80, 0.36) + up, Vector3.ONE, root)
 	back.rotation_degrees.x = 8.0
-	_add_mesh(_cyl(0.035, 0.4 + CHAIR_LIFT), post_mat, Vector3(0, 0.2 + CHAIR_LIFT * 0.5, 0.1), Vector3.ONE, root)
-	_add_mesh(MeshUtil.lathe(PackedVector2Array([Vector2(0, 0), Vector2(0.26, 0), Vector2(0.26, 0.012), Vector2(0.26, 0.012), Vector2(0.06, 0.04), Vector2(0.06, 0.04), Vector2(0, 0.04)]), 32), Mats.brass(), Vector3(0, 0.0, 0.1), Vector3.ONE, root)
+	var frame_back := _add_mesh(MeshUtil.rounded_box(Vector3(0.56, 0.60, 0.035), 0.014, 3), post_mat, Vector3(0, 0.80, 0.405) + up, Vector3.ONE, root)
+	frame_back.rotation_degrees.x = 8.0
 	for sx in [-1.0, 1.0]:
-		_add_mesh(MeshUtil.rounded_box(Vector3(0.06, 0.045, 0.4), 0.02, 3), chair_mat, Vector3(sx * 0.29, 0.64, 0.15) + up, Vector3.ONE, root)
+		_add_mesh(_cyl(0.022, 0.42 + CHAIR_LIFT), post_mat, Vector3(sx * 0.24, 0.21 + CHAIR_LIFT * 0.5, 0.36), Vector3.ONE, root)
+		_add_mesh(_cyl(0.022, 0.42 + CHAIR_LIFT), post_mat, Vector3(sx * 0.24, 0.21 + CHAIR_LIFT * 0.5, -0.10), Vector3.ONE, root)
+		_add_mesh(MeshUtil.rounded_box(Vector3(0.06, 0.045, 0.40), 0.02, 3), chair_mat, Vector3(sx * 0.29, 0.64, 0.15) + up, Vector3.ONE, root)
+		_add_mesh(MeshUtil.rounded_box(Vector3(0.035, 0.035, 0.40), 0.012, 2), post_mat, Vector3(sx * 0.30, 0.60, 0.15) + up, Vector3.ONE, root)
+	_add_mesh(MeshUtil.rounded_box(Vector3(0.52, 0.035, 0.035), 0.012, 2), post_mat, Vector3(0, 0.36 + CHAIR_LIFT, 0.36), Vector3.ONE, root)
+	_add_mesh(MeshUtil.rounded_box(Vector3(0.52, 0.035, 0.035), 0.012, 2), post_mat, Vector3(0, 0.36 + CHAIR_LIFT, -0.12), Vector3.ONE, root)
 
 func _chair_mats() -> Array:
-	var chair_mat := Mats.leather(Color(0.17, 0.045, 0.06), true, false)
+	# groene kussens (PKR) en een donker houten frame
+	var chair_mat := Mats.leather(Color(0.045, 0.22, 0.13), true, false)
 	chair_mat.set_shader_parameter("stitch_v", Vector2(0.12, 0.88))
 	chair_mat.set_shader_parameter("stitch_density", 14.0)
-	return [chair_mat, _mat(Color(0.05, 0.04, 0.04), 0.35, 0.7)]
+	return [chair_mat, Mats.wood(Color(0.05, 0.03, 0.02), Color(0.17, 0.10, 0.055), 0, 50.0, 2.5)]
 
 ## Personage voor stoel i: Rocketbox, een gezicht uit de character creator, of (proef, --metahuman-seat) een MetaHuman als die assets er zijn.
 func _build_avatar(i: int, look) -> Node3D:
@@ -656,10 +711,9 @@ func _build_seats() -> void:
 		pre.append(ctrl.seat_appearance(pi).model)
 	RbBuilder.prewarm(pre)
 	var thetas := seat_thetas(n)
-	var chair_mat := Mats.leather(Color(0.17, 0.045, 0.06), true, false)
-	chair_mat.set_shader_parameter("stitch_v", Vector2(0.12, 0.88))
-	chair_mat.set_shader_parameter("stitch_density", 14.0)
-	var post_mat := _mat(Color(0.05, 0.04, 0.04), 0.35, 0.7)
+	var cm := _chair_mats()
+	var chair_mat: Material = cm[0]
+	var post_mat: Material = cm[1]
 	for i in n:
 		var theta: float = thetas[i]
 		var out := _seat_pos(1.0, theta, 0.0).normalized()
@@ -746,11 +800,14 @@ func _build_seats() -> void:
 	dealer_button.position = seats[0]["button_pos"] + Vector3(0, 0.004, 0)
 	dealer_button.visible = false
 	ship.add_child(dealer_button)
-	# de dealer: midden op de lange zijde tegenover stoel 0, met een personage dat niet aan tafel zit
+	# de dealer: bestaat in code en tests, maar in de PKR-stand is er geen dealer-personage aan tafel:
+	# zijn stoel en personage zijn verborgen (kaarten komen uit de schoen in het midden).
 	var dplace := _seat_place(DEALER_THETA)
 	dealer = DealerScript.new()
 	add_child(dealer)
 	dealer.setup(self, dplace[0], dplace[1], _seat_models())
+	if dealer.root != null:
+		dealer.root.visible = show_dealer
 	_place_side_tables()
 	_build_guests()
 
@@ -760,7 +817,7 @@ const BET_CLEAR := 0.27
 const BET_APART := 0.17           # twee inzetten van buren liggen minstens zo ver (m) van elkaar
 ## De eigen inzet ligt altijd rechts naast het bord (schip-ruimte, x en z): recht voor de eigen stoel stond een hoge
 ## stapel in de stoelcamera voor de bordkaarten en achter het kaartpaneel.
-const OWN_BET_SPOT := Vector2(0.41, 0.21)
+const OWN_BET_SPOT := Vector2(0.47, 0.30)
 const OWN_BET_OUT := 0.25         # bij meer spelers zijn de bordkaarten groter (SeatCam.board_scale): dan zoveel (m) verder naar rechts per hele schaal
 func _spread_bet_spots() -> void:
 	if not seats.is_empty():
@@ -770,10 +827,14 @@ func _spread_bet_spots() -> void:
 		seats[0]["bet_pos"] = Vector3(OWN_BET_SPOT.x + OWN_BET_OUT * maxf(0.0, BOARD_SCALE - 1.45) + ov_shift, TOP_Y, OWN_BET_SPOT.y)
 	for d in seats:
 		for o in seats:
-			var away: Vector3 = d["bet_pos"] - o["stack_pos"]
-			away.y = 0.0
-			if o != d and away.length() < BET_CLEAR and away.length() > 0.01:
-				d["bet_pos"] += away.normalized() * (BET_CLEAR - away.length())
+			if o == d:
+				continue
+			for near in [o["stack_pos"], o["button_pos"]]:
+				var away: Vector3 = d["bet_pos"] - (near as Vector3)
+				away.y = 0.0
+				var need: float = BET_CLEAR if near == o["stack_pos"] else 0.17
+				if away.length() < need and away.length() > 0.01:
+					d["bet_pos"] += away.normalized() * (need - away.length())
 	# daarna de inzetten onderling: buren schuiven elk de helft op, de eigen plek ligt vast
 	for k in 6:
 		for i in range(1, seats.size()):
@@ -925,10 +986,10 @@ func _build_camera() -> void:
 		cx /= float(seats.size() - 1)
 	cx = clampf(cx * 0.38, -0.17, 0.17)
 	SEAT_CAM_POS.x = cx
-	# kleinere tafel: overzicht iets dichterbij, maar nooit dichter dan de stoel-maat toelaat (review C65: anders
-	# valt de eigen stoel bij 2/3 spelers onderin buiten beeld)
-	var ov := lerpf(1.0, maxf(A / Dims.A, B / Dims.B), 0.6)
-	OVERVIEW_POS = OVERVIEW_TARGET + (OVERVIEW_FULL - OVERVIEW_TARGET) * ov   # zelfde hoek, kortere afstand
+	# overzicht: PKR-stand hoog ~3,2 m, ~50 graden omlaag op het tafelcentrum (SeatCam.overview_look)
+	var ovl: Array = SeatCam.overview_look(A, B, seats.size())
+	OVERVIEW_POS = ovl[0]
+	OVERVIEW_TARGET = ovl[1]
 	SEAT_CAM_TARGET = SEAT_CAM_POS + Vector3(0.0, SEAT_CAM_LOOK_Y - SEAT_CAM_EYE_Y, -(SEAT_CAM_EYE_Y - SEAT_CAM_LOOK_Y) / tan(deg_to_rad(SEAT_CAM_PITCH)))
 	rig = Node3D.new()
 	rig.name = "CameraRig"
@@ -986,8 +1047,8 @@ func toggle_camera(auto := false) -> void:
 func auto_overview(reason: String) -> void:
 	# het bovenaanzicht bij een showdown hoort er altijd bij (ook met "Cinematic camera shots" uit); alleen de
 	# all-in-runout volgt die instelling
-	if overview or debug_pose != null or cinema == null:
-		return
+	if overview or debug_pose != null or cinema == null or camera_mode != "dynamic":
+		return    # in een handmatige stand (first_person/orbit/compass/overview) geen gedwongen camerawissel
 	if reason != "showdown" and not cinema.enabled():
 		return
 	while cinema.holding():      # eerst het gezicht van wie all-in ging uitspelen
@@ -1034,6 +1095,142 @@ func set_camera(is_overview: bool, instant := false) -> void:
 		_cam_flags(overview)
 	else:
 		toggle_camera()
+
+# ---- PKR-cameramodi (implementatieplan §0.3): dynamic, first_person, overview, orbit, west/south/north/east.
+
+const CAM_TRANSITION_SECS := 0.60       # cubic ease-in-out (0,45-0,90 s)
+const CAM_TRANSITION_MIN := 0.45
+const CAM_TRANSITION_MAX := 0.90
+
+static func _cubic_ease(t: float) -> float:
+	var x := clampf(t, 0.0, 1.0)
+	return 4.0 * x * x * x if x < 0.5 else 1.0 - pow(-2.0 * x + 2.0, 3.0) * 0.5
+
+## Wisselt van camerastand. `instant` zet de stand meteen (tests/opnames); anders een vloeiende cubic-overgang
+## van 0,45-0,9 s. In `dynamic` blijft de bestaande stoelcamera + aandacht werken; de director-beats komen eroverheen.
+func set_camera_mode(mode: String, instant := false) -> void:
+	var m := mode.to_lower()
+	if not CAMERA_MODES.has(m):
+		push_warning("onbekende camerastand: %s" % mode)
+		return
+	if m == camera_mode and not instant:
+		return
+	if cinema != null and cinema.active:
+		cinema.abort(true)
+	var cur_pose: Transform3D = rig.transform * camera.transform if rig != null and camera != null else Transform3D.IDENTITY
+	var cur_fov: float = camera.fov if camera != null else fov_for_aspect()
+	camera_mode = m
+	overview = (m == "overview")
+	_auto_overview = false
+	_spread_bet_spots()
+	_look_target = Vector2.ZERO
+	if m != "dynamic":
+		_mode_from = cur_pose
+		_mode_fov_from = cur_fov
+		_mode_t = 1.0 if instant else 0.0
+		_mode_secs = CAM_TRANSITION_SECS
+		_dyn_t = 1.0
+		if instant:
+			var mp: Array = _mode_pose(m)
+			rig.transform = mp[0]
+			camera.transform = Transform3D.IDENTITY
+			camera.fov = mp[1]
+			_fov = camera.fov
+	else:
+		# terug naar de automatische regie: blend naar de stoelcamera (of het bovenaanzicht als dat aan staat)
+		_dyn_from = cur_pose
+		_mode_fov_from = cur_fov
+		_dyn_t = 1.0 if instant else 0.0
+		_dyn_secs = CAM_TRANSITION_SECS
+		_mode_t = 1.0
+		if instant:
+			rig.transform = base_transform()
+			camera.transform = Transform3D.IDENTITY
+			camera.fov = fov_for_aspect(SeatCam.lens(seats.size()))
+			_fov = camera.fov
+			_dolly = -1.0
+	camera_mode_changed.emit(camera_mode)
+
+## Volgende stand voor toets C / cameraknop: dynamic -> first_person -> overview -> orbit -> west -> north -> east -> south.
+const CAMERA_CYCLE := ["dynamic", "first_person", "overview", "orbit", "west", "north", "east", "south"]
+func cycle_camera_mode(instant := false) -> String:
+	var i := CAMERA_CYCLE.find(camera_mode)
+	set_camera_mode(CAMERA_CYCLE[(i + 1) % CAMERA_CYCLE.size()], instant)
+	return camera_mode
+
+func is_manual_camera() -> bool:
+	return camera_mode != "dynamic"
+
+## Orbit: sleept de camera rond het tafelcentrum (mouse motion in pixels, zoals LMB-sleep) en zoomt (wielstappen).
+func orbit_drag_input(rel: Vector2) -> void:
+	orbit_yaw = fposmod(orbit_yaw - rel.x * 0.004, TAU)
+	orbit_pitch = SeatCam.clamp_orbit_pitch(orbit_pitch + rel.y * 0.003)
+
+func orbit_zoom_input(steps: float) -> void:
+	orbit_dist = SeatCam.clamp_orbit_dist(orbit_dist * pow(0.92, steps))
+
+func orbit_rest() -> void:
+	orbit_yaw = SeatCam.ORBIT_REST_YAW
+	orbit_pitch = SeatCam.ORBIT_REST_PITCH
+	orbit_dist = SeatCam.ORBIT_REST_DIST
+
+## Mag de muis de orbit bedienen? Nooit in tests of bij input_guard (deterministische tests, geen invoer kapen).
+func orbit_input_allowed() -> bool:
+	return camera_mode == "orbit" and not Session.test_mode and not Session.no_input_capture and DisplayServer.get_name() != "headless"
+
+## -> [pose (scheepsruimte), verticale fov in graden] voor de gegeven handmatige stand.
+func _mode_pose(m: String) -> Array:
+	var center := Vector3(0.0, TOP_Y, 0.0)
+	match m:
+		"first_person":
+			return [_cam_transform(SEAT_CAM_POS, SEAT_CAM_TARGET), fov_for_aspect(SeatCam.CAM_LENS)]
+		"overview":
+			return [_cam_transform(OVERVIEW_POS, OVERVIEW_TARGET), overview_frame().y]
+		"orbit":
+			var ol: Array = SeatCam.orbit_look(center, orbit_yaw, orbit_pitch, orbit_dist)
+			return [_cam_transform(ol[0], ol[1]), fov_for_aspect(SeatCam.CAM_LENS)]
+		"west", "south", "north", "east":
+			var dirs := {"south": Vector2(0, 1), "west": Vector2(-1, 0), "north": Vector2(0, -1), "east": Vector2(1, 0)}
+			var cl: Array = SeatCam.compass_look(dirs[m], A, B, Dims.RAIL_R)
+			return [_cam_transform(cl[0], cl[1]), fov_for_aspect(SeatCam.CAM_LENS)]
+	return [base_transform(), cam_fov()]
+
+func _process_manual_camera(delta: float) -> void:
+	var mp: Array = _mode_pose(camera_mode)
+	var target: Transform3D = mp[0]
+	var want_fov: float = mp[1]
+	# zachte push in handmatige standen (alleen een lichte blik/zoom naar de actor, geen cut)
+	var soft_w := 0.0
+	var soft_s := -1
+	if camera_director != null:
+		var sp: Dictionary = camera_director.soft_pull(delta)
+		soft_w = float(sp.get("weight", 0.0))
+		soft_s = int(sp.get("seat", -1))
+	if _mode_t < 1.0:
+		var step := delta / maxf(_mode_secs / maxf(spd(), 0.1), 0.01)
+		_mode_t = minf(1.0, _mode_t + step)
+		var e := _cubic_ease(_mode_t)
+		rig.transform = Cinematic.blend(_mode_from, target, e)
+		camera.transform = Transform3D.IDENTITY
+		camera.fov = lerpf(_mode_fov_from, want_fov, e)
+	else:
+		rig.transform = target
+		camera.transform = Transform3D.IDENTITY
+		camera.fov = want_fov
+	if soft_w > 0.01 and soft_s >= 0 and soft_s < seats.size() and camera_mode != "overview":
+		# kijkpunt heel licht naar de speler en een heel kleine zoom: geen gedwongen cut
+		var rp: Vector3 = (seats[soft_s]["root"] as Node3D).position
+		var aim := Vector3(rp.x, TOP_Y + 0.35, rp.z)
+		rig.transform = Transform3D(_rot_toward(target, aim, soft_w * 0.035), target.origin)
+		camera.transform = Transform3D.IDENTITY
+		camera.fov = want_fov * (1.0 - 0.02 * soft_w)
+	_fov = camera.fov
+	_look = Vector2.ZERO
+	_look_target = Vector2.ZERO
+
+static func _rot_toward(tf: Transform3D, point: Vector3, w: float) -> Basis:
+	var want := Basis.looking_at(point - tf.origin, Vector3.UP)
+	return tf.basis.slerp(want, clampf(w, 0.0, 1.0))
 
 # ---- all-in-runout: het bovenaanzicht komt langzaam dichterbij, tot bord en open handen het beeld vullen
 
@@ -1134,6 +1331,22 @@ func _process(delta: float) -> void:
 	if not _looking:
 		_look_target = _look_target.lerp(Vector2.ZERO, 1.0 - exp(-1.3 * delta))
 	_look = _look.lerp(_look_target, 1.0 - exp(-14.0 * delta))
+	_update_pot_label()
+	# handmatige camerastand (orbit/compass/first_person/overview): eigen pose, vloeiende cubic-overgang
+	if camera_mode != "dynamic":
+		_process_manual_camera(delta)
+		return
+	# terug uit een handmatige stand naar dynamic: blend naar de stoelcamera
+	if _dyn_t < 1.0:
+		_dyn_t = minf(1.0, _dyn_t + delta / maxf(_dyn_secs / maxf(spd(), 0.1), 0.01))
+		var de := _cubic_ease(_dyn_t)
+		rig.transform = Cinematic.blend(_dyn_from, base_transform(), de)
+		camera.transform = Transform3D.IDENTITY
+		camera.fov = lerpf(_mode_fov_from, cam_fov() if not overview else overview_frame().y, de)
+		_fov = camera.fov
+		_dolly = -1.0
+		_close = 0.0
+		return
 	var calm := 0.0 if (cinema != null and cinema.active) else 1.0
 	# de stoelcamera kijkt mee met wie aan de beurt is (of net iets deed): hoofd en handen altijd in beeld
 	var want := Vector3.ZERO
@@ -1172,6 +1385,15 @@ func _process(delta: float) -> void:
 	camera.transform = Transform3D(rb.inverse() * Basis(Vector3.UP, _attn.x) * rb * Basis.from_euler(rot), off)
 	if _close_to or _close > 0.0:
 		camera.transform = rig.transform.affine_inverse() * _close_pose(rig.transform * camera.transform, delta)
+	# camera-director (dynamic): actiegestuurde beat over de basisstand heen, eigen pose + lens
+	if camera_director != null and camera_director.wants_camera():
+		var bp: Dictionary = camera_director.tick(delta)
+		if bool(bp.get("active", false)):
+			rig.transform = bp["pose"]
+			camera.transform = Transform3D.IDENTITY
+			camera.fov = camera_director.lens_fov(fov_for_aspect(camera_director.lens()))
+		else:
+			camera.fov = _fov
 
 ## Instelling "Turn camera". Calm: het basisbeeld (SeatCam.fit_back) staat stil en laat iedereen al zien, met hooguit een
 ## duwtje van 1,5 graad naar wie aan de beurt is. Off: helemaal stil. Follow: zoals hieronder.
@@ -1346,7 +1568,31 @@ func _table_stack(i: int) -> int:
 	return int(ctrl.disp_stack[i]) + int(seats[i].get("wait", {}).get("stack", 0))
 
 func _unhandled_input(event: InputEvent) -> void:
-	if overview or (cinema != null and cinema.active):
+	if cinema != null and cinema.active:
+		return
+	# orbit: LMB-sleep draait rond de tafel, wiel zoomt (alleen buiten tests en bij vrije invoer)
+	if camera_mode == "orbit":
+		if orbit_input_allowed():
+			if event is InputEventMouseButton:
+				if event.button_index == MOUSE_BUTTON_LEFT:
+					_orbit_drag = event.pressed
+					if event.pressed and own_card_at(event.position):
+						request_peek()
+				elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+					orbit_zoom_input(1.0)
+				elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+					orbit_zoom_input(-1.0)
+			elif event is InputEventMouseMotion and _orbit_drag:
+				orbit_drag_input(event.relative)
+		else:
+			_orbit_drag = false
+		return
+	if not overview and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		if own_card_at(event.position):
+			request_peek()
+			get_viewport().set_input_as_handled()
+			return
+	if overview:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		_looking = event.pressed
@@ -1355,6 +1601,109 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and _looking:
 		_look_target.x = clampf(_look_target.x - event.relative.x * 0.0022, -0.62, 0.62)
 		_look_target.y = clampf(_look_target.y - event.relative.y * 0.0022, -0.32, 0.38)
+
+# ------------------------------------------------------------------ PKR: actie-events, peek-camera en eigen kaarten
+
+## Meldt een actie/gebeurtenis aan de camera-director (check/bet/call/raise/fold/deal/turn/flop/turn/river/
+## reveal/win/peek). API voor HUD/avatars; in handmatige standen alleen zachte pushes (geen gedwongen cuts).
+func look_at_event(kind: String, seat: int) -> void:
+	if camera_director != null:
+		camera_director.on_event(kind, seat)
+	camera_beat.emit(kind, seat)
+
+## Klik op de eigen holecards (schermcoördinaten): straal van de camera naar het vilt, raak-test tegen de eigen
+## kaarten. Alleen dicht op het vilt liggende kaarten van stoel 0.
+func own_card_at(screen_pos: Vector2) -> bool:
+	if seats.is_empty() or camera == null:
+		return false
+	var d0: Dictionary = seats[0]
+	if d0.get("folded", false) or d0["cards"].is_empty():
+		return false
+	var origin: Vector3 = camera.project_ray_origin(screen_pos)
+	var dir: Vector3 = camera.project_ray_normal(screen_pos)
+	if absf(dir.y) < 0.02:
+		return false
+	var t: float = (TOP_Y + 0.010 - origin.y) / dir.y
+	if t <= 0.0:
+		return false
+	var hit: Vector3 = ship.to_local(origin + dir * t)
+	for c in d0["cards"]:
+		if not is_instance_valid(c):
+			continue
+		var n3 := c as Node3D
+		var d: Vector3 = hit - n3.position
+		var inv := Basis(Vector3.UP, -n3.rotation.y)
+		var l: Vector3 = inv * d
+		if absf(l.x) <= Dims.CARD_SIZE.x * 0.5 + 0.018 and absf(l.z) <= Dims.CARD_SIZE.y * 0.5 + 0.018:
+			return true
+	return false
+
+## Klik op de eigen kaarten: verzoek tot kijken (HUD/game koppelen peek_requested aan ctrl.human_peek) en start
+## de peek-camera (PiP-bron).
+func request_peek() -> void:
+	if seats.is_empty() or seats[0]["cards"].is_empty() or seats[0].get("folded", false):
+		return
+	peek_requested.emit(0)
+	start_peek_cam(0)
+
+## Peek-camera aan (3,0 s; HUD toont get_peek_texture() als PiP linksonder). Alleen voor de eigen stoel.
+const PEEK_SECS := 3.0
+var _peek_token := 0
+func start_peek_cam(seat: int) -> void:
+	if seat != 0 or peek_cam == null or seats.is_empty():
+		return
+	var cards: Array = []
+	for c in seats[0]["cards"]:
+		if is_instance_valid(c) and int(c.card) >= 0:
+			cards.append(int(c.card))
+	if cards.size() < 2:
+		var h = ctrl.hand if ctrl != null and ctrl.get("hand") != null else null
+		if h != null and h.seats.size() > 0 and h.seats[0].hole.size() >= 2:
+			cards = hole_order(h.seats[0].hole)
+	if cards.size() < 2:
+		return
+	_peek_token += 1
+	var tok := _peek_token
+	peek_cam.start(cards)
+	peek_started.emit(seat)
+	if camera_director != null:
+		camera_director.on_event("peek", seat)
+	Later.run(self, PEEK_SECS, func():
+		if tok == _peek_token and peek_cam != null and peek_cam.active:
+			stop_peek_cam())
+
+func stop_peek_cam() -> void:
+	_peek_token += 1
+	if peek_cam == null or not peek_cam.active:
+		return
+	peek_cam.stop()
+	peek_finished.emit(0)
+	if camera_director != null:
+		camera_director.peek_finished.emit(0)
+
+func peek_active() -> bool:
+	return peek_cam != null and peek_cam.active
+
+## Tekstuur van de peek-camera (SubViewport) voor de HUD-PiP linksonder.
+func get_peek_texture() -> Texture2D:
+	return peek_cam.texture() if peek_cam != null else null
+
+func _update_pot_label() -> void:
+	# R2-004/R2-038 (naamplaatjes dempt een inzetlabel dat een bordkaart raakt) geldt niet voor de eigen, nog
+	# levende inzet: de speler moet zijn eigen bedrag op tafel kunnen blijven lezen, ook tijdens een camera-shot.
+	if not seats.is_empty():
+		var b0 = seats[0].get("bet")
+		if b0 != null and not seats[0].get("folded", false) and b0.amount > 0 and b0.label_muted:
+			b0.label_muted = false
+			b0._update_label()
+	if pot_label == null or ctrl == null:
+		return
+	var pot: int = shown_pot() if ctrl.get("disp_pot") != null else 0
+	pot_label.visible = pot > 0 or ctrl.get("disp_pot") != null and int(ctrl.get("disp_pot")) > 0
+	if not pot_label.visible:
+		return
+	var total: int = ctrl.pot_display_total() if ctrl.has_method("pot_display_total") else pot
+	pot_label.text = "$%s ($%s)" % [ChipStack.format_amount(pot), ChipStack.format_amount(total)]
 
 # ------------------------------------------------------------------ labels
 
@@ -1470,7 +1819,7 @@ func _is_human_cards(i: int) -> bool:
 func _fly(t: Tween, card: Node3D, dest: Vector3, yaw: float, dur := 0.36, height := 0.06, sound := "deal") -> void:
 	var y0: float = card.rotation.y
 	t.tween_callback(func():
-		if dealer != null:
+		if show_dealer and dealer != null:
 			card.position = dealer.card_origin()
 		card.visible = not card.has_meta("mucked")
 		card.set_meta("from", card.position)
@@ -1528,11 +1877,11 @@ func _on_hand_started(hand) -> void:
 			var t := _tween_on(card)
 			t.tween_interval(delay)
 			_fly(t, card, dest, d["yaw"] + (0.06 if r == 0 else -0.06))
-			if _is_human_cards(i) and open_own_3d and not lift_human_cards:
+			if _is_human_cards(i) and not pkr_own_closed and open_own_3d and not lift_human_cards:
 				# kaartcamera: eigen kaarten blijven op het vilt liggen, maar open zodat de camera ze kan lezen
 				t.tween_interval(0.12)
 				t.tween_property(card, "rotation:z", 0.0, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-			elif _is_human_cards(i) and lift_human_cards:
+			elif _is_human_cards(i) and not pkr_own_closed and lift_human_cards:
 				# eigen kaarten: optillen naar de speler en omdraaien, groter en goed leesbaar
 				var side := -1.0 if r == 0 else 1.0
 				var lift := SEAT_CAM_POS + (SEAT_CAM_POS - SEAT_CAM_TARGET).normalized() * (_seat_dolly() - SEAT_CAM_DOLLY) + HUMAN_LIFT + Vector3(side * 0.033, 0.003 * r, 0.0)
@@ -1563,6 +1912,7 @@ func _on_hand_started(hand) -> void:
 			d["actor"].set_cards(d["root"].to_local(ship.to_global((d["card_pos"][0] + d["card_pos"][1]) * 0.5))))
 	if director != null:
 		director.on_hand_started(hand)
+	look_at_event("deal", 0)
 
 func _knock(seat: int) -> void:
 	Audio.event_at(ship, _seat_pos(1.0, seats[seat]["theta"], TOP_Y + 0.08), "knock")
@@ -1686,6 +2036,12 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 	_refresh_seat(seat)
 	if director != null:
 		director.on_action(seat, entry)
+	# camera-director: check (knokkeltik), bet/call/raise (fiches naar de pot), fold (kaarten naar de muck)
+	match entry["t"]:
+		"check": look_at_event("check", seat)
+		"fold": look_at_event("fold", seat)
+		"call": look_at_event("call", seat)
+		"bet", "raise", "allin": look_at_event("bet", seat)
 	if all_in:
 		moment.react(seat)
 
@@ -1859,7 +2215,7 @@ func _on_swept() -> void:
 				pot_stack.set_amount(ctrl.disp_pot))
 		if not moves.is_empty():
 			Audio.event_at(ship, POT_POS, "chip_sweep")
-	if any and dealer != null and dealer.gestures_on():
+	if any and show_dealer and dealer != null and dealer.gestures_on():
 		# de dealer reikt zijwaarts naar de inzetten, verzamelt ze tussen de handen en haalt ze dan naar de pot
 		# (review R2-055: geen kom rond lege ruimte; verre inzetten schuiven eerst naar het verzamelpunt)
 		var pts: Array = []
@@ -1926,6 +2282,7 @@ static func board_flight(from: Vector3, dest: Vector3, w: float, yaw0: float, ti
 
 func _on_board(_phase: int, cards: Array) -> void:
 	board_expected += cards.size()
+	look_at_event(["flop", "turn", "river"][clampi(_phase, 0, 2)], 0)
 	if director != null:
 		director.on_board(_phase, cards)
 	if _is_runout():
@@ -1933,7 +2290,9 @@ func _on_board(_phase: int, cards: Array) -> void:
 		_flatten_own_cards()
 	# met dealergebaren: eerst een kaart branden (dicht naar de muck), dan de bordkaarten één voor één uit de hand
 	var by_hand: bool = dealer != null and dealer.gestures_on()
-	var delay := 0.5 if by_hand else 0.0
+	# zonder dealer (PKR-stand, kaarten uit de schoen): korte aanloop + iets rustiger spreiding, zodat er tussen
+	# twee straten nog een adempauze zit (zelfde tempo als met dealerhand)
+	var delay := 0.5 if by_hand else 0.42
 	var dests: Array = []
 	if by_hand:
 		var burn := _make_card(-1)
@@ -1954,7 +2313,7 @@ func _on_board(_phase: int, cards: Array) -> void:
 		var t := _tween_on(card)
 		t.tween_interval(delay)
 		t.tween_callback(func():
-			if dealer != null:
+			if show_dealer and dealer != null:
 				card.position = dealer.card_origin()
 			card.visible = true
 			card.set_meta("from", card.position))
@@ -1974,7 +2333,7 @@ func _on_board(_phase: int, cards: Array) -> void:
 			board_open += 1
 			revealed.emit())
 		dests.append([dest, delay])
-		delay += 0.24 if by_hand else 0.18
+		delay += 0.24 if by_hand else 0.24
 	if by_hand:
 		dealer.board(dests)
 
@@ -1997,6 +2356,8 @@ func _on_turn_started(seat: int, is_human: bool, secs: float) -> void:
 		_watch_turn_clock(secs)
 	if director != null:
 		director.on_turn_started(seat, is_human)
+	look_at_event("turn_own" if seat == 0 else "turn_other", seat)
+	if director != null:
 		# bots twijfelen af en toe even en spelen met hun fiches
 		var d: Dictionary = seats[seat]
 		if not is_human and is_bot_seat(seat) and director.gestures_on() and d["avatar"].visible and randf() < 0.3:
@@ -2059,9 +2420,17 @@ func _board_ints() -> Array:
 			out.append(c.card)
 	return out
 
+var _last_reveal_order: Array = []
+## Volgorde waarin de handen bij de showdown open gaan (laatste agressor eerst, met de klok mee); voor de
+## reveal-beat van de camera-director.
+func showdown_order() -> Array:
+	return _last_reveal_order.duplicate()
+
 func _on_showdown(hands: Dictionary) -> void:
+	_last_reveal_order = hands.keys() if hands is Dictionary else []
 	if director != null:
 		director.on_showdown(hands)
+	look_at_event("showdown", 0)
 	auto_overview("showdown")
 	var board := _board_ints()
 	var k := 0
@@ -2280,6 +2649,7 @@ func _on_hand_finished(result: Dictionary) -> void:
 	# nemen we zijn kruin/hoofd mee in de kadrering, zodat de vijf bordkaarten binnen CLOSE_SAFE leesbaar blijven.
 	if best < seats.size() and best < won.size() and won[best] > 0:
 		_focus_seat = best
+		look_at_event("win", best)
 	if _close_to and not winners.is_empty():
 		var extra: Array = winner_frame_points(winners)
 		if not extra.is_empty():
@@ -2494,31 +2864,31 @@ func fov_for_aspect(lens := SEAT_CAM_FOV) -> float:
 ## dealerknop en beurten gaan naar links). De andere spelers zitten aan weerszijden van de dealer, met SeatCam.gap tussen
 ## twee buren: als groep tegenover stoel 0, zodat hun gezichten in het basisbeeld passen en niemand naast de camera zit.
 ## Bij een even aantal spelers zit er links van de speler één meer.
-func seat_thetas(n: int) -> Array:
+## De 8 fysieke stoelposities rond de tafel (theta, zie _seat_pos): gelijke boogafstand langs de stoelellips,
+## beginnend bij de eigen stoel zuid (0) en met de klok mee gezien van bovenaf (1 = zuidwest, 2 = west, ..., 4 = noord).
+func seat_slot_thetas() -> Array:
 	var cum := _seat_arc()
 	var steps := cum.size() - 1
-	var half: float = cum[steps] * 0.5
-	var others := maxi(n, 1) - 1
-	var k_r := (others + 1) / 2          # helft met oplopende theta (stoel 1, 2, ...)
-	var k_l := others - k_r
-	var arcs: Array = [0.0]
-	var gap := SeatCam.gap(n)
-	for j in range(1, k_r + 1):
-		arcs.append(half - SeatCam.arc_of(k_r - j + 1, k_r, gap))
-	for j in range(1, k_l + 1):
-		arcs.append(half + SeatCam.arc_of(j, k_l, gap))
+	var total: float = cum[steps]
 	var out: Array = []
-	var k2 := 0
-	for sv in arcs:
-		var s: float = sv
+	for k in Dims.SEAT_SLOTS:
+		var s: float = total * float(k) / float(Dims.SEAT_SLOTS)
+		var k2 := 0
 		while k2 < steps and cum[k2 + 1] < s:
 			k2 += 1
 		var f := 0.0 if k2 >= steps else (s - cum[k2]) / maxf(cum[k2 + 1] - cum[k2], 1e-6)
-		out.append(TAU * (k2 + f) / steps)
-	# Stoelindex omhoog = met de klok mee gezien van bovenaf (camera boven, -Z naar boven in beeld). theta loopt in
-	# _seat_pos tegen de klok in, dus spiegelen. Alleen de 3D-plaatsing; spellogica en LAN-protocol blijven stoelindices.
-	for k in out.size():
-		out[k] = 0.0 if out[k] < 1e-6 else TAU - out[k]
+		var th := TAU * (float(k2) + f) / float(steps)
+		# in _seat_pos loopt theta tegen de klok in (van zuid naar oost); voor klokvolgorde spiegelen
+		out.append(0.0 if k == 0 else fposmod(TAU - th, TAU))
+	return out
+
+## Hoeken van de bezette stoelen voor `n` spelers (2-6): de eigen stoel is altijd positie 0 (zuid); de overige
+## spelers bezetten de gekozen posities uit de 8 fysieke stoelposities (TableDims.slot_indices), in klokvolgorde.
+func seat_thetas(n: int) -> Array:
+	var all := seat_slot_thetas()
+	var out: Array = []
+	for s in Dims.slot_indices(n):
+		out.append(all[int(s)])
 	return out
 
 ## Opgetelde booglengte langs de stoelellips (afstand SEAT_RIM buiten de middellijn van de rand) voor theta 0..TAU.

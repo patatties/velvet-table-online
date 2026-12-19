@@ -6,17 +6,21 @@ const CardNode = preload("res://game/card_node.gd")
 const ChipStack = preload("res://game/chip_stack.gd")
 const RbRig = preload("res://game/avatar/rocketbox_rig.gd")
 
-func test_tafel_is_een_echte_6max_tafel() -> void:
+func test_tafel_is_een_pkr_ovaal() -> void:
+	# PKR-stand (implementatieplan §0.2): ovale teeal vilten tafel 1,65 x 1,30 m, hoogte 0,74 m, dikke rand 0,13 m
 	var w := 2.0 * (Dims.A + Dims.RAIL_R)
 	var d := 2.0 * (Dims.B + Dims.RAIL_R)
-	assert_true(w >= 2.1 and w <= 2.4, "lengte 2,1-2,4 m (%.2f)" % w)
-	assert_true(d >= 1.1 and d <= 1.25, "breedte 1,1-1,25 m (%.2f)" % d)
+	assert_true(w >= 1.60 and w <= 1.70, "lengte 1,60-1,70 m (%.2f)" % w)
+	assert_true(d >= 1.25 and d <= 1.35, "breedte 1,25-1,35 m (%.2f)" % d)
+	assert_true(w > d, "ovaal: langer dan breed")
 	var rail_top := Dims.rail_top()
 	assert_true(rail_top >= 0.76 and rail_top <= 0.80, "bovenkant rand 0,76-0,80 m (%.3f)" % rail_top)
-	assert_true(Dims.RAIL_R * 2.0 >= 0.10 and Dims.RAIL_R * 2.0 <= 0.13, "rand 10-13 cm breed")
-	assert_true(Dims.TOP_Y < rail_top and Dims.TOP_Y > rail_top - 0.06, "vilt net onder de rand")
+	assert_true(absf(Dims.TOP_Y - 0.74) < 0.02, "vilt op tafelhoogte 0,74 m (%.3f)" % Dims.TOP_Y)
+	assert_true(Dims.RAIL_R * 2.0 >= 0.12 and Dims.RAIL_R * 2.0 <= 0.14, "rand 12-14 cm breed (%.3f)" % (Dims.RAIL_R * 2.0))
+	assert_true(Dims.TOP_Y < rail_top and Dims.TOP_Y > rail_top - 0.08, "vilt net onder de rand")
 	assert_true(Dims.SEAT_TOP >= 0.45 and Dims.SEAT_TOP <= 0.50, "zitting 0,45-0,50 m")
 	assert_eq(RbRig.SEAT_TOP, Dims.SEAT_TOP, "personages zitten op de echte zitting")
+	assert_eq(Dims.SEAT_SLOTS, 8, "acht fysieke stoelposities (2-6 bezet)")
 
 func test_speler_zit_dicht_aan_tafel() -> void:
 	# afstand van het bekken (iets achter het midden van de stoel) tot de buitenkant van de rand
@@ -56,45 +60,48 @@ func test_stapels_groeien_met_het_bedrag() -> void:
 		prev = n
 
 func test_tafel_en_stoelen_per_aantal_spelers() -> void:
+	# Eén vaste PKR-tafel (1,65 x 1,30 m) met 8 fysieke stoelposities; bij 2-6 spelers zijn de bezette posities
+	# een symmetrische keuze daaruit, met de eigen stoel altijd zuid (positie 0) en in klokvolgorde.
 	var TableView = load("res://game/table_view.gd")
-	var last := 0.0
 	for n in range(2, 7):
 		var sz: Vector2 = Dims.table_size(n)
-		assert_true(sz.x >= last, "tafel groeit mee met het aantal spelers (%d)" % n)
-		last = sz.x
+		assert_true(sz.is_equal_approx(Vector2(Dims.A, Dims.B)), "%d spelers: vaste PKR-tafel" % n)
 		var v = TableView.new()
 		v.A = sz.x
 		v.B = sz.y
+		var all: Array = v.seat_slot_thetas()
+		assert_eq(all.size(), 8, "8 fysieke stoelposities")
+		var slots: Array = Dims.slot_indices(n)
+		assert_eq(slots.size(), n, "%d spelers: %d bezette posities" % [n, n])
+		assert_eq(slots[0], 0, "%d spelers: eigen stoel is positie 0 (zuid)" % n)
+		var seen := {}
+		for sl in slots:
+			seen[int(sl)] = true
+		assert_eq(seen.size(), n, "%d spelers: geen dubbele positie" % n)
+		# symmetrie om de noord-zuidas: posities komen in paren (1,7), (2,6), (3,5) plus eventueel 0 en 4
+		for sl in slots:
+			var s2 := int(sl)
+			assert_true(s2 == 0 or s2 == 4 or seen.has(8 - s2), "%d spelers: positie %d is symmetrisch bezet" % [n, s2])
 		var th: Array = v.seat_thetas(n)
 		assert_eq(th.size(), n, "%d stoelen" % n)
-		assert_true(absf(th[0]) < 0.001, "stoel 0 (de speler) midden op de lange zijde, tegenover de dealer")
-		# rondgang: spelers en de dealer (op DEALER_THETA, tegenover stoel 0) als één rij plekken langs de omtrek
-		var ring: Array = th.duplicate()
-		ring.append(v.DEALER_THETA)
-		ring.sort()
+		assert_true(absf(th[0]) < 0.001, "stoel 0 (de speler) zuid")
 		var pos := func(t: float) -> Vector3:
 			return Vector3((v.A + Dims.SEAT_RIM) * sin(t), 0, (v.B + Dims.SEAT_RIM) * cos(t))
+		var ring: Array = []
+		for t in th:
+			ring.append(pos.call(t))
+		# bezette stoelen onderling: dicht op de tafel, geen gedrang en geen gat
 		var dmin := 99.0
 		var dmax := 0.0
-		var dealer_gap := 99.0
-		for i in ring.size():
-			var ta: float = ring[i]
-			var tb: float = ring[(i + 1) % ring.size()]
-			var d: float = pos.call(ta).distance_to(pos.call(tb))
-			dmin = minf(dmin, d)
-			dmax = maxf(dmax, d)
-			if is_equal_approx(ta, v.DEALER_THETA) or is_equal_approx(tb, v.DEALER_THETA):
-				dealer_gap = minf(dealer_gap, d)
-		for t in th:
-			assert_true(absf(angle_difference(t, v.DEALER_THETA)) > 0.3, "%d spelers: geen stoel op de plek van de dealer" % n)
-		# geen gedrang; de tegenstanders zitten als groep tegenover de speler (SeatCam.gap), onderling even ver uit elkaar.
-		# Alleen naast de speler zelf mag meer ruimte zijn: daar zou een buur naast de camera zitten.
-		assert_true(dmin >= 0.6, "%d spelers: elleboogruimte (%.2f m)" % [n, dmin])
-		assert_true(dmax <= 2.2, "%d spelers: geen overdreven gat (%.2f m)" % [n, dmax])
-		for i in range(1, ring.size() - 1):
-			var dd: float = pos.call(ring[i]).distance_to(pos.call(ring[i + 1]))
-			assert_true(dd <= dmin * 1.5, "%d spelers: groep gelijk verdeeld (%.2f, kleinste %.2f m)" % [n, dd, dmin])
-		assert_true(dealer_gap >= 0.6, "%d spelers: ruimte naast de dealer (%.2f m)" % [n, dealer_gap])
+		for i in n:
+			for j in range(i + 1, n):
+				var d: float = ring[i].distance_to(ring[j])
+				dmin = minf(dmin, d)
+				dmax = maxf(dmax, d)
+		assert_true(dmin >= 0.60, "%d spelers: elleboogruimte (%.2f m)" % [n, dmin])
+		assert_true(dmax <= 2.1, "%d spelers: geen overdreven gat (%.2f m)" % [n, dmax])
+		# dicht op de tafel: stoelzitting SEAT_RIM (0,27 m) buiten de middellijn van de rand
+		assert_true(Dims.SEAT_RIM <= 0.30, "stoel dicht tegen de tafel (%.2f m)" % Dims.SEAT_RIM)
 		v.free()
 
 ## Stoelindex i+1 zit van bovenaf gezien (camera boven, +X rechts, +Z naar beneden in beeld, dus -Y de kijkrichting)

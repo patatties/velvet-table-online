@@ -79,6 +79,12 @@ func _ready() -> void:
 	hud.emote_requested.connect(ctrl.human_emote)
 	if ctrl.has_signal("peek_requested"):
 		ctrl.peek_requested.connect(func(seat): view.director.request_peek(seat))
+	# PKR: klik op eigen kaarten (TableView.peek_requested) -> bewuste kijkactie via de controller (openbaar peek-signaal
+	# en het kijkgebaar van het personage)
+	if view.has_signal("peek_requested"):
+		view.peek_requested.connect(func(seat):
+			if ctrl != null and ctrl.has_method("human_peek") and (not "human_seat" in ctrl or int(ctrl.human_seat) == seat):
+				ctrl.human_peek())
 	hints = ArrivalHints.new()
 	hints.name = "ArrivalHints"
 	add_child(hints)
@@ -489,9 +495,18 @@ func _input(event: InputEvent) -> void:
 ## klikken in dezelfde tijd laten alleen de laatste keuze gelden (geen tussenstand in de 3D-camera).
 var _cam_pending := false
 var _cam_goal := -1            # 0 = stoel, 1 = overzicht
+var _cam_mode_goal := ""       # PKR: volgende camerastand (dynamic/first_person/overview/orbit/...)
 var _cam_wait_t := 0.0
 
 func _on_camera_request() -> void:
+	# PKR-camerastand (toets C / cameraknop): wisselt door dynamic -> first_person -> overview -> orbit -> compass
+	if view != null and view.get("camera_mode") != null and view.has_method("set_camera_mode"):
+		var from_mode: String = _cam_mode_goal if (_cam_pending and _cam_mode_goal != "") else String(view.camera_mode)
+		var i: int = view.CAMERA_CYCLE.find(from_mode)
+		_cam_mode_goal = view.CAMERA_CYCLE[(i + 1) % view.CAMERA_CYCLE.size()]
+		_cam_pending = true
+		_cam_wait_t = 0.0
+		return
 	var cur: bool = bool(view.overview) if view != null else false
 	var target: bool = not cur
 	if _cam_pending and _cam_goal >= 0:
@@ -510,10 +525,20 @@ func _payout_busy() -> bool:
 
 ## R2-091: pas toepassen als de uitbetaling klaar is (en één keer, met de laatst gekozen stand).
 func _tick_camera_request(dt: float) -> void:
-	if not _cam_pending or _cam_goal < 0 or view == null:
+	if not _cam_pending or view == null:
 		return
 	if _payout_busy():
 		_cam_wait_t += dt
+		return
+	# PKR-camerastand: pas toepassen als de uitbetaling klaar is (laatste keuze wint, net als de oude wissel)
+	if _cam_mode_goal != "" and view.has_method("set_camera_mode"):
+		var m: String = _cam_mode_goal
+		_cam_mode_goal = ""
+		_cam_pending = false
+		view.set_camera_mode(m)
+		return
+	if _cam_goal < 0:
+		_cam_pending = false
 		return
 	_cam_pending = false
 	var want: bool = _cam_goal == 1
@@ -521,3 +546,12 @@ func _tick_camera_request(dt: float) -> void:
 	if want != cur:
 		view.toggle_camera()
 	_cam_goal = -1
+	if _cam_mode_goal != "" and view.has_method("set_camera_mode"):
+		var m2: String = _cam_mode_goal
+		_cam_mode_goal = ""
+		_cam_pending = false
+		view.set_camera_mode(m2)
+		return
+	if _cam_goal < 0:
+		_cam_pending = false
+		return
