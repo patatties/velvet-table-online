@@ -614,5 +614,7 @@ func _finish() -> void:
 			view.plates.visible = true
 		if view.own_body != null:
 			view.own_body.refresh()
+	if view.director != null and view.director.has_method("set_quiet"):
+		view.director.set_quiet(true)      # PKR-stille rust vanaf het einde van de aankomst (ook de korte vorm)
 	finished.emit()
 	queue_free()

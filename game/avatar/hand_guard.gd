@@ -92,6 +92,8 @@ func begin(dt: float) -> void:
 ## Polsdoel: naast de fiches, zonder sprong en om de rand heen.
 func wrist(side: String, goal: Vector3, ws: float, dt: float) -> Vector3:
 	var t0 := Time.get_ticks_usec() if timed else 0
+	if a.contact != null:
+		goal = a.contact.clamp_hand(side, goal, ws)      # contactlaag: buur/glas harde grenzen (WP3)
 	var p := route(side, aside(side, goal, ws), ws, dt)
 	if timed:
 		cost += Time.get_ticks_usec() - t0

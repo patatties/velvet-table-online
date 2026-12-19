@@ -44,6 +44,7 @@ var _lean_target := 0.0
 var _tempo := 1.0
 var _tempo_target := 1.0
 var suspended := false              # tijdens een gebaar: geen nieuwe friemel-clips
+var quiet := false                  # stille rust (PKR): planner uit, alleen de adem-basis (set_quiet)
 var fidget_scale := 1.0             # temperament: tijd tussen friemel-clips (nerveus korter, zelfverzekerd langer)
 var _last_fid := ""                 # vorige friemel-clip: niet meteen weer dezelfde (VT-048/049)
 var _hush_until := 0.0              # tot dan geen nieuwe friemel-clips (VT-046/047/060)
@@ -242,6 +243,8 @@ func interrupt() -> void:
 
 ## Start een friemel-clip (of een willekeurige als `which` leeg is). Geeft false als er al een loopt.
 func play_fidget(which := "") -> bool:
+	if quiet:
+		return false      # stille rust: geen friemel-clips
 	if _fid != "" or _fidgets.is_empty():
 		return false
 	var pool: Array = _allowed if not _allowed.is_empty() else _fidgets
@@ -267,12 +270,35 @@ func stop_fidget() -> void:
 func current() -> Dictionary:
 	return {"base": _base, "fidget": _fid, "lean": _lean, "tempo": _tempo}
 
+## Stille rust (WP3): de idle-planner uit (geen friemel-clips, geen willekeurige basiswissels); alleen de
+## adem-basis blijft lopen. Zo blijft de mocap-houding steady en doen de actor-laag (ademen/knipperen) de rest.
+func set_quiet(on: bool) -> void:
+	quiet = on
+	if on:
+		stop_fidget()
+		if _bases.has("breathe") and _base != "breathe":
+			_use(_base, -1)
+			_base = "breathe"
+			_use(_base, 1)
+			tree.set("parameters/base/transition_request", _base)
+		_next_base = 1.0e9
+		_next_fid = 1.0e9
+	else:
+		_next_base = _t + 12.0
+		_next_fid = _t + 4.0
+
 func advance(dt: float) -> void:
 	_t += dt
 	_lean = move_toward(_lean, _lean_target, dt * 0.25)
 	_tempo = lerpf(_tempo, _tempo_target, 1.0 - exp(-1.5 * dt))
 	tree.set("parameters/lean/blend_amount", smoothstep(0.0, 1.0, _lean))
 	tree.set("parameters/ts/scale", _tempo)
+	if quiet:
+		# stille rust: geen friemel-clips en geen basiswissels; de adem-basis loopt rustig door
+		if _fid != "":
+			stop_fidget()
+		tree.advance(dt)
+		return
 	if _fid != "" and _t >= _fid_end:
 		stop_fidget()
 		_next_fid = _t + rng.randf_range(6.0, 16.0) * fidget_scale
