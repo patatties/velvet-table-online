@@ -1304,7 +1304,7 @@ msgstr ""
 msgid "Dark upper rims, gold below. You have done the maths."
 msgstr ""
 
-#: game/ui/table_map.gd:95
+#: game/ui/table_map.gd:91
 msgid "Dealer"
 msgstr ""
 
@@ -2300,7 +2300,7 @@ msgstr ""
 msgid "Left cheek"
 msgstr ""
 
-#: game/ui/table_map.gd:129
+#: game/ui/table_map.gd:125
 msgid "Left of you"
 msgstr ""
 
@@ -3332,7 +3332,7 @@ msgstr ""
 msgid "Right eye"
 msgstr ""
 
-#: game/ui/table_map.gd:130
+#: game/ui/table_map.gd:126
 msgid "Right of you"
 msgstr ""
 
@@ -3528,7 +3528,7 @@ msgstr ""
 msgid "Sitting"
 msgstr ""
 
-#: game/name_plates.gd:447, game/table_view.gd:1790
+#: game/name_plates.gd:447, game/table_view.gd:1792
 msgid "Sitting out"
 msgstr ""
 
@@ -4700,7 +4700,7 @@ msgstr ""
 msgid "out of chips"
 msgstr ""
 
-#: game/table_view.gd:2672
+#: game/table_view.gd:2674
 msgid "returned %s"
 msgstr ""
 
@@ -4716,7 +4716,7 @@ msgstr ""
 msgid "v%s is ready. Restart now, or it installs when you quit."
 msgstr ""
 
-#: game/table_view.gd:2666
+#: game/table_view.gd:2668
 msgid "wins %s"
 msgstr ""
 

@@ -2355,7 +2355,7 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 	# Een emote (of de terugkeer daarvan) heeft zijn eigen vloeiende laag; die niet met een harde sprong onderbreken.
 	if seated and maxf(gw_r, gw_l) > 0.02 and not _emote_gesture and not has_meta(Social.META) and rest_kind != "mocap":
 		# behoud de natuurlijke handstand (met polsbuiging) uit de eerste oplossing als wereldstand
-		var hand_world: Basis = (bl * hand.basis).orthonormalized()
+		var hand_local: Basis = hand.basis
 		for _it in 2:
 			var lift: float = _arm_block_lift(side)
 			if lift <= 0.001:
@@ -2365,7 +2365,7 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 			var uxb: Transform3D = local_xf(up)
 			if uxb.basis.determinant() > 0.5:
 				low.basis = (uxb.basis.inverse() * bl).orthonormalized()
-				hand.basis = (bl.inverse() * hand_world).orthonormalized()
+				hand.basis = hand_local
 		# Een hoge glas op het bijzettafeltje kan ook de elleboog/bovenarm raken (die volgt het polsdoel
 		# niet): draai de elleboogpool omhoog tot de hele arm vrij van het glas is.
 		if bool(contact._g_ok) and not _glass_hold and not _drinking and _t >= _glass_back_until:
@@ -2377,7 +2377,7 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 				var uxg: Transform3D = local_xf(up)
 				if uxg.basis.determinant() > 0.5:
 					low.basis = (uxg.basis.inverse() * bl).orthonormalized()
-					hand.basis = (bl.inverse() * hand_world).orthonormalized()
+					hand.basis = hand_local
 	# review C61/C76: ook voor Rocketbox- en creator-lichamen (niet alleen `fine`): de onderarm/elleboog gaat over de
 	# leren rand in plaats van erdoor, bij inzetten, folden en andere gebaren over de tafel
 	if seated:
