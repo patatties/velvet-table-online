@@ -717,7 +717,7 @@ func _build_setup() -> void:
 	var want_stage: String = Session.stage_id if Session.test_mode else Settings.last_stage
 	_stage_option.select(maxi(0, Stages.ids().find(Stages.resolve(want_stage))))
 	_stage_option.custom_minimum_size.x = 200
-	_stage_option.tooltip_text = tr("Where the table stands: the yacht at sunset, the penthouse lounge or the Monte Carlo salon")
+	_stage_option.tooltip_text = tr("Where the table stands: the seaside terrace, the yacht at sunset, the penthouse lounge or the Monte Carlo salon")
 	r5.add_child(_stage_option)
 	_stage_picker = StagePicker.new()
 	_stage_picker.set_selected(Stages.ids()[clampi(_stage_option.selected, 0, Stages.ids().size() - 1)])

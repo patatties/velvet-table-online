@@ -335,3 +335,147 @@ static func stucco() -> StandardMaterial3D:
 
 static func shrub_green() -> StandardMaterial3D:
 	return plain(Color(0.12, 0.30, 0.12), 0.78, 0.0, "terrace_shrub")
+
+# ------------------------------------------------------------------ PKR-terras WP4-uitbreiding (zwembad, hut, parasols, bloemen, dakpannen)
+
+## Zwembadwater: helder turkoois, licht doorschijnend, fijne rimpeling via procedurele normale kaart.
+## (Eigen eenvoudig materiaal: de zeeshader heeft golflengten van meters en is voor een bad van 2 m te grof.)
+static func pool_water() -> StandardMaterial3D:
+	if _cache.has("terrace_pool_water"):
+		return _cache["terrace_pool_water"]
+	_hook()
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.0, 0.44, 0.74, 0.96)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.10
+	m.metallic = 0.05
+	m.metallic_specular = 0.7
+	m.emission_enabled = true
+	m.emission = Color(0.0, 0.14, 0.28)
+	m.emission_energy_multiplier = 0.45
+	var n := FastNoiseLite.new()
+	n.frequency = 0.22
+	n.fractal_octaves = 3
+	var nt := NoiseTexture2D.new()
+	nt.noise = n
+	nt.width = 256
+	nt.height = 256
+	nt.seamless = true
+	nt.as_normal_map = true
+	nt.bump_strength = 1.0
+	m.normal_enabled = true
+	m.normal_texture = nt
+	m.normal_scale = 0.55
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.9, 0.9, 0.9)
+	_cache["terrace_pool_water"] = m
+	return m
+
+## Zwembadtegel (licht aqua-wit met fijne mozaïekkorrel). `tint`/`key` voor de donkere sierband.
+static func pool_tile(tint := Color(0.80, 0.95, 0.94), key := "terrace_pool_tile", rough := 0.34) -> StandardMaterial3D:
+	if _cache.has(key):
+		return _cache[key]
+	_hook()
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.roughness = rough
+	m.metallic_specular = 0.45
+	# mozaïek: alleen een fijne reliëfruis (geen grauwe albedotekstuur, de tegel moet helder aqua-wit blijven)
+	var n2 := FastNoiseLite.new()
+	n2.frequency = 0.5
+	n2.fractal_octaves = 2
+	var nt2 := NoiseTexture2D.new()
+	nt2.noise = n2
+	nt2.width = 128
+	nt2.height = 128
+	nt2.seamless = true
+	nt2.as_normal_map = true
+	nt2.bump_strength = 0.6
+	m.normal_enabled = true
+	m.normal_texture = nt2
+	m.normal_scale = 0.3
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(2.4, 2.4, 2.4)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_cache[key] = m
+	return m
+
+## Riet (hutdak, tiki-parasol): goudbruine strohalmen met fijne strepen (procedurele textuur) en ruwe oppervlakte.
+static func thatch() -> StandardMaterial3D:
+	if _cache.has("terrace_thatch"):
+		return _cache["terrace_thatch"]
+	_hook()
+	var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 717
+	var cols: Array = []
+	for x in 128:
+		cols.append(rng.randf_range(0.78, 1.08) * (0.86 if x % 3 == 0 else 1.0))
+	for y in 128:
+		var row := 0.82 + 0.18 * float(int(y / 7) % 2)
+		for x in 128:
+			var v: float = cols[x] * row * rng.randf_range(0.90, 1.05)
+			var c := Color(0.74 * v, 0.56 * v, 0.27 * v)
+			img.set_pixel(x, y, c)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.98, 0.95, 0.88)
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.roughness = 0.92
+	m.metallic_specular = 0.15
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(1.4, 1.4, 1.4)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_cache["terrace_thatch"] = m
+	return m
+
+## Parasoldoek: mat katoen, licht doorschijnend van onderen (zon schijnt erdoor), dubbelzijdig.
+static func parasol_fabric(tint := Color(0.28, 0.45, 0.26), key := "terrace_parasol_green") -> StandardMaterial3D:
+	if _cache.has(key):
+		return _cache[key]
+	_hook()
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.roughness = 0.86
+	m.metallic_specular = 0.12
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.backlight_enabled = true
+	m.backlight = Color(0.62, 0.56, 0.36)
+	m.rim_enabled = true
+	m.rim = 0.12
+	m.rim_tint = 0.5
+	_cache[key] = m
+	return m
+
+## Bamboe (hutpalen, bar): warm gelig hout met fijne knoopringen.
+static func bamboo() -> StandardMaterial3D:
+	return pbr("teak_veneer", Color(0.86, 0.70, 0.38), 3.4, 0.06, true, "terrace_bamboo")
+
+## Oranjerode dakpannen: heldere terracotta met verticale pannenrijen en horizontale overlappen (procedureel).
+## Ons dak heeft UV = (x, z) in meters, dus de textuur herhaalt netjes per meter.
+static func roof_tiles() -> StandardMaterial3D:
+	if _cache.has("terrace_roof_tiles"):
+		return _cache["terrace_roof_tiles"]
+	_hook()
+	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
+	for y in 64:
+		var row := float(int(y / 6) % 2) * 6.0
+		for x in 64:
+			var sx := (x + int(row)) % 8
+			var ridge := 1.0 if sx in [0, 1] else (0.94 if sx in [2, 3] else (0.78 if sx in [4, 5] else (0.62 if sx in [6, 7] else 1.0)))
+			var groove := 0.86 if (y % 6) == 0 else 1.0
+			var v := ridge * groove
+			img.set_pixel(x, y, Color(0.90 * v, 0.37 * v, 0.17 * v))
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1.0, 0.96, 0.92)
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.roughness = 0.80
+	m.metallic_specular = 0.28
+	m.uv1_scale = Vector3(1.5, 1.5, 1.5)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_cache["terrace_roof_tiles"] = m
+	return m
+
+## Blauwe luiken bij de villa's (helder geschilderd hout).
+static func shutter_blue() -> StandardMaterial3D:
+	return plain(Color(0.10, 0.38, 0.66), 0.65, 0.0, "terrace_shutter_blue")

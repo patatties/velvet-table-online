@@ -17,6 +17,14 @@ const BALUSTRADE_R := 6.42
 const RAIL_TOP := 1.02           # bovenkant leuning
 const TAIL_GAP := 0.29           # opening in de balustrade aan de camerakant (radialen, rond +z)
 const SUN_AZIMUTH_DEG := 150.0   # zon van achter de camera (zuid-oost): gezichten en tafel in het licht
+# WP4-uitbreiding: zwembad direct naast het terras, op het noord-westen (linksachter vanaf de stoelcamera, zoals
+# in PKR-frame u8). Het bad ligt in de terrasring tussen de zandsteenband en de balustrade, op terrasniveau:
+# wide hoek in radialen (0 = +z / zuid, richting +x = oost) en de binnen-/buitenrand in meters vanaf het midden.
+const POOL_A0 := 3.246            # 186 gr: net west van noord
+const POOL_A1 := 4.503            # 258 gr: west, iets noord
+const POOL_R0 := 4.25             # binnenrand bad (buiten de zandsteenring)
+const POOL_R1 := 6.22             # buitenrand bad, tegen de balustradeplint
+const POOL_WATER_Y := -0.16       # wateroppervlak (hoog waterpeil, 16 cm onder de tegelrand)
 const DAY_E0 := 43.0             # zonshoogte bij t = 0 (ochtend) en t = 1 (middag): altijd duidelijk dag
 const DAY_E1 := 52.0
 const AMBIENT_SKY := 0.75
@@ -47,9 +55,14 @@ func build() -> void:
 	_build_sky_and_env()
 	_build_sea_and_coast()
 	_build_floor()
+	_build_pool()
 	_build_balustrade()
 	_build_planters_and_palms()
-	_build_villa()
+	_build_villas()
+	_build_tiki_hut()
+	_build_poolside_parasols()
+	_build_flower_boxes()
+	_build_far_scenery()
 	_build_table_light()
 	_build_dressing("modern")
 	# fijne stofdeeltjes hoog achter de spelers, nooit tussen camera en vilt (zelfde regel als de andere stages)
@@ -203,7 +216,7 @@ func _build_sea_and_coast() -> void:
 	sea_mat.set_shader_parameter("detail_amount", 1.0)
 	sea_mat.set_shader_parameter("flow_speed", 0.7)
 	sea_mat.set_shader_parameter("foam_amount", 0.0)
-	sea_mat.set_shader_parameter("whitecap", 0.18)
+	sea_mat.set_shader_parameter("whitecap", 0.12)
 	sea_mat.set_shader_parameter("haze_color", Color(0.78, 0.88, 0.97))
 	sea_mat.set_shader_parameter("horizon_haze", 0.7)
 	sea_mat.set_shader_parameter("uw_light", 0.0)
@@ -239,7 +252,9 @@ func _build_sea_and_coast() -> void:
 	sail.backlight_enabled = true
 	sail.backlight = Color(0.6, 0.58, 0.52)
 	var mast := EM.plain(Color(0.35, 0.3, 0.25), 0.6, 0.0, "terrace_boat_mast")
-	for b in [[Vector3(-46.0, SEA_Y, -128.0), 0.62, 0.62, 0.0], [Vector3(78.0, SEA_Y, -196.0), 0.42, 0.48, 2.0]]:
+	for b in [[Vector3(-46.0, SEA_Y, -128.0), 0.62, 0.62, 0.0, Vector3(0.55, 0, -0.22)], [Vector3(78.0, SEA_Y, -196.0), 0.42, 0.48, 2.0, Vector3(0.35, 0, -0.2)],
+			[Vector3(-150.0, SEA_Y, 150.0), 0.5, 0.55, 4.0, Vector3(0.3, 0, 0.18)], [Vector3(190.0, SEA_Y, 96.0), 0.36, 0.44, 5.0, Vector3(-0.26, 0, 0.2)],
+			[Vector3(-230.0, SEA_Y, -40.0), 0.72, 0.6, 6.0, Vector3(0.3, 0, -0.16)]]:
 		var boat := Node3D.new()
 		boat.name = "Boat_%d" % int(b[3])
 		world.add_child(boat)
@@ -258,11 +273,15 @@ func _build_sea_and_coast() -> void:
 		sm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		var sails := P.mi(boat, sm, sail, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
 		sails.name = "Sails"
-		_boats.append([boat, boat.position, Vector3(0.55, 0, -0.22), b[3]])
+		_boats.append([boat, boat.position, b[4], b[3]])
 
 # ------------------------------------------------------------------ vloer
 
-## Platte ring (alleen bovenkant, normaal omhoog) voor inlegbanden en groeven in de vloer.
+## Punt op afstand `r` onder hoek `deg` (graden, 0 = +z / zuid, 90 = +x / oost; zoals de balustrade-hoeken).
+func _polar(r: float, deg: float, y := 0.0) -> Vector3:
+	var a := deg_to_rad(deg)
+	return Vector3(sin(a) * r, y, cos(a) * r)
+
 func _ring_flat(r0: float, r1: float, y: float, segs := 96, a0 := 0.0, a1 := TAU) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -338,7 +357,13 @@ func _build_floor() -> void:
 	]
 	var idx := 0
 	for z in zones:
-		var mi := _mi(ship, _arc_ring_solid(z[0], z[1], -0.3, 0.0, 0.0, TAU, 96), z[2], Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
+		var mesh: ArrayMesh
+		if z[0] >= POOL_R0 - 0.001:
+			# buiten de zwembadbocht: het bad neemt dit deel van de terrasring in (zie _build_pool)
+			mesh = _arc_ring_solid(z[0], z[1], -0.3, 0.0, POOL_A1, POOL_A0 + TAU, 96)
+		else:
+			mesh = _arc_ring_solid(z[0], z[1], -0.3, 0.0, 0.0, TAU, 96)
+		var mi := _mi(ship, mesh, z[2], Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if idx == 5:
 			mi.name = "TerracottaBand"
@@ -347,8 +372,8 @@ func _build_floor() -> void:
 	var base := _mi(ship, P.cyl(1.20, 0.3, 64), _floor_mat, Vector3(0, -0.15, 0), Vector3.ZERO, Vector3.ONE, false)
 	base.name = "TerraceFloor"
 	base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# houten vlonderring (warm teakhout) tussen de zandstenen vloer en de balustrade
-	var deck := _mi(ship, _arc_ring_solid(4.92, DECK_R, -0.3, 0.0, 0.0, TAU, 128), _deck_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
+	# houten vlonderring (warm teakhout) tussen de zandstenen vloer en de balustrade, met een uitsparing voor het bad
+	var deck := _mi(ship, _arc_ring_solid(4.92, DECK_R, -0.3, 0.0, POOL_A1, POOL_A0 + TAU, 128), _deck_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
 	deck.name = "WoodDeck"
 	deck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# zandstenen buitenrand/plint en de klip waar het terras op staat
@@ -356,6 +381,58 @@ func _build_floor() -> void:
 	var cliff := _mi(ship, P.cyl(DECK_R + 0.2, 3.2, 64, DECK_R + 0.06), EM.sandstone(Color(0.60, 0.53, 0.42), "terrace_cliff", 0.94), Vector3(0, -1.75, 0))
 	cliff.name = "TerraceCliff"
 	cliff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+# ------------------------------------------------------------------ zwembad (direct naast het terras, NW)
+
+## Eigengemaakt zwembad in de terrasring: gebogen bad met tegelrand, mozaïekwanden, turkoois water, trapje
+## en een brede tegelband die tot de balustradeplint doorloopt (zoals PKR-frame u8: blauw water linksachter
+## het terras, tussen de tafel en de leuning). Alle delen liggen op eigen hoogtes (geen z-fighting).
+func _build_pool() -> void:
+	var a0 := POOL_A0
+	var a1 := POOL_A1
+	var tile := EM.pool_tile()
+	var tile_deep := EM.pool_tile(Color(0.16, 0.62, 0.76), "terrace_pool_tile_deep", 0.32)
+	var tile_band := EM.pool_tile(Color(0.10, 0.46, 0.62), "terrace_pool_tile_band", 0.30)
+	var water := EM.pool_water()
+	var seg := 56
+	# wateroppervlak, vlak onder de rand
+	var wt := _mi(ship, _ring_flat(POOL_R0 + 0.20, 6.10, POOL_WATER_Y, seg, a0 + 0.012, a1 - 0.012), water, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
+	wt.name = "PoolWater"
+	wt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# badbodem en binnen-/buitenwand (tegels)
+	var bottom := _mi(ship, _ring_flat(POOL_R0 + 0.18, 6.12, -0.95, seg, a0, a1), tile, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, false)
+	bottom.name = "PoolFloor"
+	bottom.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var wall_in := _mi(ship, _arc_ring_solid(POOL_R0 + 0.16, POOL_R0 + 0.19, -0.95, -0.02, a0, a1, seg), tile_deep)
+	wall_in.name = "PoolWallInner"
+	wall_in.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var wall_out := _mi(ship, _arc_ring_solid(6.08, 6.11, -0.95, -0.02, a0, a1, seg), tile_deep)
+	wall_out.name = "PoolWallOuter"
+	wall_out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# tegelrand (coping): binnenrand naast de zandsteenring, buitenrand tot aan de plint van de balustrade
+	var cope_in := _mi(ship, _arc_ring_solid(POOL_R0 - 0.05, POOL_R0 + 0.22, 0.0, 0.055, a0 - 0.006, a1 + 0.006, seg), tile)
+	cope_in.name = "PoolCopingInner"
+	var cope_out := _mi(ship, _arc_ring_solid(6.06, DECK_R + 0.01, 0.0, 0.055, a0 - 0.006, a1 + 0.006, seg), tile)
+	cope_out.name = "PoolCopingOuter"
+	cope_out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# donkere tegelband net onder de rand (leesbare waterlijn), aan de binnen- en buitenzijde
+	_mi(ship, _arc_ring_solid(POOL_R0 + 0.155, POOL_R0 + 0.20, -0.13, -0.05, a0, a1, seg), tile_band).name = "PoolTileLineInner"
+	_mi(ship, _arc_ring_solid(6.07, 6.115, -0.13, -0.05, a0, a1, seg), tile_band).name = "PoolTileLineOuter"
+	# trapje met rvs leuning aan het oostelijke uiteinde van het bad
+	var steel := EM.steel()
+	var la := a0 + 0.22
+	var ladder := Node3D.new()
+	ladder.name = "PoolLadder"
+	ship.add_child(ladder)
+	for da in [-0.085, 0.085]:
+		var base_p := _polar(POOL_R0 + 0.26, rad_to_deg(la + da))
+		P.mi(ladder, P.cyl(0.024, 1.35, 10), steel, base_p + Vector3(0, 0.10, 0))
+		var top_p := _polar(POOL_R0 + 0.02, rad_to_deg(la + da))
+		P.mi(ladder, P.cyl(0.024, 0.55, 10), steel, top_p + Vector3(0, 0.50, 0))
+	for k in 3:
+		var rp := _polar(POOL_R0 + 0.20, rad_to_deg(la), -0.30 - k * 0.24)
+		var rg := P.mi(ladder, P.box(Vector3(0.40, 0.035, 0.035)), steel, rp)
+		rg.rotation.y = -(la)
 
 # ------------------------------------------------------------------ balustrade (zandsteen)
 
@@ -511,15 +588,19 @@ func _palm(pos: Vector3, h: float, lean: Vector2, pot: bool, seed_v: int) -> Nod
 	return root
 
 func _build_planters_and_palms() -> void:
-	# palmen achter en naast de tafel, in terracotta potten aan de balustrade (laag genoeg voor het beeld)
-	_palm(Vector3(-3.95, 0, -4.15), 3.4, Vector2(0.10, -0.05), true, 1)
-	_palm(Vector3(4.25, 0, -3.85), 3.0, Vector2(-0.08, -0.06), true, 2)
-	_palm(Vector3(-5.15, 0, -1.2), 3.7, Vector2(0.07, 0.04), true, 3)
-	# planten in terracotta potten (bestaande Poly Haven-modellen) langs de balustrade, achter de spelers
-	for spot in [[Vector3(4.85, 0, -1.25), 20.0, 1.0, "potted_plant_02"], [Vector3(4.65, 0, -2.75), 150.0, 1.05, "potted_plant_04"],
-			[Vector3(-4.75, 0, -2.85), 240.0, 1.05, "potted_plant_02"]]:
-		P.place(ship, P.model(spot[3]), spot[0], spot[1], spot[2])
-	# bloeiende struiken (bougainvillea-achtig): groene bollen met oranje/gele bloemetjes
+	# Palmen rondom het terras (360 gr): in de noord-westhoek bij het zwembad, noord-oost, west, zuid-oost,
+	# zuid-west en oost. De potten staan binnen de balustrade en naast (niet in) het zwembad.
+	_palm(Vector3(-2.38, 0, -2.64), 3.4, Vector2(0.10, -0.05), true, 1)     # NW, langs het zwembad (linksachter)
+	_palm(Vector3(2.10, 0, -5.19), 3.2, Vector2(0.04, -0.10), true, 2)      # NNO (naast de hut)
+	_palm(Vector3(-5.30, 0, 0.37), 3.7, Vector2(0.07, 0.04), true, 3)       # W
+	_palm(Vector3(3.05, 0, 4.87), 3.1, Vector2(-0.08, 0.06), true, 4)       # ZO
+	_palm(Vector3(-2.88, 0, 4.98), 3.5, Vector2(0.08, 0.05), true, 5)       # ZW
+	_palm(Vector3(5.61, 0, 0.99), 3.2, Vector2(-0.06, 0.05), true, 6)       # O (tussen hut en ligstoelen in)
+	# planten in terracotta potten (bestaande Poly Haven-modellen): bij de ingang en aan de zuid-oostkant
+	for spot in [[-1.15, 5.55, 20.0, 1.0, "potted_plant_02"], [1.15, 5.55, 150.0, 1.05, "potted_plant_04"],
+			[4.05, 4.55, 240.0, 1.0, "potted_plant_02"]]:
+		P.place(ship, P.model(spot[4]), Vector3(spot[0], 0, spot[1]), spot[2], spot[3])
+	# bloeiende struiken (bougainvillea/oleander-achtig): groene bollen met felle oranje/gele/rode/roze bloemen
 	var shrub_mat := EM.shrub_green()
 	var ball := SphereMesh.new()
 	ball.radius = 1.0
@@ -528,11 +609,15 @@ func _build_planters_and_palms() -> void:
 	ball.rings = 6
 	var flower_orange := EM.plain(Color(0.98, 0.48, 0.10), 0.7, 0.0, "terrace_flower_orange")
 	var flower_yellow := EM.plain(Color(0.98, 0.80, 0.18), 0.7, 0.0, "terrace_flower_yellow")
+	var flower_red := EM.plain(Color(0.95, 0.12, 0.10), 0.65, 0.0, "terrace_flower_red")
+	var flower_pink := EM.plain(Color(0.97, 0.38, 0.58), 0.65, 0.0, "terrace_flower_pink")
 	var fl_or: Array = []
 	var fl_ye: Array = []
+	var fl_re: Array = []
+	var fl_pi: Array = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4711
-	for bush in [[Vector3(-5.35, 0.55, -1.9), 0.62], [Vector3(5.55, 0.55, -1.35), 0.58]]:
+	for bush in [[Vector3(-5.07, 0.55, 2.93), 0.58], [Vector3(3.38, 0.55, -5.02), 0.56]]:
 		var bp: Vector3 = bush[0]
 		var s: float = bush[1]
 		for k in 5:
@@ -540,18 +625,23 @@ func _build_planters_and_palms() -> void:
 			var dz := rng.randf_range(-0.35, 0.35) * s / 0.6
 			var rr := s * rng.randf_range(0.55, 0.85)
 			_mi(ship, ball, shrub_mat, bp + Vector3(dx, rng.randf_range(-0.05, 0.3), dz), Vector3.ZERO, Vector3(rr, rr * 0.85, rr))
-		for k in 26:
+		for k in 30:
 			var a := rng.randf() * TAU
 			var rr2 := s * rng.randf_range(0.45, 0.95)
 			var fp := bp + Vector3(cos(a) * rr2, rng.randf_range(-0.05, 0.55), sin(a) * rr2)
 			var xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * rng.randf_range(0.7, 1.3)), fp)
-			if rng.randf() < 0.55:
+			var pick := rng.randf()
+			if pick < 0.32:
 				fl_or.append(xf)
-			else:
+			elif pick < 0.56:
 				fl_ye.append(xf)
+			elif pick < 0.80:
+				fl_re.append(xf)
+			else:
+				fl_pi.append(xf)
 	# een pot onder elke struik
-	P.mi(ship, _pot_mesh(), EM.terracotta(), Vector3(-5.35, 0, -1.9), Vector3.ZERO, Vector3.ONE * 0.85)
-	P.mi(ship, _pot_mesh(), EM.terracotta(), Vector3(5.55, 0, -1.35), Vector3.ZERO, Vector3.ONE * 0.85)
+	for bp2 in [[-5.07, 2.93], [3.38, -5.02]]:
+		P.mi(ship, _pot_mesh(), EM.terracotta(), Vector3(bp2[0], 0, bp2[1]), Vector3.ZERO, Vector3.ONE * 0.85)
 	var fb := SphereMesh.new()
 	fb.radius = 0.06
 	fb.height = 0.12
@@ -561,6 +651,10 @@ func _build_planters_and_palms() -> void:
 		_multi(ship, fb, flower_orange, fl_or, false).name = "FlowersOrange"
 	if not fl_ye.is_empty():
 		_multi(ship, fb, flower_yellow, fl_ye, false).name = "FlowersYellow"
+	if not fl_re.is_empty():
+		_multi(ship, fb, flower_red, fl_re, false).name = "FlowersRed"
+	if not fl_pi.is_empty():
+		_multi(ship, fb, flower_pink, fl_pi, false).name = "FlowersPink"
 	_build_clouds()
 
 ## Lichte bewolking: zachte, doorschijnende wolkensluiers hoog aan de noordelijke hemel (billboards, 1 materiaal).
@@ -642,35 +736,245 @@ func _villa(pos: Vector3, size: Vector3, yaw: float, seed_v: int) -> void:
 	root.rotation_degrees.y = yaw
 	world.add_child(root)
 	# stenige klip onder de villa, zodat hij boven de zee staat
-	P.mi(root, P.box(Vector3(size.x + 0.8, 4.0, size.z + 0.8)), _sand_dark, Vector3(0, -2.05, 0)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	P.mi(root, P.box(Vector3(size.x + 0.8, 5.0, size.z + 0.8)), _sand_dark, Vector3(0, -2.55, 0)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var stucco := EM.stucco()
 	P.mi(root, P.box(Vector3(size.x, size.y, size.z)), stucco, Vector3(0, size.y * 0.5, 0))
-	var roof_mat := EM.terracotta(Color(0.62, 0.28, 0.16), "terrace_roof", 0.84)
-	# schilddak met overstek
-	var rf := P.mi(root, _hip_roof(size.x + 0.9, size.z + 0.9, 1.45), roof_mat, Vector3(0, size.y + 0.06, 0))
+	# schilddak met oranjerode dakpannen (pannenrijen via textuur) en brede overstek
+	var roof_mat := EM.roof_tiles()
+	var rf := P.mi(root, _hip_roof(size.x + 1.1, size.z + 1.1, 1.75), roof_mat, Vector3(0, size.y + 0.10, 0))
 	rf.name = "Roof"
-	P.mi(root, P.box(Vector3(size.x + 0.5, 0.12, size.z + 0.5)), stucco, Vector3(0, size.y + 0.02, 0))
-	# ramen met blauwe luiken
-	var win := EM.plain(Color(0.16, 0.24, 0.32), 0.25, 0.1, "terrace_window")
-	var shutter := EM.plain(Color(0.14, 0.34, 0.44), 0.7, 0.0, "terrace_shutter")
+	# daklijst en een tweede, lagere dakvleugel aan de zijkant
+	P.mi(root, P.box(Vector3(size.x + 0.7, 0.16, size.z + 0.7)), stucco, Vector3(0, size.y + 0.04, 0))
+	var wing_w := size.x * 0.42
+	P.mi(root, P.box(Vector3(wing_w, size.y * 0.82, size.z * 0.9)), stucco, Vector3(size.x * 0.5 + wing_w * 0.5 - 0.2, size.y * 0.41, 0.25))
+	P.mi(root, _hip_roof(wing_w + 0.9, size.z * 0.9 + 0.9, 1.1), roof_mat, Vector3(size.x * 0.5 + wing_w * 0.5 - 0.2, size.y * 0.82 + 0.06, 0.25))
+	# ramen met blauwe luiken (helder geschilderd); twee verdiepingen bij een hoge villa
+	var win := EM.plain(Color(0.14, 0.22, 0.32), 0.22, 0.15, "terrace_window")
+	var shutter := EM.shutter_blue()
+	var frame := EM.plain(Color(0.97, 0.96, 0.92), 0.7, 0.0, "terrace_window_frame")
 	var cols := maxi(2, int(size.x / 1.9))
+	var floors := 2 if size.y >= 4.2 else 1
 	for k in cols:
 		var x := lerpf(-size.x * 0.36, size.x * 0.36, float(k) / maxf(1.0, cols - 1.0))
-		for fl in 2:
-			var y := 1.05 + fl * 1.65
-			if y > size.y - 0.5:
+		for fl in floors:
+			var y := (1.15 if floors == 1 else 1.15 + fl * 1.95)
+			if y > size.y - 0.75:
 				continue
-			P.mi(root, P.box(Vector3(0.72, 1.05, 0.06)), win, Vector3(x, y, size.z * 0.5 + 0.02), Vector3.ZERO, Vector3.ONE, false)
+			P.mi(root, P.box(Vector3(0.86, 1.10, 0.05)), frame, Vector3(x, y, size.z * 0.5 + 0.02), Vector3.ZERO, Vector3.ONE, false)
+			P.mi(root, P.box(Vector3(0.72, 0.98, 0.06)), win, Vector3(x, y, size.z * 0.5 + 0.03), Vector3.ZERO, Vector3.ONE, false)
 			for sx in [-1.0, 1.0]:
-				P.mi(root, P.box(Vector3(0.28, 1.08, 0.08)), shutter, Vector3(x + sx * 0.52, y, size.z * 0.5 + 0.03), Vector3.ZERO, Vector3.ONE, false)
+				P.mi(root, P.box(Vector3(0.30, 1.08, 0.07)), shutter, Vector3(x + sx * 0.58, y, size.z * 0.5 + 0.04), Vector3.ZERO, Vector3.ONE, false)
+	# deur op de begane grond (donkerblauw geschilderd)
+	P.mi(root, P.box(Vector3(0.95, 1.95, 0.06)), EM.plain(Color(0.10, 0.24, 0.34), 0.55, 0.0, "terrace_door"), Vector3(-size.x * 0.22, 0.98, size.z * 0.5 + 0.03))
+	# balkon op de verdieping met witte balustrade (alleen bij hoge villa's)
+	if floors == 2:
+		var by := 2.15
+		P.mi(root, P.box(Vector3(size.x * 0.62, 0.10, 0.9)), stucco, Vector3(-size.x * 0.08, by, size.z * 0.5 + 0.45))
+		for bx in [-1.0, -0.33, 0.33, 1.0]:
+			P.mi(root, P.box(Vector3(0.07, 0.78, 0.07)), stucco, Vector3(-size.x * 0.08 + bx * size.x * 0.29, by + 0.44, size.z * 0.5 + 0.84)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		P.mi(root, P.box(Vector3(size.x * 0.62, 0.07, 0.09)), stucco, Vector3(-size.x * 0.08, by + 0.86, size.z * 0.5 + 0.84))
 	# terrasafdak/luifel aan de zijkant
 	P.mi(root, P.box(Vector3(2.0, 0.14, size.z * 0.62)), roof_mat, Vector3(-size.x * 0.5 - 0.9, 2.1, 0))
 	for sx2 in [-size.x * 0.5 - 1.8, -size.x * 0.5 - 0.1]:
 		P.mi(root, P.box(Vector3(0.14, 2.05, 0.14)), stucco, Vector3(sx2, 1.02, size.z * 0.26))
 
-func _build_villa() -> void:
-	_villa(Vector3(-15.5, 0.4, -13.5), Vector3(6.4, 3.6, 4.8), 24.0, 1)
-	_villa(Vector3(-27.0, -0.6, -20.0), Vector3(4.6, 2.8, 4.2), 34.0, 2)
+func _build_villas() -> void:
+	# Hoofdvilla achter het zwembad (noord-west): wit stuc, oranjerood pannendak, blauwe luiken.
+	# De villa's staan laag op de klip (net boven de zee) en verder weg, zodat dak en luiken vanuit de
+	# stoel- en overzichtscamera boven de balustrade uitkomen.
+	_villa(Vector3(-11.5, -0.9, -17.5), Vector3(7.8, 3.9, 5.4), 18.0, 1)
+	# Tweede villa rechtsachter (noord-oost) en twee kleine verder west/oost, zodat de achtergrond rond is.
+	_villa(Vector3(12.0, -1.1, -19.0), Vector3(5.6, 3.2, 4.6), -26.0, 2)
+	_villa(Vector3(-25.0, -1.3, -10.0), Vector3(5.0, 3.0, 4.2), 36.0, 3)
+	_villa(Vector3(23.0, -1.5, -8.0), Vector3(4.6, 2.8, 4.0), -50.0, 4)
+
+# ------------------------------------------------------------------ rieten hut, parasols, ligstoelen, bloembakken en 360-gr decor
+
+## Tiki-hut met rieten dak aan de oostkant (rechtsachter vanaf de stoelcamera, zoals PKR-frame t38):
+## vier bamboepalen, open bar met blad en flessen, dubbele rieten kap. Opening gericht op de tafel.
+func _build_tiki_hut() -> void:
+	var deg := 128.0
+	var root := Node3D.new()
+	root.name = "TikiHut"
+	root.position = _polar(5.0, deg)
+	root.rotation.y = deg_to_rad(deg + 180.0)
+	ship.add_child(root)
+	var bamboo := EM.bamboo()
+	var teak := EM.teak(2.0)
+	var thatch := EM.thatch()
+	# vier palen + ringbalken
+	for sx in [-0.78, 0.78]:
+		for sz in [-0.78, 0.78]:
+			P.mi(root, P.cyl(0.065, 2.25, 10), bamboo, Vector3(sx, 1.125, sz))
+	for sz2 in [-0.78, 0.78]:
+		P.mi(root, P.box(Vector3(2.0, 0.10, 0.10)), bamboo, Vector3(0, 2.22, sz2))
+	for sx2 in [-0.78, 0.78]:
+		P.mi(root, P.box(Vector3(0.10, 0.10, 2.0)), bamboo, Vector3(sx2, 2.22, 0))
+	# rieten dak: hoofdkap + bredere, lagere rafelrand
+	var roof := P.mi(root, _hip_roof(2.85, 2.75, 1.25), thatch, Vector3(0, 2.26, 0))
+	roof.name = "ThatchRoof"
+	var skirt := P.mi(root, _hip_roof(3.06, 2.96, 0.46), thatch, Vector3(0, 2.02, 0))
+	skirt.name = "ThatchSkirt"
+	# bar met blad, verticale latten en flessen
+	P.mi(root, P.box(Vector3(1.95, 0.92, 0.48)), teak, Vector3(0, 0.46, 0.42))
+	P.mi(root, P.box(Vector3(2.12, 0.08, 0.62)), EM.terrace_chair_frame(), Vector3(0, 0.97, 0.40))
+	for k in 7:
+		P.mi(root, P.box(Vector3(0.09, 0.80, 0.05)), EM.teak(2.0), Vector3(lerpf(-0.78, 0.78, float(k) / 6.0), 0.46, 0.68))
+	var bottle_mats := [EM.plain(Color(0.10, 0.42, 0.20), 0.12, 0.2, "terrace_bottle_green"), EM.plain(Color(0.52, 0.30, 0.08), 0.14, 0.2, "terrace_bottle_amber"),
+		EM.plain(Color(0.68, 0.74, 0.80), 0.10, 0.2, "terrace_bottle_glass")]
+	for k in 5:
+		var mesh_kind := "wine" if k % 2 == 0 else "champagne"
+		P.mi(root, P.bottle_mesh(mesh_kind), bottle_mats[k % 3], Vector3(lerpf(-0.68, 0.68, float(k) / 4.0), 1.01 + (0.02 if mesh_kind == "wine" else 0.0), 0.46), Vector3.ZERO, Vector3.ONE * 0.92, false)
+	# twee barkrukken aan de tafelkant
+	for kx in [-0.52, 0.52]:
+		P.mi(root, P.cyl(0.045, 0.60, 8), bamboo, Vector3(kx, 0.30, 1.02))
+		P.mi(root, P.cyl(0.19, 0.07, 14), teak, Vector3(kx, 0.64, 1.02))
+		P.mi(root, P.cyl(0.14, 0.025, 14), EM.terracotta(), Vector3(kx, 0.01, 1.02)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Parasol: stenen voet, paal, ronde doek- of rieten kap. `thatched` geeft een dubbele rieten kap met rafelrand.
+func _parasol(pos: Vector3, pole_h: float, radius: float, mat: Material, thatched: bool, nm: String) -> Node3D:
+	var root := Node3D.new()
+	root.name = nm
+	root.position = pos
+	ship.add_child(root)
+	var wood := EM.bamboo() if thatched else EM.plain(Color(0.52, 0.40, 0.26), 0.6, 0.0, "terrace_parasol_pole")
+	P.mi(root, P.cyl(radius * 0.34, 0.16, 16, radius * 0.24), _sand_dark, Vector3(0, 0.08, 0))
+	P.mi(root, P.cyl(0.05, pole_h, 12), wood, Vector3(0, pole_h * 0.5, 0))
+	var drop := radius * (0.62 if thatched else 0.40)
+	var canopy := P.mi(root, P.cyl(radius, drop, 12, 0.05), mat, Vector3(0, pole_h + drop * 0.5 - 0.05, 0))
+	canopy.name = "Canopy"
+	if thatched:
+		var skirt := P.mi(root, P.cyl(radius * 1.06, drop * 0.42, 12, radius * 0.84), mat, Vector3(0, pole_h - 0.06, 0))
+		skirt.name = "ThatchSkirt"
+	else:
+		P.mi(root, P.cyl(radius * 0.985, 0.14, 12, radius * 0.94), mat, Vector3(0, pole_h - 0.12, 0), Vector3.ZERO, Vector3.ONE, false)
+	P.mi(root, P.cyl(0.075, 0.14, 10), wood, Vector3(0, pole_h + drop + 0.03, 0))
+	return root
+
+## Ligstoel: teak frame, roomwitte kussens, opgeklapt rugdeel.
+func _lounger(pos: Vector3, yaw_deg: float, idx: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "SunLounger_%d" % idx
+	root.position = pos
+	root.rotation_degrees.y = yaw_deg
+	ship.add_child(root)
+	var frame := EM.teak(2.0)
+	var cush := EM.plain(Color(0.96, 0.93, 0.84), 0.85, 0.0, "terrace_lounger_cushion")
+	for sx in [-0.34, 0.34]:
+		P.mi(root, P.box(Vector3(0.07, 0.09, 2.0)), frame, Vector3(sx, 0.30, 0))
+		for sz in [-0.86, 0.86]:
+			P.mi(root, P.box(Vector3(0.07, 0.28, 0.07)), frame, Vector3(sx, 0.14, sz))
+		P.mi(root, P.box(Vector3(0.06, 0.06, 0.72)), frame, Vector3(sx, 0.62, -0.86))
+	P.mi(root, P.box(Vector3(0.74, 0.06, 1.30)), frame, Vector3(0, 0.36, 0.28))
+	P.mi(root, P.box(Vector3(0.70, 0.14, 1.24)), cush, Vector3(0, 0.46, 0.28))
+	var back := P.mi(root, P.box(Vector3(0.70, 0.13, 0.72)), cush, Vector3(0, 0.66, -0.86))
+	back.rotation_degrees.x = 52.0
+	return root
+
+func _build_poolside_parasols() -> void:
+	var green := EM.parasol_fabric(Color(0.22, 0.42, 0.24), "terrace_parasol_green")
+	var cream := EM.parasol_fabric(Color(0.92, 0.88, 0.78), "terrace_parasol_cream")
+	var thatch := EM.thatch()
+	# twee ligstoelen met groene doekparasol op de zonnige zuid-oostkant
+	_lounger(_polar(5.6, 46.0), 46.0 - 90.0, 1)
+	_lounger(_polar(5.6, 66.0), 66.0 - 90.0, 2)
+	_parasol(_polar(5.3, 56.0), 2.45, 1.45, green, false, "Parasol_Green")
+	# roomwitte parasol aan de zuid-westkant en een rieten tiki-parasol naast het zwembad (360 gr decor)
+	_parasol(_polar(5.15, 304.0), 2.35, 1.35, cream, false, "Parasol_Cream")
+	_parasol(_polar(5.15, 262.0), 2.5, 1.45, thatch, true, "Parasol_Thatch")
+
+## Bloembakken (geraniums/oleander) langs de balustrade en drie lage bloempotten dichter bij de tafel.
+## Alle bloemen gaan in MultiMeshes per kleur, zodat de hele bloemenzee op een paar draw calls blijft.
+func _build_flower_boxes() -> void:
+	var box_mat := EM.terracotta(Color(0.74, 0.36, 0.22), "terrace_flowerbox", 0.82)
+	var leaf := EM.shrub_green()
+	var red := EM.plain(Color(0.95, 0.10, 0.08), 0.62, 0.0, "terrace_geranium_red")
+	var pink := EM.plain(Color(0.98, 0.36, 0.58), 0.62, 0.0, "terrace_oleander_pink")
+	var white := EM.plain(Color(1.0, 0.97, 0.92), 0.62, 0.0, "terrace_flower_white")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261219
+	var fl_r: Array = []
+	var fl_p: Array = []
+	var fl_w: Array = []
+	var leaf_xf: Array = []
+	var leaf_mesh := SphereMesh.new()
+	leaf_mesh.radius = 1.0
+	leaf_mesh.height = 2.0
+	leaf_mesh.radial_segments = 10
+	leaf_mesh.rings = 5
+	var bloom := SphereMesh.new()
+	bloom.radius = 0.085
+	bloom.height = 0.17
+	bloom.radial_segments = 8
+	bloom.rings = 4
+	var box_degs := [20.0, 88.0, 172.0, 286.0, 322.0]
+	for i in box_degs.size():
+		var deg: float = box_degs[i]
+		var a := deg_to_rad(deg)
+		var p := _polar(6.02, deg, 0.17)
+		var b := P.mi(ship, P.box(Vector3(1.05, 0.34, 0.30)), box_mat, p)
+		b.name = "FlowerBox_%d" % (i + 1)
+		b.rotation.y = a
+		var tangent := Vector3(cos(a), 0, -sin(a))
+		var outward := Vector3(sin(a), 0, cos(a))
+		for k in 7:
+			var t := lerpf(-0.42, 0.42, float(k) / 6.0)
+			var lp := p + tangent * t + Vector3(0, 0.18 + rng.randf_range(-0.02, 0.06), 0) - outward * rng.randf_range(0.0, 0.04)
+			leaf_xf.append(Transform3D(Basis.IDENTITY.scaled(Vector3(rng.randf_range(0.15, 0.22), rng.randf_range(0.12, 0.17), rng.randf_range(0.15, 0.22))), lp))
+			for j in 3:
+				var fp := p + tangent * (t + rng.randf_range(-0.06, 0.06)) + Vector3(0, 0.44 + rng.randf_range(0.0, 0.14), 0) - outward * rng.randf_range(0.0, 0.16)
+				var xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * rng.randf_range(0.8, 1.3)), fp)
+				var pick := rng.randf()
+				if pick < 0.62:
+					fl_r.append(xf)
+				elif pick < 0.86:
+					fl_p.append(xf)
+				else:
+					fl_w.append(xf)
+		# oleander: twee hogere takken met roze/witte trossen
+		for k in 2:
+			var sp := p + tangent * (-0.25 + k * 0.5) + Vector3(0, 0.30, 0) - outward * 0.02
+			P.mi(ship, P.cyl(0.025, 0.62, 6), EM.palm_trunk(), sp + Vector3(0, 0.28, 0))
+			for j in 4:
+				var fp2 := sp + Vector3(rng.randf_range(-0.07, 0.07), 0.56 + rng.randf_range(0.0, 0.16), rng.randf_range(-0.07, 0.07))
+				var xf2 := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * rng.randf_range(1.0, 1.4)), fp2)
+				if (j % 3) != 2:
+					fl_p.append(xf2)
+				else:
+					fl_w.append(xf2)
+	var lm := _multi(ship, leaf_mesh, leaf, leaf_xf, false)
+	lm.name = "FlowerBoxLeaves"
+	_multi(ship, bloom, red, fl_r, false).name = "GeraniumRed"
+	_multi(ship, bloom, pink, fl_p, false).name = "OleanderPink"
+	_multi(ship, bloom, white, fl_w, false).name = "FlowerWhite"
+	# drie lage terracotta bloempotten dichter bij de tafel (ook zichtbaar in het overzicht tussen de stoelen)
+	var pot_degs := [166.0, 276.0, 318.0]
+	for i in pot_degs.size():
+		var pp := _polar(3.72, pot_degs[i])
+		P.mi(ship, _pot_mesh(), EM.terracotta(), pp, Vector3.ZERO, Vector3.ONE * 0.72)
+		var fol := _mi(ship, leaf_mesh, leaf, pp + Vector3(0, 0.40, 0), Vector3.ZERO, Vector3(0.30, 0.24, 0.30))
+		fol.name = "FlowerPotLeaves_%d" % (i + 1)
+		var pts: Array = []
+		for k in 7:
+			var ang := TAU * k / 7.0
+			pts.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * rng.randf_range(0.8, 1.2)), pp + Vector3(cos(ang) * 0.27, 0.50 + rng.randf_range(-0.02, 0.08), sin(ang) * 0.27)))
+		_multi(ship, bloom, red if i != 2 else pink, pts, false).name = "FlowerPot_%d" % (i + 1)
+
+## Verre heuvels/landtongen rondom (360 gr) en extra zeilboten: ook achter de camera en aan de zijkanten
+## is er een horizon met land in plaats van een lege zee. Eén materiaal, geen schaduwen.
+func _build_far_scenery() -> void:
+	var land := EM.plain(Color(0.28, 0.36, 0.31), 1.0, 0.0, "terrace_far_land")
+	var hill := SphereMesh.new()
+	hill.radius = 1.0
+	hill.height = 2.0
+	hill.radial_segments = 20
+	hill.rings = 8
+	for spot in [[520.0, -420.0, 300.0, 42.0, 130.0], [820.0, 60.0, 360.0, 38.0, 150.0], [640.0, 520.0, 320.0, 40.0, 140.0],
+			[120.0, 820.0, 360.0, 34.0, 150.0], [-480.0, 640.0, 300.0, 36.0, 140.0], [-760.0, 160.0, 340.0, 44.0, 150.0],
+			[-560.0, -380.0, 280.0, 36.0, 120.0]]:
+		var h := _mi(world, hill, land, Vector3(spot[0], SEA_Y - 8.0, spot[1]), Vector3.ZERO, Vector3(spot[2], spot[3], spot[4]))
+		h.name = "DistantIsland"
+		h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 # ------------------------------------------------------------------ tafellicht
 

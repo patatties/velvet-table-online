@@ -236,3 +236,186 @@ func test_tafel_en_stoel_materialen_en_api() -> void:
 	_root().root.remove_child(dummy)
 	dummy.free()
 	_free(st)
+
+# ---------------------------------------------------------------- WP4-uitbreiding (pkr-env2): PKR-terras compleet
+
+func test_zwembad_naast_het_terras() -> void:
+	var st := _stage("terrace")
+	var water: MeshInstance3D = st.find_child("PoolWater", true, false)
+	assert_true(water != null, "zwembadwater aanwezig")
+	if water != null:
+		var wm := water.material_override as StandardMaterial3D
+		assert_true(wm != null, "water heeft eigen materiaal")
+		if wm != null:
+			var c: Color = wm.albedo_color
+			assert_true(c.b > 0.6 and c.b > c.r * 5.0 and c.g > c.r * 3.0, "turkoois-blauw zwembadwater (%s)" % str(c))
+			assert_true(wm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and c.a >= 0.85, "licht doorschijnend water")
+			assert_true(wm.roughness <= 0.15 and wm.normal_enabled, "glad water met rimpeling")
+		# gebogen bad in de terrasring (nooit buiten de balustrade); het ligt in het noord-westen (linksachter)
+		var ab: AABB = water.mesh.get_aabb()
+		assert_true(ab.position.x > -6.3 and ab.position.z > -6.3 and ab.end.x < 0.0 and ab.end.z < 0.0, "bad is een boog in de noord-westhoek binnen de ring")
+		var mid := _polar(5.2, 222.0)
+		assert_true(mid.x < -1.0 and mid.z < -1.0, "bad ligt noord-west (linksachter het terras)")
+	for nm in ["PoolCopingInner", "PoolCopingOuter", "PoolFloor", "PoolWallInner", "PoolWallOuter", "PoolTileLineInner", "PoolTileLineOuter"]:
+		assert_true(st.find_child(nm, true, false) != null, "%s aanwezig" % nm)
+	var tile: MeshInstance3D = st.find_child("PoolCopingInner", true, false)
+	if tile != null:
+		var tm := tile.material_override as StandardMaterial3D
+		assert_true(tm != null and tm.albedo_color.g > 0.8 and tm.albedo_color.b > 0.8, "heldere tegelrand (%s)" % (str(tm.albedo_color) if tm != null else "geen"))
+	var band: MeshInstance3D = st.find_child("PoolTileLineOuter", true, false)
+	if band != null:
+		var bm := band.material_override as StandardMaterial3D
+		assert_true(bm != null and bm.albedo_color.b > bm.albedo_color.r * 2.0, "donkerblauwe sierband langs de waterlijn")
+	var ladder: Node3D = st.find_child("PoolLadder", true, false) as Node3D
+	assert_true(ladder != null and ladder.get_child_count() >= 7, "rvs trapje met leuningen en treden")
+	# het vlonder en de vloer zijn rond de badbocht uitgespaard (geen dubbele vloer onder het water)
+	var deck: MeshInstance3D = st.find_child("WoodDeck", true, false)
+	assert_true(deck != null, "vlonderring met uitsparing voor het bad")
+	_free(st)
+
+func _polar(r: float, deg: float, y := 0.0) -> Vector3:
+	var a := deg_to_rad(deg)
+	return Vector3(sin(a) * r, y, cos(a) * r)
+
+func test_villa_oranjerode_dakpannen_en_blauwe_luiken() -> void:
+	var st := _stage("terrace")
+	var villas: Array = st.find_children("Villa_*", "Node3D", true, false)
+	assert_true(villas.size() >= 4, "meerdere villa's rondom (%d)" % villas.size())
+	var roofs := 0
+	for v in villas:
+		var roof: MeshInstance3D = (v as Node3D).find_child("Roof", true, false) as MeshInstance3D
+		if roof != null:
+			roofs += 1
+			var rm := roof.material_override as StandardMaterial3D
+			assert_true(rm != null and rm.albedo_texture != null, "dak met pannentextuur")
+			if rm != null:
+				assert_true(rm.albedo_color.r >= rm.albedo_color.b, "warm dakmateriaal")
+	assert_true(roofs >= 4, "alle villa's hebben een pannendak (%d)" % roofs)
+	var rt := EM.roof_tiles()
+	assert_true(rt.albedo_texture != null, "dakpannentextuur gemaakt")
+	if rt.albedo_texture != null:
+		var im: Image = rt.albedo_texture.get_image()
+		var px := im.get_pixel(1, 1)
+		assert_true(px.r > 0.6 and px.r > px.g * 1.6 and px.g > px.b, "oranjerode pannen (px %s)" % str(px))
+	var shutter := EM.shutter_blue()
+	assert_true(shutter.albedo_color.b > 0.55 and shutter.albedo_color.b > shutter.albedo_color.r * 3.0, "blauwe luiken (%s)" % str(shutter.albedo_color))
+	var shutter_meshes := 0
+	for v2 in villas:
+		for m in (v2 as Node3D).find_children("*", "MeshInstance3D", true, false):
+			if (m as MeshInstance3D).material_override == shutter:
+				shutter_meshes += 1
+	assert_true(shutter_meshes >= 16, "blauwe luiken op de villa's (%d)" % shutter_meshes)
+	var stucco := EM.stucco()
+	assert_true(stucco.albedo_color.r > 0.85 and stucco.albedo_color.g > 0.8 and stucco.albedo_color.b > 0.75, "witte stuc")
+	var v1: Node3D = st.find_child("Villa_1", true, false) as Node3D
+	assert_true(v1 != null and v1.position.z < -10.0 and v1.position.y < 0.0, "hoofdvilla achter het terras en laag op de klip (%s)" % (str(v1.position) if v1 != null else ""))
+	_free(st)
+
+func test_rieten_hut_en_parasols() -> void:
+	var st := _stage("terrace")
+	var hut: Node3D = st.find_child("TikiHut", true, false) as Node3D
+	assert_true(hut != null, "tiki-hut aanwezig")
+	if hut != null:
+		assert_true(hut.position.x > 2.0 and hut.position.z < 0.0, "hut staat rechtsachter (oost-noordoost): %s" % str(hut.position))
+		var roof: MeshInstance3D = hut.find_child("ThatchRoof", true, false) as MeshInstance3D
+		assert_true(roof != null and roof.material_override == EM.thatch(), "rieten dak op de hut")
+		assert_true(hut.find_child("ThatchSkirt", true, false) != null, "rafelrand onder het rieten dak")
+		var posts := 0
+		for m in hut.find_children("*", "MeshInstance3D", true, false):
+			var mi := m as MeshInstance3D
+			if mi.mesh is CylinderMesh and mi.position.y > 0.8 and mi.position.y < 1.4 and absf(mi.position.x) > 0.5 and absf(mi.position.z) > 0.5:
+				posts += 1
+		assert_true(posts >= 4, "vier bamboepalen (%d)" % posts)
+		assert_true(hut.find_children("*", "MeshInstance3D", true, false).size() >= 25, "hut met bar, flessen en krukken (%d delen)" % hut.find_children("*", "MeshInstance3D", true, false).size())
+	var thatch_par: Node3D = st.find_child("Parasol_Thatch", true, false) as Node3D
+	assert_true(thatch_par != null, "rieten parasol aanwezig")
+	if thatch_par != null:
+		var can: MeshInstance3D = thatch_par.find_child("Canopy", true, false) as MeshInstance3D
+		assert_true(can != null and can.material_override == EM.thatch(), "rieten kap")
+		assert_true(thatch_par.find_child("ThatchSkirt", true, false) != null, "dubbele rieten rand")
+	var fabric := 0
+	for nm in ["Parasol_Green", "Parasol_Cream"]:
+		var p: Node3D = st.find_child(nm, true, false) as Node3D
+		assert_true(p != null, "%s aanwezig" % nm)
+		if p != null:
+			var can2: MeshInstance3D = p.find_child("Canopy", true, false) as MeshInstance3D
+			assert_true(can2 != null and can2.material_override is StandardMaterial3D and (can2.material_override as StandardMaterial3D).backlight_enabled, "doeken kap met lichtdoorval")
+			assert_true(p.get_child_count() >= 5, "paal, voet, kap en zoom")
+			fabric += 1
+	assert_true(fabric == 2, "twee doekparasols (%d)" % fabric)
+	var green := EM.parasol_fabric(Color(0.22, 0.42, 0.24), "terrace_parasol_green")
+	assert_true(green.albedo_color.g > green.albedo_color.r and green.albedo_color.g > green.albedo_color.b * 1.3, "groene doekkleur")
+	assert_true(st.find_child("SunLounger_1", true, false) != null and st.find_child("SunLounger_2", true, false) != null, "twee ligstoelen")
+	var quads := {}
+	for nm2 in ["Parasol_Green", "Parasol_Cream", "Parasol_Thatch", "TikiHut", "SunLounger_1", "SunLounger_2"]:
+		var n: Node3D = st.find_child(nm2, true, false) as Node3D
+		if n != null:
+			quads[Vector2i(1 if n.position.x >= 0 else -1, 1 if n.position.z >= 0 else -1)] = true
+	assert_true(quads.size() >= 3, "hut/parasols in meerdere windrichtingen (%d kwadranten)" % quads.size())
+	_free(st)
+
+func test_bloembakken_en_planten() -> void:
+	var st := _stage("terrace")
+	var boxes: Array = st.find_children("FlowerBox_*", "MeshInstance3D", true, false)
+	assert_true(boxes.size() >= 5, "bloembakken langs de balustrade (%d)" % boxes.size())
+	for b in boxes:
+		var bp: Vector3 = (b as MeshInstance3D).position
+		assert_true(bp.length() > 5.5 and bp.length() < 6.4, "bloembak staat aan de rand (%s)" % str(bp))
+	for nm in [["GeraniumRed", 50], ["OleanderPink", 30], ["FlowerWhite", 14], ["FlowerBoxLeaves", 35]]:
+		var mm: MultiMeshInstance3D = st.find_child(nm[0], true, false) as MultiMeshInstance3D
+		assert_true(mm != null and mm.multimesh != null and mm.multimesh.instance_count >= int(nm[1]), "%s als MultiMesh (>= %d, kreeg %d)" % [nm[0], int(nm[1]), (mm.multimesh.instance_count if mm != null and mm.multimesh != null else -1)])
+	var red := EM.plain(Color(0.95, 0.10, 0.08), 0.62, 0.0, "terrace_geranium_red")
+	var pink := EM.plain(Color(0.98, 0.36, 0.58), 0.62, 0.0, "terrace_oleander_pink")
+	assert_true(red.albedo_color.r > 0.9 and red.albedo_color.g < 0.2 and red.albedo_color.b < 0.15, "felrode geraniums")
+	assert_true(pink.albedo_color.r > 0.9 and pink.albedo_color.b > 0.45 and pink.albedo_color.g < 0.5, "felle roze oleander")
+	var pots: Array = st.find_children("FlowerPot_*", "MultiMeshInstance3D", true, false)
+	assert_true(pots.size() >= 3, "bloempotten dichter bij de tafel (%d)" % pots.size())
+	for i in 3:
+		var leaves: MeshInstance3D = st.find_child("FlowerPotLeaves_%d" % (i + 1), true, false) as MeshInstance3D
+		assert_true(leaves != null, "groen in bloempot %d" % (i + 1))
+	var palms: Array = st.find_children("Palm_*", "Node3D", true, false)
+	assert_true(palms.size() >= 6, "zes of meer palmen rondom (%d)" % palms.size())
+	var pq := {}
+	for p2 in palms:
+		var q: Vector3 = (p2 as Node3D).position
+		pq[Vector2i(1 if q.x >= 0 else -1, 1 if q.z >= 0 else -1)] = true
+	assert_true(pq.size() == 4, "palmen in alle vier de kwadranten (%d)" % pq.size())
+	assert_true(st.find_child("FlowersRed", true, false) != null and st.find_child("FlowersPink", true, false) != null, "rode/roze bloemen op de struiken")
+	var islands: Array = st.find_children("DistantIsland*", "MeshInstance3D", true, false)
+	assert_true(islands.size() >= 9, "heuvels rondom de horizon (%d)" % islands.size())
+	var iq := {}
+	for isl in islands:
+		var ip: Vector3 = (isl as MeshInstance3D).position
+		iq[Vector2i(1 if ip.x >= 0 else -1, 1 if ip.z >= 0 else -1)] = true
+		assert_true((isl as MeshInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "verre heuvels werpen geen schaduw")
+	assert_true(iq.size() == 4, "landtongen in alle vier de kwadranten (%d)" % iq.size())
+	_free(st)
+
+func test_360_decor_en_budget() -> void:
+	var st := _stage("terrace")
+	# elk kwadrant heeft hoge decoratie (palm, parasol, hut of villa)
+	var tall: Array = []
+	tall.append_array(st.find_children("Palm_*", "Node3D", true, false))
+	tall.append_array(st.find_children("Parasol_*", "Node3D", true, false))
+	tall.append_array(st.find_children("TikiHut", "Node3D", true, false))
+	tall.append_array(st.find_children("Villa_*", "Node3D", true, false))
+	var tq := {}
+	for t in tall:
+		var tp: Vector3 = (t as Node3D).position
+		tq[Vector2i(1 if tp.x >= 0 else -1, 1 if tp.z >= 0 else -1)] = true
+	assert_true(tq.size() == 4, "hoge decoratie in alle vier de kwadranten (%d)" % tq.size())
+	# geen explosie van losse meshes: veel hergebruik via MultiMesh
+	var mesh_count: int = st.find_children("*", "MeshInstance3D", true, false).size()
+	var mm_count: int = st.find_children("*", "MultiMeshInstance3D", true, false).size()
+	assert_true(mesh_count <= 360, "mesh-budget voor 60 fps (%d meshes)" % mesh_count)
+	assert_true(mm_count >= 12, "hergebruik via MultiMesh (%d)" % mm_count)
+	var ger: MultiMeshInstance3D = st.find_child("GeraniumRed", true, false) as MultiMeshInstance3D
+	assert_true(ger != null and ger.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "bloemen werpen geen schaduw")
+	var lights := st.find_children("*", "Light3D", true, false)
+	var shadow_lights := 0
+	for l in lights:
+		if (l as Light3D).shadow_enabled:
+			shadow_lights += 1
+	assert_true(lights.size() <= 6, "weinig lichtbronnen (%d)" % lights.size())
+	assert_true(shadow_lights <= 3, "hooguit zon + tafelspot (+ beurtlicht) met schaduw (%d)" % shadow_lights)
+	_free(st)
