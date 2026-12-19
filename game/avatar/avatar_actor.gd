@@ -1114,16 +1114,24 @@ func gesture_allin(stack_local: Vector3, bet_local: Vector3) -> void:
 ## `point`, de andere vingers licht gekruld) raakt de eerste keer binnen 0,12 s het vilt, zodat de tik samenvalt met de
 ## actie-indicator; daarna volgt nog een korte tweede tik. De andere hand wordt door guard.park op zijn eigen rustplek
 ## aan de andere kant vastgehouden (niet ernaast/over de vingers).
+## Tikplek (pkr-check): de eigen kaarten liggen op d = rim+0,135 (d = afstand recht voor de stoel) en de stapel op
+## d = rim+0,095 aan de rechterkant; de rand loopt tot d = rim+0,065. De wijsvinger landt daarom op het open vilt
+## vóór de speler net vóórbij de kaarten (d ≈ rim+0,19..0,22, gemeten tip 0,47-0,50 m), buiten de stapel en niet op de
+## rail. De hand komt daarbij licht naar voren (lean_add 0,24) zodat ook kortere personages (model 4) het vilt halen
+## binnen 0,1 s; pols en hand blijven boven de tafel (contactlaag 0,0 mm op tafel, kaarten en fiches).
 func gesture_check() -> void:
 	var side := _arm_side(_hand_pref)
 	var sg := -1.0 if side == "L" else 1.0
-	var x := sg * 0.115
-	# de pols ligt net voorbij de binnenrand op het vilt (z=-rim-0.062), zodat de gestrekte vinger op het vilt
-	# landt en niet op de hoge leren rand blijft haken
-	var z_touch := -(rim_at(x) + 0.062)
-	# polshoogte zó dat de gestrekte wijsvinger het vilt net raakt: felt_y ligt 0,038 m boven het vilt (TOP_Y)
+	var x := sg * 0.100
+	# de wijsvinger reikt ~0,13 m voor de pols uit naar het vilt; de pols staat net vóór de kaarten op het vilt
+	var z_touch := -(rim_at(x) + 0.110)
+	# polshoogte: net boven het vilt (de harde tafelvrije correctie vangt de rest op)
 	var touch := Vector3(x, felt_y + 0.014, z_touch)
 	var over := touch + Vector3(0.0, 0.036, 0.032)
+	var _pron := 0.70
+	var _flex := -0.65
+	var _flex_up := -0.57
+	var _lean := 0.24
 	var hp := "hand_r" if side == "R" else "hand_l"
 	var pp := "pron_r" if side == "R" else "pron_l"
 	var fp := "flex_r" if side == "R" else "flex_l"
@@ -1140,20 +1148,20 @@ func gesture_check() -> void:
 	var t_up := t_first * 0.62
 	var t_down := t_first * 0.38
 	tw.tween_property(self, hp, over, t_up).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(self, pp, 0.72, t_up)
-	tw.parallel().tween_property(self, fp, -0.22, t_up)
-	tw.parallel().tween_property(self, "lean_add", 0.04, t_up)
+	tw.parallel().tween_property(self, pp, _pron, t_up)
+	tw.parallel().tween_property(self, fp, _flex_up, t_up)
+	tw.parallel().tween_property(self, "lean_add", _lean, t_up)
 	tw.parallel().tween_property(self, "roll_add", -sg * 0.04, t_up)
 	tw.parallel().tween_property(self, "spine_yaw_add", -sg * 0.03, t_up)
 	tw.tween_property(self, hp, touch, t_down).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(self, fp, -0.30, t_down)
+	tw.parallel().tween_property(self, fp, _flex, t_down)
 	tw.tween_callback(func(): _ev("knock"))
 	# vinger even op het vilt, dan opnieuw omhoog en de tweede korte tik (samen ~0,27 s zichtbaar, PKR 0,25-0,4 s)
 	tw.tween_interval(0.09)
 	tw.tween_property(self, hp, over, 0.11).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(self, fp, -0.22, 0.11)
+	tw.parallel().tween_property(self, fp, _flex_up, 0.11)
 	tw.tween_property(self, hp, touch, 0.07).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(self, fp, -0.30, 0.07)
+	tw.parallel().tween_property(self, fp, _flex, 0.07)
 	tw.tween_callback(func(): _ev("knock"))
 	# de vingers rusten even op het vilt en gaan dan terug; de totale duur blijft gelijk aan de oude check, zodat
 	# de mocap-klok (en de willekeurige vingerstand in de rust) op hetzelfde moment verder loopt als voorheen

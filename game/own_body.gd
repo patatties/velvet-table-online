@@ -56,6 +56,12 @@ func hands_seen() -> bool:
 	return mode == FULL or _near()
 
 func _near() -> bool:
+	var cm = view.get("camera_mode")
+	if cm == "first_person":
+		return true                       # eigen ogen: armen horen bij de eerste persoon
+	var cd = view.get("camera_director")
+	if cm == "dynamic" and cd != null and cd.active:
+		return true                       # regie-beat (bv. check/peek/kaarten) staat dicht bij de actie
 	return view.seat_cam_back() <= FAR
 
 ## Kijkt de speler echt vanuit zijn stoel? In een shot of het bovenaanzicht kan de camera ook vlak bij de ogen staan (het
@@ -63,11 +69,14 @@ func _near() -> bool:
 func _from_seat() -> bool:
 	return not view.overview and not view.cinema.active
 
+## Welke standen de camera buiten je eigen ogen zetten: het bovenaanzicht, orbit en de vier windrichtingen (compass).
+## Daarin staat je eigen personage als gewoon, volledig lichaam op zijn stoel (ook als de camera toevallig dicht bij de
+## eigen stoel staat, zoals bij de zuidelijke compass-stand). Alleen `first_person` verbergt het lichaam (alleen armen),
+## en `dynamic` houdt de bestaande dichtheidslogica aan de hand van de afstand tot de eigen ogen.
+const BODY_MODES := ["overview", "orbit", "west", "east", "north", "south"]
+
 func _process(dt: float) -> void:
 	refresh()
-	if _actor != null and is_instance_valid(_actor):
-		var back := 1.0 if view.overview and not view.cinema.active else 0.0
-		_actor.recline = move_toward(_actor.recline, back, dt * 1.6)
 
 func refresh() -> void:
 	var a = actor()
@@ -75,9 +84,16 @@ func refresh() -> void:
 		return
 	if a != _actor:
 		_adopt(a)
+	var mode_name = view.get("camera_mode")      # null bij de minimale testview: dan de afstandslogica
 	var d: float = view.rig.transform.origin.distance_to(view.SEAT_CAM_POS)
 	var want := mode
-	if view.debug_pose != null or d > LEAVE:
+	if view.debug_pose != null:
+		want = FULL
+	elif mode_name in BODY_MODES:
+		want = FULL                            # overview / orbit / compass: eigen avatar zichtbaar
+	elif mode_name == "first_person":
+		want = FP                              # alleen armen, geen lichaam
+	elif d > LEAVE:
 		want = FULL
 	elif d < ENTER or mode < 0:
 		want = FP

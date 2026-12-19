@@ -214,6 +214,28 @@ func _cards(s: int) -> Vector3:
 	var cp: Array = view.seats[s]["card_pos"]
 	return ((cp[0] as Vector3) + (cp[1] as Vector3)) * 0.5
 
+## Tikplek van de check-tik van stoel s op het vilt (overgenomen van AvatarActor.gesture_check: x = handzijde * 0,10,
+## z = -(rim + 0,11) in stoelruimte) in schip-ruimte. De camera van de check-beat mikt hierop.
+func _check_spot(s: int) -> Vector3:
+	if s < 0 or s >= view.seats.size():
+		return _center()
+	var a = view.seats[s].get("actor")
+	var side := "R"
+	var x := 0.10
+	if a != null and is_instance_valid(a) and a.has_method("_arm_side"):
+		side = String(a._arm_side(a._hand_pref))
+		if side == "L":
+			x = -0.10
+	var rim_d: float = Dims.SEAT_RIM
+	if a != null and is_instance_valid(a) and a.has_method("rim_at"):
+		rim_d = float(a.rim_at(x))
+	elif view.get("SEAT_RIM") != null:
+		rim_d = float(view.SEAT_RIM)
+	var root: Node3D = view.seats[s]["root"]
+	var p: Vector3 = root.transform * Vector3(x, 0.0, -(rim_d + 0.11))
+	p.y = view.TOP_Y
+	return p
+
 ## Persoonlijke close-up op de actor vanuit het tafelcentrum (bovenlichaam/gezicht), nooit in het hoofd.
 func _seat_shot(s: int, dist: float, up: float, aim_y: float) -> Array:
 	var aim := _root(s) + Vector3(0.0, aim_y, 0.0) - _inward(s) * 0.04
@@ -231,6 +253,14 @@ func _felt_shot(s: int, dist: float, up: float, at: Vector3) -> Array:
 func _board_shot(dist: float, up: float) -> Array:
 	var at := Vector3(0.0, view.TOP_Y, view.BOARD_Z)
 	var pos := at + Vector3(0.0, up, dist)
+	return [pos, at, 46.0]
+
+## Bordgroep met context voor de reveal (PKR-showdown): iets verder en schuin van boven-achter de eigen stoel,
+## zodat 3-5 bordkaarten leesbaar zijn en niet onder de actiebalk/HUD vallen. De camera blijft naast de eigen stoel
+## (niet in het eigen hoofd) en kijkt op de bordkaarten.
+func _reveal_board_shot() -> Array:
+	var at := Vector3(0.0, view.TOP_Y, view.BOARD_Z)
+	var pos := at + Vector3(0.20, 0.86, 0.32)
 	return [pos, at, 46.0]
 
 ## Pose voor een beat op moment w (0..1): [positie, kijkpunt, lens].
@@ -262,11 +292,16 @@ func _beat_pose(k: String, s: int, w: float) -> Array:
 			var bet: Vector3 = view.seats[s]["bet_pos"]
 			return [(a[0] as Vector3), (a[1] as Vector3).lerp(bet + Vector3(0, 0.06, 0), 0.30 * w), a[2]]
 		"check":
-			# close-up van de hand die 2x met de knokkels op het vilt tikt (kort, 0,34 s)
-			var at: Vector3 = view.seats[s]["bet_pos"]
-			if s == 0:
-				at = _cards(0)
-			return _felt_shot(s, 0.52, 0.30, at + Vector3(0, 0.0, 0.02))
+			# medium close-up van de hand die 2x met de vingers op het vilt tikt (kort, 0,34 s): ~0,95 m afstand,
+			# ~30 gr omlaag, gericht op de tikplek op het vilt vóór de speler (naast/vóórbij de kaarten), met de
+			# kaarten en de rand als context. Vanaf de spelerkant (eigen stoel) of de tafelkant (tegenstander),
+			# nooit in een hoofd of door de tafel/fiches.
+			var spot := _check_spot(s)
+			var dir := _inward(s) if s != 0 else -_inward(s)
+			var hd := 0.70
+			var up := 0.40
+			var pos := spot + dir * hd + Vector3(0.0, up, 0.0)
+			return [pos, spot + Vector3(0.0, 0.015, 0.0), 34.0]
 		"fold":
 			# kaarten plat naar de muck; korte blik op de hand/kaarten
 			var c0 := _cards(s)
@@ -286,7 +321,7 @@ func _beat_pose(k: String, s: int, w: float) -> Array:
 			var pos := aim + _inward(s) * 1.02 + Vector3(0.0, 0.34, 0.0)
 			return [pos, aim, 50.0]
 		"reveal_board":
-			return _board_shot(0.46, 0.50)
+			return _reveal_board_shot()
 		"reveal_win":
 			return _seat_shot(s, 1.10, 0.12, 1.12)
 		"win":

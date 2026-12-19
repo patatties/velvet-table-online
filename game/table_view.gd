@@ -1192,6 +1192,8 @@ func set_camera_mode(mode: String, instant := false) -> void:
 			camera.fov = fov_for_aspect(SeatCam.lens(seats.size()))
 			_fov = camera.fov
 			_dolly = -1.0
+	if own_body != null:
+		own_body.refresh()         # meteen de juiste avatar-laag bij de nieuwe stand (overview/compass -> heel lichaam)
 	camera_mode_changed.emit(camera_mode)
 
 ## Volgende stand voor toets C / cameraknop: dynamic -> first_person -> overview -> orbit -> west -> north -> east -> south.

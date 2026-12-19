@@ -100,6 +100,7 @@ class View extends Node3D:
 	var overview := false
 	var cinema := Cinema.new()
 	var camera = null
+	var camera_mode := ""
 	var changes := 0
 	var back := 0.2
 	func seat_cam_back() -> float:
@@ -150,11 +151,56 @@ func test_wat_je_van_jezelf_ziet() -> void:
 	assert_true((a.rig.skel.get_node("Body") as GeometryInstance3D).transparency == 0.0, "niet doorzichtig")
 	for k in 120:
 		o._process(1.0 / 60.0)
-	assert_true(a.recline > 0.99, "bovenaanzicht: achterover")
+	assert_true(a.recline < 0.01, "bovenaanzicht: eigen personage blijft rechtop (niet achterover achter de stoelrug)")
+	assert_true(_vis(a, "Body") and _vis(a, "Head"), "bovenaanzicht: lichaam blijft zichtbaar")
 	v.rig.position = v.SEAT_CAM_POS
 	v.overview = false
 	o.refresh()
 	assert_true(not o.full() and not _vis(a, "Head"), "terug in je eigen ogen")
+	v.get_parent().remove_child(v)
+	v.free()
+
+## Elke camerastand geeft de juiste laag: overview/orbit/compass (ook de zuidelijke stand, dicht bij de eigen stoel)
+## tonen het volledige personage; first_person alleen de armen; dynamic de afstandslogica.
+func test_eigen_avatar_per_camerastand() -> void:
+	var t = T.new()
+	var a = t._actor(Catalog.index_of("bm05"), 3)
+	var v := View.new()
+	a.get_parent().add_child(v)
+	v.add_child(v.rig)
+	a.reparent(v)
+	v.seats = [{"root": v, "actor": a, "avatar": a}]
+	var o := OwnBody.new()
+	v.add_child(o)
+	o.setup(v)
+	# camera precies op de eigen ogen: de afstandslogica zou FP kiezen, de camerastand bepaalt het
+	v.rig.position = v.SEAT_CAM_POS
+	for m in ["overview", "orbit", "west", "east", "north", "south"]:
+		v.camera_mode = m
+		v.overview = (m == "overview")
+		o.refresh()
+		assert_true(o.full() and _vis(a, "Body") and _vis(a, "Head") and not _vis(a, "OwnArmR"), "%s: eigen avatar zichtbaar (FULL)" % m)
+		assert_true(not a.unseen and not a.first_person, "%s: lichaam niet verborgen" % m)
+	v.camera_mode = "first_person"
+	v.overview = false
+	o.refresh()
+	assert_true(not o.full() and not _vis(a, "Body") and not _vis(a, "Head"), "first_person: lichaam verborgen (alleen armen)")
+	assert_true(a.first_person and a.unseen, "first_person: actor onzichtbaar voor zichzelf")
+	assert_true(o._near() and o.hands_seen(), "first_person: armen mogen in beeld komen bij een gebaar")
+	# dynamic: afstandslogica blijft
+	v.camera_mode = "dynamic"
+	v.rig.position = v.SEAT_CAM_POS
+	o.refresh()
+	assert_true(not o.full() and not _vis(a, "Body"), "dynamic dichtbij: FP")
+	v.rig.position = v.SEAT_CAM_POS + Vector3(0, 0, 0.4)
+	o.refresh()
+	assert_true(not o.full(), "dynamic iets terug (0,4 m): nog FP")
+	v.rig.position = Vector3(0, 2.9, 3.1)
+	o.refresh()
+	assert_true(o.full() and _vis(a, "Body"), "dynamic ver weg: FULL")
+	# en de echte TableView verbindt de stand met own_body.refresh (opnemen in _refresh)
+	var src := FileAccess.get_file_as_string("res://game/table_view.gd")
+	assert_true(src.contains("own_body.refresh()") and src.contains("camera_mode_changed.emit"), "set_camera_mode werkt own_body bij")
 	v.get_parent().remove_child(v)
 	v.free()
 
