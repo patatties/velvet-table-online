@@ -85,8 +85,30 @@ func test_tafel_en_stoelen_per_aantal_spelers() -> void:
 		var th: Array = v.seat_thetas(n)
 		assert_eq(th.size(), n, "%d stoelen" % n)
 		assert_true(absf(th[0]) < 0.001, "stoel 0 (de speler) zuid")
+		# stoelposities identiek aan Dims.slot_indices: de bezette stoelen staan exact op hun slotthetas
+		for i in n:
+			var want_theta: float = float(all[int(slots[i])])
+			assert_true(absf(angle_difference(float(th[i]), want_theta)) < 0.001, "%d spelers: stoel %d op slot %d" % [n, i, int(slots[i])])
+		# de onbezette posities van de 8 zijn de rest: samen altijd 8 fysieke stoelen, geen dubbele posities
+		var free_slots: Array = []
+		for k in Dims.SEAT_SLOTS:
+			if not seen.has(k):
+				free_slots.append(k)
+		assert_eq(free_slots.size(), 8 - n, "%d spelers: %d lege stoelposities" % [n, 8 - n])
+		var joined := {}
+		for sl in slots:
+			joined[int(sl)] = true
+		for k in free_slots:
+			joined[int(k)] = true
+		assert_eq(joined.size(), 8, "%d spelers: samen 8 fysieke stoelposities" % n)
 		var pos := func(t: float) -> Vector3:
 			return Vector3((v.A + Dims.SEAT_RIM) * sin(t), 0, (v.B + Dims.SEAT_RIM) * cos(t))
+		var all_pts: Array = []
+		for k in Dims.SEAT_SLOTS:
+			all_pts.append(pos.call(float(all[k])))
+		for a in Dims.SEAT_SLOTS:
+			for b in range(a + 1, Dims.SEAT_SLOTS):
+				assert_true(all_pts[a].distance_to(all_pts[b]) >= 0.55, "%d spelers: stoelposities %d en %d uit elkaar (%.2f m)" % [n, a, b, all_pts[a].distance_to(all_pts[b])])
 		var ring: Array = []
 		for t in th:
 			ring.append(pos.call(t))
