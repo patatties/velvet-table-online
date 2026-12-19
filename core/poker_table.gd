@@ -34,17 +34,25 @@ func players_with_chips() -> int:
 			n += 1
 	return n
 
+## Spelers die nu mee kunnen doen: fiches en niet sat-out.
+func players_ready() -> int:
+	var n := 0
+	for s in seats:
+		if s.stack > 0 and not s.sit_out:
+			n += 1
+	return n
+
 func _advance_button() -> void:
 	for k in range(1, seats.size() + 1):
 		var i := (button + k) % seats.size() if button >= 0 else k - 1
-		if seats[i].stack > 0:
+		if seats[i].stack > 0 and not seats[i].sit_out:
 			button = i
 			return
 
 ## Start de volgende hand (knop verschuift, blinds worden gezet) zonder hem af te spelen.
 ## Voor presentatielagen die zelf per actie door de hand stappen. Geeft null als er < 2 spelers zijn.
 func begin_hand(rig: Dictionary = {}):
-	if players_with_chips() < 2:
+	if players_ready() < 2:
 		return null
 	_advance_button()
 	var hand := PokerHand.new(seats, button, small_blind, big_blind, rng)

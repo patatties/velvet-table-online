@@ -44,7 +44,7 @@ func start(rig: Dictionary = {}) -> bool:
 	start_stacks = []
 	for s in seats:
 		s.reset_for_hand()
-		s.in_hand = s.stack > 0
+		s.in_hand = s.stack > 0 and not s.sit_out
 		start_stacks.append(s.stack)
 		if s.in_hand:
 			n_in += 1

@@ -227,6 +227,7 @@ static func _apply_volume() -> void:
 		AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(volume, 0.0001)))
 	Audio.set_bus_linear(Audio.BUS_MUSIC, music_volume)
 	Audio.set_bus_linear(Audio.BUS_SFX, sfx_volume)
+	Audio.set_bus_linear(Audio.BUS_UI, sfx_volume)      # interface volgt de bestaande SFX-slider (geen nieuwe optie)
 	Audio.set_bus_linear(Audio.BUS_AMB, amb_volume)
 	Audio.set_bus_linear(Audio.BUS_VOICE, voice_volume)
 

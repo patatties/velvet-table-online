@@ -31,7 +31,17 @@ const KIND_LAYERS := {
 		"amb_lounge": [-23.0, -17.0],   # stemmen en spelers in de salon
 		"amb_wind": [-37.0, -33.0],     # avondlucht buiten de ramen
 	},
+	## Terrace (PKR): water, wind en vogels, 12-18 dB onder het spelniveau (referentie -9 dB: bed op -21..-27 dB).
+	"terrace": {
+		"amb_sea": [-21.0, -23.0],
+		"amb_wind": [-25.0, -27.0],
+		"amb_birds": [-24.0, -26.0],
+	},
 }
+## Spelniveau (dB) waartegen de terrace-omgeving 12-18 dB lager staat (zie work/notes/pkr_flow.md).
+const GAME_REF_DB := -9.0
+const TERRACE_BED_MIN := 12.0
+const TERRACE_BED_MAX := 18.0
 
 var _layers := {}   # naam -> AudioStreamPlayer
 var _lanterns: Array = []
@@ -104,7 +114,7 @@ func _process(delta: float) -> void:
 			p.stop()
 	if tension > 0.2:
 		return
-	if _kind != "yacht":
+	if _kind != "yacht" and _kind != "terrace":
 		return          # geen meeuwen of scheepskraken in een penthouse of salon
 	# verre meeuwen (minder als het donker wordt)
 	_gull_t -= delta
@@ -139,3 +149,7 @@ static func layer_db(layer: String, day: float, kind := "yacht") -> float:
 		table = LAYERS
 	var l: Array = table[layer]
 	return lerpf(float(l[1]), float(l[0]), day)
+
+## Hoeveel dB onder het spelniveau (GAME_REF_DB) staat een laag van een stage? (Terrace: 12-18 dB, CLD-012.)
+static func bed_gap_db(layer: String, day: float, kind := "terrace") -> float:
+	return GAME_REF_DB - layer_db(layer, day, kind)
