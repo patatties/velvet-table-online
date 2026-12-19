@@ -10,6 +10,7 @@ const Mats = preload("materials.gd")
 const TurnRing = preload("turn_ring.gd")
 const ChipStack = preload("chip_stack.gd")
 const Dims = preload("table_dims.gd")
+const PkrSkin = preload("res://game/ui/pkr_skin.gd")
 
 ## Een opgetelde stack is klaar (zie count_stack).
 signal stack_counted(seat: int)
@@ -71,7 +72,9 @@ func _make_plate(parent: Control) -> Dictionary:
 	parent.add_child(holder)
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := UiTheme.glow_box(Color(0.016, 0.037, 0.030, 0.84), Color(UiTheme.GOLD_DIM, 0.85), Color(0, 0, 0, 0.4), 5, 1, 8, 7)
+	# PKR: donkere glaspil met zilveren bevel-rand, compact boven de stoel.
+	var sb := PkrSkin.glass(0.86, 5, 8, 2)
+	sb.shadow_size = 5
 	sb.content_margin_left = 8
 	sb.content_margin_right = 8
 	sb.content_margin_top = 2
@@ -92,7 +95,7 @@ func _make_plate(parent: Control) -> Dictionary:
 	var badge := PanelContainer.new()
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var bsb := UiTheme.box(Color(0.95, 0.91, 0.80), Color(UiTheme.GOLD, 1.0), 1, 9, 5)
+	var bsb := PkrSkin.pill_box(Color(0.85, 0.88, 0.91, 0.96), PkrSkin.SILVER_BRIGHT, 9, 5, 0)
 	bsb.content_margin_top = 0
 	bsb.content_margin_bottom = 0
 	badge.add_theme_stylebox_override("panel", bsb)
@@ -104,17 +107,17 @@ func _make_plate(parent: Control) -> Dictionary:
 	badge.visible = false
 	name_row.add_child(badge)
 	var name_l := Label.new()
-	name_l.add_theme_font_override("font", Mats.heading(700))
+	name_l.add_theme_font_override("font", PkrSkin.caps_font(600, 0.5))
 	name_l.add_theme_font_size_override("font_size", NAME_PX)
-	name_l.add_theme_color_override("font_color", UiTheme.CREAM)
+	name_l.add_theme_color_override("font_color", PkrSkin.WHITE)
 	name_l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	name_l.add_theme_constant_override("shadow_offset_y", 1)
 	name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_row.add_child(name_l)
 	var stack_l := Label.new()
-	stack_l.add_theme_font_override("font", Mats.ui(500))
+	stack_l.add_theme_font_override("font", Mats.ui(600))
 	stack_l.add_theme_font_size_override("font_size", STACK_PX)
-	stack_l.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+	stack_l.add_theme_color_override("font_color", PkrSkin.SILVER_BRIGHT)
 	stack_l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	stack_l.add_theme_constant_override("outline_size", 3)
 	stack_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -122,7 +125,7 @@ func _make_plate(parent: Control) -> Dictionary:
 	# actie-label: klein pilletje onder het plaatje, altijd vast aan het plaatje (A8/A9)
 	var pill := PanelContainer.new()
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var psb := UiTheme.box(Color(UiTheme.PANEL, 0.92), Color(UiTheme.GOLD_DIM, 0.8), 1, 8, 6)
+	var psb := PkrSkin.button_box(Color(PkrSkin.GLASS, 0.92), PkrSkin.SILVER_EDGE, 7, 6, 0)
 	psb.content_margin_top = 0
 	psb.content_margin_bottom = 1
 	pill.add_theme_stylebox_override("panel", psb)
@@ -277,7 +280,7 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 			sl.text = stack_text
 	else:
 		sl.add_theme_font_size_override("font_size", int(round(STACK_PX * sc)))
-		sl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+		sl.add_theme_color_override("font_color", PkrSkin.SILVER_BRIGHT)
 		sl.add_theme_constant_override("outline_size", 3)
 		if not p["counting"]:
 			sl.text = stack_text
@@ -286,7 +289,7 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 	if badge != "":
 		p["badge_l"].text = badge
 		var bsb: StyleBoxFlat = p["bsb"]
-		bsb.bg_color = Color(0.95, 0.91, 0.80) if badge.begins_with("D") else (Color(0.62, 0.74, 0.92) if badge == "SB" else Color(0.92, 0.62, 0.30))
+		bsb.bg_color = Color(0.88, 0.91, 0.94) if badge.begins_with("D") else (Color(0.55, 0.72, 0.95) if badge == "SB" else Color(0.95, 0.72, 0.36))
 	# R2-008: de eigen stoel blijft neutraal; de eigen beurtfocus is de actiebalk (en het bovenste vak).
 	p["turn"] = state == "turn" and not own_human
 	p["win"] = state == "win"
@@ -331,30 +334,32 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 	var psb: StyleBoxFlat = p["psb"]
 	if state == "win":
 		psb.bg_color = Color(0.80, 0.62, 0.26, 0.95)
-		psb.border_color = UiTheme.GOLD_BRIGHT
-		p["act"].add_theme_color_override("font_color", UiTheme.INK)
+		psb.border_color = PkrSkin.SILVER_BRIGHT
+		p["act"].add_theme_color_override("font_color", Color(0.05, 0.06, 0.07))
 	elif kind == "turn":
-		psb.bg_color = Color(0.16, 0.10, 0.05, 0.94)
-		psb.border_color = UiTheme.GOLD
-		p["act"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+		psb.bg_color = Color(PkrSkin.TEAL_DARK, 0.95)
+		psb.border_color = PkrSkin.TEAL_BRIGHT
+		p["act"].add_theme_color_override("font_color", PkrSkin.SILVER_BRIGHT)
 	elif kind == "allin" or act.to_lower().begins_with("all-in"):
-		psb.bg_color = Color(UiTheme.DANGER, 0.95)
-		psb.border_color = UiTheme.GOLD
-		p["act"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+		psb.bg_color = Color(PkrSkin.RED, 0.95)
+		psb.border_color = PkrSkin.SILVER_BRIGHT
+		p["act"].add_theme_color_override("font_color", PkrSkin.WHITE)
 	elif kind == "bet" or kind == "raise":
-		# inzetten en opzetten: warm goud, valt op
-		psb.bg_color = Color(0.34, 0.22, 0.07, 0.95)
-		psb.border_color = UiTheme.GOLD
-		p["act"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+		psb.bg_color = Color(PkrSkin.TEAL, 0.9)
+		psb.border_color = PkrSkin.TEAL_BRIGHT
+		p["act"].add_theme_color_override("font_color", PkrSkin.WHITE)
 	elif kind == "fold":
-		psb.bg_color = Color(UiTheme.NEUTRAL, 0.85)
-		psb.border_color = Color(UiTheme.GOLD_DIM, 0.4)
-		p["act"].add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.7))
+		psb.bg_color = Color(PkrSkin.GLASS_DEEP, 0.8)
+		psb.border_color = Color(PkrSkin.SILVER_DIM, 0.5)
+		p["act"].add_theme_color_override("font_color", Color(PkrSkin.MUTED, 0.8))
 	else:
-		psb.bg_color = Color(UiTheme.BUTTON, 0.92)
-		psb.border_color = Color(UiTheme.GOLD_DIM, 0.7)
-		p["act"].add_theme_color_override("font_color", UiTheme.CREAM)
-	p["name"].add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if state == "win" else (Color(UiTheme.CREAM, 0.72) if folded else UiTheme.CREAM))
+		psb.bg_color = Color(PkrSkin.GLASS, 0.92)
+		psb.border_color = PkrSkin.SILVER_EDGE
+		p["act"].add_theme_color_override("font_color", PkrSkin.WHITE)
+	p["name"].add_theme_color_override("font_color", PkrSkin.WHITE if not folded else Color(PkrSkin.MUTED, 0.85))
+	# eigen plaatje zuid: teal accentrand zodat je eigen stoel herkenbaar is
+	var pnl_sb: StyleBoxFlat = p["sb"]
+	pnl_sb.border_color = PkrSkin.TEAL_BRIGHT if own_human else PkrSkin.SILVER_EDGE
 
 ## Tekst onder een plaatje als die speler aan de beurt is: "To act", of de prijs die hij moet betalen.
 func _turn_text(i: int) -> String:
