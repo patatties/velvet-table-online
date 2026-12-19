@@ -20,6 +20,7 @@ const Pacing = preload("res://core/pacing.gd")
 const HandAwards = preload("res://game/store/hand_awards.gd")
 const RewardToast = preload("res://game/store/reward_toast.gd")
 const Bankroll = preload("res://game/store/bankroll.gd")
+const Audio = preload("res://game/audio.gd")
 
 var ctrl
 var view
@@ -37,6 +38,7 @@ func _ready() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		Engine.max_fps = 0
 	ctrl.setup()
+	Audio.set_table_mode(true)          # PKR CLD-011: aan tafel geen menu-/loungemuziek
 	if ctrl.get("is_network") != true:
 		Bankroll.follow(ctrl)       # voor de HUD: het eindscherm toont de verrekende balans
 	add_child(ctrl)
@@ -92,6 +94,9 @@ func _ready() -> void:
 	ctrl.hand_finished.connect(func(_r): hints.show_step("react"))
 	view.cinema.state_changed.connect(hud.set_cinematic)
 	ctrl.session_finished.connect(_on_session_finished)
+	# PKR CLD-010: de controller meldt de presentatie-wachtrij; game.gd koppelt de records aan camera, audio en HUD-log.
+	if ctrl.has_signal("queue_event"):
+		ctrl.queue_event.connect(_on_queue_event)
 	if Session.rest_demo != "":
 		# testmodus: iedereen dezelfde rusthouding van de handen (--rest rail|fold|cards|mocap)
 		for d in view.seats:
@@ -219,7 +224,56 @@ func _make_net_controller(net) -> void:
 
 ## Ook als het venster dichtgaat: verrekenen met wat er nu staat.
 func _exit_tree() -> void:
+	Audio.set_table_mode(false)
+	Audio.rush = false
 	Bankroll.leave_table(ctrl)
+
+## PKR CLD-010: record uit de gebeurteniswachtrij van de controller.
+## - hud/log/chat/direct: meteen tonen (HUD-log loopt daarnaast al direct via ctrl.log_line);
+## - camera: `view.look_at_event` (cameraregisseur), ook bij overslaan/springen naar de eindtoestand;
+## - audio: `Audio.event` (respecteert Audio.rush: bij inhalen slaan niet-prioritaire klanken over);
+## - anim: de bestaande animaties/audio lopen al via de tafel-signalen (action_taken, board_dealt, ...), dus niet
+##   nochmaals afspelen (voorkomt dubbele camerabeats en geluid).
+func _on_queue_event(rec: Dictionary) -> void:
+	if rec.is_empty():
+		return
+	var ev = rec.get("event", {})
+	if not (ev is Dictionary) or ev.is_empty():
+		return
+	var phase: String = str(rec.get("phase", ""))
+	var kind: String = str(ev.get("kind", ""))
+	var ev_name: String = str(ev.get("name", ""))
+	var data = ev.get("data", {})
+	var seat := 0
+	var text := ""
+	var audio_name := ev_name
+	if data is Dictionary:
+		seat = int(data.get("seat", data.get("s", 0)))
+		text = str(data.get("text", ""))
+		audio_name = str(data.get("ev", ev_name))
+	if kind in ["hud", "log", "chat", "direct"]:
+		if hud != null and text != "" and phase in ["start", "urgent", "done"] and hud.has_method("_add_log"):
+			hud._add_log(text, kind if kind in ["log", "chat"] else "")
+		return
+	if kind == "camera":
+		if view != null and view.has_method("look_at_event") and phase in ["start", "urgent", "skip", "jump"]:
+			view.look_at_event(_queue_camera_kind(ev_name, seat), seat)
+		return
+	if kind == "audio":
+		if phase in ["start", "urgent"] and audio_name != "":
+			Audio.event(audio_name)
+		return
+
+## Naam uit de wachtrij -> camerabeat (zie TableView.look_at_event / CameraDirector.on_event).
+func _queue_camera_kind(ev_name: String, seat: int) -> String:
+	match ev_name:
+		"board_2": return "flop"
+		"board_3": return "turn"
+		"board_4": return "river"
+		"bet", "raise": return "bet"
+		"allin": return "allin"
+		"turn": return "turn_own" if seat == 0 else "turn_other"
+	return ev_name
 
 ## Play Again: eerst verrekenen, dan een tafel die bij het saldo past.
 func _play_again() -> void:
@@ -435,7 +489,7 @@ func _apply_after_fold() -> void:
 	ctrl.after_fold = PaceRules.after_fold_effective(Session.after_fold, Settings.after_fold, Settings.tempo_index, ctrl.get("is_network") == true)
 	ctrl.ff_in_autoplay = Session.after_fold >= 0 and Session.autoplay > 0
 
-## Toetsen die bij de aankomst horen (review VT-044/119). HUD, tafel en menu hebben hun eigen toetsen (C, F, K, N, ...).
+## Toetsen die bij de aankomst horen (review VT-044/119). HUD, tafel en menu hebben hun eigen toetsen (F, C=check/call, K, Tab=camera, ...).
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
@@ -499,7 +553,7 @@ var _cam_mode_goal := ""       # PKR: volgende camerastand (dynamic/first_person
 var _cam_wait_t := 0.0
 
 func _on_camera_request() -> void:
-	# PKR-camerastand (toets C / cameraknop): wisselt door dynamic -> first_person -> overview -> orbit -> compass
+	# PKR-camerastand (cameraknop of Tab in de HUD; C is check/call): wisselt door dynamic -> first_person -> overview -> orbit -> compass
 	if view != null and view.get("camera_mode") != null and view.has_method("set_camera_mode"):
 		var from_mode: String = _cam_mode_goal if (_cam_pending and _cam_mode_goal != "") else String(view.camera_mode)
 		var i: int = view.CAMERA_CYCLE.find(from_mode)

@@ -18,6 +18,7 @@ const Showdown = preload("res://core/showdown.gd")
 const Runout = preload("res://core/runout.gd")
 const BigMoment = preload("res://core/big_moment.gd")
 const Stakes = preload("res://core/stakes.gd")
+const TurnClock = preload("res://game/turn_clock.gd")
 
 signal log_line(text: String)
 signal lobby_changed
@@ -42,7 +43,7 @@ var small_blind := 5
 var big_blind := 10
 var start_stack := 1000
 var num_bots := 0
-var turn_time := 30.0
+var turn_time := 20.0             # PKR CLD-005: basisbeurt van de mens (was 30); tijdbank komt erbij
 var reconnect_time := 60.0
 var hand_pause := 3.0
 var speed := 1.0
@@ -74,6 +75,8 @@ var _settle_left := 0.0      # wat de clients nog aan stem/gebaar van de vorige 
 var _bot_choice := {}          # beslissing van de bot die nu "nadenkt" (Pacing.think_time), voor beurt _bot_key
 var _bot_key := ""
 var _turn_deadline := 0.0
+var _turn_bank := 0.0           # tijdbank voor de lopende menselijke beurt (seconden)
+var _timeouts := {}             # stoel -> time-outs op rij (2 = automatisch SAT OUT)
 var _peer_seat := {}           # peer -> stoel
 var _pending := {}             # peer -> moment van verbinden (wacht op hello)
 var _kick := {}                # peer -> moment van verbreken
@@ -432,6 +435,9 @@ func _on_hello(p: int, msg: Dictionary) -> void:
 	mm["peer"] = p
 	mm["conn"] = true
 	mm["leaving"] = false
+	_timeouts.erase(seat)
+	if table != null and seat < table.seats.size():
+		table.seats[seat].sit_out = false      # terug aan tafel na verbinden/SAT OUT
 	mm["last_seq"] = 0 if not back else mm["last_seq"]
 	_send(p, {"t": "welcome", "proto": Protocol.PROTO, "seat": seat, "token": mm["token"], "table": table_name, "max": max_players})
 	if state == State.PLAYING:
@@ -510,6 +516,7 @@ func _on_action(p: int, msg: Dictionary) -> void:
 	if not Protocol.ACTIONS.has(msg["a"]) or not _legal(seat, choice):
 		_send(p, {"t": "nack", "seq": msg["seq"], "reason": tr("That action is not available right now.")})
 		return
+	_timeouts.erase(seat)        # een echte actie breekt de time-outreeks
 	_apply(seat, choice)
 
 # ------------------------------------------------------------------ spelverloop
@@ -529,7 +536,10 @@ func _step() -> void:
 	var key := _key(i)
 	if _turn_key != key:
 		_turn_key = key
-		_turn_deadline = clock + turn_time
+		# PKR CLD-005: basisbeurt + tijdbank (30 s start, +5 per 10 handen, max 60). Zonder protocolwijziging:
+		# de bestaande ms-tijd in het turn-bericht bevat het totaal, zodat de client-HUD dezelfde klok toont.
+		_turn_bank = TurnClock.bank_cap(hands_played) if m["kind"] == "human" else 0.0
+		_turn_deadline = clock + turn_time + _turn_bank
 		_send_turn(i)
 		if m["kind"] == "bot":
 			# eerst beslissen, dan zo lang nadenken als bij die beslissing past (alleen hier, op de host)
@@ -554,6 +564,14 @@ func _auto(i: int, timeout: bool) -> void:
 	var fold: bool = meta[i]["leaving"] or not can_check
 	if timeout:
 		_info((tr("Time is up for %s: automatic fold.") if fold else tr("Time is up for %s: automatic check.")) % meta[i]["name"])
+		var streak: int = int(_timeouts.get(i, 0)) + 1
+		_timeouts[i] = streak
+		# PKR CLD-005: twee time-outs op rij -> speler zit uit (geen kaarten, blinds of beurt meer; volgende handen
+		# slaan hem over via het bestaande `in_hand`-veld in het hand-bericht). Opnieuw verbinden zet hem terug aan.
+		if streak >= TurnClock.TIMEOUTS_TO_AWAY and meta[i]["kind"] == "human" and table != null and i < table.seats.size():
+			if not table.seats[i].sit_out:
+				table.seats[i].sit_out = true
+				_info(tr("%s is sitting out after repeated time-outs.") % meta[i]["name"])
 	_apply(i, {"action": "fold" if fold else "check"})
 
 func _legal(i: int, choice: Dictionary) -> bool:
@@ -579,7 +597,7 @@ func _apply(i: int, choice: Dictionary) -> void:
 	_flush_events()
 
 func _send_turn(i: int) -> void:
-	var ms := int(turn_time * 1000.0) if meta[i]["kind"] == "human" else 0
+	var ms := int((turn_time + _turn_bank) * 1000.0) if meta[i]["kind"] == "human" else 0
 	for p in _peer_seat:
 		var msg := {"t": "turn", "s": i, "ms": ms}
 		if _peer_seat[p] == i:

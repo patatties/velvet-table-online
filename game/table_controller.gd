@@ -56,6 +56,7 @@ signal turn_timeout(seat: int)                          # beurtklok af: automati
 signal away_changed(seat: int, away: bool)              # Away / SAT OUT aan of uit (ook automatisch na 2 time-outs)
 signal turn_clock_tick(seat: int, remaining: float, bank: float)   # per tik van de eigen beurtklok (HUD)
 signal queue_event(record: Dictionary)                  # record uit de gebeurteniswachtrij (start/done/skip/jump/urgent)
+signal show_choice(seat: int, shown: bool)              # TOONT / NIET TONEN (naamplaatje, CLD-015/018)
 
 var table
 var hand
@@ -105,6 +106,12 @@ var event_queue := EventQueue.new()       # PKR CLD-010: presentatie-wachtrij (a
 var use_event_queue := true               # controller zet presentaties in de rij (later op game.gd aan te sluiten)
 var queue_auto_tick := true               # _process laat de rij met de frameklok lopen
 var away := false                         # speler staat Away / SAT OUT (handmatig of na 2 time-outs)
+# PKR-opties (CLD-014): sessiegebonden, geen nieuwe instellingen. `options` spiegelt de vier HUD-knoppen.
+var options := {"away": false, "muck": true, "uncalled": true, "autoblinds": true}
+var muck_losing := true                   # ALWAYS MUCK LOSING HANDS: verliezende showdown-hand niet tonen
+var never_show_uncalled := true           # NEVER SHOW UNCALLED HANDS: niet-gecallde winnende hand verborgen
+var auto_post_blinds := true              # AUTO POST BLINDS: blinds worden altijd automatisch geplaatst
+var last_show_choice := -1                # 1 = TOONT, 0 = NIET TONEN (laatste keuze van de mens)
 var _clock_seat := -1
 var speed := 1.0
 var max_hands := 0             # 0 = tot er een winnaar is
@@ -166,6 +173,7 @@ func setup() -> void:
 	turn_clock.reset_session()
 	turn_clock.base = turn_time
 	away = false
+	options["away"] = false
 	for s in table.seats:
 		s.sit_out = false
 
@@ -520,6 +528,14 @@ func _rest_bets() -> float:
 ## Alle handen open in showvolgorde (laatste agressor eerst, dan met de klok mee), met de handnamen bij de `n_board`
 ## bordkaarten die er dan liggen.
 func _open_hands(n_board: int) -> void:
+	# ALWAYS MUCK LOSING HANDS (CLD-014): verliest de mens een gewone showdown (niet all-in, niet al open),
+	# dan gaat zijn hand niet mee de tafel op. De eigen kaarten blijven voor hemzelf zichtbaar.
+	var hide := -1
+	if not _hands_shown and muck_losing and human_controlled and hand != null and hand.is_over() \
+			and bool(hand.result.get("showdown", false)) and human_seat < table.seats.size():
+		var hs = table.seats[human_seat]
+		if hs.in_hand and not hs.folded and not hs.all_in and not Winnings.winners(hand.result).has(human_seat):
+			hide = human_seat
 	_hands_shown = true
 	var hands := {}
 	var active: Array = []
@@ -527,6 +543,8 @@ func _open_hands(n_board: int) -> void:
 		if table.seats[i].active():
 			active.append(i)
 	for i in Showdown.order(active, table.seats.size(), hand.button, hand.last_aggressor):
+		if i == hide:
+			continue
 		hands[i] = table.seats[i].hole.duplicate()
 	var names: Dictionary = Runout.names(hands, hand.board.slice(0, n_board))
 	showdown.emit(hands)
@@ -696,7 +714,7 @@ func _human_turn(i: int) -> Dictionary:
 	var token := _turn_token
 	_clock_seat = i
 	# PKR CLD-005: beurt = basis (20 s) + tijdbank (30..60 s). De controller bezit de klok en de tikken; de tafel
-	# (TableView._watch_turn_clock) krijgt 0.0 zodat hij geen tweede klok plant (wire-agent haalt die route weg).
+	# krijgt 0.0 en plant geen tweede klok meer. turn_clock_tick/turn_started voeden de HUD-tijdbalk en naamplaatjes.
 	var total: float = turn_clock.begin(turn_time)
 	turn_started.emit(i, true, 0.0)
 	turn_clock_tick.emit(i, turn_clock.remaining(), turn_clock.bank_available())
@@ -817,7 +835,51 @@ func _apply_away(flag: bool, automatic: bool) -> void:
 		turn_clock.set_away(true)
 	if table != null and human_seat >= 0 and human_seat < table.seats.size():
 		table.seats[human_seat].sit_out = flag
+	options["away"] = flag
 	away_changed.emit(human_seat, flag)
+
+# ------------------------------------------------------------------ opties en show-keuze (CLD-014/015)
+
+## Dunne controller-API voor de vier HUD-opties: AWAY FROM TABLE, ALWAYS MUCK LOSING HANDS,
+## NEVER SHOW UNCALLED HANDS, AUTO POST BLINDS. Onbekende id's worden alleen onthouden.
+func set_option(id: String, on: bool) -> void:
+	if not options.has(id):
+		return
+	options[id] = on
+	match id:
+		"away":
+			set_away(on)
+		"muck":
+			set_muck_losing(on)
+		"uncalled":
+			set_never_show_uncalled(on)
+		"autoblinds":
+			set_auto_post_blinds(on)
+
+func option_on(id: String) -> bool:
+	return bool(options.get(id, false))
+
+func set_muck_losing(on: bool) -> void:
+	muck_losing = on
+	options["muck"] = on
+
+func set_never_show_uncalled(on: bool) -> void:
+	never_show_uncalled = on
+	options["uncalled"] = on
+
+## Auto post blinds: deze tafel plaatst de blinds sowieso altijd automatisch; de vlag houdt de HUD-optie bij.
+func set_auto_post_blinds(on: bool) -> void:
+	auto_post_blinds = on
+	options["autoblinds"] = on
+
+## TOONT / NIET TONEN: keuze van de mens bij de showdown. Meldt het naamplaatje via `show_choice` en de logregel;
+## de HUD toont de status (de interactieve 3 s-keuze is nog geen blokkerende flow-stap).
+func choose_show(shown: bool, seat := -1) -> void:
+	var s: int = human_seat if seat < 0 else seat
+	last_show_choice = 1 if shown else 0
+	show_choice.emit(s, shown)
+	var who: String = tr("You") if human_controlled and s == human_seat else seat_name(s)
+	log_line.emit((tr("%s shows the hand.") if shown else tr("%s mucks the hand.")) % who)
 
 # ------------------------------------------------------------------ gebeurteniswachtrij (CLD-010, API voor game/view)
 

@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_hud = scn.hud
 	_view = scn.view
 	_ctrl.turn_time = 0.25
+	_ctrl.turn_clock.bank = 0.0      # PKR: alleen de korte basisbeurt testen, zonder tijdbank
 	_ctrl.max_hands = 6
 	_ctrl.action_taken.connect(_on_action)
 	_ctrl.showdown.connect(func(_h): _check_labels("showdown"))
