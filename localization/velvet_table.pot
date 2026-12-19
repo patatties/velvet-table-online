@@ -4261,7 +4261,7 @@ msgid "West"
 msgstr ""
 
 #: scenes/main.gd:720
-msgid "Where the table stands: the yacht at sunset, the penthouse lounge or the Monte Carlo salon"
+msgid "Where the table stands: the seaside terrace, the yacht at sunset, the penthouse lounge or the Monte Carlo salon"
 msgstr ""
 
 #: game/store/items_wear.gd:48
