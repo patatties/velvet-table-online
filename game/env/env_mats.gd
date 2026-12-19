@@ -211,7 +211,7 @@ static func terrace_chair_cushion() -> ShaderMaterial:
 	_hook()
 	var m := ShaderMaterial.new()
 	m.shader = load("res://game/shaders/leather.gdshader")
-	m.set_shader_parameter("leather_color", Color(0.04, 0.28, 0.17))
+	m.set_shader_parameter("leather_color", Color(0.12, 0.46, 0.27))
 	m.set_shader_parameter("stitches", true)
 	m.set_shader_parameter("stitch_v", Vector2(0.12, 0.88))
 	m.set_shader_parameter("stitch_density", 14.0)

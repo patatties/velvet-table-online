@@ -144,10 +144,13 @@ static func compass_look(dir: Vector2, a: float, b: float, rail: float) -> Array
 	look.y = 0.70
 	return [pos, look]
 
-## Overview-stand (PKR): hoog ~3,2 m boven de vloer, ~50 graden omlaag gekeken op het tafelcentrum.
+## Overview-stand (PKR-look, zoals referentie u8): hoger/schuin overzicht op ~35 graden omlaag, zodat de hele tafel
+## met alle stoelen, het terras, de balustrade, het zwembad en de zee in beeld komen in plaats van een steile top-down.
+## Hoogte 2,90 m, pitch 35 gr omlaag, kijkpunt (0; 0,70; -0,04): 3,14 m horizontaal achter het kijkpunt (z = 3,10),
+## afstand 3,84 m.
 ## -> [positie, kijkpunt].
-const OVERVIEW_HEIGHT := 3.20
-const OVERVIEW_PITCH := 50.0
+const OVERVIEW_HEIGHT := 2.90
+const OVERVIEW_PITCH := 35.0
 const OVERVIEW_CENTER := Vector3(0.0, 0.70, -0.04)
 static func overview_look(a: float, b: float, players: int) -> Array:
 	var target := OVERVIEW_CENTER

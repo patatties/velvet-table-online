@@ -66,10 +66,91 @@ func test_orbit_clamps_en_compass_rekenwerk() -> void:
 		var pitch := rad_to_deg(atan2(-d.y, Vector2(d.x, d.z).length()))
 		assert_true(absf(pitch - SeatCam.COMPASS_PITCH) < 0.5, "compass 18 gr omlaag (%.1f)" % pitch)
 	var ov: Array = SeatCam.overview_look(Dims.A, Dims.B, 6)
-	assert_true(absf((ov[0] as Vector3).y - 3.2) < 0.01, "overview hoog 3,2 m")
+	# PKR-look: schuin hoog overzicht (referentie u8), niet de oude steile top-down (3,2 m / 50 gr)
+	assert_true(absf((ov[0] as Vector3).y - 2.9) < 0.02, "overview hoog 2,9 m (%.2f)" % (ov[0] as Vector3).y)
 	var od: Vector3 = (ov[1] as Vector3) - (ov[0] as Vector3)
 	var op := rad_to_deg(atan2(-od.y, Vector2(od.x, od.z).length()))
-	assert_true(absf(op - 50.0) < 0.5, "overview 50 gr omlaag (%.1f)" % op)
+	assert_true(absf(op - 35.0) < 0.5, "overview 35 gr omlaag (%.1f)" % op)
+	var odist: float = (ov[0] as Vector3).distance_to(ov[1] as Vector3)
+	assert_true(odist > 3.7 and odist < 4.0, "overview afstand 3,7-4,0 m (%.2f)" % odist)
+	assert_true(absf((ov[0] as Vector3).z - 3.10) < 0.05, "overview 3,10 m horizontaal achter het kijkpunt (%.2f)" % (ov[0] as Vector3).z)
+	assert_true(ov[1] is Vector3 and (ov[1] as Vector3).distance_to(SeatCam.OVERVIEW_CENTER) < 0.001, "overview kijkt op het tafelcentrum")
+
+## Pure projectie (16:9, verticale fov 54) voor de overview-compositie: tabel+stoelen 40-50% breed, alle 8
+## stoelposities binnen de vrije middenzone, en balustrade/zwembad/zee nog in beeld (vergelijk PKR-frame u8).
+func _ov_project(p: Vector3, pos: Vector3, target: Vector3, fov := 54.0, aspect := 16.0 / 9.0) -> Vector2:
+	var f := (target - pos).normalized()
+	var r := f.cross(Vector3.UP).normalized()
+	var u := r.cross(f).normalized()
+	var d := p - pos
+	var z := d.dot(f)
+	if z <= 0.05:
+		return Vector2(9, 9)
+	var tv := tan(deg_to_rad(fov) * 0.5)
+	return Vector2(d.dot(r) / (z * tv * aspect), d.dot(u) / (z * tv))
+
+func test_overview_compositie_pkr_u8() -> void:
+	var ov: Array = SeatCam.overview_look(Dims.A, Dims.B, 6)
+	var pos: Vector3 = ov[0]
+	var target: Vector3 = ov[1]
+	# 6 bezette stoelposities (Dims.slot_indices(6)) met hun stoelvoetafdruk
+	var occupied: Array = Dims.slot_indices(6)
+	var slots: Array = []
+	var chair_pts: Array = []
+	var v = TableView.new()
+	v.A = Dims.A
+	v.B = Dims.B
+	slots = v.seat_slot_thetas()
+	v.free()
+	for k in occupied:
+		var t: float = float(slots[int(k)])
+		var o := Vector2(sin(t), cos(t))
+		var tg := Vector2(cos(t), -sin(t))
+		var cx: float = (Dims.A + Dims.SEAT_RIM) * o.x
+		var cz: float = (Dims.B + Dims.SEAT_RIM) * o.y
+		for ly in [0.48, 1.20]:
+			for lo in [-0.22, 0.50]:
+				for lt in [-0.30, 0.30]:
+					chair_pts.append(Vector3(cx + o.x * lo + tg.x * lt, ly, cz + o.y * lo + tg.y * lt))
+	var gx0 := 9.0
+	var gx1 := -9.0
+	for p in chair_pts:
+		var q := _ov_project(p, pos, target)
+		gx0 = minf(gx0, q.x)
+		gx1 = maxf(gx1, q.x)
+	var group_w := (gx1 - gx0) * 0.5
+	assert_true(group_w >= 0.40 and group_w <= 0.56, "tafel met stoelen vult 40-56%% van de schermbreedte (%.1f%%)" % (group_w * 100.0))
+	# tafelblad (buitenrand rail en vilt)
+	var outer0 := 9.0
+	var outer1 := -9.0
+	var felt0 := 9.0
+	var felt1 := -9.0
+	for k in 72:
+		var a := TAU * float(k) / 72.0
+		var q1 := _ov_project(Vector3((Dims.A + Dims.RAIL_R) * sin(a), 0.79, (Dims.B + Dims.RAIL_R) * cos(a)), pos, target)
+		outer0 = minf(outer0, q1.x)
+		outer1 = maxf(outer1, q1.x)
+		var q2 := _ov_project(Vector3((Dims.A - Dims.RAIL_R) * sin(a), Dims.TOP_Y, (Dims.B - Dims.RAIL_R) * cos(a)), pos, target)
+		felt0 = minf(felt0, q2.x)
+		felt1 = maxf(felt1, q2.x)
+	var outer_w := (outer1 - outer0) * 0.5
+	var felt_w := (felt1 - felt0) * 0.5
+	assert_true(outer_w > 0.22 and outer_w < 0.28, "buitenrand tafel 22-28%% breed (%.1f%%)" % (outer_w * 100.0))
+	assert_true(felt_w > 0.18 and felt_w < 0.23, "vilt 18-23%% breed (%.1f%%)" % (felt_w * 100.0))
+	# alle 8 stoelposities (ook de lege) binnen de vrije middenzone M: x -0.53..0.51, y -0.50..0.78
+	for k in 8:
+		var t: float = float(slots[k])
+		var q := _ov_project(Vector3((Dims.A + Dims.SEAT_RIM) * sin(t), 0.48, (Dims.B + Dims.SEAT_RIM) * cos(t)), pos, target)
+		assert_true(q.x > -0.53 and q.x < 0.51 and q.y > -0.50 and q.y < 0.78, "stoelpositie %d binnen vrije zone M (%.2f, %.2f)" % [k, q.x, q.y])
+	# omgeving in beeld: verre balustrade bovenin, zwembad linksachter, zee-band net onder de bovenrand
+	var bal := _ov_project(Vector3(0, 1.02, -6.42), pos, target)
+	assert_true(bal.y > 0.60 and bal.y < 1.0, "balustrade-leuning bovenin in beeld (y %.2f)" % bal.y)
+	var pool := _ov_project(Vector3(5.2 * sin(deg_to_rad(222.0)), -0.16, 5.2 * cos(deg_to_rad(222.0))), pos, target)
+	assert_true(pool.x > -0.75 and pool.x < 0.0 and pool.y > 0.15 and pool.y < 0.75, "zwembad linksachter in beeld (%.2f, %.2f)" % [pool.x, pool.y])
+	var sea := _ov_project(Vector3(0, -1.85, -30.0), pos, target)
+	assert_true(sea.y > 0.90 and sea.y <= 1.0, "zee-band bovenin in beeld (y %.2f)" % sea.y)
+	var top_down := 35.0 - 54.0 * 0.5
+	assert_true(top_down > 7.0 and top_down < 9.0, "bovenrand kijkt 8 gr omlaag (%.1f; geen horizonlijn, wel zee/terras; PKR u8)" % top_down)
 
 func test_acht_stoelposities_en_kiezing() -> void:
 	var v = TableView.new()
