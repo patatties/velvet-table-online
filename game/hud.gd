@@ -140,6 +140,11 @@ var btn_raise: Button
 var btn_allin: Button
 var slider: HSlider
 var presets: Array = []
+## C-04/CLD-006: preflop min/2,5x/3x/4x BB/pot/max; postflop min/½ pot/¾ pot/pot/max. De zes knoppen krijgen per
+## straat hun label, tooltip en betekenis (_preset_keys); de zesde is postflop verborgen.
+const PRESETS_PREFLOP := ["min", "2.5bb", "3bb", "4bb", "pot", "max"]
+const PRESETS_POSTFLOP := ["min", "half", "3q", "pot", "max"]
+var _preset_keys: Array = []
 var action_panel: PanelContainer
 var action_box: Control            # de eigen actierij (schuif + knoppen) binnen de ene actiebalk
 var action_help: Label             # R2-018: vaste uitlegregel boven de knoppen (geen muisvolgende tooltip over knoppen)
@@ -608,10 +613,16 @@ func _on_camera_mode_changed(mode) -> void:
 	_pending_cam_mode = str(mode)
 	PkrWidgets.set_dropdown_text(camera_btn, _camera_label(_pending_cam_mode))
 
-## Toets C/Tab: doorloopt de camerastanden als de camera-API bestaat, anders de oude camera-wissel.
+## Toets C/Tab: PKR-cyclus door alle camerastanden (dynamic -> first_person -> overview -> orbit -> compass ...).
+## Tab is de PKR-toets (volgende camera); C blijft in deze tussenstap ook de camera cyclet vanwege bestaande tests en
+## spelergewoonte. Zonder camera-API valt de HUD terug op de oude camera_requested-wissel.
 func _cycle_camera() -> void:
-	if view != null and view.has_method("set_camera_mode"):
-		var order: Array = ["first_person", "overview", "orbit", "dynamic"]
+	if view != null and view.has_method("cycle_camera_mode"):
+		view.cycle_camera_mode()
+		_on_camera_mode_changed(_current_camera_mode())
+		return
+	if view != null and view.has_method("set_camera_mode") and view.get("CAMERA_CYCLE") != null:
+		var order: Array = view.CAMERA_CYCLE
 		var cur := _current_camera_mode()
 		var i := order.find(cur)
 		_apply_camera_mode(str(order[(i + 1) % order.size()]))
@@ -657,8 +668,20 @@ func _start_peek() -> void:
 	peek_active = true
 	peek_token += 1
 	var tok := peek_token
+	# Vul altijd de eigen kaarten: de terugval (en tests/andere HUD-delen) lezen peek_cards, ook als de 3D-PiP actief is.
+	var ord: Array = preview_order(_hole)
+	for k in 2:
+		if k < ord.size() and int(ord[k]) >= 0:
+			peek_cards[k].set_card(int(ord[k]))
+	# Start eerst de peek-camera en lees daarna pas de tekstuur: de viewport van de peek-cam bestaat altijd
+	# (get_peek_texture() is nooit null), maar is pas geldig als de peek-cam echt draait met de eigen kaarten.
+	if view != null and view.has_method("start_peek_cam"):
+		view.start_peek_cam(ctrl.human_seat)
 	var tex = _peek_texture()
-	if tex != null:
+	var tex_ok: bool = tex != null
+	if view != null and view.has_method("peek_active"):
+		tex_ok = tex_ok and bool(view.peek_active())
+	if tex_ok:
 		peek_tex_rect.texture = tex
 		peek_tex_rect.visible = true
 		if peek_fallback != null:
@@ -667,12 +690,6 @@ func _start_peek() -> void:
 		peek_tex_rect.visible = false
 		if peek_fallback != null:
 			peek_fallback.visible = true
-		var ord: Array = preview_order(_hole)
-		for k in 2:
-			if k < ord.size() and int(ord[k]) >= 0:
-				peek_cards[k].set_card(int(ord[k]))
-	if view != null and view.has_method("start_peek_cam"):
-		view.start_peek_cam(ctrl.human_seat)
 	board_panel.visible = false
 	peek_panel.visible = true
 	Later.run(self, PEEK_SECS, func():
@@ -1622,16 +1639,16 @@ func _build_actions() -> void:
 			return
 		_on_bet_typed(bet_edit.text))
 	row2.add_child(bet_edit)
-	for p in [[tr("Min"), -2.0, tr("Minimum raise")], [tr("½ Pot"), 0.5, tr("Half the pot")], [tr("Pot"), 1.0, tr("The size of the pot")], [tr("Max"), -1.0, tr("All your chips")]]:
-		var b := PkrWidgets.button(str(p[0]), Callable(), Vector2(40, 26), 9)
-		b.tooltip_text = str(p[2])
+	for i in 6:
+		var b := PkrWidgets.button("", Callable(), Vector2(40, 26), 9)
+		b.name = "Preset%d" % i
 		b.add_theme_stylebox_override("normal", PkrSkin.button_box(Color(PkrSkin.GLASS, 0.85), Color(PkrSkin.SILVER_EDGE, 0.6), 4, 5, 3))
 		b.add_theme_stylebox_override("hover", PkrSkin.button_box(Color(0.06, 0.09, 0.10, 0.95), PkrSkin.SILVER_BRIGHT, 4, 5, 3))
 		b.add_theme_stylebox_override("pressed", PkrSkin.button_box(Color(PkrSkin.TEAL_DARK, 0.97), PkrSkin.TEAL_BRIGHT, 4, 5, 3))
-		var frac: float = p[1]
-		b.pressed.connect(func(): _preset(frac))
+		b.pressed.connect(func(): _preset_key(i))
 		row2.add_child(b)
 		presets.append(b)
+	_apply_presets(true)
 	var row := HBoxContainer.new()
 	row.name = "ActionRow"
 	row.add_theme_constant_override("separation", 6)
@@ -1673,6 +1690,74 @@ func _build_actions() -> void:
 	btn_raise.add_theme_stylebox_override("normal", PkrSkin.button_box(Color(0.04, 0.06, 0.07, 0.95), PkrSkin.SILVER, 5, 14, 7))
 	btn_raise.add_theme_stylebox_override("hover", PkrSkin.button_box(Color(0.06, 0.09, 0.10, 0.97), PkrSkin.SILVER_BRIGHT, 5, 14, 7))
 	action_panel.gui_input.connect(_on_action_panel_input)
+
+## Zet de presetknoppen op de straat: preflop (min, 2,5xBB, 3xBB, 4xBB, pot, max) of postflop (min, ½ pot, ¾ pot, pot, max).
+func _apply_presets(preflop: bool) -> void:
+	var spec: Array = PRESETS_PREFLOP if preflop else PRESETS_POSTFLOP
+	_preset_keys = spec
+	for i in presets.size():
+		var b: Button = presets[i]
+		if i < spec.size():
+			b.visible = true
+			b.text = _preset_label(str(spec[i]))
+			b.tooltip_text = ""
+			b.set_meta("help", _preset_help(str(spec[i])))
+		else:
+			b.visible = false
+
+func _preset_label(key: String) -> String:
+	match key:
+		"min": return tr("Min")
+		"2.5bb": return "2.5xBB"
+		"3bb": return "3xBB"
+		"4bb": return "4xBB"
+		"half": return tr("½ Pot")
+		"3q": return tr("¾ Pot")
+		"pot": return tr("Pot")
+		"max": return tr("Max")
+	return key
+
+func _preset_help(key: String) -> String:
+	match key:
+		"min": return tr("Minimum raise")
+		"2.5bb": return tr("Raise to 2.5x the big blind")
+		"3bb": return tr("Raise to 3x the big blind")
+		"4bb": return tr("Raise to 4x the big blind")
+		"half": return tr("Half the pot")
+		"3q": return tr("Three quarters of the pot")
+		"pot": return tr("The size of the pot")
+		"max": return tr("All your chips")
+	return ""
+
+## Eén presetknop (met zijn straat-sleutel) toepassen.
+func _preset_key(i: int) -> void:
+	if i < 0 or i >= _preset_keys.size():
+		return
+	_preset_name(str(_preset_keys[i]))
+
+func _preset_name(key: String) -> void:
+	if _lg.is_empty():
+		return
+	match key:
+		"min":
+			_set_amount(_bet_lo)
+		"max":
+			_set_amount(_bet_hi)
+		"pot":
+			_set_amount(BetSlider.pot_to(1.0, ctrl.hand.current_bet, ctrl.hand.pot_total(), _lg["call_amount"], _bet_lo, _bet_hi))
+		"half":
+			_set_amount(BetSlider.pot_to(0.5, ctrl.hand.current_bet, ctrl.hand.pot_total(), _lg["call_amount"], _bet_lo, _bet_hi))
+		"3q":
+			_set_amount(BetSlider.pot_to(0.75, ctrl.hand.current_bet, ctrl.hand.pot_total(), _lg["call_amount"], _bet_lo, _bet_hi))
+		"2.5bb", "3bb", "4bb":
+			var mult: float = 2.5 if key == "2.5bb" else (3.0 if key == "3bb" else 4.0)
+			_set_amount(int(round(float(ctrl.big_blind) * mult)))
+
+## Muiswiel/pijltjes: één big blind per stap, op een veelvoud van de big blind.
+func _step_bet(dir: int) -> void:
+	if not _human_turn or _lg.is_empty() or not _lg.get("can_raise", false) or _bet_hi <= _bet_lo:
+		return
+	_set_amount(BetSlider.wheel(_bet_to, dir, ctrl.big_blind, _bet_lo, _bet_hi))
 
 func _show_allin_confirm(on: bool) -> void:
 	if allin_row == null:
@@ -2738,6 +2823,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				# tussen handen / na afloop (review VT-140): terugblik openen of sluiten
 				_toggle_recap()
 		KEY_A: if _human_turn and not btn_allin.disabled: _press(btn_allin, _on_allin)
+		KEY_LEFT, KEY_DOWN: if action_panel != null and action_panel.visible: _step_bet(-1)
+		KEY_RIGHT, KEY_UP: if action_panel != null and action_panel.visible: _step_bet(1)
 		KEY_L: _toggle_log()
 		KEY_V: _cycle_posture()
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
@@ -3225,9 +3312,10 @@ func _enable_turn(_seat: int) -> void:
 	slider.get_parent().visible = can_raise
 	for b in presets:
 		b.disabled = not can_raise
+	_apply_presets(ctrl.hand != null and ctrl.hand.board.is_empty())
 	_bet_lo = int(_lg["min_raise_to"])
 	_bet_hi = maxi(int(_lg["max_raise_to"]), _bet_lo)
-	if not presets.is_empty():
+	if not presets.is_empty() and presets[0].visible:
 		presets[0].text = ChipStack.format_amount(_bet_lo)
 	# R2-024: de uiteinden van de schuif zeggen waar de kleinste verhoging begint en waar je maximum ligt.
 	if slider_min_lbl != null:

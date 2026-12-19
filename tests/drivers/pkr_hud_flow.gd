@@ -98,6 +98,28 @@ func _initialize() -> void:
 	_expect(_hud.action_panel.visible and _hud.action_box.visible, "actiebalk zichtbaar tijdens eigen beurt")
 	_expect(_hud.btn_fold.visible and _hud.btn_call.visible and _hud.btn_raise.visible, "FOLD/CHECK/CALL/RAISE-knoppen")
 	_expect(_vr(_hud.btn_fold).size.y >= 43.0, "actieknoppen minstens 44 px hoog (%s)" % str(_vr(_hud.btn_fold).size.y))
+	# C-04/CLD-006: preflop presets min, 2.5xBB, 3xBB, 4xBB, pot, max; bedrag in de raiseknop; wiel/pijltjes op BB
+	var pre_vis: Array = []
+	for b in _hud.presets:
+		if b.visible:
+			pre_vis.append(b.text)
+	_expect(pre_vis.size() == 6, "preflop zes presets (%s)" % str(pre_vis))
+	_expect(pre_vis.size() >= 4 and pre_vis[1] == "2.5xBB" and pre_vis[2] == "3xBB" and pre_vis[3] == "4xBB" and pre_vis[4] == "Pot" and pre_vis[5] == "Max", "preflop presets (min, 2.5xBB, 3xBB, 4xBB, pot, max): %s" % str(pre_vis))
+	if _ctrl.hand != null and _ctrl.hand.legal_actions(_ctrl.human_seat).get("can_raise", false):
+		_hud.guard.until_ms = 0
+		_hud._preset_key(1)
+		_expect(_hud._bet_to == int(round(float(_ctrl.big_blind) * 2.5)) or _hud._bet_to == _hud._bet_lo, "2.5xBB-preset zet 2,5x blind (%d)" % _hud._bet_to)
+		var amt_txt: String = _hud.button_text(_hud.btn_raise)
+		_expect(amt_txt.contains(str(_hud._bet_to)), "bedrag in de raiseknop (%s)" % amt_txt)
+		var b0: int = _hud._bet_to
+		_hud._unhandled_key_input(_key(KEY_RIGHT))
+		_expect(_hud._bet_to != b0 and _hud._bet_to % _ctrl.big_blind == 0, "pijltje rechts: BB-stap (%d -> %d)" % [b0, _hud._bet_to])
+		var b1: int = _hud._bet_to
+		var wev := InputEventMouseButton.new()
+		wev.button_index = MOUSE_BUTTON_WHEEL_UP
+		wev.pressed = true
+		_hud._on_action_panel_input(wev)
+		_expect(_hud._bet_to > b1 and _hud._bet_to % _ctrl.big_blind == 0, "muiswiel: BB-stap omhoog (%d -> %d)" % [b1, _hud._bet_to])
 	# ---------------- layout op vier resoluties
 	var saw_emote_row := false
 	for sz in SIZES:
@@ -160,6 +182,10 @@ func _initialize() -> void:
 	_expect(not _hud.board_panel.visible, "boardpaneel wijkt voor Peek-PiP")
 	_expect(_hud.peek_tex_rect.visible or (_hud.peek_fallback != null and _hud.peek_fallback.visible), "Peek-PiP toont camera of kaarten")
 	_expect(_hud.peek_cards[0].card() >= 0 and _hud.peek_cards[1].card() >= 0, "terugval toont de twee eigen kaarten")
+	# C: de 3D-PiP (SubViewport 512x256) van de peek-camera is actief en zichtbaar
+	_expect(_hud.peek_tex_rect.visible and _view.peek_active(), "Peek-PiP toont de 3D-kaartcamera")
+	var ptex: Texture2D = _view.get_peek_texture()
+	_expect(ptex != null and ptex.get_width() == 512, "peek-textuur 512 px breed (%s)" % (str(ptex.get_width()) if ptex != null else "null"))
 	await create_timer(Hud.PEEK_SECS - 0.4).timeout
 	_expect(_hud.peek_panel.visible, "Peek-PiP nog zichtbaar vlak voor 3,0 s")
 	await create_timer(0.8).timeout
@@ -174,11 +200,21 @@ func _initialize() -> void:
 	_hud.option_buttons["away"].pressed.emit()
 	await process_frame
 	_expect(not bool(_hud.options_state["away"]), "AWAY FROM TABLE weer uit")
-	# ---------------- camera- en mood-dropdown
+	# ---------------- camera- en mood-dropdown (gekoppeld aan de echte camera-API)
 	_hud._on_camera_choice("orbit")
 	_expect((_hud.camera_btn.get_meta("value_label") as Label).text == "ORBIT", "camera-dropdown toont ORBIT")
+	_expect(_view.camera_mode == "orbit", "dropdown zet de camera op orbit (%s)" % _view.camera_mode)
 	_hud._on_camera_choice("overview")
 	_expect((_hud.camera_btn.get_meta("value_label") as Label).text == "OVERVIEW", "camera-dropdown toont OVERVIEW")
+	_expect(_view.camera_mode == "overview", "dropdown zet de camera op overview (%s)" % _view.camera_mode)
+	_view.set_camera_mode("dynamic")
+	_expect((_hud.camera_btn.get_meta("value_label") as Label).text == "DYNAMIC", "label volgt camera_mode_changed (%s)" % (_hud.camera_btn.get_meta("value_label") as Label).text)
+	_hud._unhandled_key_input(_key(KEY_TAB))
+	_expect(_view.camera_mode == "first_person", "Tab cyclet naar de volgende camera (%s)" % _view.camera_mode)
+	_expect((_hud.camera_btn.get_meta("value_label") as Label).text == "FIRST PERSON", "label volgt Tab-cyclus (%s)" % (_hud.camera_btn.get_meta("value_label") as Label).text)
+	_hud._unhandled_key_input(_key(KEY_C))
+	_expect(_view.camera_mode == "overview", "C cyclet in deze tussenstap ook (%s)" % _view.camera_mode)
+	_view.set_camera_mode("dynamic", true)
 	var old_mood: int = Settings.mood
 	_hud._on_mood_choice(2)
 	_expect(Settings.mood == 2, "mood-dropdown zet stemming")
@@ -242,6 +278,16 @@ func _initialize() -> void:
 	while not _ctrl._awaiting_human and _hud._hand_on and Time.get_ticks_msec() - t1 < 15000:
 		await process_frame
 	if _ctrl._awaiting_human and _hud._hand_on:
+		# C-04: postflop presets min, ½ pot, ¾ pot, pot, max
+		var post_vis: Array = []
+		for b in _hud.presets:
+			if b.visible:
+				post_vis.append(b.text)
+		_expect(post_vis.size() == 5, "postflop vijf presets (%s)" % str(post_vis))
+		_expect(post_vis.size() >= 5 and post_vis[1] == "½ Pot" and post_vis[2] == "¾ Pot" and post_vis[3] == "Pot" and post_vis[4] == "Max", "postflop presets (min, ½ pot, ¾ pot, pot, max): %s" % str(post_vis))
+		if _ctrl.hand != null and _ctrl.hand.legal_actions(_ctrl.human_seat).get("can_raise", false):
+			_hud._preset_key(2)
+			_expect(_hud._bet_to > _hud._bet_lo, "¾-pot-preset zet een bedrag boven minimum (%d)" % _hud._bet_to)
 		_hud.guard.until_ms = 0
 		_hud._on_fold()
 		await process_frame

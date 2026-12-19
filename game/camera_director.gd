@@ -7,6 +7,15 @@ extends Node
 ##
 ## Signalen voor HUD/avatars: look_at_event(kind, seat), peek_started(seat), peek_finished(seat).
 
+## CLD-002 regels (camera-director):
+##  - niet knippen binnen 0,8 s: een lopende beat wordt pas vervangen na MIN_CUT_SECS, tenzij de nieuwe gebeurtenis een
+##    hogere prioriteit heeft (zie PRIO);
+##  - eigen beurt prevaleert: turn_own (prioriteit 6) mag een lopende beat wel direct overnemen;
+##  - duel-lijn: _seat_shot/_felt_shot kijken altijd vanaf de tafelkant/binnenlijn (inward) en houden ≥0,22 m afstand
+##    tot elk hoofd (getest in pkr_camera_flow), zodat de camera nooit door de lijn tussen twee spelers snijdt;
+##  - achterstand (minder chips dan de leider): lagere close-up-beats (check/fold) mogen vervallen; de emotes/gewone
+##    tafelstand blijven. (Bewuste backlog-verfijning; de regie kiest nu geen close-ups op basis van stack.)
+
 const Session = preload("res://game/session.gd")
 const Dims = preload("table_dims.gd")
 
@@ -16,6 +25,12 @@ signal peek_finished(seat: int)
 
 const BLEND_IN := 0.34          # instappen vanuit de huidige stand (s)
 const BLEND_OUT := 0.36         # terug naar de basisstand (s)
+## CLD-002: minimale shotduur voordat een lagere-prioriteit beat mag afbreken; eigen beurt mag wel voor.
+const MIN_CUT_SECS := 0.8
+const PRIO := {"peek": 1, "fold": 1, "check": 2, "flop": 2, "turn": 2, "river": 2, "bet": 3, "call": 3, "deal": 3,
+	"turn_other": 4, "win": 5, "turn_own": 6, "showdown": 7, "reveal": 7}
+var _pending_kind := ""
+var _pending_seat := -1
 
 var view
 ## Tests en vaste opnames zetten `force` aan: dan speelt de regie ook in Session.test_mode (anders deterministisch uit).
@@ -82,6 +97,10 @@ static func _blend(a: Transform3D, b: Transform3D, w: float) -> Transform3D:
 
 # ------------------------------------------------------------------ gebeurtenissen
 
+func _prio(k: String) -> int:
+	return int(PRIO.get(k, 0))
+
+
 ## kind: deal, turn_own, turn_other, check, bet, call, raise, fold, flop, turn, river, showdown, reveal, win, peek.
 func on_event(k: String, s: int) -> void:
 	var kk := k
@@ -93,10 +112,17 @@ func on_event(k: String, s: int) -> void:
 	if not _allowed():
 		_start_soft(k, s)
 		return
+	# CLD-002: niet knippen binnen 0,8 s; eigen beurt (hogere prioriteit) prevaleert en mag wel overschakelen.
+	if active and not _returning and _t < MIN_CUT_SECS and _prio(kk) <= _prio(kind):
+		_pending_kind = kk
+		_pending_seat = s
+		return
 	_start(kk, s)
 
 func _start(k: String, s: int) -> void:
 	# een lopende beat wordt kort afgebroken (de nieuwe actie is belangrijker dan de vorige)
+	_pending_kind = ""
+	_pending_seat = -1
 	if active or _returning:
 		_from = _last
 	else:
@@ -308,6 +334,11 @@ func tick(delta: float) -> Dictionary:
 	if not active:
 		return {"active": false}
 	_t += delta
+	# CLD-002: wachtende lagere-prioriteit beat pas starten na de minimum shotduur (0,8 s)
+	if _pending_kind != "" and _t >= MIN_CUT_SECS:
+		var pk := _pending_kind
+		var ps := _pending_seat
+		_start(pk, ps)
 	var w := clampf(_t / maxf(_dur, 0.01), 0.0, 1.0)
 	var pose: Array
 	if kind in ["showdown", "reveal"]:
@@ -323,6 +354,12 @@ func tick(delta: float) -> Dictionary:
 	else:
 		_last = target
 	if _t >= _dur:
+		# een wachtende beat (binnen 0,8 s binnengekomen) gaat direct hierna verder in plaats van terug te glijden
+		if _pending_kind != "":
+			var pk2 := _pending_kind
+			var ps2 := _pending_seat
+			_start(pk2, ps2)
+			return {"active": true, "pose": _last}
 		# beat klaar: glijd terug naar de basisstand (cubic)
 		_returning = true
 		_return_t = 0.0

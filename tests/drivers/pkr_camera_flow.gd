@@ -163,32 +163,55 @@ func _test_modes() -> void:
 	v.set_camera_mode("dynamic", true)
 	v._process(DT)
 
+func _reach_frames(v, target: Vector3, max_frames := 240) -> Array:
+	var prev: Vector3 = v.rig.transform.origin
+	var max_step := 0.0
+	var frames := 0
+	var reached := -1
+	for k in max_frames:
+		v._process(DT)
+		var p: Vector3 = v.rig.transform.origin
+		max_step = maxf(max_step, p.distance_to(prev))
+		prev = p
+		frames += 1
+		if p.distance_to(target) < 0.01:
+			reached = frames
+			break
+	return [reached, max_step]
+
 func _test_transition() -> void:
 	var v = _view
 	v.set_process(false)
+	# C-01/CLD-001: handmatige vaste stand (orbit -> first_person) wisselt direct: korte cross-fade ≤0,15 s
 	v.set_camera_mode("orbit", true)
 	v._process(DT)
 	var start: Vector3 = v.rig.transform.origin
 	v.set_camera_mode("first_person", false)
 	var target: Vector3 = v._mode_pose("first_person")[0].origin
 	var total: float = start.distance_to(target)
-	_expect(total > 1.0, "overgang meetbaar (%.2f m)" % total)
-	var prev := start
-	var max_step := 0.0
-	var frames := 0
-	var reached := -1
-	for k in 120:
-		v._process(DT)
-		var p: Vector3 = v.rig.transform.origin
-		max_step = maxf(max_step, p.distance_to(prev))
-		prev = p
-		frames += 1
-		if reached < 0 and p.distance_to(target) < 0.01:
-			reached = frames
-			break
-	_expect(reached >= 0, "overgang komt aan")
-	_expect(max_step < total * 0.35, "geen sprong: grootste stap %.3f van %.2f" % [max_step, total])
-	_expect(reached >= int(0.45 / DT) - 2 and reached <= int(0.90 / DT) + 3, "overgang duurt 0,45-0,9 s (%d frames)" % reached)
+	_expect(total > 1.0, "harde overgang meetbaar (%.2f m)" % total)
+	var r_hard: Array = _reach_frames(v, target)
+	_expect(int(r_hard[0]) >= 0, "harde overgang komt aan")
+	_expect(int(r_hard[0]) <= int(0.15 / DT) + 1, "C-01: vaste stand wisselt direct (≤0,15 s, %d frames)" % int(r_hard[0]))
+	_expect(float(r_hard[1]) < total * 0.5, "harde wissel: korte cross-fade zonder sprong (grootste stap %.3f van %.2f)" % [float(r_hard[1]), total])
+	# ORBIT blijft vloeiend: first_person -> orbit duurt 0,45-0,9 s zonder sprong
+	v.set_camera_mode("first_person", true)
+	v._process(DT)
+	var start2: Vector3 = v.rig.transform.origin
+	v.set_camera_mode("orbit", false)
+	var target2: Vector3 = v._mode_pose("orbit")[0].origin
+	var total2: float = start2.distance_to(target2)
+	_expect(total2 > 0.5, "orbit-overgang meetbaar (%.2f m)" % total2)
+	var r_orb: Array = _reach_frames(v, target2)
+	_expect(int(r_orb[0]) >= int(0.45 / DT) - 2 and int(r_orb[0]) <= int(0.90 / DT) + 3, "ORBIT vloeiend: 0,45-0,9 s (%d frames)" % int(r_orb[0]))
+	_expect(float(r_orb[1]) < total2 * 0.35, "ORBIT geen sprong (grootste stap %.3f van %.2f)" % [float(r_orb[1]), total2])
+	# DYNAMIC: vanuit een vaste stand korte push 0,3-0,9 s
+	v.set_camera_mode("overview", true)
+	v._process(DT)
+	v.set_camera_mode("dynamic", false)
+	var t2: Vector3 = v.base_transform().origin
+	var r_dyn: Array = _reach_frames(v, t2)
+	_expect(int(r_dyn[0]) >= int(0.30 / DT) - 1 and int(r_dyn[0]) <= int(0.90 / DT) + 2, "DYNAMIC korte push 0,3-0,9 s (%d frames)" % int(r_dyn[0]))
 	v.set_camera_mode("dynamic", true)
 	v._process(DT)
 	v.set_process(true)
@@ -318,6 +341,20 @@ func _test_director() -> void:
 	_expect(near_seat1, "reveal toont speler 1 van dichtbij")
 	_expect(near_board, "reveal toont daarna de bordgroep")
 	_step_dir(v, 1.2)
+	# CLD-002: niet knippen binnen 0,8 s; lagere prioriteit wacht, eigen beurt neemt direct over
+	v.look_at_event("check", 2)
+	_expect(v.camera_director.kind == "check", "CLD-002: check-beat actief")
+	v._process(DT * 6)
+	v.look_at_event("fold", 2)
+	_expect(v.camera_director.kind == "check", "CLD-002: lagere-prioriteit fold knipt niet binnen 0,8 s (%s)" % v.camera_director.kind)
+	_step_dir(v, 0.5)
+	_expect(v.camera_director.kind == "fold", "CLD-002: wachtende beat start daarna (%s)" % v.camera_director.kind)
+	_step_dir(v, 1.6)
+	v.look_at_event("bet", 2)
+	v._process(DT * 6)
+	v.look_at_event("turn_own", 0)
+	_expect(v.camera_director.kind == "turn_own", "CLD-002: eigen beurt prevaleert boven lopende beat (%s)" % v.camera_director.kind)
+	_step_dir(v, 1.6)
 	v.camera_director.force = false
 	v.set_process(true)
 	# handmatige stand: alleen zachte push, geen gedwongen cut

@@ -1098,16 +1098,22 @@ func set_camera(is_overview: bool, instant := false) -> void:
 
 # ---- PKR-cameramodi (implementatieplan §0.3): dynamic, first_person, overview, orbit, west/south/north/east.
 
-const CAM_TRANSITION_SECS := 0.60       # cubic ease-in-out (0,45-0,90 s)
+const CAM_TRANSITION_SECS := 0.60       # vloeiende wissel (orbit): cubic ease-in-out
 const CAM_TRANSITION_MIN := 0.45
 const CAM_TRANSITION_MAX := 0.90
+## C-01/CLD-001: handmatige vaste standen (overview, first_person, compass) wisselen direct met een korte
+## cross-fade van ≤0,15 s. ORBIT blijft vloeiend (0,60 s); DYNAMIC krijgt korte pushes van 0,3-0,9 s.
+const CAM_HARD_SECS := 0.12
+const CAM_HARD_MODES := ["overview", "first_person", "west", "east", "north", "south"]
+const CAM_DYNAMIC_SECS := 0.45          # terug naar (of vanuit) dynamic: korte push binnen 0,3-0,9 s
 
 static func _cubic_ease(t: float) -> float:
 	var x := clampf(t, 0.0, 1.0)
 	return 4.0 * x * x * x if x < 0.5 else 1.0 - pow(-2.0 * x + 2.0, 3.0) * 0.5
 
-## Wisselt van camerastand. `instant` zet de stand meteen (tests/opnames); anders een vloeiende cubic-overgang
-## van 0,45-0,9 s. In `dynamic` blijft de bestaande stoelcamera + aandacht werken; de director-beats komen eroverheen.
+## Wisselt van camerastand. `instant` zet de stand meteen (tests/opnames); anders een overgang: handmatige vaste
+## standen (overview/first_person/compass) direct met een korte cross-fade ≤0,15 s (C-01/CLD-001), orbit vloeiend
+## (0,60 s). In `dynamic` blijft de bestaande stoelcamera + aandacht werken; de director-beats (0,3-0,9 s) komen eroverheen.
 func set_camera_mode(mode: String, instant := false) -> void:
 	var m := mode.to_lower()
 	if not CAMERA_MODES.has(m):
@@ -1128,7 +1134,8 @@ func set_camera_mode(mode: String, instant := false) -> void:
 		_mode_from = cur_pose
 		_mode_fov_from = cur_fov
 		_mode_t = 1.0 if instant else 0.0
-		_mode_secs = CAM_TRANSITION_SECS
+		# C-01: vaste standen direct (korte cross-fade ≤0,15 s), orbit vloeiend (0,60 s)
+		_mode_secs = CAM_HARD_SECS if CAM_HARD_MODES.has(m) else CAM_TRANSITION_SECS
 		_dyn_t = 1.0
 		if instant:
 			var mp: Array = _mode_pose(m)
@@ -1141,7 +1148,7 @@ func set_camera_mode(mode: String, instant := false) -> void:
 		_dyn_from = cur_pose
 		_mode_fov_from = cur_fov
 		_dyn_t = 1.0 if instant else 0.0
-		_dyn_secs = CAM_TRANSITION_SECS
+		_dyn_secs = CAM_DYNAMIC_SECS
 		_mode_t = 1.0
 		if instant:
 			rig.transform = base_transform()

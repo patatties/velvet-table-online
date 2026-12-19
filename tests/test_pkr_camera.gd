@@ -4,6 +4,7 @@ extends "case_base.gd"
 
 const TableView = preload("res://game/table_view.gd")
 const SeatCam = preload("res://game/seat_cam.gd")
+const CameraDirector = preload("res://game/camera_director.gd")
 const Dims = preload("res://game/table_dims.gd")
 const CardNode = preload("res://game/card_node.gd")
 
@@ -29,7 +30,17 @@ func test_camera_modi_lijst_en_standaard() -> void:
 	assert_eq(v.CAMERA_CYCLE.size(), 8, "C-cyclus loopt alle standen langs")
 	v.free()
 	var src := FileAccess.get_file_as_string("res://game/table_view.gd")
-	assert_true(src.contains("const CAM_TRANSITION_SECS := 0.60"), "overgang 0,6 s (binnen 0,45-0,9 s)")
+	assert_true(src.contains("const CAM_TRANSITION_SECS := 0.60"), "vloeiende overgang (orbit) 0,6 s (binnen 0,45-0,9 s)")
+	assert_true(src.contains("const CAM_HARD_SECS := 0.12") and src.contains("const CAM_HARD_MODES :="), "C-01: harde wissel voor vaste standen (korte cross-fade ≤0,15 s)")
+	assert_true(src.contains("const CAM_DYNAMIC_SECS := 0.45"), "C-01: dynamic korte push (0,3-0,9 s)")
+	assert_true(TableView.CAM_HARD_SECS <= 0.15, "harde wissel ≤0,15 s")
+	for m in ["overview", "first_person", "west", "east", "north", "south"]:
+		assert_true(TableView.CAM_HARD_MODES.has(m), "%s is een harde wissel" % m)
+	assert_true(not TableView.CAM_HARD_MODES.has("orbit"), "orbit blijft vloeiend")
+	assert_true(CameraDirector.MIN_CUT_SECS >= 0.8, "CLD-002: niet knippen binnen 0,8 s (director)")
+	var cd = CameraDirector.new()
+	assert_true(cd._prio("turn_own") > cd._prio("check"), "CLD-002: eigen beurt heeft voorrang")
+	cd.free()
 	assert_true(src.contains("func set_camera_mode(mode: String, instant := false)"), "API set_camera_mode(mode, instant)")
 	assert_true(src.contains("signal camera_mode_changed(mode: String)"), "signaal camera_mode_changed")
 	assert_true(src.contains("func look_at_event(kind: String, seat: int)"), "API look_at_event(kind, seat)")
