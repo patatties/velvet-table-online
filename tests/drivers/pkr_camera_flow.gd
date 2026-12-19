@@ -339,11 +339,35 @@ func _test_director() -> void:
 		_expect(r["head"] > 0.22, "beat %s nooit in een hoofd (%.2f m)" % [k, r["head"]])
 		_expect(not v.camera_director.active and not v.camera_director._returning, "beat %s eindigt" % k)
 		_expect(v.rig.transform.origin.distance_to(v.base_transform().origin) < 0.05, "beat %s keert terug naar de basis" % k)
-	# check: close-up knokkeltik op het vilt, 0,25-0,4 s
+	# check: medium close-up van de tik op het vilt, 0,25-0,4 s, 0,75-1,1 m, 25-35 gr omlaag, nooit in een hoofd
 	_expect(v.camera_director != null, "director bestaat")
 	v.look_at_event("check", 2)
 	_expect(v.camera_director._dur >= 0.25 and v.camera_director._dur <= 0.40, "check-beat 0,25-0,4 s (%.2f)" % v.camera_director._dur)
+	for cs in [0, 2]:
+		var cp: Array = v.camera_director._beat_pose("check", cs, 0.5)
+		var cpos: Vector3 = cp[0]
+		var ctgt: Vector3 = cp[1]
+		var cdist: float = cpos.distance_to(ctgt)
+		var ch: float = Vector2(cpos.x - ctgt.x, cpos.z - ctgt.z).length()
+		var cpitch: float = rad_to_deg(atan2(cpos.y - ctgt.y, maxf(ch, 0.001)))
+		var spot: Vector3 = v.camera_director._check_spot(cs)
+		_expect(cdist >= 0.75 and cdist <= 1.10, "check-beat stoel %d: medium close-up 0,75-1,10 m (%.2f)" % [cs, cdist])
+		_expect(cpitch >= 25.0 and cpitch <= 35.0, "check-beat stoel %d: 25-35 gr omlaag (%.1f)" % [cs, cpitch])
+		_expect(Vector2(ctgt.x - spot.x, ctgt.z - spot.z).length() < 0.06, "check-beat stoel %d: mikt op de tikplek op het vilt" % cs)
+		_expect(cpos.y > 0.95, "check-beat stoel %d: camera boven tafel/fiches (y %.2f)" % [cs, cpos.y])
+		_expect(v.ship.to_global(cpos).distance_to(v.ship.to_global(spot)) > 0.70, "check-beat stoel %d: niet op de hand/fiches" % cs)
+		_expect(_shots_max_head(cpos) > 0.22, "check-beat stoel %d: niet in een hoofd (%.2f m)" % [cs, _shots_max_head(cpos)])
 	_step_dir(v, 0.5 + 0.5)
+	# reveal_board: 3-5 bordkaarten leesbaar met context, camera niet in een hoofd, niet onder de rand
+	var rb: Array = v.camera_director._beat_pose("reveal_board", 0, 0.5)
+	var rbpos: Vector3 = rb[0]
+	var rbtgt: Vector3 = rb[1]
+	var rbdist: float = rbpos.distance_to(rbtgt)
+	_expect(rbdist >= 0.80 and rbdist <= 1.05, "reveal_board: afstand met context 0,80-1,05 m (%.2f)" % rbdist)
+	_expect(_shots_max_head(rbpos) > 0.30, "reveal_board: camera niet in/te dicht bij een hoofd (%.2f m)" % _shots_max_head(rbpos))
+	var board_w: float = 4.0 * v.BOARD_STEP + Dims.CARD_SIZE.x * v.BOARD_SCALE
+	var frame_w: float = 2.0 * rbdist * tan(deg_to_rad(float(rb[2])) * 0.5 * 16.0 / 9.0)
+	_expect(board_w / frame_w >= 0.30 and board_w / frame_w <= 0.62, "reveal_board: 3-5 bordkaarten met context (%.0f%% beeldbreedte)" % [100.0 * board_w / frame_w])
 	# deal: laag tafelbeeld dan close-up eigen kaarten
 	v.look_at_event("deal", 0)
 	v._process(DT * 8)

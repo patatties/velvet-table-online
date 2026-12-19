@@ -47,6 +47,10 @@ func test_camera_modi_lijst_en_standaard() -> void:
 	assert_true(src.contains("signal peek_requested(seat: int)"), "signaal peek_requested(seat)")
 	assert_true(src.contains("func start_peek_cam(seat: int)") and src.contains("func stop_peek_cam()"), "peek-camera API")
 	assert_true(src.contains("func get_peek_texture() -> Texture2D"), "get_peek_texture()")
+	var csrc := FileAccess.get_file_as_string("res://game/camera_director.gd")
+	assert_true(csrc.contains('"check": _dur = 0.34'), "check-beat duur 0,34 s (binnen 0,25-0,40 s)")
+	assert_true(csrc.contains("_check_spot") and csrc.contains("0.70") and csrc.contains("0.40"), "check-beat: medium close-up op de tikplek (0,70 m / 0,40 m hoog, smalle lens)")
+	assert_true(csrc.contains("_reveal_board_shot"), "reveal_board: bordgroep met context (niet onder de HUD)")
 
 func test_orbit_clamps_en_compass_rekenwerk() -> void:
 	assert_eq(SeatCam.ORBIT_PITCH_MIN, 8.0, "orbit min 8 gr")
