@@ -100,6 +100,25 @@ func set_open(open: bool) -> void:
 func is_open() -> bool:
 	return absf(rotation.z) < 0.01
 
+## PKR-kaartflip: draait om de lange rand (rotation.z) naar open/dicht, licht op en landt plat op het vilt.
+## Geeft de tween terug (of null buiten de boom); instant zetten kan met set_open().
+func flip_anim(open := true, dur := 0.42, lift := 0.022) -> Tween:
+	if not is_inside_tree():
+		set_open(open)
+		return null
+	var dest_y := position.y
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(self, "rotation:z", 0.0 if open else PI, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if lift > 0.0:
+		var up = func(t: float) -> float:
+			return dest_y + lift * sin(clampf(t, 0.0, 1.0) * PI)
+		tw.tween_method(up, 0.0, 1.0, dur).set_trans(Tween.TRANS_SINE)
+	tw.chain().tween_callback(func():
+		rotation.z = 0.0 if open else PI
+		position.y = dest_y)
+	return tw
+
 ## Showdown: winnende kaart licht op (0..1), andere kaarten worden iets donkerder.
 func set_glow(g: float) -> void:
 	_front.set_instance_shader_parameter("glow", g)

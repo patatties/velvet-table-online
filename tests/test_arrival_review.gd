@@ -51,7 +51,9 @@ func test_rustiger_stoelcamera() -> void:
 		assert_true(SeatCam.FIT_EDGE <= 0.84, "hoofden houden ruimte aan de rand")
 	# bordgrootte op het scherm: kaartschaal * tan(hoek/2) * afstand blijft nagenoeg gelijk aan de oude stand
 	var old_lens := {2: 54.0, 3: 54.0, 4: 60.0, 5: 60.0, 6: 63.0}
-	var old_board := {2: 1.85, 3: 1.85, 4: 2.20, 5: 2.20, 6: 2.45}
+	# PKR-tafel (1,65 x 1,30 m): bordmaten herijkt op het kleinere blad (1,95 / 2,25 / 2,45); de rest van de
+	# controle (zelfde schermgrootte bij kleinere lens en teruggeschoven camera) blijft gelijk.
+	var old_board := {2: 1.95, 3: 1.95, 4: 1.97, 5: 1.97, 6: 2.03}
 	for n in range(2, 7):
 		var old_factor: float = old_board[n] * tan(deg_to_rad(old_lens[n]) * 0.5) * (SeatCam.REF_DIST + 0.16)
 		var new_factor: float = SeatCam.board_scale(n) * tan(deg_to_rad(SeatCam.lens(n)) * 0.5) * (SeatCam.REF_DIST + SeatCam.comfortable_back(n))

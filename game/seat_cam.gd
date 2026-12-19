@@ -61,10 +61,12 @@ static func board_scale(players: int) -> float:
 	# review VT-029: de bordkaarten waren op 1080p te klein; ~26% groter, met dezelfde verhouding per aantal spelers
 	# review VT-117: met de kleinere beeldhoek (lens) staat de camera verder terug; de kaarten groeien mee zodat het bord
 	# op het scherm even groot blijft (factor = oude tan(hoek/2) / nieuwe, zie tests/test_arrival_review.gd)
+	# PKR-tafel (1,65 x 1,30 m): iets kleinere schaal zodat vijf bordkaarten op het 1,65 m blad passen, nog steeds
+	# >= 1,25x de oude schaal (test_review_kaarten3d) en groeiend met het aantal spelers.
 	match clampi(players, 2, 6):
-		2, 3: return 1.85
-		4, 5: return 2.51
-		_: return 2.90
+		2, 3: return 1.95
+		4, 5: return 2.25
+		_: return 2.45
 
 ## Hoe ver een speler hooguit voorover buigt om ergens bij te kunnen (rad). De stoelen het dichtst bij de camera buigen
 ## minder diep: anders hangt hun hoofd voor dat van de buurman.
@@ -99,6 +101,62 @@ static func fit_points(points: Array, dir: Vector3, tan_v: float, aspect: float,
 		at += b.x * off.x * tan_h * d + b.y * off.y * tan_v * d
 		at -= dir.normalized() * (maxf(d * big, near) - d)
 	return at
+
+# ---- PKR-cameramodi: orbit en compass-standpunten (puur rekenwerk, zodat ze te testen zijn zonder venster)
+
+const ORBIT_PITCH_MIN := 8.0     # graden omlaag vanaf de horizon
+const ORBIT_PITCH_MAX := 65.0
+const ORBIT_DIST_MIN := 2.0      # meter tot tafelcentrum
+const ORBIT_DIST_MAX := 6.5
+const ORBIT_REST_PITCH := 34.0
+const ORBIT_REST_DIST := 4.2
+const ORBIT_REST_YAW := 0.0      # vanaf de zuidkant (achter de eigen stoel)
+const COMPASS_EYE_Y := 1.25      # ooghoogte (m)
+const COMPASS_PITCH := 18.0      # graden omlaag
+const COMPASS_BACK := 0.75       # hoe ver (m) buiten de tafelrand het standpunt staat
+const CAM_LENS := 54.0           # verticale beeldhoek bij 16:9 (first person, compass, orbit)
+
+static func clamp_orbit_pitch(deg: float) -> float:
+	return clampf(deg, ORBIT_PITCH_MIN, ORBIT_PITCH_MAX)
+
+static func clamp_orbit_dist(metres: float) -> float:
+	return clampf(metres, ORBIT_DIST_MIN, ORBIT_DIST_MAX)
+
+## Orbit-camera rond het tafelcentrum `center`: yaw (rad) draait om de verticale as, pitch (graden) omlaag.
+## -> [positie, kijkpunt].
+static func orbit_look(center: Vector3, yaw: float, pitch_deg: float, dist: float) -> Array:
+	var p := clamp_orbit_pitch(pitch_deg)
+	var d := clamp_orbit_dist(dist)
+	var cp := cos(deg_to_rad(p))
+	var pos := center + Vector3(sin(yaw) * cp * d, sin(deg_to_rad(p)) * d, cos(yaw) * cp * d)
+	return [pos, center]
+
+## Compass-standpunt rond de tafel: `dir` = (x, z)-richting van tafelcentrum naar het standpunt (genormaliseerd,
+## bv. (0, 1) = zuid). Staat `COMPASS_BACK` buiten de rand, op ooghoogte, kijkt met `COMPASS_PITCH` omlaag naar het
+## midden. -> [positie, kijkpunt].
+static func compass_look(dir: Vector2, a: float, b: float, rail: float) -> Array:
+	var u := dir.normalized()
+	var rx := a + rail + COMPASS_BACK
+	var rz := b + rail + COMPASS_BACK
+	var t := 1.0 / sqrt(pow(u.x / rx, 2.0) + pow(u.y / rz, 2.0))
+	var pos := Vector3(u.x * t, COMPASS_EYE_Y, u.y * t)
+	var look := pos + Vector3(-u.x, 0.0, -u.y) * (COMPASS_EYE_Y - 0.70) / tan(deg_to_rad(COMPASS_PITCH)) + Vector3(0.0, -0.70 + 0.70, 0.0)
+	look.y = 0.70
+	return [pos, look]
+
+## Overview-stand (PKR): hoog ~3,2 m boven de vloer, ~50 graden omlaag gekeken op het tafelcentrum.
+## -> [positie, kijkpunt].
+const OVERVIEW_HEIGHT := 3.20
+const OVERVIEW_PITCH := 50.0
+const OVERVIEW_CENTER := Vector3(0.0, 0.70, -0.04)
+static func overview_look(a: float, b: float, players: int) -> Array:
+	var target := OVERVIEW_CENTER
+	var h := OVERVIEW_HEIGHT
+	var horiz := (h - target.y) / tan(deg_to_rad(OVERVIEW_PITCH))
+	# kleinere bezetting: iets dichterbij langs dezelfde kijkhoek, zodat de groep het beeld vult
+	var k := lerpf(0.86, 1.0, clampf((float(players) - 2.0) / 4.0, 0.0, 1.0))
+	var pos := target + Vector3(0.0, h - target.y, horiz * k)
+	return [pos, target]
 
 const NUDGE := 0.06              # Calm: een duwtje van dit deel van de hoek naar de speler ...
 const NUDGE_MAX := 0.026         # ... tot hooguit 1,5 graad
