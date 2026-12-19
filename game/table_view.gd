@@ -55,7 +55,7 @@ var A := Dims.A               # halve lengte van de tafel (x), tot de middellijn
 var B := Dims.B               # halve diepte (z)
 const TOP_Y := Dims.TOP_Y     # bovenkant van het vilt
 const FELT_PRINT := "res://assets/brand/felt_print.png"
-const SLOT_COUNT := 6
+const SLOT_COUNT := Dims.SEAT_SLOTS   # 8 fysieke stoelposities rond de tafel (2-6 bezet)
 ## De dealer zit midden op de lange zijde tegenover de speler (stoel 0 op theta = 0). Voor hem, vanaf de rand: de
 ## fichebak, het pak kaarten (links van hem, +x), de muck (rechts van hem, -x) en de pot; dan het bord.
 ## De plekken volgen de tafelmaat (zie _layout_dealer_area).
@@ -107,7 +107,8 @@ var cinema
 var reward                        # RewardMoment: het moment na een grote pot of uitschakeling
 var tension                       # Tension: muziek, zee en hartslag volgen de spanning
 var overview := false
-var seats: Array = []          # per stoel: Dictionary met nodes en posities
+var seats: Array = []          # per bezette stoel: Dictionary met nodes en posities
+var empty_chairs: Array = []   # onbezette fysieke stoelposities: alleen stoelmesh (geen avatar/naamplaatje/fiches)
 var board_cards: Array = []
 var pot_stack
 var dealer_button: Node3D
@@ -311,8 +312,9 @@ func build_backdrop(quality: int) -> void:
 	CardArt.ensure(self)
 	_build_table()
 	var cm := _chair_mats()
-	for k in SLOT_COUNT:
-		var theta: float = seat_thetas(SLOT_COUNT)[k]
+	var slot_thetas := seat_slot_thetas()
+	for k in Dims.SEAT_SLOTS:
+		var theta: float = slot_thetas[k]
 		var place := _seat_place(theta)
 		var root := Node3D.new()
 		root.position = place[0] + Vector3(sin(place[1]), 0, cos(place[1])) * 0.12   # lege stoelen iets naar achteren
@@ -320,11 +322,12 @@ func build_backdrop(quality: int) -> void:
 		ship.add_child(root)
 		_build_chair(root, cm[0], cm[1])
 		yacht.dressing.add_seat_side(root, k)
-		var st := ChipStack.new(false)
-		st.position = _seat_spot(place[0], place[1], STACK_SPOT)
-		st.rotation.y = place[1]
-		ship.add_child(st)
-		st.set_amount([1840, 965, 2310, 1200, 655, 3075][k])
+		if k < 6:      # fiches alleen op de eerste zes posities (menu-showcase)
+			var st := ChipStack.new(false)
+			st.position = _seat_spot(place[0], place[1], STACK_SPOT)
+			st.rotation.y = place[1]
+			ship.add_child(st)
+			st.set_amount([1840, 965, 2310, 1200, 655, 3075][k])
 	# lege dealerstoel achter de fichebak
 	var dplace := _seat_place(DEALER_THETA)
 	var droot := Node3D.new()
@@ -775,6 +778,23 @@ func _build_seats() -> void:
 		d["action"] = ""
 		d["folded"] = false
 		seats.append(d)
+	# Altijd 8 fysieke stoelen rond de tafel (PKR): de onbezette posities van de 8 krijgen dezelfde stoelmesh en
+	# materialen, maar geen personage, naamplaatje of fiches. De bezette stoelen staan exact op Dims.slot_indices;
+	# de overige posities komen uit dezelfde 8 slotthetas (geen verschuiving van bestaande stoelen).
+	var slot_thetas := seat_slot_thetas()
+	var used_slots: Array = Dims.slot_indices(n)
+	for k in Dims.SEAT_SLOTS:
+		if used_slots.has(k):
+			continue
+		var theta: float = slot_thetas[k]
+		var place := _seat_place(theta)
+		var eroot := Node3D.new()
+		eroot.name = "EmptySeat%d" % k
+		eroot.position = place[0]
+		eroot.rotation.y = place[1]
+		ship.add_child(eroot)
+		_build_chair(eroot, chair_mat, post_mat)
+		empty_chairs.append({"slot": k, "theta": theta, "root": eroot, "yaw": place[1]})
 	# review R2-043: welke kanten hebben een buur? Daar blijft het reikgebied van de hand binnen de eigen zone.
 	for i in seats.size():
 		var l_nb := false
@@ -863,12 +883,19 @@ func _spread_bet_spots() -> void:
 ## dealer (rechts van hem ligt de dealer, stoel i-1) gaat schuin achter zijn eigen stoel: geen drankje naast de dealer.
 func _place_side_tables() -> void:
 	var n := seats.size()
-	if n < 3:
+	if n < 2:
 		return
+	var slots: Array = Dims.slot_indices(n)
 	for i in n:
 		var root: Node3D = seats[i]["root"]
 		var side := root.get_node_or_null("SeatSide") as Node3D
 		if side == null:
+			continue
+		# Lege fysieke stoel rechts van deze speler: het tafeltje tussen de bezette stoelen zou dan in de lege
+		# stoel staan. Zet het schuin achter de eigen stoel (zoals naast de dealer), buiten de lege stoel.
+		var rslot: int = (int(slots[i]) - 1 + Dims.SEAT_SLOTS) % Dims.SEAT_SLOTS
+		if not slots.has(rslot):
+			side.position = Vector3(0.42, 0.0, 0.44)
 			continue
 		var th: float = seats[i]["theta"]
 		var j := (i - 1 + n) % n          # rechterbuur: stoel i-1 (de stoelindex loopt naar links)
