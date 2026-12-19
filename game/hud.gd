@@ -283,6 +283,9 @@ var info_rows: Dictionary = {}       # name/game/hand/blinds/money -> HBoxContai
 var options_panel: PanelContainer
 var option_buttons: Dictionary = {}  # away/muck/uncalled/autoblinds -> Button
 var options_state := {"away": false, "muck": true, "uncalled": true, "autoblinds": true}
+var turn_clock_left := -1.0             # PKR CLD-005: resterende eigen beurttijd (controller-tik, voor HUD/tests)
+var turn_clock_bank_left := 0.0
+var show_choice_last := -1              # TOONT (1) / NIET TONEN (0) van de mens
 var players_panel: PanelContainer
 var player_rows: Array = []          # [{row, sb, name, stack, bar, status}]
 var player_status: Dictionary = {}   # seat -> {text, kind}
@@ -371,6 +374,10 @@ func setup(controller) -> void:
 	ctrl.board_dealt.connect(_on_board)
 	ctrl.turn_started.connect(_on_turn_started)
 	ctrl.turn_ended.connect(_on_turn_ended)
+	if ctrl.has_signal("turn_clock_tick"):
+		ctrl.turn_clock_tick.connect(_on_turn_clock_tick)
+	if ctrl.has_signal("away_changed"):
+		ctrl.away_changed.connect(_on_away_changed)
 	ctrl.showdown.connect(_on_showdown)
 	ctrl.hand_finished.connect(_on_hand_finished)
 	if view != null and view.get("win_chips") != null:
@@ -779,6 +786,16 @@ func _apply_option(id: String, on: bool) -> void:
 func option_on(id: String) -> bool:
 	return bool(options_state.get(id, false))
 
+## TOONT / NIET TONEN vanuit de HUD: naar de controller als die de keuze-API heeft (naamplaatje + logregel),
+## anders veilig als UI-status met een duidelijke logregel.
+func choose_show(shown: bool) -> void:
+	show_choice_last = 1 if shown else 0
+	if ctrl != null and ctrl.has_method("choose_show"):
+		ctrl.choose_show(shown)
+	elif ctrl != null:
+		var who: String = tr("You")
+		_add_log((tr("%s shows the hand.") % who) if shown else (tr("%s mucks the hand.") % who), "info")
+
 ## Gedragsregels die de HUD zelf toepast (en tests/controller kunnen gebruiken).
 func should_muck_losing(seat: int, result: Dictionary) -> bool:
 	if not option_on("muck") or ctrl == null or seat != ctrl.human_seat:
@@ -932,7 +949,9 @@ func _refresh_players() -> void:
 		(pr["stack"] as Label).text = ChipStack.format_amount(st)
 		var info: Dictionary = player_status.get(i, {})
 		var txt: String = str(info.get("text", ""))
-		if bool(options_state.get("away", false)) and i == ctrl.human_seat and ctrl.human_controlled:
+		var is_away_now: bool = bool(options_state.get("away", false)) \
+			or (ctrl.has_method("is_away") and ctrl.is_away(ctrl.human_seat))
+		if is_away_now and i == ctrl.human_seat and ctrl.human_controlled:
 			txt = "SAT OUT"
 		var folded := txt == "FOLD"
 		var active := (not hand_over) and i == cur
@@ -3534,6 +3553,21 @@ func _on_showdown(hands: Dictionary) -> void:
 	if _follows():
 		for i in hands:
 			_gates.append(func(): return view.hand_seen(i))
+
+## Controller-klok: resterende tijd van de eigen beurt (basis + tijdbank) voor HUD/tests.
+func _on_turn_clock_tick(seat: int, remaining: float, bank: float) -> void:
+	if seat == ctrl.human_seat:
+		turn_clock_left = remaining
+		turn_clock_bank_left = bank
+
+## Away/SAT OUT gewijzigd (HUD-optie of automatisch na twee time-outs): knop en spelerslijst volgen.
+func _on_away_changed(seat: int, away: bool) -> void:
+	if ctrl == null or seat != ctrl.human_seat or not ctrl.human_controlled:
+		return
+	options_state["away"] = away
+	if option_buttons.has("away"):
+		PkrWidgets.set_option(option_buttons.get("away"), away)
+	_refresh_players()
 
 func _on_turn_started(seat: int, is_human: bool, seconds: float) -> void:
 	turn_cap.started(seat, is_human)

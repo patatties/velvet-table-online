@@ -55,7 +55,7 @@ static func host_table(tree: SceneTree, cfg: Dictionary) -> String:
 		h.table_name = "Velvet Table"
 	h.max_players = clampi(int(cfg.get("max_players", 6)), 2, Protocol.MAX_SEATS)
 	h.version = BuildInfo.version_string()
-	h.turn_time = float(cfg.get("turn_time", 30.0))
+	h.turn_time = float(cfg.get("turn_time", 20.0))
 	h.rng_seed = int(cfg.get("seed", -1))
 	h.max_hands = int(cfg.get("max_hands", 0))
 	h.speed = float(cfg.get("speed", 1.0))

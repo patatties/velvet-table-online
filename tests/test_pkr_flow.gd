@@ -421,3 +421,71 @@ func test_doorlopende_flow_timeout_away_en_volgende_hand() -> void:
 	for line in r["text"].split("\n"):
 		if line.contains("SCRIPT ERROR") or line.contains("Parse Error"):
 			assert_true(false, "fout in uitvoer: " + line)
+
+# ------------------------------------------------------------------ plumb: opties, show-keuze, muck (CLD-014/015)
+
+func test_controller_opties_en_show_keuze() -> void:
+	var ctrl = TableController.new()
+	ctrl.num_bots = 1
+	ctrl.rng_seed = 4
+	ctrl.setup()
+	assert_true(ctrl.option_on("muck") and ctrl.muck_losing, "standaard: always muck losing aan")
+	assert_true(ctrl.option_on("uncalled") and ctrl.never_show_uncalled, "standaard: never show uncalled aan")
+	assert_true(ctrl.option_on("autoblinds") and ctrl.auto_post_blinds, "standaard: auto post blinds aan")
+	assert_true(not ctrl.option_on("away"), "standaard: niet away")
+	ctrl.set_option("muck", false)
+	assert_true(not ctrl.muck_losing and not ctrl.option_on("muck"), "set_option muck uit")
+	ctrl.set_muck_losing(true)
+	assert_true(ctrl.muck_losing and ctrl.option_on("muck"), "set_muck_losing aan")
+	ctrl.set_option("uncalled", false)
+	assert_true(not ctrl.never_show_uncalled, "set_option uncalled uit")
+	ctrl.set_option("autoblinds", false)
+	assert_true(not ctrl.auto_post_blinds, "set_option autoblinds uit")
+	ctrl.set_option("away", true)
+	assert_true(ctrl.is_away() and ctrl.option_on("away") and ctrl.table.seats[0].sit_out, "set_option away = SAT OUT")
+	ctrl.set_option("away", false)
+	assert_true(not ctrl.is_away() and not ctrl.table.seats[0].sit_out, "set_option away uit")
+	var shows: Array = []
+	ctrl.show_choice.connect(func(seat: int, shown: bool): shows.append([seat, shown]))
+	var lines: Array = []
+	ctrl.log_line.connect(func(t: String): lines.append(t))
+	ctrl.choose_show(true)
+	assert_eq(shows, [[0, true]], "choose_show(true) meldt TOONT op de eigen stoel")
+	assert_eq(ctrl.last_show_choice, 1, "laatste keuze = TOONT")
+	assert_true(lines.back().contains("shows"), "logregel TOONT: " + lines.back())
+	ctrl.choose_show(false, 1)
+	assert_eq(shows.back(), [1, false], "choose_show(false, 1) meldt NIET TONEN op stoel 1")
+	assert_true(lines.back().contains("mucks"), "logregel NIET TONEN: " + lines.back())
+	ctrl.free()
+
+func test_muck_losing_verbergt_eigen_hand_bij_showdown() -> void:
+	var ctrl = TableController.new()
+	ctrl.num_bots = 1
+	ctrl.rng_seed = 4
+	ctrl.speed = 1000.0
+	ctrl.wait_for_presentation = false
+	ctrl.setup()
+	Engine.get_main_loop().root.add_child(ctrl)
+	var hand = ctrl.table.begin_hand()
+	assert_true(hand != null and hand.seats[0].in_hand and hand.seats[1].in_hand, "twee spelers in de hand")
+	hand.phase = 5          # PokerHand.Phase.DONE
+	hand.result = {"showdown": true, "payouts": [0, 100], "won": [0, 100], "refunds": [0, 0],
+		"pots": [{"amount": 100, "winners": [1]}]}
+	ctrl.hand = hand
+	var got: Array = []
+	ctrl.showdown.connect(func(hands: Dictionary): got.append(hands))
+	ctrl.muck_losing = true
+	await ctrl._open_hands(5)
+	assert_eq(got.size(), 1, "showdown gemeld")
+	assert_true(not got[0].has(0), "always muck losing: de verliezende eigen hand gaat niet open")
+	assert_true(got[0].has(1), "de winnaar gaat wel open")
+	ctrl._hands_shown = false
+	ctrl.muck_losing = false
+	await ctrl._open_hands(5)
+	assert_true(got.back().has(0), "muck uit: de eigen hand gaat wel open")
+	ctrl.queue_free()
+
+func test_plumb_integratie_op_de_tafel() -> void:
+	var r := _run(["--script", "res://tests/drivers/pkr_plumb_flow.gd"])
+	assert_eq(r["code"], 0, "exitcode van pkr_plumb_flow: " + r["text"].right(2000))
+	assert_true(r["text"].contains("PKR PLUMB OK"), "plumb-integratie (klok->HUD, queue->camera/audio/log, rush, opties, show): " + r["text"].right(2000))

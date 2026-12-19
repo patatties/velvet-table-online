@@ -124,7 +124,6 @@ var director
 var voices                     # TableVoices: personages spreken hun handelingen uit
 var ambience
 var _clock_token := 0           # verhoogt bij elke beurt/handeling: oude tijdwaarschuwingen vervallen
-const CLOCK_WARN_LEAD := 5.0    # seconden voor het einde van jouw beurttijd: zachte waarschuwing
 var plates
 var own_body                   # OwnBody: je eigen personage, vanuit je ogen alleen de armen
 var win_chips                  # WinChips: de pot naar de winnaar(s), stacks groeien zichtbaar
@@ -2370,8 +2369,9 @@ func _on_turn_started(seat: int, is_human: bool, secs: float) -> void:
 	_focus_seat = seat
 	_refresh_seat(seat)
 	if is_human and ctrl.human_controlled:
+		# PKR CLD-005: de controller bezit de beurtklok (basis + tijdbank) en speelt waarschuwing/tikken zelf;
+		# de tafel plant geen tweede klok meer. De HUD-tijdbalk volgt turn_clock_tick / turn_clock_remaining().
 		Audio.event("turn_cue")
-		_watch_turn_clock(secs)
 	if director != null:
 		director.on_turn_started(seat, is_human)
 	look_at_event("turn_own" if seat == 0 else "turn_other", seat)
@@ -2981,23 +2981,6 @@ func _muck(cards: Array) -> void:
 		Later.run(self, 0.6 / maxf(spd(), 0.1), func():
 			if is_instance_valid(dealer):
 				dealer.muck())
-
-## Zachte waarschuwing als jouw beurttijd bijna op is: een dubbele houten tik, daarna in de laatste 3 seconden
-## elke seconde een heel zacht tikje. Vervalt zodra je iets doet of er een nieuwe beurt begint (`_clock_token`).
-func _watch_turn_clock(secs: float) -> void:
-	if secs <= 0.0:
-		return
-	var token := _clock_token
-	var lead := minf(CLOCK_WARN_LEAD, secs * 0.5)
-	var cues: Array = [[secs - lead, "time_warn"]]
-	for k in [3, 2, 1]:
-		if float(k) < lead - 0.6:
-			cues.append([secs - k, "time_tick"])
-	for c in cues:
-		var ev: String = c[1]
-		Later.run(self, maxf(c[0], 0.01), func():
-			if token == _clock_token and is_inside_tree():
-				Audio.event(ev))
 
 ## Stoelen van de kleine en grote blind. De host-hand (PokerHand) weet ze; de spiegel op een LAN-client niet, daar
 ## volgen ze uit de knop en wie meedoet (zelfde regel als PokerHand, ook heads-up).

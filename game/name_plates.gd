@@ -67,6 +67,9 @@ func setup(p_view) -> void:
 		view.ctrl.action_taken.connect(_on_action)
 	if view.ctrl.has_signal("show_choice"):
 		view.ctrl.show_choice.connect(func(seat: int, shown: bool): show_choice(seat, shown))
+	# PKR CLD-005: de controller-tikken zijn leidend voor de tijdbalk (basis + tijdbank, laatste 5 s rood).
+	if view.ctrl.has_signal("turn_clock_tick"):
+		view.ctrl.turn_clock_tick.connect(_on_turn_clock_tick)
 
 func _on_turn_started(seat: int, _human: bool, secs: float) -> void:
 	if seat < 0 or seat >= plates.size():
@@ -76,10 +79,33 @@ func _on_turn_started(seat: int, _human: bool, secs: float) -> void:
 	var tt = view.ctrl.get("turn_time")
 	var base: float = float(tt) if tt != null else 0.0
 	var total: float = secs if secs > 0.0 else maxf(base, BOT_CLOCK_MIN)
+	# Lokale mens: de controller bezit de klok (basis + tijdbank) en geeft turn_started(..., 0.0); gebruik de
+	# echte resterende tijd zodat de balk de volledige beurt (20 s + bank) toont. Valt terug op turn_time als er
+	# geen controller-klok loopt (bots, tests met een nep-controller).
+	if secs <= 0.0 and view.ctrl.has_method("turn_clock_active") and view.ctrl.has_method("turn_clock_remaining") \
+			and view.ctrl.turn_clock_active():
+		var rem: float = float(view.ctrl.turn_clock_remaining())
+		if rem > 0.0:
+			total = rem
 	plates[seat]["ring"].start(total)
 	plates[seat]["clock_on"] = true
 	plates[seat]["clock_total"] = total
 	plates[seat]["clock_end_ms"] = Time.get_ticks_msec() + int(total * 1000.0)
+
+## Tick van de controller-beurtklok: houd de tijdbalk exact gelijk met de controller (ook bij menu_pause/continue).
+func _on_turn_clock_tick(seat: int, remaining: float, bank: float) -> void:
+	if seat < 0 or seat >= plates.size():
+		return
+	var p: Dictionary = plates[seat]
+	if not p.has("bar"):
+		return
+	var rem: float = maxf(remaining, 0.0)
+	if not bool(p.get("clock_on", false)) or float(p.get("clock_total", 0.0)) <= 0.0:
+		# eerste tik zonder (of vóór) turn_started: totale beurt = resterend bij begin (basis + bank)
+		p["clock_total"] = rem if rem > 0.0 else maxf(float(bank), 1.0)
+	p["clock_on"] = true
+	p["clock_end_ms"] = Time.get_ticks_msec() + int(rem * 1000.0)
+	_update_clock_bar(p)
 
 func _on_turn_ended(seat: int) -> void:
 	if seat < 0 or seat >= plates.size():
