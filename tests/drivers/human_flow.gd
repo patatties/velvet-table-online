@@ -36,18 +36,7 @@ func _initialize() -> void:
 
 func _on_turn(_seat: int, is_human: bool, _secs: float) -> void:
 	if not is_human:
-		# af en toe een voor-actie kiezen via de echte knoppen terwijl een bot aan de beurt is
 		_bot_turns += 1
-		if _bot_turns % 3 == 0 and _hud.pre_panel.visible and _hud.pre.mode == 0:
-			var modes: Array = _hud.pre_buttons.keys()
-			var b: Button = _hud.pre_buttons[modes[(_bot_turns / 3) % modes.size()]]
-			if b.visible:
-				_hud.guard.until_ms = 0      # een speler die even gewacht heeft (de HUD negeert klikken kort na een paneelwissel)
-				b.pressed.emit()
-				_pre_set += 1
-		return
-	if _hud.pre.mode != 0 and not _hud.pre.decide(_hud._lg).is_empty():
-		_pre_fired += 1      # de HUD verstuurt de voor-actie zelf (normale actie via submit_human)
 		return
 	await process_frame
 	_hud.guard.until_ms = 0      # een speler die even gewacht heeft
@@ -65,7 +54,7 @@ func _on_turn(_seat: int, is_human: bool, _secs: float) -> void:
 
 func _on_finished(summary: Dictionary) -> void:
 	_done = true
-	var ok: bool = summary["ok"] and summary["hands"] >= 1
-	ok = ok and _pre_fired > 0
-	print("HUMANFLOW %s beurten=%d voor-acties gekozen=%d uitgevoerd=%d samenvatting=%s" % ["OK" if ok else "FOUT", _n, _pre_set, _pre_fired, JSON.stringify(summary)])
+	# PKR-HUD heeft geen voor-acties (preselect) meer; de menselijke stoel speelt via de actiebalk.
+	var ok: bool = summary["ok"] and summary["hands"] >= 1 and _n > 0
+	print("HUMANFLOW %s beurten=%d voorspelling-verouderd voor-acties=%d/%d samenvatting=%s" % ["OK" if ok else "FOUT", _n, _pre_set, _pre_fired, JSON.stringify(summary)])
 	quit(0 if ok else 2)

@@ -44,9 +44,7 @@ func _on_action(seat: int, entry: Dictionary) -> void:
 		_errors.append("fold door tijd niet als fold in de HUD")
 	if _hud.hint_label.text != "":
 		_errors.append("handhint na fold: '%s'" % _hud.hint_label.text)
-	for c in _hud._preview_cards:
-		if c.modulate != _hud.FOLD_DIM:
-			_errors.append("eigen kaart niet gedimd na fold door tijd")
+	# PKR-HUD toont de eigen kaarten niet permanent; na fold door tijd volstaan de gevouwen-status en lege hint.
 	# ook na een volgende bordkaart blijft de hint leeg
 	_ctrl.board_dealt.connect(func(_p, _c):
 		if _hud.is_folded() and _hud.hint_label.text != "":

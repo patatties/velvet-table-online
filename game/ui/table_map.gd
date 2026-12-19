@@ -55,26 +55,22 @@ static func seat_points(players: int) -> Array:
 		var p := Vector2(a * sin(th), b * cos(th))
 		cum.append(cum[k - 1] + p.distance_to(prev))
 		prev = p
-	var half: float = cum[steps] * 0.5
-	var others := n - 1
-	var k_r := (others + 1) / 2
-	var k_l := others - k_r
-	var arcs: Array = [0.0]
-	var gap := SeatCam.gap(n)
-	for j in range(1, k_r + 1):
-		arcs.append(half - SeatCam.arc_of(k_r - j + 1, k_r, gap))
-	for j in range(1, k_l + 1):
-		arcs.append(half + SeatCam.arc_of(j, k_l, gap))
-	var out: Array = []
-	var k2 := 0
-	for sv in arcs:
-		var s: float = sv
+	# PKR-tafel: 8 fysieke posities op gelijke boogafstand; bezette posities komen uit Dims.slot_indices(n).
+	# Zelfde formule als TableView.seat_slot_thetas()/seat_thetas(n), zodat de plattegrond klopt met de tafel.
+	var total: float = cum[steps]
+	var slots: Array = []
+	for k in Dims.SEAT_SLOTS:
+		var s: float = total * float(k) / float(Dims.SEAT_SLOTS)
+		var k2 := 0
 		while k2 < steps and cum[k2 + 1] < s:
 			k2 += 1
 		var f := 0.0 if k2 >= steps else (s - cum[k2]) / maxf(cum[k2 + 1] - cum[k2], 1e-6)
-		var theta: float = TAU * (k2 + f) / steps
+		var theta: float = TAU * (float(k2) + f) / float(steps)
 		theta = 0.0 if theta < 1e-6 else TAU - theta
-		out.append(Vector2(sin(theta), cos(theta)))
+		slots.append(Vector2(sin(theta), cos(theta)))
+	var out: Array = []
+	for s in Dims.slot_indices(n):
+		out.append(slots[int(s)])
 	return out
 
 func _draw() -> void:
