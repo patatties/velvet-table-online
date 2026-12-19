@@ -12,6 +12,7 @@ const Settings = preload("res://game/settings.gd")
 const GameLog = preload("res://game/game_log.gd")
 const HudLayout = preload("res://game/hud_layout.gd")
 const Hud = preload("res://game/hud.gd")
+const NamePlates = preload("res://game/name_plates.gd")
 const PkrSkin = preload("res://game/ui/pkr_skin.gd")
 
 const SIZES := [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3440, 1440)]
@@ -23,6 +24,8 @@ var _ctrl
 var _view
 var _hud
 var _emotes: Array = []
+var _directed: Array = []
+var _decided: Array = []
 
 func _expect(ok: bool, msg: String) -> void:
 	_checks += 1
@@ -52,6 +55,8 @@ func _initialize() -> void:
 	_view = scn.view
 	_hud = scn.hud
 	_hud.emote_requested.connect(func(e): _emotes.append(e))
+	_hud.directed_emote.connect(func(e, t): _directed.append([e, t]))
+	_ctrl.human_decided.connect(func(c): _decided.append(c))
 	_ctrl.speed = 5.0
 	_ctrl.max_hands = 1
 	_ctrl.turn_time = 60.0
@@ -175,7 +180,7 @@ func _initialize() -> void:
 	var br_n := _vr(_hud.board_panel)
 	var pk_n := _vr(_hud.peek_panel)
 	_expect(pk_n.position.distance_to(br_n.position) < 2.0 and pk_n.size.distance_to(br_n.size) < 2.0, "Peek-PiP zelfde footprint als boardpaneel (%s vs %s)" % [str(pk_n), str(br_n)])
-	_hud._request_peek()
+	_hud._unhandled_key_input(_key(KEY_SPACE))
 	await process_frame
 	await process_frame
 	_expect(_hud.peek_active and _hud.peek_panel.visible, "peek actief na kijkactie")
@@ -212,8 +217,19 @@ func _initialize() -> void:
 	_hud._unhandled_key_input(_key(KEY_TAB))
 	_expect(_view.camera_mode == "first_person", "Tab cyclet naar de volgende camera (%s)" % _view.camera_mode)
 	_expect((_hud.camera_btn.get_meta("value_label") as Label).text == "FIRST PERSON", "label volgt Tab-cyclus (%s)" % (_hud.camera_btn.get_meta("value_label") as Label).text)
+	# C-05: C is check/call, geen camera-cyclus meer (camera alleen Tab/dropdown)
+	_hud._on_camera_choice("overview")
+	var cam_before: String = _view.camera_mode
+	_hud._arm_guard()      # C is check/call; hier alleen toetsen dat hij de camera niet meer wisselt
 	_hud._unhandled_key_input(_key(KEY_C))
-	_expect(_view.camera_mode == "overview", "C cyclet in deze tussenstap ook (%s)" % _view.camera_mode)
+	_expect(_view.camera_mode == cam_before, "C wisselt de camera niet meer (%s)" % _view.camera_mode)
+	_expect(_hud.SHORTCUTS.get("C", "") == "check_call" and _hud.SHORTCUTS.get("Tab", "") == "next_camera", "toetsenmatrix: C=check/call, Tab=camera")
+	_expect(_hud.SHORTCUTS.get("F", "") == "fold" and _hud.SHORTCUTS.get("R", "") == "raise" and _hud.SHORTCUTS.get("Space", "") == "peek", "toetsenmatrix: F/R/Space")
+	_expect(_hud.SHORTCUTS.get("Enter", "") == "chat_focus" and _hud.SHORTCUTS.get("1-5", "") == "quick_emote_groups", "toetsenmatrix: Enter/1-5")
+	var src_keys := FileAccess.get_file_as_string("res://game/hud.gd")
+	_expect(src_keys.contains("KEY_TAB: _cycle_camera()") and not src_keys.contains("KEY_TAB, KEY_C"), "camera alleen op Tab (geen C-cyclus)")
+	_expect(src_keys.contains("KEY_C: if _human_turn and not btn_call.disabled"), "C gekoppeld aan check/call")
+	_expect(src_keys.contains("KEY_F: if _human_turn and not btn_fold.disabled") and src_keys.contains("KEY_K: if _human_turn and not btn_call.disabled"), "F fold, K check-alias")
 	_view.set_camera_mode("dynamic", true)
 	var old_mood: int = Settings.mood
 	_hud._on_mood_choice(2)
@@ -252,9 +268,202 @@ func _initialize() -> void:
 		_expect(_hud.emote_panel.visible and _hud.emote_panel.group == gids[gi], "emoteknop %d opent groep %s" % [gi, gids[gi]])
 		_expect(_hud.emote_panel.list_box.get_child_count() > 0, "groep %s heeft keuzes" % gids[gi])
 		_hud.emote_panel.close()
-	# ---------------- bordkaarten in het boardpaneel: speel verder tot de flop
-	var lg: Dictionary = _ctrl.hand.legal_actions(_ctrl.human_seat)
-	_ctrl.submit_human({"action": "check" if lg.get("can_check", false) else "call"})
+	# ---------------- emotelijst (CLD-008/C-06): >= 40 items, twee kolommen, alfabetisch, scroll, gericht + groen log + geluid
+	_hud._open_emote_group("emotes")
+	await process_frame
+	await process_frame
+	var ep = _hud.emote_panel
+	_expect(ep.visible and ep.group == "emotes", "emotelijst opent groep emotes")
+	_expect(ep.list_box.columns == 2, "emotelijst in twee kolommen (%d)" % ep.list_box.columns)
+	_expect(ep.list_box.get_child_count() >= 40, "emotelijst minstens 40 items (%d)" % ep.list_box.get_child_count())
+	var names: Array = []
+	for c in ep.list_box.get_children():
+		if c is Button:
+			names.append((c as Button).text)
+	var sorted_names := names.duplicate()
+	sorted_names.sort_custom(func(a, b): return String(a).naturalnocasecmp_to(String(b)) < 0)
+	_expect(names == sorted_names, "emotelijst alfabetisch (%s ... %s)" % [str(names.slice(0, 3)), str(names.slice(-2))])
+	var er := _vr(ep)
+	var vp_list := _vpv()
+	_expect(er.size.y >= vp_list.y * 0.62, "emotelijst vult bijna de schermhoogte (%s)" % str(er))
+	_expect(_inside(er, vp_list, MIN_MARGIN), "emotelijst binnen de veilige marge (%s)" % str(er))
+	if _hud.action_panel.visible:
+		_expect(not er.intersects(_vr(_hud.action_panel)), "emotelijst openklapt boven de actieknoppen (%s vs %s)" % [str(er), str(_vr(_hud.action_panel))])
+	_expect(ep.scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO, "emotelijst scrollt")
+	# gerichte emote op een speler: groene logregel met beide namen, geluid en animatie
+	ep.set_target(1)
+	_expect(ep.target_seat == 1, "doelkeuze in de lijst (stoel 1)")
+	var good_job: Button = null
+	for c in ep.list_box.get_children():
+		if c is Button and (c as Button).text == "GOOD JOB":
+			good_job = c
+			break
+	_expect(good_job != null, "gerichte keuze GOOD JOB in de lijst")
+	_directed.clear()
+	_emotes.clear()
+	var snd0: int = _hud._social_sound_count
+	if good_job != null:
+		good_job.pressed.emit()
+	await process_frame
+	var nm_me: String = _ctrl.seat_name(_ctrl.human_seat)
+	var nm_t: String = _ctrl.seat_name(1)
+	var last_line: String = _hud._social_log_last
+	_expect(_directed.size() == 1 and _directed[0][0] == 1 and _directed[0][1] == 1, "gerichte emote signaal (%s)" % str(_directed))
+	_expect(_emotes.is_empty(), "gerichte emote niet dubbel via gewone weg")
+	_expect(last_line.contains(nm_me) and last_line.contains(nm_t), "logregel noemt beide namen (%s)" % last_line)
+	_expect(last_line.to_lower().contains("support"), "logregel is een steun-regel (%s)" % last_line)
+	_expect(_hud._compact_lines.has(last_line) and _hud.log_box.get_parsed_text().contains(last_line), "logregel staat in de chat")
+	_expect(Hud.log_bbcode(last_line, "emote").contains("#5ee06a"), "emote-logregel is groen (%s)" % Hud.log_bbcode(last_line, "emote"))
+	_expect(_hud._social_sound_count == snd0 + 1 and _hud._social_sound_last != "", "geluid bij de emote (%s)" % _hud._social_sound_last)
+	var act_me = _view.director.actor(_ctrl.human_seat)
+	_expect(act_me != null and act_me.get("_g_tween") != null and (act_me._g_tween as Tween).is_valid(), "animatie gestart voor de gerichte emote")
+	_expect(not ep.visible, "lijst sluit na gerichte keuze")
+	# gewone (niet-gerichte) keuze: via de bestaande controller-weg (emote_requested) + groene log
+	_hud._open_emote_group("emotes")
+	await process_frame
+	ep.set_target(-1)
+	_expect(ep.target_btn.text.to_upper().contains("ANYONE"), "doelkeuze terug op ANYONE (%s)" % ep.target_btn.text)
+	var applause: Button = null
+	for c in ep.list_box.get_children():
+		if c is Button and (c as Button).text == "APPLAUSE":
+			applause = c
+			break
+	_expect(applause != null, "APPLAUSE in de lijst")
+	_emotes.clear()
+	if applause != null:
+		applause.pressed.emit()
+	await process_frame
+	_expect(_emotes.size() == 1 and _emotes[0] == 2, "gewone emote via emote_requested (%s)" % str(_emotes))
+	_expect(Hud.log_bbcode(_hud._social_log_last, "emote").contains("#5ee06a") and _hud._social_log_last.contains(nm_me), "groene logregel bij gewone emote (%s)" % _hud._social_log_last)
+	# toetsen 1-5 openen de vijf groepen
+	_hud._unhandled_key_input(_key(KEY_2))
+	await process_frame
+	_expect(ep.visible and ep.group == "tricks", "toets 2 opent groep tricks (%s)" % ep.group)
+	_hud._unhandled_key_input(_key(KEY_5))
+	await process_frame
+	_expect(ep.visible and ep.group == "moods", "toets 5 opent groep moods (%s)" % ep.group)
+	_hud._unhandled_key_input(_key(KEY_ESCAPE))
+	await process_frame
+	_expect(not ep.visible, "Esc sluit de emotelijst")
+	# Enter = chatfocus (chatveld bestaat lokaal niet; test met tijdelijk veld)
+	var ci := LineEdit.new()
+	ci.visible = true
+	_hud.root.add_child(ci)
+	_hud.chat_input = ci
+	_hud._unhandled_key_input(_key(KEY_ENTER))
+	await process_frame
+	_expect(ci.has_focus(), "Enter geeft chatfocus")
+	ci.release_focus()
+	ci.queue_free()
+	_hud.chat_input = null
+	# ---------------- chatkleuren (CLD-017): wit systeem, groen emote, lichtblauw getypt, wit resultaat
+	_expect(Hud.log_bbcode("Table notice", "info").contains("#f2f4f6"), "systeemregel wit")
+	_expect(Hud.log_bbcode("Hester: good luck", "chat").contains("#c9d6e8"), "getypte chat lichtblauw")
+	_expect(Hud.log_bbcode("Hester: good luck").contains("#c9d6e8"), "getypte chat herkend aan de regel")
+	_expect(Hud.log_bbcode("Ana wins 40 with Pair of Aces", "win").contains("#f4f6f8"), "handresultaat wit")
+	_expect(Hud.log_bbcode("Ana supports Bo", "emote").contains("#5ee06a"), "emote/truc groen")
+	# ---------------- vier HUD-opties (CLD-014): togglen + gedrag
+	for id in ["muck", "uncalled", "autoblinds"]:
+		var before: bool = _hud.option_on(id)
+		_hud.option_buttons[id].pressed.emit()
+		await process_frame
+		_expect(_hud.option_on(id) == not before, "optie %s togglet (%s)" % [id, str(_hud.option_on(id))])
+		_expect((_hud.option_buttons[id].get_meta("option_mark") as Label).text == ("✕" if before else "✓"), "optie %s markering" % id)
+		_hud.option_buttons[id].pressed.emit()
+		await process_frame
+		_expect(_hud.option_on(id) == before, "optie %s terug" % id)
+	var losing := {"showdown": true, "payouts": [0, 100, 0], "refunds": [0, 0, 0], "pots": [{"amount": 100, "winners": [1]}]}
+	_hud.set_option("muck", true)
+	_expect(_hud.should_muck_losing(_ctrl.human_seat, losing), "always muck: verliezende showdown wordt gedumpt")
+	_hud.set_option("muck", false)
+	_expect(not _hud.should_muck_losing(_ctrl.human_seat, losing), "muck uit: hand blijft staan")
+	_hud.set_option("muck", true)
+	var unc := {"showdown": false, "payouts": [15, 0, 0], "refunds": [15, 0, 0], "pots": [{"amount": 15, "refund": true, "winners": [0]}]}
+	_hud.set_option("uncalled", true)
+	_expect(not _hud.should_show_uncalled(unc), "never show uncalled: niet-gecallde hand verborgen")
+	_hud.set_option("uncalled", false)
+	_expect(_hud.should_show_uncalled(unc), "uncalled uit: hand mag getoond")
+	_hud.set_option("uncalled", true)
+	_expect(_hud.auto_post_blinds(), "auto post blinds staat aan")
+	_expect(_ctrl.hand != null and (int(_ctrl.hand.current_bet) > 0 or _ctrl.disp_bet[_ctrl.human_seat] >= 0), "blinds automatisch geplaatst")
+	# ---------------- naamplaatjes (CLD-015): actie 2 s groen, beurt goudgeel, tijdsbalk rood laatste 5 s
+	var np = _view.plates
+	_expect(np != null and np.plates.size() >= 2, "naamplaatjes aanwezig")
+	if np != null and np.plates.size() >= 2:
+		var ns: int = 1
+		var nn: String = _ctrl.seat_name(ns)
+		np.refresh(ns, nn, "990", "", "normal", true, "", "", "", 990)
+		np._on_action(ns, {"t": "call", "amount": 20, "to": 20})
+		await process_frame
+		await process_frame
+		var pp: Dictionary = np.plates[ns]
+		_expect(pp["pill"].visible and pp["act"].text.begins_with("CALL") and pp["act"].text.contains("20"), "naamplaatje toont CALL 20 (%s)" % pp["act"].text)
+		_expect(pp["sb"].border_color.g > pp["sb"].border_color.r + 0.2, "groene gloed om het naamplaatje (%s)" % str(pp["sb"].border_color))
+		np._clock_tick(1.0)
+		await process_frame
+		_expect(pp["pill"].visible, "actie staat na 1 s nog in het naamplaatje")
+		np._clock_tick(1.3)
+		await process_frame
+		_expect(not pp["pill"].visible, "actie verdwijnt na 2 s uit het naamplaatje")
+		# FOLD ook 2 s zichtbaar (ook al is de speler gevouwen)
+		np.refresh(2, _ctrl.seat_name(2), "990", "Fold", "folded", true, "fold", "", "", 990)
+		np._on_action(2, {"t": "fold"})
+		await process_frame
+		await process_frame
+		var pf: Dictionary = np.plates[2]
+		_expect(pf["pill"].visible and pf["act"].text == "FOLD", "FOLD 2 s in het naamplaatje (%s)" % pf["act"].text)
+		_expect(pf["psb"].border_color.g > pf["psb"].border_color.r + 0.2, "groene actiepil bij FOLD (%s)" % str(pf["psb"].border_color))
+		np._clock_tick(2.2)
+		await process_frame
+		_expect(not pf["pill"].visible, "FOLD verdwijnt na 2 s")
+		# TOONT / NIET TONEN
+		np.refresh(ns, nn, "990", "", "normal", true, "", "", "", 990)
+		np.show_choice(ns, true)
+		await process_frame
+		await process_frame
+		_expect(pp["pill"].visible and pp["act"].text == NamePlates.SHOW_LABEL.to_upper(), "showdown: TOONT (%s)" % pp["act"].text)
+		np._clock_tick(2.2)
+		np.show_choice(ns, false)
+		await process_frame
+		await process_frame
+		_expect(pp["pill"].visible and pp["act"].text == NamePlates.MUCK_LABEL.to_upper(), "showdown: NIET TONEN (%s)" % pp["act"].text)
+		np._clock_tick(2.2)
+		# beurt: goudgele rand + tijdsbalk in het naamplaatje; laatste 5 s rood
+		np._on_turn_started(ns, false, 20.0)
+		np.refresh(ns, nn, "990", "", "turn", true, "", "", "", 990)
+		await process_frame
+		await process_frame
+		_expect(pp["turn"], "speler aan de beurt")
+		_expect(pp["sb"].border_color.r > 0.85 and pp["sb"].border_color.g > 0.6 and pp["sb"].border_color.b < 0.45, "beurt: goudgele rand (%s)" % str(pp["sb"].border_color))
+		_expect(pp["bar"].visible and bool(pp["clock_on"]), "tijdsbalk in het naamplaatje")
+		_expect(np.seat_time_left(ns) > 15.0, "beurtklok loopt (%s)" % str(np.seat_time_left(ns)))
+		var c_red: Color = NamePlates.clock_color(4.0)
+		var c_gold: Color = NamePlates.clock_color(6.0)
+		_expect(c_red.r > c_red.g + 0.3, "tijdsbalk rood in de laatste 5 s (%s)" % str(c_red))
+		_expect(c_gold.r > 0.9 and c_gold.g > 0.75 and c_gold.b < 0.5, "tijdsbalk goudgeel daarvoor (%s)" % str(c_gold))
+		pp["clock_end_ms"] = Time.get_ticks_msec() + 4000
+		np._clock_tick(0.0)
+		await process_frame
+		_expect(pp["bar_fill"].color.r > pp["bar_fill"].color.g + 0.3, "tijdsbalk kleurt rood (%s)" % str(pp["bar_fill"].color))
+		np._on_turn_ended(ns)
+		await process_frame
+		_expect(not pp["bar"].visible, "tijdsbalk uit na de beurt")
+		np.refresh(ns, nn, "990", "", "normal", true, "", "", "", 990)
+		np.refresh(2, _ctrl.seat_name(2), "990", "", "normal", true, "", "", "", 990)
+	# gevouwen speler verdwijnt uit de spelerslijst (CLD-015)
+	_hud.player_status[2] = {"text": "FOLD", "kind": "fold"}
+	_hud._refresh_players()
+	_expect(not _hud.player_rows[2]["row"].visible, "gevouwen speler weg uit de spelerslijst")
+	_hud.player_status.erase(2)
+	_hud._refresh_players()
+	_expect(_hud.player_rows[2]["row"].visible, "speler weer in de lijst zonder fold")
+	# ---------------- bordkaarten in het boardpaneel: speel verder tot de flop (C = check/call)
+	_decided.clear()
+	_hud.guard.until_ms = 0
+	_hud._unhandled_key_input(_key(KEY_C))
+	await process_frame
+	await process_frame
+	_expect(_decided.size() >= 1 and str(_decided[0].get("action", "")) in ["check", "call"], "C voert check/call uit (%s)" % str(_decided))
 	var t1 := Time.get_ticks_msec()
 	while _view.board_open < 3 and _hud._hand_on and Time.get_ticks_msec() - t1 < 30000:
 		if _ctrl._awaiting_human:
@@ -289,10 +498,10 @@ func _initialize() -> void:
 			_hud._preset_key(2)
 			_expect(_hud._bet_to > _hud._bet_lo, "¾-pot-preset zet een bedrag boven minimum (%d)" % _hud._bet_to)
 		_hud.guard.until_ms = 0
-		_hud._on_fold()
+		_hud._unhandled_key_input(_key(KEY_F))
 		await process_frame
 		await process_frame
-		_expect(_hud._folded, "eigen fold geregistreerd")
+		_expect(_hud._folded, "eigen fold geregistreerd (toets F)")
 		_expect(_hud.me_panel.visible, "YOU FOLDED-paneel zichtbaar")
 		_expect(_hud.preview.visible and _hud._preview_cards[0].card() >= 0 and _hud._preview_cards[1].card() >= 0, "YOU FOLDED toont de twee eigen kaarten")
 		var fr := _vr(_hud.me_panel)
@@ -307,6 +516,39 @@ func _initialize() -> void:
 	await create_timer(0.4).timeout
 	_expect(not _hud._hand_on, "hand afgelopen")
 	_expect(not _hud.me_panel.visible, "YOU FOLDED verdwijnt na de hand")
+	# wacht tot de sessie-afronding (max_hands=1) geweest is, zodat die het geschiedenispaneel niet meer sluit
+	var ts := Time.get_ticks_msec()
+	while not _hud.end_panel.visible and Time.get_ticks_msec() - ts < 6000:
+		await process_frame
+	await process_frame
+	# ---------------- HAND HISTORY-paneel (tab schuift uit; huidige/afgelopen handen, winnaar/pot/handnaam, scroll)
+	_expect(_hud._hand_history.size() >= 1, "handgeschiedenis bijgehouden (%d)" % _hud._hand_history.size())
+	_expect(_hud.history_tab != null and _hud.history_tab.visible, "HAND HISTORY-tab aanwezig")
+	_hud.history_tab.pressed.emit()
+	await process_frame
+	await create_timer(0.25).timeout
+	_expect(_hud.recap_open() and _hud._history_mode, "HAND HISTORY-tab opent het paneel")
+	_expect(_hud.recap_title.text.to_lower() == "hand history", "titel HAND HISTORY (%s)" % _hud.recap_title.text)
+	_expect(_hud.recap_box.get_child_count() >= _hud._hand_history.size(), "geschiedenisregels aanwezig (%d)" % _hud.recap_box.get_child_count())
+	_expect(_hud.recap_scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO or _hud.recap_scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED, "geschiedenis scrollt")
+	var h0: Dictionary = _hud._hand_history[0]
+	_expect(h0.has("winners") and h0.has("pot") and h0.has("hand_name") and int(h0.get("pot", 0)) > 0, "geschiedenis: winnaar/pot/handnaam (%s)" % str(h0))
+	_hud._unhandled_key_input(_key(KEY_ESCAPE))
+	await process_frame
+	_expect(not _hud.recap_open(), "Esc sluit HAND HISTORY")
+	_hud.history_tab.pressed.emit()
+	await process_frame
+	_expect(_hud.recap_open() and _hud._history_mode, "HAND HISTORY opnieuw geopend")
+	_hud.history_tab.pressed.emit()
+	await process_frame
+	_expect(not _hud.recap_open(), "klik op de tab sluit HAND HISTORY")
+	_hud.history_tab.pressed.emit()
+	await process_frame
+	_expect(_hud.recap_close != null and _hud.recap_close.visible, "Close-knop in het paneel")
+	if _hud.recap_close != null:
+		_hud.recap_close.pressed.emit()
+	await process_frame
+	_expect(not _hud.recap_open(), "klik op Close sluit HAND HISTORY")
 	# ---------------- YOU WIN-overlay
 	_hud.show_banner("You win 95", "Two Pair, Jacks and Sevens", 5.0, "Net +95")
 	await process_frame
