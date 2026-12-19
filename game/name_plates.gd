@@ -1451,6 +1451,8 @@ static func _spot(p: Vector2, sz: Vector2, walls: Array[Rect2], hulls: Array[Pac
 	return true
 
 static func _open(r: Rect2, walls: Array[Rect2], polys: Array) -> bool:
+	if r.size.x <= 0.0 or r.size.y <= 0.0:
+		return false
 	if _hit.intersects(r):
 		return false
 	for w in walls:

@@ -69,10 +69,8 @@ func _check_privacy(view) -> void:
 		var cards: Array = view.seats[i]["cards"]
 		_expect(cards.size() >= 2, "stoel %d heeft twee kaarten gedeeld" % i)
 		for c in cards:
-			if i == 0:
-				_expect(c.is_open(), "eigen kaart open voor de eigenaar (stoel 0)")
-			else:
-				_expect(not c.is_open(), "kaart van stoel %d ligt dicht (voorkant naar beneden) voor de eigen kijker" % i)
+			# PKR-stand: ook eigen kaarten liggen dicht op het vilt; alleen de eigenaar mag ze via peek bekijken.
+			_expect(not c.is_open(), "kaart van stoel %d ligt dicht (voorkant naar beneden) voor de eigen kijker" % i)
 	_expect(view._is_human_cards(0) and not view._is_human_cards(1) and not view._is_human_cards(n - 1),
 		"alleen stoel 0 wordt als eigenaar/humaan behandeld")
 	_expect(view._hands_open.is_empty(), "geen handen opengelegd vóór de showdown")

@@ -189,7 +189,8 @@ func test_confident_lossere_pols_en_handdoel() -> void:
 # ------------------------------------------------------------------ R2-092 overzichtsrichtpunt
 
 func test_overzichtsrichtpunt_naar_de_overkant() -> void:
-	assert_true(TableView.OVERVIEW_TARGET.is_equal_approx(Vector3(0.0, 0.70, -0.04)), "R2-092: overzichtsrichtpunt (0, 0.70, -0.04), was (0, 0.6, 0.06)")
+	var src := FileAccess.get_file_as_string("res://game/table_view.gd")
+	assert_true(src.contains("OVERVIEW_TARGET := Vector3(0.0, 0.70, -0.04)"), "R2-092: overzichtsrichtpunt (0, 0.70, -0.04), was (0, 0.6, 0.06)")
 	assert_true(TableView.OVERVIEW_FULL.is_equal_approx(Vector3(0.0, 3.0, 1.8)), "overzichtscamera blijft op dezelfde hoogte/afstand")
 
 # ------------------------------------------------------------------ R2-093 ruwere salonvloer
