@@ -18,6 +18,8 @@ Bestanden (alle: eigen synthese, valt onder de licentie van dit project):
   amb_sea, amb_wind, lantern                                     omgeving (loops)
   amb_hull, amb_rigging, amb_lounge                              golven tegen de romp, tuigage, lounge-gemurmel (loops)
   gull_0..2, creak_0..2                                          verre meeuwen, kraken van het jacht
+  peek_tick, chat_tick, emote, showdown                          PKR-tabel: peek-tik, chat-tik, emote-belletjes, showdown-klap
+  amb_birds                                                      Terrace-omgeving: vage vogelgeluiden (loop)
   music_lounge                                                   rustige lounge-loop (FM-piano, bas, brushes)
 
 Er zijn geen Kenney-pakketten (of andere externe geluiden) gebruikt.

@@ -9,8 +9,10 @@ const BUS_MUSIC := "Muziek"
 const BUS_SFX := "Effecten"
 const BUS_AMB := "Omgeving"
 const BUS_VOICE := "Stemmen"   # personages die hun handelingen uitspreken (table_voices.gd)
-const LOOPS := ["amb_sea", "amb_wind", "amb_hull", "amb_rigging", "amb_lounge", "lantern", "music_lounge", "tension_drone", "tension_heart"]
+const BUS_UI := "Interface"    # interface/klok/beurt: volgt de bestaande SFX-volume-instelling (geen nieuwe optie)
+const LOOPS := ["amb_sea", "amb_wind", "amb_hull", "amb_rigging", "amb_lounge", "amb_birds", "lantern", "music_lounge", "tension_drone", "tension_heart"]
 const POOL := 12
+const MAX_CHIP_VOICES := 4     # PKR mixregel: hooguit 4 fiche-klanken tegelijk; de oudste valt weg
 
 ## Gebeurtenissen aan tafel -> geluid. Spelcode roept `Audio.event_at(parent, pos, "chip_bet")` of `Audio.event("turn_cue")`
 ## aan; welk sample (meerdere varianten kiezen willekeurig), hoe hard en hoeveel variatie staat hier op één plek.
@@ -52,7 +54,42 @@ const EVENTS := {
 			{"sound": "ui_turn",    "db": -21.0, "delay": 0.18, "pitch": 0.0,  "vol": 0.0},
 			{"sound": "chips_land", "db": -7.0,  "delay": 0.28, "pitch": 0.2,  "vol": 1.0},
 		]},
+	# --- PKR-geluidstabel (CLD-011 / §25.2, hoofdstuk 11): dezelfde bestaande geluiden, met vaste namen per gebeurtenis.
+	# Schudden: "shuffle"; deal-veeg per kaart: "deal_sweep"; check-klop: "check_knock"; fold-muck: "fold_muck".
+	"deal_sweep":   {"sound": "card_deal",   "db": -11.0, "pitch": 0.06, "vol": 1.5},
+	"peek_tick":    {"sound": "peek_tick",   "db": -15.0, "pitch": 0.04, "vol": 0.8},
+	"check_knock":  {"sound": "knock",       "db": -8.0,  "pitch": 0.05, "vol": 1.5},
+	"fold_muck":    {"sound": "card_muck",   "db": -13.0, "pitch": 0.07, "vol": 1.5},
+	# fiches in drie trappen (klein / middel / groot bedrag)
+	"chip_tier_1":  {"sound": "chip_bet",    "db": -9.0,  "pitch": 0.07, "vol": 1.2},
+	"chip_tier_2":  {"sound": "chip_call",   "db": -7.0,  "pitch": 0.07, "vol": 1.3},
+	"chip_tier_3":  {"sound": "chips_land",  "db": -4.5,  "pitch": 0.07, "vol": 1.5},
+	"allin_big":    {"sound": "chip_push",   "db": -6.0,  "pitch": 0.04, "vol": 1.0, "unit": 4.5,
+		"layers": [{"sound": "allin", "db": -14.0, "delay": 0.06, "pitch": 0.0, "vol": 0.0}]},
+	# flop: drie tikken (kaarten draaien om, 0,18 s na elkaar)
+	"flop_ticks":   {"sound": "card_flip",   "db": -9.0,  "pitch": 0.06, "vol": 1.2,
+		"layers": [
+			{"sound": "card_flip", "db": -10.0, "delay": 0.18, "pitch": 0.06, "vol": 1.2},
+			{"sound": "card_flip", "db": -10.0, "delay": 0.36, "pitch": 0.06, "vol": 1.2},
+		]},
+	"pot_slide":    {"sound": "chip_collect", "db": -8.0, "pitch": 0.05, "vol": 1.0},
+	"showdown_clap": {"sound": "showdown",   "db": -8.0,  "pitch": 0.03, "vol": 1.0},
+	"emote":        {"sound": "emote",       "db": -15.0, "pitch": 0.04, "vol": 1.0},
+	"trick":        {"sound": "chip_click",  "db": -12.0, "pitch": 0.07, "vol": 1.2},
+	"chat_tick":    {"sound": "chat_tick",   "db": -17.0, "pitch": 0.0,  "vol": 0.0, "bus": BUS_UI},
+	# interface (bus Interface volgt de bestaande SFX-slider)
+	"ui_click":     {"sound": "ui_click",    "db": -9.0,  "pitch": 0.03, "vol": 0.0, "bus": BUS_UI},
+	"ui_hover":     {"sound": "ui_hover",    "db": -17.0, "pitch": 0.03, "vol": 0.0, "bus": BUS_UI},
+	"ui_turn":      {"sound": "ui_turn",     "db": -18.0, "pitch": 0.0,  "vol": 0.0, "bus": BUS_UI},
+	"ui_win":       {"sound": "ui_win",      "db": -12.0, "pitch": 0.0,  "vol": 0.0, "bus": BUS_UI},
 }
+
+## Prioriteit (eigen beurt, waarschuwing, interface, winst): nooit overgeslagen bij inhalen en nooit geduckt.
+const PRIORITY := ["turn_cue", "time_warn", "time_tick", "allin_sting", "allin_big", "win", "win_glow", "ui_click",
+	"ui_hover", "ui_turn", "ui_win", "emote", "chat_tick"]
+## Fiche-klanken die meetellen voor de 4-stemmen-regel (oudste valt weg bij meer dan 4).
+const CHIP_EVENTS := ["chip_bet", "chip_call", "chip_allin", "chip_sweep", "chip_collect", "chips_land", "chip_pile",
+	"chip_fiddle", "chip_tier_1", "chip_tier_2", "chip_tier_3", "allin_big", "pot_slide", "trick"]
 
 ## Tempo van de stem-ducking (Audio.duck, 0..1): snel naar volle demping als iemand praat, daarna nog even vasthouden
 ## (DUCK_TAIL, de naklank van een zin) en dan rustig terug. Geen harde sprongen, dus geen klikken.
@@ -82,6 +119,55 @@ static var skipped := {}          # gebeurtenis -> hoe vaak hij door dosering ni
 ## bijgehouden, ook zonder geluidskaart. Zo telt de trace wat de speler zou horen.
 static var tracing := false
 static var trace: Array = []
+## Bij inhalen (gebeurteniswachtrij > 1,5 s achterstand): niet-prioritair geluid overslaan (CLD-010/011).
+## De controller zet deze vlag via de wachtrij; tests zetten hem direct.
+static var rush := false
+## Geen muziek aan tafel (CLD-011): zolang de tafelstand aan staat start `music(true)` niets.
+static var table_music_off := false
+static var _chip_voices: Array = []      # actieve fiche-spelers (max MAX_CHIP_VOICES; oudste valt weg)
+
+## Mag muziek nu spelen? Aan tafel nooit.
+static func music_allowed(on: bool) -> bool:
+	return on and not table_music_off
+
+## Tafelstand aan/uit: aan tafel speelt geen loungemuziek (bestaande menu-muziek stopt zacht).
+static func set_table_mode(on: bool) -> void:
+	table_music_off = on
+	if on:
+		music(false, 1.2)
+
+## Houdt de nieuwste `limit` stemmen en geeft de lijst terug die mag blijven spelen (de oudste vallen weg).
+static func trim_voices(voices: Array, limit := MAX_CHIP_VOICES) -> Array:
+	if voices.size() <= limit:
+		return voices.duplicate()
+	return voices.slice(voices.size() - limit)
+
+static func chip_voice_count() -> int:
+	_prune_voices()
+	return _chip_voices.size()
+
+static func _prune_voices() -> void:
+	var keep: Array = []
+	for v in _chip_voices:
+		if is_instance_valid(v) and v.is_inside_tree() and v.playing:
+			keep.append(v)
+	_chip_voices = keep
+
+static func _track_chip_voice(p) -> void:
+	if p == null:
+		return
+	_chip_voices.append(p)
+	_prune_voices()
+	if _chip_voices.size() > MAX_CHIP_VOICES:
+		var keep := trim_voices(_chip_voices, MAX_CHIP_VOICES)
+		var stop_list: Array = []
+		for v in _chip_voices:
+			if not keep.has(v):
+				stop_list.append(v)
+		for v in stop_list:
+			if is_instance_valid(v):
+				v.stop()
+		_chip_voices = keep
 
 ## Praat er iemand (TableVoices zet speech_active)? Dan wijken fiches, tikjes en stings voor de stem (DUCK, in dB).
 static func talking() -> bool:
@@ -93,8 +179,12 @@ static func _duck(ev: String) -> float:
 	var lvl: float = maxf(duck, 1.0 if talking() else 0.0)
 	return 0.0 if lvl <= 0.001 else float(DUCK[ev]) * lvl
 
-## Mag deze gebeurtenis nu klinken (dosering, zie MIN_GAP / MIN_GAP_TALK)? Houdt bij hoeveel er zijn overgeslagen.
+## Mag deze gebeurtenis nu klinken (inhalen en dosering, zie rush / MIN_GAP / MIN_GAP_TALK)?
+## Houdt bij hoeveel er zijn overgeslagen.
 static func _allowed(ev: String) -> bool:
+	if rush and not PRIORITY.has(ev):
+		skipped[ev] = int(skipped.get(ev, 0)) + 1
+		return false
 	if not MIN_GAP.has(ev):
 		return true
 	var gap: float = float(MIN_GAP_TALK[ev]) if talking() and MIN_GAP_TALK.has(ev) else float(MIN_GAP[ev])
@@ -114,6 +204,8 @@ static func reset_audio_state() -> void:
 	skipped.clear()
 	trace.clear()
 	speech_active = Callable()
+	rush = false
+	_chip_voices.clear()
 	_apply_amb_duck()
 
 static var inst: Node = null
@@ -143,7 +235,7 @@ static func ensure(tree: SceneTree) -> Node:
 	return n
 
 static func ensure_buses() -> void:
-	for b in [BUS_MUSIC, BUS_SFX, BUS_AMB, BUS_VOICE]:
+	for b in [BUS_MUSIC, BUS_SFX, BUS_AMB, BUS_VOICE, BUS_UI]:
 		if AudioServer.get_bus_index(b) < 0:
 			AudioServer.add_bus()
 			var i := AudioServer.bus_count - 1
@@ -238,12 +330,12 @@ static func wire_button(b: BaseButton) -> void:
 	b.mouse_entered.connect(func():
 		if b.disabled:
 			return
-		play("ui_hover", -17.0, 0.03)
+		play("ui_hover", -17.0, 0.03, BUS_UI)
 		_scale_to(b, 1.035, 0.12))
 	b.mouse_exited.connect(func(): _scale_to(b, 1.0, 0.16))
 	b.button_down.connect(func(): _scale_to(b, 0.965, 0.05))
 	b.button_up.connect(func(): _scale_to(b, 1.035 if b.is_hovered() else 1.0, 0.12))
-	b.pressed.connect(func(): play("ui_click", -9.0, 0.03))
+	b.pressed.connect(func(): play("ui_click", -9.0, 0.03, BUS_UI))
 
 static func _scale_to(c: Control, s: float, secs: float) -> void:
 	if not c.is_inside_tree() or c is CheckButton or c is CheckBox:
@@ -277,14 +369,14 @@ func _play2d(name: String, volume_db: float, pitch_jitter: float, bus: String) -
 	p.play()
 
 ## Ruimtelijk effect op een plek in de 3D-wereld (hangt een tijdelijke AudioStreamPlayer3D onder `parent`).
-static func play_at(parent: Node3D, local_pos: Vector3, name: String, volume_db := 0.0, pitch_jitter := 0.05, unit_size := 3.0, bus := BUS_SFX) -> void:
+static func play_at(parent: Node3D, local_pos: Vector3, name: String, volume_db := 0.0, pitch_jitter := 0.05, unit_size := 3.0, bus := BUS_SFX) -> AudioStreamPlayer3D:
 	if silent():
-		return
+		return null
 	if parent == null or not parent.is_inside_tree():
-		return
+		return null
 	var s := stream(name)
 	if s == null:
-		return
+		return null
 	var p := AudioStreamPlayer3D.new()
 	p.stream = s
 	p.bus = bus
@@ -298,6 +390,13 @@ static func play_at(parent: Node3D, local_pos: Vector3, name: String, volume_db 
 	parent.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
+	return p
+
+## Ruimtelijk effect met een WERELDPOSITIE (positioneel t.o.v. de actieve camera/luisteraar, CLD-011).
+static func event_at_world(parent: Node3D, world_pos: Vector3, ev: String, db_offset := 0.0) -> bool:
+	if parent == null or not is_instance_valid(parent) or not parent.is_inside_tree():
+		return event_at(parent, world_pos, ev, db_offset)
+	return event_at(parent, parent.to_local(world_pos), ev, db_offset)
 
 ## Gebeurtenis (zie EVENTS) ruimtelijk bij de bron. `db_offset` maakt hem zachter of harder voor deze keer.
 ## Geeft false als de gebeurtenis onbekend is of nu gedoseerd wordt overgeslagen (MIN_GAP); alleen wat echt klinkt komt in trace.
@@ -310,8 +409,10 @@ static func event_at(parent: Node3D, local_pos: Vector3, ev: String, db_offset :
 	if tracing:
 		trace.append(ev)
 	db_offset += _duck(ev)
-	play_at(parent, local_pos, e["sound"], float(e["db"]) + db_offset + randf_range(-1.0, 1.0) * float(e["vol"]),
+	var player := play_at(parent, local_pos, e["sound"], float(e["db"]) + db_offset + randf_range(-1.0, 1.0) * float(e["vol"]),
 		float(e["pitch"]), float(e.get("unit", 3.0)), e.get("bus", BUS_SFX))
+	if CHIP_EVENTS.has(ev):
+		_track_chip_voice(player)
 	_play_layers(e, db_offset, parent, local_pos)
 	return true
 
@@ -395,6 +496,10 @@ static func _apply_amb_duck() -> void:
 ## Muziek aan (met infaden) of uit (uitfaden). Blijft spelen over scènewissels heen.
 static func music(on: bool, fade := 2.5) -> void:
 	if silent():
+		return
+	if not music_allowed(on):
+		if inst != null and is_instance_valid(inst):
+			inst._set_music(false, fade)
 		return
 	if inst == null or not is_instance_valid(inst):
 		return

@@ -42,7 +42,7 @@ var _boats: Array = []           # [Node3D, basispositie, snelheid, fase]
 # ------------------------------------------------------------------ opbouw
 
 func build() -> void:
-	ambience_kind = "yacht"      # zee, wind en verre meeuwen (dagmix; zie ambience.gd)
+	ambience_kind = "terrace"    # PKR Terrace: water, wind en vogels 12-18 dB onder spel (zie ambience.gd)
 	ambience_day = 1.0
 	can_sway = false
 	sway_on = false

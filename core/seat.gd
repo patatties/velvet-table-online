@@ -10,6 +10,7 @@ var total := 0     # totaal in de pot gestopt deze hand
 var folded := false
 var all_in := false
 var in_hand := false
+var sit_out := false   # sat-out (Away/SAT OUT): speelt niet mee, houdt fiches, geen kaarten/blinds/beurt (PKR CLD-005)
 var acted := false
 var can_raise := true
 

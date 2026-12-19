@@ -19,4 +19,16 @@ Kort samengevat:
   ui_win (-17, +0,25 s). Alles onder de stem, korte delays.
 - varianten van fiches/kaarten/klop wisselen elkaar af: nooit twee keer achter elkaar dezelfde opname.
 
+PKR-stand (WP6a, CLD-011/012; zie work/notes/pkr_flow.md):
+- vaste gebeurtenisnamen in EVENTS: shuffle, deal_sweep, peek_tick, check_knock, chip_tier_1/2/3, allin_big, fold_muck,
+  flop_ticks, turn_cue, time_warn, time_tick, pot_slide, showdown_clap, emote, trick, chat_tick, ui_click.
+- bussen: spel = Effecten, stem = Stemmen, omgeving = Omgeving, UI = Interface (nieuwe bus die de bestaande
+  SFX-volume-instelling volgt; geen nieuwe speleroptie). Aan tafel speelt geen loungemuziek (Audio.set_table_mode).
+- prioriteit: eigen beurt (turn_cue), tijdwaarschuwing/tikken, allin, winst, UI, emote/chat klinken altijd; bij
+  inhalen (gebeurteniswachtrij > 1,5 s achterstand, Audio.rush) wordt niet-prioritair foley (kaarten/fiches/deal)
+  overgeslagen en geteld in Audio.skipped.
+- hooguit 4 fiche-klanken tegelijk; de oudste valt weg (Audio.MAX_CHIP_VOICES / trim_voices).
+- klok: time_warn bij 5 s over, daarna time_tick bij 4,3,2,1 s (controller/TurnClock).
+- Terrace-omgeving: amb_sea -21..-23, amb_wind -25..-27, amb_birds -24..-26 dB = 12-18 dB onder spelniveau (-9 dB).
+
 Zie ook work/notes/geluid_2027.md (niet in dit pakket) voor de metingen en de redenen.

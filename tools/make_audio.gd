@@ -66,6 +66,12 @@ func _initialize() -> void:
 	_out("tension_heart", func(): return [_tension_heart(1410)])
 	_out("win_glow", func(): return _win_glow(1420))
 	_out("music_lounge", func(): return _music(1000))
+	# PKR-geluidstabel (WP6a): eigen procedurele klanken voor peek-tik, chat-tik, emote, showdown-klap en vogels
+	_out("peek_tick", func(): return [_peek_tick(1430)])
+	_out("chat_tick", func(): return [_chat_tick(1440)])
+	_out("emote", func(): return [_emote(1450)])
+	_out("showdown", func(): return [_showdown(1460)])
+	_out("amb_birds", func(): return _amb_birds(1470))
 	print("klaar in %.1fs" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	quit()
 
@@ -870,3 +876,89 @@ func _music(seed_v: int) -> Array:
 		outl[i] += L[nl + i]
 		outr[i] += R[nl + i]
 	return _norm_pair(outl, outr, -4.0)
+
+# ------------------------------------------------------------------ PKR-geluidstabel (WP6a, eigen synthese)
+
+## Zachte tik als een kaarthoek wordt opgetild (peek). Kort, hoog, zacht.
+func _peek_tick(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.12)
+	var sw := s.white(int(0.035 * SR))
+	Synth.filt(sw, "bp", 4200.0, 1.0)
+	Synth.env_hump(sw, 1.8, 0.25)
+	Synth.mix_into(b, sw, 0, 0.55)
+	Synth.mode(b, 0, 2350.0 * s.rng.randf_range(0.96, 1.04), 0.008, 0.25)
+	Synth.mode(b, int(0.012 * SR), 900.0, 0.01, 0.12)
+	Synth.filt(b, "hp", 300.0)
+	return Synth.normalize(Synth.fade(b, 0.001, 0.03), -1.0)
+
+## Korte soft-pop voor een chatregel.
+func _chat_tick(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.08)
+	var f := 1320.0 * s.rng.randf_range(0.97, 1.03)
+	Synth.mode(b, 0, f, 0.018, 0.55)
+	Synth.mode(b, 0, f * 2.01, 0.012, 0.18)
+	s.burst(b, 0, 0.0008, 0.12)
+	Synth.filt(b, "hp", 400.0)
+	return Synth.normalize(Synth.fade(b, 0.001, 0.025), -1.0)
+
+## Twee zachte belletjes voor een emote (niet overheersend; onder de stem).
+func _emote(seed_v: int) -> PackedFloat32Array:
+	var b := Synth.buf(0.34)
+	Synth.mode(b, 0, 880.0, 0.07, 0.5)
+	Synth.mode(b, 0, 1760.0, 0.035, 0.12)
+	Synth.mode(b, int(0.09 * SR), 1174.66, 0.09, 0.42)
+	Synth.mode(b, int(0.09 * SR), 2349.32, 0.04, 0.09)
+	Synth.filt(b, "lp", 5200.0)
+	return Synth.normalize(Synth.fade(b, 0.003, 0.08), -1.0)
+
+## Showdown-klap: twee doffe tikken op het vilt met een korte kaartruis eronder.
+func _showdown(seed_v: int) -> PackedFloat32Array:
+	var s := Synth.new(seed_v)
+	var b := Synth.buf(0.38)
+	for hit in [[0.0, 1.0], [0.115, 0.78]]:
+		var at := int(float(hit[0]) * SR)
+		var th := s.white(int(0.06 * SR))
+		Synth.filt(th, "lp", 320.0, 0.9)
+		Synth.env_ad(th, 0.001, 0.02)
+		Synth.mix_into(b, th, at, float(hit[1]) * 2.6)
+		Synth.mode(b, at, 180.0, 0.03, float(hit[1]) * 0.5)
+		Synth.mode(b, at, 760.0, 0.014, float(hit[1]) * 0.16)
+		s.burst(b, at, 0.0006, float(hit[1]) * 0.35)
+	var rustle := s.pink(int(0.22 * SR))
+	Synth.filt(rustle, "bp", 3200.0, 0.7)
+	Synth.env_hump(rustle, 1.4, 0.3)
+	Synth.mix_into(b, rustle, int(0.02 * SR), 0.25)
+	return Synth.normalize(Synth.fade(b, 0.001, 0.06), -1.0)
+
+## Terrace-omgeving: vage vogelgeluiden (losse korte tjilpjes, stereo, 8 s loop). Eigen synthese, geen opnames.
+func _amb_birds(seed_v: int) -> Array:
+	var out: Array = []
+	for ch in 2:
+		var b := Synth.buf(8.0)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_v + ch * 37
+		var t := 0.25 + ch * 0.21
+		while t < 7.4:
+			var f0 := rng.randf_range(2400.0, 4100.0)
+			var dur := rng.randf_range(0.05, 0.13)
+			var amp := rng.randf_range(0.18, 0.5)
+			var n_rep := rng.randi_range(1, 3)
+			var gap := rng.randf_range(0.05, 0.1)
+			for rep in n_rep:
+				var at := int((t + rep * (dur + gap)) * SR)
+				var len_i := int(dur * SR)
+				for i in len_i:
+					if at + i >= b.size():
+						break
+					var u := float(i) / float(len_i)
+					var env := sin(PI * u)
+					env *= env
+					var f := f0 * (1.0 + 0.28 * sin(u * PI * 2.0) + 0.06 * sin(u * PI * 8.0))
+					b[at + i] += amp * env * sin(TAU * f * float(i) / SR)
+			t += rng.randf_range(0.55, 1.7)
+		Synth.filt(b, "hp", 1600.0)
+		Synth.filt(b, "lp", 7000.0)
+		out.append(Synth.normalize(Synth.make_loop(b, 0.45), -6.0))
+	return out

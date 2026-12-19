@@ -28,6 +28,9 @@ const BetRest = preload("bet_rest.gd")
 const AllinMoment = preload("allin_moment.gd")
 const BigMoment = preload("res://core/big_moment.gd")
 const Stakes = preload("res://core/stakes.gd")
+const TurnClock = preload("res://game/turn_clock.gd")
+const EventQueue = preload("res://game/event_queue.gd")
+const Audio = preload("res://game/audio.gd")
 
 
 signal hand_started(hand)
@@ -48,6 +51,11 @@ signal emote_played(seat: int, emote: int, level: int)
 signal peek_requested(seat: int)                  # bewust opnieuw kijken van een stoel (review VT-044)
 signal _left_table                                       # wordt nooit gegeven, zie _frame
 signal fast_forward_changed(mult: float)                # na een eigen fold: weergave versneld (1.0 = normaal)
+# PKR flow (CLD-005 / CLD-010): beurtklok/tijdbank, time-out, away/SAT OUT en de gebeurteniswachtrij.
+signal turn_timeout(seat: int)                          # beurtklok af: automatisch check (als kan) of fold
+signal away_changed(seat: int, away: bool)              # Away / SAT OUT aan of uit (ook automatisch na 2 time-outs)
+signal turn_clock_tick(seat: int, remaining: float, bank: float)   # per tik van de eigen beurtklok (HUD)
+signal queue_event(record: Dictionary)                  # record uit de gebeurteniswachtrij (start/done/skip/jump/urgent)
 
 var table
 var hand
@@ -90,7 +98,14 @@ var _hand_t0 := 0
 ## denkt intussen al na: denktijd en het uitpraten van de vorige lopen gelijk op (niet meer na elkaar).
 var _busy_until := 0
 var hand_pause := 3.0
-var turn_time := 30.0
+var turn_time := 20.0                     # basisbeurt van de mens (PKR CLD-005; --turn-time overschrijft)
+var turn_clock := TurnClock.new()         # beurtklok + tijdbank (API voor HUD: remaining/bank/time-out/away)
+var clock_manual := false                 # tests: klok loopt niet op de frameklok maar via advance_clock(dt)
+var event_queue := EventQueue.new()       # PKR CLD-010: presentatie-wachtrij (animatie/camera/audio)
+var use_event_queue := true               # controller zet presentaties in de rij (later op game.gd aan te sluiten)
+var queue_auto_tick := true               # _process laat de rij met de frameklok lopen
+var away := false                         # speler staat Away / SAT OUT (handmatig of na 2 time-outs)
+var _clock_seat := -1
 var speed := 1.0
 var max_hands := 0             # 0 = tot er een winnaar is
 var rng_seed := -1
@@ -148,6 +163,11 @@ func setup() -> void:
 	for s in table.seats:
 		disp_stack.append(s.stack)
 		disp_bet.append(0)
+	turn_clock.reset_session()
+	turn_clock.base = turn_time
+	away = false
+	for s in table.seats:
+		s.sit_out = false
 
 func _bot_rng(i: int):
 	if rng_seed >= 0:
@@ -209,7 +229,7 @@ func _run() -> void:
 	while is_inside_tree():
 		if max_hands > 0 and hands_played >= max_hands:
 			break
-		if table.players_with_chips() < 2:
+		if table.players_ready() < 2:
 			break
 		if human_controlled and table.seats[human_seat].stack == 0:
 			break
@@ -227,6 +247,8 @@ func _finish() -> void:
 	var reason := "klaar"
 	if human_controlled and table.seats[human_seat].stack == 0:
 		reason = "uitgeschakeld"
+	elif human_controlled and away and table.players_ready() < 2:
+		reason = "sat_out"
 	elif table.players_with_chips() < 2:
 		reason = "winnaar" if table.seats[human_seat].stack > 0 else "uitgeschakeld"
 	summary = {"hands": hands_played, "total": total, "expected": expected_total,
@@ -247,6 +269,7 @@ func _play_one_hand() -> void:
 		hands_played = max_hands if max_hands > 0 else hands_played + 1
 		return
 	hands_played += 1
+	turn_clock.note_hand_played()
 	_log_idx = 0
 	_skip_requested = false
 	_hands_shown = false
@@ -362,6 +385,7 @@ func _flush_log() -> void:
 					GameLog.info("TEMPO stoel %d %s na %.2f s" % [e["seat"], e["t"], (now - _last_act_ms) / 1000.0])
 					_last_act_ms = now
 				action_taken.emit(e["seat"], e)
+				enqueue_presentation(str(e["t"]), Pacing.action_settle_estimate(str(e["t"]), tempo), "anim", {"seat": e["seat"]})
 				log_line.emit(_describe(e))
 				if e["t"] == "fold" and e["seat"] == human_seat:
 					_on_own_fold()
@@ -406,6 +430,7 @@ func _flush_log() -> void:
 				if not _hands_shown or Runout.waits_for_dealer(stakes):
 					await _wait_dealer()
 				board_dealt.emit(e["phase"], e["cards"])
+				enqueue_presentation("board_%d" % e["phase"], Pacing.board_settle_estimate(e["cards"].size(), tempo), "anim", {"phase": e["phase"]})
 				log_line.emit("%s: %s" % [_street_name(e["phase"]), _board_text(e["phase"])])
 				if wait_for_presentation and _human_up_next():
 					await _delay(Pacing.human_board_pause(e["cards"].size()))
@@ -662,29 +687,74 @@ func _set_ff(m: float) -> void:
 	fast_forward_changed.emit(m)
 
 func _human_turn(i: int) -> Dictionary:
+	if away:
+		# Away / SAT OUT: geen klok, meteen vouwen (de speler zit niet meer aan de hand; CLD-005)
+		GameLog.info("away: %s vouwt automatisch (fase %d)" % [seat_name(i), hand.phase])
+		return {"action": "fold"}
 	_awaiting_human = true
 	_turn_token += 1
 	var token := _turn_token
-	turn_started.emit(i, true, turn_time)
-	_turn_clock(i, token, turn_time)
+	_clock_seat = i
+	# PKR CLD-005: beurt = basis (20 s) + tijdbank (30..60 s). De controller bezit de klok en de tikken; de tafel
+	# (TableView._watch_turn_clock) krijgt 0.0 zodat hij geen tweede klok plant (wire-agent haalt die route weg).
+	var total: float = turn_clock.begin(turn_time)
+	turn_started.emit(i, true, 0.0)
+	turn_clock_tick.emit(i, turn_clock.remaining(), turn_clock.bank_available())
+	if use_event_queue:
+		# eigen beurt wacht nooit: alles wat nog in de presentatierij staat vervalt meteen (CLD-010)
+		for rec in event_queue.begin_own_turn():
+			queue_event.emit(rec)
+	_emit_queue_rush()
+	_turn_clock(i, token, total)
 	var choice: Dictionary = await human_decided
 	_awaiting_human = false
+	turn_clock.stop()
+	if use_event_queue:
+		event_queue.end_own_turn()
 	return choice
 
 ## Beurtklok van de mens. Staat het spelmenu open (menu_pause), dan loopt de tijd niet door.
-func _turn_clock(i: int, token: int, secs: float) -> void:
-	var left := secs
-	while left > 0.0:
+## `clock_manual` (tests): de klok loopt niet op de frameklok; de test roept advance_clock(dt) aan.
+func _turn_clock(i: int, token: int, _secs: float) -> void:
+	while is_inside_tree() and _awaiting_human and token == _turn_token and turn_clock.active():
 		await _frame()
 		if not _awaiting_human or token != _turn_token:
 			return
-		if not menu_pause:
-			left -= get_process_delta_time()
-	if _awaiting_human and token == _turn_token:
-		var can_check: bool = hand.legal_actions(i)["can_check"]
-		GameLog.info("tijd om voor %s: automatisch %s (fase %d)" % [seat_name(i), "check" if can_check else "fold", hand.phase])
-		log_line.emit(tr("Time is up: automatic check") if can_check else tr("Time is up: automatic fold"))
-		human_decided.emit({"action": "check" if can_check else "fold"})
+		if clock_manual or menu_pause:
+			continue
+		var r := advance_clock(get_process_delta_time())
+		if r.get("timed_out", false):
+			return
+
+## Laat de eigen beurtklok `dt` seconden lopen (ook bruikbaar in tests: clock_manual = true). Geeft de stand:
+## {remaining, base_left, bank_left, in_bank, cues, timed_out}. Speelt de tikken (time_warn/time_tick) af.
+func advance_clock(dt: float) -> Dictionary:
+	if not _awaiting_human or not turn_clock.active():
+		return {"remaining": turn_clock.remaining(), "base_left": turn_clock.base_left(), "bank_left": turn_clock.bank_left(),
+			"in_bank": false, "cues": [], "timed_out": false}
+	var r: Dictionary = turn_clock.tick(dt)
+	for ev in r.get("cues", []):
+		Audio.event(str(ev))
+	var seat := _clock_seat
+	turn_clock_tick.emit(seat, float(r["remaining"]), float(r["bank_left"]))
+	if bool(r.get("timed_out", false)):
+		_on_turn_timeout(seat, _turn_token)
+	return r
+
+## Time-out: check als dat kan, anders fold. Twee time-outs op rij zetten de speler automatisch Away / SAT OUT.
+func _on_turn_timeout(i: int, token: int) -> void:
+	if not _awaiting_human or token != _turn_token or hand == null or hand.is_over():
+		return
+	var can_check: bool = hand.legal_actions(i)["can_check"]
+	var now_away: bool = turn_clock.record_timeout()
+	var action := "check" if can_check else "fold"
+	GameLog.info("tijd om voor %s: automatisch %s (fase %d), time-out %d op rij" % [seat_name(i), action, hand.phase, turn_clock.timeouts_streak])
+	log_line.emit(tr("Time is up: automatic check") if can_check else tr("Time is up: automatic fold"))
+	turn_timeout.emit(i)
+	if now_away and not away:
+		_apply_away(true, true)
+		log_line.emit(tr("%s is sitting out after repeated time-outs.") % (tr("You") if human_controlled and i == human_seat else seat_name(i)))
+	human_decided.emit({"action": action})
 
 ## Door de UI aangeroepen. Ongeldige keuzes geven invalid_action en de beurt blijft staan.
 func submit_human(choice: Dictionary) -> void:
@@ -693,7 +763,104 @@ func submit_human(choice: Dictionary) -> void:
 	if not _legal(human_seat, choice):
 		invalid_action.emit(tr("That action is not available right now"))
 		return
+	turn_clock.record_action()
 	human_decided.emit(choice)
+
+# ------------------------------------------------------------------ beurtklok/tijdbank en away (API voor HUD/game)
+
+## Resterende seconden van de eigen beurt (basis + tijdbank); 0 als de klok niet loopt.
+func turn_clock_remaining() -> float:
+	return turn_clock.remaining()
+
+## Huidige tijdbank (seconden die nog beschikbaar zijn; groeit +5 per 10 handen tot max 60).
+func turn_clock_bank() -> float:
+	return turn_clock.bank_available()
+
+## Basisbeurt in seconden (default 20).
+func turn_clock_base() -> float:
+	return turn_clock.base
+
+func turn_clock_active() -> bool:
+	return _awaiting_human and turn_clock.active()
+
+func turn_clock_in_bank() -> bool:
+	return turn_clock.in_bank()
+
+## Aantal time-outs op rij van de speler (twee = automatisch Away/SAT OUT).
+func turn_timeout_streak() -> int:
+	return turn_clock.timeouts_streak
+
+## Momenten (seconden na begin van de beurt) van waarschuwing + tikken; voor de HUD-tijdbalk.
+func turn_clock_cues() -> Array:
+	return TurnClock.cue_plan(TurnClock.total_seconds(turn_clock.base, turn_clock.bank))
+
+## Staat deze stoel Away / SAT OUT? (standaard: de menselijke stoel)
+func is_away(seat := -1) -> bool:
+	var s: int = human_seat if seat < 0 else seat
+	if s == human_seat and human_controlled:
+		return away
+	return s >= 0 and s < table.seats.size() and table.seats[s].sit_out
+
+## Away/SAT OUT aan of uit (HUD-optie "Away from table", of automatisch na twee time-outs).
+func set_away(flag: bool) -> void:
+	_apply_away(flag, false)
+
+func _apply_away(flag: bool, automatic: bool) -> void:
+	if flag == away and table != null and human_seat < table.seats.size() and table.seats[human_seat].sit_out == flag:
+		return
+	away = flag
+	if not flag:
+		turn_clock.set_away(false)
+	elif automatic:
+		turn_clock.away = true
+	else:
+		turn_clock.set_away(true)
+	if table != null and human_seat >= 0 and human_seat < table.seats.size():
+		table.seats[human_seat].sit_out = flag
+	away_changed.emit(human_seat, flag)
+
+# ------------------------------------------------------------------ gebeurteniswachtrij (CLD-010, API voor game/view)
+
+## Zet een presentatie in de wachtrij (animatie/camera/audio). Directe soorten (hud/log/chat) geven "direct"
+## en moeten meteen getoond worden. Geeft "queued" of "direct".
+func enqueue_presentation(name: String, dur: float, kind := "anim", data = {}) -> String:
+	if not use_event_queue:
+		return "direct"
+	return event_queue.enqueue({"name": name, "dur": maxf(dur, 0.0), "kind": kind, "data": data})
+
+## Eigen beurt / urgente presentatie: mag nooit wachten; de rest van de rij vervalt (eindtoestand).
+func enqueue_urgent(ev: Dictionary) -> String:
+	return event_queue.push_urgent(ev)
+
+## Laat de wachtrij `dt` seconden lopen; geeft de records (start/done/skip/jump/urgent) en meldt ze op queue_event.
+## Koppelt de inhaalstand aan Audio.rush (bij inhalen wordt niet-prioritair geluid overgeslagen).
+func presentation_tick(dt: float) -> Array:
+	var out: Array = event_queue.tick(dt)
+	for rec in out:
+		queue_event.emit(rec)
+	_emit_queue_rush()
+	return out
+
+func presentation_backlog() -> float:
+	return event_queue.backlog()
+
+func presentation_rate() -> float:
+	return event_queue.rate()
+
+## Stand van de wachtrij voor tests/HUD: 0 = rust, 1 = normaal, 2 = inhalen (2x), 3 = springen naar eindtoestand.
+func presentation_state() -> int:
+	if event_queue.should_jump():
+		return 3
+	if event_queue.should_rush():
+		return 2
+	return 1 if event_queue.busy() else 0
+
+func _emit_queue_rush() -> void:
+	Audio.rush = use_event_queue and event_queue.should_rush()
+
+func _process(delta: float) -> void:
+	if queue_auto_tick and use_event_queue and not event_queue.is_empty():
+		presentation_tick(delta)
 
 func _legal(i: int, choice: Dictionary) -> bool:
 	var lg: Dictionary = hand.legal_actions(i)
