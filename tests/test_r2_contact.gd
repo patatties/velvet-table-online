@@ -143,7 +143,8 @@ func test_check_dichterbij_en_pols_ontspannen() -> void:
 			min_hand_gap = minf(min_hand_gap, wr.distance_to(wl))
 	assert_eq(ev.count("knock"), 2, "twee knokkeltikken")
 	assert_true(max_flex <= 0.75, "pols klapt niet haaks om (flex %.2f rad)" % max_flex)
-	assert_true(min_z >= -(Dims.SEAT_RIM + 0.075), "klop is dichter bij de speler (z %.3f)" % min_z)
+	# PKR-tafel: het vilt begint op rim+0.065; de tik landt op open vilt net vóór de eigen hole cards (rim+0.110).
+	assert_true(min_z >= -(Dims.SEAT_RIM + 0.115), "klop is dicht bij de speler (z %.3f)" % min_z)
 	assert_true(min_hand_gap >= 0.055, "andere hand blijft op eigen rustplek (afstand %.3f m)" % min_hand_gap)
 	_free(a)
 
