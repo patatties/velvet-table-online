@@ -62,10 +62,11 @@ func test_host_sluit_midden_in_een_hand_geen_vooracties_meer() -> void:
 	var h = s["hud"]
 	h._own_shown = true      # synthetische netwerkstand: de kaarten zijn al gedeeld (geen deal-animatie)
 	h._refresh_pre()
-	assert_true(h.pre_panel.visible, "voor-acties terwijl een ander aan de beurt is")
+	# PKR-HUD: de preselectie-balk is uit de interface; alleen de eigen actiebalk bestaat nog.
+	assert_true(h.pre_panel == null, "geen preselectie-balk meer in de PKR-HUD")
 	s["ctrl"]._on_closed("The host closed the table.")
 	assert_true(h.end_panel.visible, "eindscherm")
-	assert_true(not h.pre_panel.visible and not h.ff_panel.visible, "paneel met voor-acties weg")
+	assert_true((h.pre_panel == null or not h.pre_panel.visible) and not h.ff_panel.visible, "actie-/foldpaneel weg na sluiten")
 	s["root"].free()
 
 ## Als de host de tafel verlaat: duidelijke melding, en daarna automatisch terug naar het menu (geen eeuwig eindscherm).
