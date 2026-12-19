@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-  Bouwt Velvet Table: tests, build_info.json, export Windows + Linux, release-assets en checksums.
+  Bouwt Velvet Table: tests, build_info.json, export Windows, release-assets en checksums.
 .DESCRIPTION
-  Uitvoer: <OutRoot>\<versie>\windows, \linux (ruwe exports) en \release (de assets voor GitHub):
-    VelvetTable-<versie>-windows-x64.zip, VelvetTable-<versie>-linux-x64.tar.gz, checksums.txt, twofly.json
+  Uitvoer: <OutRoot>\<versie>\windows (ruwe export) en \release (de assets voor GitHub):
+    VelvetTable-<versie>-windows-x64.zip, checksums.txt, twofly.json (Windows-only; Linux-ondersteuning is geschrapt)
   De versie komt uit project.godot (application/config/version). Maakt GEEN tags of releases.
 .PARAMETER Godot     Pad naar de Godot-console-exe (anders $env:GODOT_CONSOLE, godot_console, of de winget-installatie).
 .PARAMETER Dev       Ontwikkelbuild: label wordt v<versie>-dev+<hash> in plaats van v<versie>.
@@ -75,15 +75,15 @@ $presets = $presets -replace '(?m)^application/version="[^"]*"', "application/ve
 # --- uitvoermappen
 $root = Join-Path $OutRoot $ver
 if (Test-Path $root) { Remove-Item $root -Recurse -Force }
-$winDir = Join-Path $root "windows"; $linDir = Join-Path $root "linux"; $relDir = Join-Path $root "release"
-New-Item -ItemType Directory -Force $winDir, $linDir, $relDir | Out-Null
+$winDir = Join-Path $root "windows"; $relDir = Join-Path $root "release"
+New-Item -ItemType Directory -Force $winDir, $relDir | Out-Null
 
 # --- build_info.json (alleen tijdens de export aanwezig)
 $infoPath = Join-Path $proj "build_info.json"
 $info = [ordered]@{ version = $ver; hash = $hash; release = $release; dirty = $dirty; built_utc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ") }
 [IO.File]::WriteAllText($infoPath, ($info | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
 try {
-  foreach ($t in @(@{ preset = "Windows Desktop"; file = Join-Path $winDir "Velvet Table.exe" }, @{ preset = "Linux"; file = Join-Path $linDir "Velvet Table.x86_64" })) {
+  foreach ($t in @(@{ preset = "Windows Desktop"; file = Join-Path $winDir "Velvet Table.exe" })) {
     Write-Host "Exporteren: $($t.preset)"
     $o = & $Godot --headless --path $proj --export-release $t.preset $t.file 2>&1
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $t.file)) { $o | Select-Object -Last 30 | ForEach-Object { Write-Host $_ }; Fail "export $($t.preset) mislukt" }

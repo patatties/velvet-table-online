@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-  Pakt de exports in tot de release-assets: windows-zip, linux-tar.gz, twofly.json en checksums.txt. Stap van build.ps1.
+  Pakt de export in tot de release-assets: windows-zip, twofly.json en checksums.txt (Windows-only). Stap van build.ps1.
 .DESCRIPTION
   Vlak na de export kan de exe even vergrendeld zijn (waarschijnlijk de virusscanner). De zip wordt daarom een paar keer
   opnieuw geprobeerd en daarna gecontroleerd. Lukt het niet, dan stopt het script met exitcode 1 en is er geen checksums.txt.
   Ook los te gebruiken als alleen het inpakken mislukte: pack_release.ps1 -Version 0.5.0 -Root <OutRoot>\0.5.0
-.PARAMETER Root      Map van de versie, met daarin windows\ en linux\; de assets komen in release\.
+.PARAMETER Root      Map van de versie, met daarin windows\; de assets komen in release\.
 .PARAMETER Tries     Aantal pogingen voor de zip.
 .PARAMETER WaitSecs  Wachttijd tussen twee pogingen.
 #>
@@ -18,11 +18,8 @@ param(
 $ErrorActionPreference = "Stop"
 $proj = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $winExe = Join-Path $Root "windows\Velvet Table.exe"
-$linDir = Join-Path $Root "linux"
-$linExe = Join-Path $linDir "Velvet Table.x86_64"
 $relDir = Join-Path $Root "release"
 $winZip = Join-Path $relDir "VelvetTable-$Version-windows-x64.zip"
-$linTgz = Join-Path $relDir "VelvetTable-$Version-linux-x64.tar.gz"
 $twofly = Join-Path $relDir "twofly.json"
 $sums = Join-Path $relDir "checksums.txt"
 
@@ -40,9 +37,9 @@ function Test-Zip($zip, $exe) {
   finally { $z.Dispose() }
 }
 
-foreach ($f in @($winExe, $linExe)) { if (-not (Test-Path $f)) { Fail "export ontbreekt: $f" } }
+foreach ($f in @($winExe)) { if (-not (Test-Path $f)) { Fail "export ontbreekt: $f" } }
 New-Item -ItemType Directory -Force $relDir | Out-Null
-foreach ($f in @($winZip, $linTgz, $twofly, $sums)) { if (Test-Path $f) { Remove-Item $f -Force } }
+foreach ($f in @($winZip, $twofly, $sums)) { if (Test-Path $f) { Remove-Item $f -Force } }
 
 # --- windows-zip
 $ok = $false
@@ -62,22 +59,11 @@ if (-not $ok) {
   Fail "windows-zip niet gemaakt na $Tries pogingen; daarna alleen inpakken met pack_release.ps1 -Version $Version -Root `"$Root`""
 }
 
-# --- linux-tar.gz (stderr van tar is geen fout; de exitcode telt)
-$ErrorActionPreference = "Continue"
-$gnuTar = "C:\Program Files\Git\usr\bin\tar.exe"
-if (Test-Path $gnuTar) {
-  & $gnuTar --force-local --mode=0755 --owner=0 --group=0 -czf $linTgz -C $linDir "Velvet Table.x86_64"
-} else {
-  Write-Host "  (GNU tar niet gevonden; bsdtar gebruikt, uitvoerbit niet gegarandeerd)" -ForegroundColor Yellow
-  tar -czf $linTgz -C $linDir "Velvet Table.x86_64"
-}
-if ($LASTEXITCODE -ne 0) { Fail "tar mislukt" }
-$ErrorActionPreference = "Stop"
 Copy-Item (Join-Path $proj "twofly.json") $twofly
 
 # --- checksums.txt: alleen als elk asset er echt is
 $lines = @()
-foreach ($f in @($winZip, $linTgz, $twofly)) {
+foreach ($f in @($winZip, $twofly)) {
   if (-not (Test-Path $f) -or (Get-Item $f).Length -eq 0) { Fail "asset ontbreekt of is leeg: $f" }
   if ((Get-Item $f).Length -ge 2GB) { Fail "$f is 2 GiB of groter (GitHub-limiet)" }
   $h = (Get-FileHash $f -Algorithm SHA256).Hash
@@ -90,7 +76,7 @@ foreach ($f in @($winZip, $linTgz, $twofly)) {
 #     af, dan vinden uitgebrachte versies geen updates meer: liever hier stoppen.
 $text = [IO.File]::ReadAllText($sums)
 if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { Fail "versie '$Version' heeft niet de vorm X.Y.Z" }
-$want = @("VelvetTable-$Version-windows-x64.zip", "VelvetTable-$Version-linux-x64.tar.gz", "twofly.json")
+$want = @("VelvetTable-$Version-windows-x64.zip", "twofly.json")
 $got = @()
 foreach ($l in $text.TrimEnd("`n").Split("`n")) {
   if ($l -cnotmatch '^[0-9a-f]{64}  (\S+)$') { Fail "checksums.txt: regel heeft niet de vorm '<sha256>  <bestand>': $l" }
