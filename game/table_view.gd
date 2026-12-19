@@ -70,7 +70,7 @@ var BOARD_Z := 0.05           # middelpunt van de bordkaarten (volgt uit BOARD_F
 const BOARD_MARGIN := 0.024   # vrije viltstrook rond de bordkaarten (eigen rustige strook, review VT-029/036)
 const LOGO_GAP := 0.034       # vrije strook tussen die bordstrook en het gouden logo (review VT-036)
 var BOARD_SCALE := 1.85       # bordkaarten groter dan echt, naar het aantal spelers (SeatCam.board_scale), voor leesbaarheid vanuit de stoel (1080p tot ultrawide)
-const BOARD_OV_SCALE := 1.45   # in het bovenaanzicht (showdown) nog eens groter en naar de camera gekanteld (review C70)
+const BOARD_OV_SCALE := 1.66   # in het bovenaanzicht (PKR-look: schuiner/verder overzicht) extra groot; begrensd zodat 5 kaarten op het vilt passen
 const BOARD_OV_TILT := 0.42
 var BOARD_STEP: float:
 	get: return 0.072 * BOARD_SCALE   # met een vingerbreedte ertussen
@@ -93,7 +93,7 @@ const CAM_MAX_HFOV := 96.0       # bredere schermen (21:9, 32:9): horizontaal no
 var SEAT_CAM_POS := Vector3(0.0, SEAT_CAM_EYE_Y, 0.9)
 var SEAT_CAM_TARGET := Vector3(0.0, SEAT_CAM_LOOK_Y, -0.45)
 const OVERVIEW_FULL := Vector3(0.0, 3.0, 1.8)    # oude stand (fallback); PKR-stand komt uit SeatCam.overview_look
-var OVERVIEW_POS := OVERVIEW_FULL      # hoog ~3,2 m, ~50 graden omlaag (zie SeatCam.overview_look)
+var OVERVIEW_POS := OVERVIEW_FULL      # hoog 2,9 m, 35 graden omlaag (zie SeatCam.overview_look)
 var OVERVIEW_TARGET := Vector3(0.0, 0.70, -0.04)
 const AVATAR_COLORS := [Color(0.16, 0.19, 0.30), Color(0.34, 0.14, 0.14), Color(0.13, 0.27, 0.22), Color(0.30, 0.24, 0.12), Color(0.24, 0.14, 0.30), Color(0.14, 0.22, 0.30)]
 const SKIN_COLORS := [Color(0.78, 0.60, 0.50), Color(0.55, 0.38, 0.28), Color(0.86, 0.70, 0.60), Color(0.42, 0.28, 0.2), Color(0.72, 0.55, 0.42), Color(0.9, 0.75, 0.65)]
@@ -467,16 +467,21 @@ func _cyl(radius: float, height: float) -> CylinderMesh:
 
 func _build_table() -> void:
 	_layout_dealer_area()
-	# PKR-stijl (eigen materialen, geen PKR-assets): donker hout met zilveren biezen, dikke zwarte/leren rand,
-	# teeal vilt, groene kussens op houten frames.
-	var wood := Mats.wood(Color(0.045, 0.028, 0.020), Color(0.17, 0.10, 0.06), 0, 50.0, 2.5)
-	(wood as ShaderMaterial).set_shader_parameter("clearcoat_amount", 0.45)
-	(wood as ShaderMaterial).set_shader_parameter("roughness_base", 0.48)
-	var wood_v := Mats.wood(Color(0.04, 0.025, 0.018), Color(0.14, 0.085, 0.05), 1, 45.0, 3.0)
-	var leather: Material = Mats.leather(Color(0.030, 0.026, 0.024), true)      # dikke donkere rand
-	var silver: Material = Mats.std(Color(0.66, 0.68, 0.70), 0.26, 0.92)         # zilveren biezen
+	# PKR-stijl (eigen materialen, geen PKR-assets): donker gelakt hout met zilveren biezen, dikke donkere houten
+	# rail (geen leer), teeal vilt #2F8080, groene kussens op warme houten tuinstoelframes. De kleuren zijn sRGB
+	# (schader-uniforms zijn source_color); de vorige bijna-zwarte waarden werden onder het blauwe hemellicht blauw.
+	var wood := Mats.wood(Color(0.20, 0.12, 0.07), Color(0.36, 0.22, 0.125), 0, 50.0, 2.5)
+	(wood as ShaderMaterial).set_shader_parameter("clearcoat_amount", 0.05)
+	(wood as ShaderMaterial).set_shader_parameter("roughness_base", 0.62)
+	var wood_v := Mats.wood(Color(0.19, 0.115, 0.065), Color(0.34, 0.21, 0.12), 1, 45.0, 3.0)
+	(wood_v as ShaderMaterial).set_shader_parameter("clearcoat_amount", 0.04)
+	(wood_v as ShaderMaterial).set_shader_parameter("roughness_base", 0.64)
+	var rail_wood := Mats.wood(Color(0.105, 0.065, 0.042), Color(0.21, 0.13, 0.08), 0, 55.0, 2.2)
+	(rail_wood as ShaderMaterial).set_shader_parameter("clearcoat_amount", 0.0)
+	(rail_wood as ShaderMaterial).set_shader_parameter("roughness_base", 0.74)
+	var silver: Material = Mats.std(Color(0.72, 0.74, 0.76), 0.24, 0.92)         # zilveren biezen
 	var brass: Material = silver
-	var felt := Mats.felt(Color(0.025, 0.29, 0.285))                              # teeal vilt (PKR)
+	var felt := Mats.felt(Color(0.065, 0.34, 0.335))                               # teeal vilt (~#2F8080, niet uitgebeten)
 	var R := Dims.RAIL_R
 	var rail_bottom := Dims.RAIL_Y - Dims.RAIL_FLAT * R
 	# houten zijkant (gelakt) onder de rand: 7 cm hoog, iets binnen de rand (knieruimte eronder)
@@ -495,7 +500,7 @@ func _build_table() -> void:
 	# vilt
 	_add_mesh(_cyl(1.0, 0.03), felt, Vector3(0, TOP_Y - 0.015, 0), Vector3(A - R * 0.6, 1, B - R * 0.6))
 	# dikke donkere rand met zilveren biezen (binnen en buiten) en een houten buitenband
-	_add_mesh(MeshUtil.oval_tube(A, B, R, Dims.RAIL_Y, 200, 20, 4.2, Dims.RAIL_FLAT), leather)
+	_add_mesh(MeshUtil.oval_tube(A, B, R, Dims.RAIL_Y, 200, 20, 4.2, Dims.RAIL_FLAT), rail_wood)
 	_add_mesh(MeshUtil.oval_tube(A, B, R + 0.012, Dims.RAIL_Y - 0.004, 200, 12, 4.2, Dims.RAIL_FLAT * 0.72), wood)
 	_add_mesh(MeshUtil.oval_tube(A - R, B - R, 0.006, TOP_Y + 0.002, 200, 8), silver)
 	_add_mesh(MeshUtil.oval_tube(A + R * 0.95, B + R * 0.95, 0.006, rail_bottom + 0.012, 200, 8), silver)
@@ -679,11 +684,16 @@ func _build_chair(root: Node3D, chair_mat: Material, post_mat: Material) -> void
 	_add_mesh(MeshUtil.rounded_box(Vector3(0.52, 0.035, 0.035), 0.012, 2), post_mat, Vector3(0, 0.36 + CHAIR_LIFT, -0.12), Vector3.ONE, root)
 
 func _chair_mats() -> Array:
-	# groene kussens (PKR) en een donker houten frame
-	var chair_mat := Mats.leather(Color(0.045, 0.22, 0.13), true, false)
-	chair_mat.set_shader_parameter("stitch_v", Vector2(0.12, 0.88))
-	chair_mat.set_shader_parameter("stitch_density", 14.0)
-	return [chair_mat, Mats.wood(Color(0.05, 0.03, 0.02), Color(0.17, 0.10, 0.055), 0, 50.0, 2.5)]
+	# groene kussens (PKR) op een warm houten tuinstoelframe. Mattige stof/leer-StandardMaterial i.p.v. de glanzende
+	# leather-shader: diens clearcoat/specular reflecteerde het felle blauwe hemelbeeld op de horizontale kussen-
+	# vlakken, waardoor de groene kussens blauw weglazen. De kleuren zijn sRGB en blijven zo onder de terraszon groen.
+	var chair_mat := Mats.std(Color(0.085, 0.36, 0.20), 0.78, 0.0)
+	chair_mat.metallic_specular = 0.18
+	chair_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var frame_mat := Mats.wood(Color(0.36, 0.23, 0.13), Color(0.60, 0.40, 0.23), 0, 50.0, 2.5)
+	(frame_mat as ShaderMaterial).set_shader_parameter("clearcoat_amount", 0.0)
+	(frame_mat as ShaderMaterial).set_shader_parameter("roughness_base", 0.70)
+	return [chair_mat, frame_mat]
 
 ## Personage voor stoel i: Rocketbox, een gezicht uit de character creator, of (proef, --metahuman-seat) een MetaHuman als die assets er zijn.
 func _build_avatar(i: int, look) -> Node3D:
@@ -986,7 +996,7 @@ func _build_camera() -> void:
 		cx /= float(seats.size() - 1)
 	cx = clampf(cx * 0.38, -0.17, 0.17)
 	SEAT_CAM_POS.x = cx
-	# overzicht: PKR-stand hoog ~3,2 m, ~50 graden omlaag op het tafelcentrum (SeatCam.overview_look)
+	# overzicht: PKR-stand hoog 2,9 m, 35 graden omlaag op het tafelcentrum (SeatCam.overview_look; zie pkr_look.md)
 	var ovl: Array = SeatCam.overview_look(A, B, seats.size())
 	OVERVIEW_POS = ovl[0]
 	OVERVIEW_TARGET = ovl[1]
@@ -1262,10 +1272,11 @@ func _start_close(hands: Dictionary) -> void:
 	_close_for = Vector2.ZERO
 	_close_dir = Vector3(0.0, -sin(deg_to_rad(CLOSE_PITCH)), -cos(deg_to_rad(CLOSE_PITCH)))
 	_close_pts = []
-	var h := BOARD_SCALE * BOARD_OV_SCALE * Dims.CARD_SIZE.y * 0.5
+	var ovs := _board_scale() / maxf(BOARD_SCALE, 0.001)
+	var h := BOARD_SCALE * ovs * Dims.CARD_SIZE.y * 0.5
 	for k in [-2.45, 2.45]:
 		for z in [-h, h]:
-			_close_pts.append(Vector3(k * 0.072 * BOARD_SCALE * BOARD_OV_SCALE, TOP_Y, BOARD_Z + z))
+			_close_pts.append(Vector3(k * 0.072 * BOARD_SCALE * ovs, TOP_Y, BOARD_Z + z))
 	for i in hands:
 		var mid := _show_spot(i)
 		for x in [-0.1, 0.1]:
@@ -1280,7 +1291,7 @@ func close_hand_rect(i: int, cam: Camera3D) -> Rect2:
 	return _screen_rect(cam, _show_spot(i), Vector2(0.092, 0.066))
 
 func close_board_rect(cam: Camera3D) -> Rect2:
-	var s := BOARD_SCALE * BOARD_OV_SCALE
+	var s := _board_scale()
 	return _screen_rect(cam, Vector3(0.0, TOP_Y, BOARD_Z), Vector2(2.45 * 0.072, Dims.CARD_SIZE.y * 0.5) * s)
 
 func _screen_rect(cam: Camera3D, mid: Vector3, half: Vector2) -> Rect2:
@@ -3008,7 +3019,12 @@ func _blind_seats(h) -> Array:
 # ------------------------------------------------------------------ bordkaarten: maat per camera
 
 func _board_scale() -> float:
-	return BOARD_SCALE * (BOARD_OV_SCALE if overview else 1.0)
+	if not overview:
+		return BOARD_SCALE
+	# PKR-look: het overzicht staat verder terug (2,9 m / 35 gr), dus de bordkaarten groeien mee voor dezelfde
+	# leesbaarheid (rec_visual >= 62 px); begrens de schaal zodat de vijf kaarten binnen het vilt/rail passen.
+	var fit := (A - Dims.RAIL_R - 0.012) / maxf(0.1755 * BOARD_SCALE, 0.001)
+	return BOARD_SCALE * minf(BOARD_OV_SCALE, fit)
 
 ## Plek van bordkaart `idx` (0..4): in het bovenaanzicht groter, iets uit elkaar en schuin naar de camera.
 func _board_dest(idx: int) -> Vector3:

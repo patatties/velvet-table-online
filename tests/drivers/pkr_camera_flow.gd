@@ -91,6 +91,32 @@ func _test_table() -> void:
 	_expect(String((v.ship.get_node("Deck") as Node3D).name) == "Deck", "schoen/deck in het midden")
 	_expect(absf(v.DECK_POS.x) < 0.45 and absf(v.DECK_POS.z) < 0.45, "deck in het midden van de tafel")
 	_expect(v.pot_label != null, "pot-label op tafel")
+	# PKR-look materialen: groene kussens (mat, niet blauw weglazend door hemelreflectie), warm houten frame,
+	# teeal vilt (#2F8080-achtig) en donker houten rail i.p.v. leer
+	var cm: Array = v._chair_mats()
+	var cmat: Material = cm[0]
+	_expect(cmat is StandardMaterial3D, "stoelkussen is een mat StandardMaterial (geen glanzende leather-shader)")
+	if cmat is StandardMaterial3D:
+		var cc: Color = (cmat as StandardMaterial3D).albedo_color
+		_expect(cc.g > cc.r + 0.15 and cc.g > cc.b + 0.08, "kussen is groen (%.2f, %.2f, %.2f)" % [cc.r, cc.g, cc.b])
+		_expect((cmat as StandardMaterial3D).roughness >= 0.6, "kussen is mat (%.2f)" % (cmat as StandardMaterial3D).roughness)
+	var frame: Material = cm[1]
+	_expect(frame is ShaderMaterial and (frame as ShaderMaterial).shader.resource_path.ends_with("wood.gdshader"), "stoelframe is hout")
+	if frame is ShaderMaterial:
+		var fcol: Color = (frame as ShaderMaterial).get_shader_parameter("wood_light")
+		var fcc: float = float((frame as ShaderMaterial).get_shader_parameter("clearcoat_amount"))
+		_expect(fcol.r > fcol.b and (fcol.r - fcol.b) > 0.1, "stoelframe is warm hout (%s)" % str(fcol))
+		_expect(fcc <= 0.05, "stoelframe heeft geen hemelspiegelende clearcoat (%.2f)" % fcc)
+	var felt_mat: ShaderMaterial = null
+	for c2 in v.ship.find_children("*", "MeshInstance3D", true, false):
+		var mm: Material = (c2 as MeshInstance3D).material_override
+		if mm is ShaderMaterial and (mm as ShaderMaterial).shader != null and (mm as ShaderMaterial).shader.resource_path.ends_with("felt.gdshader"):
+			felt_mat = mm as ShaderMaterial
+			break
+	_expect(felt_mat != null, "viltmateriaal gevonden")
+	if felt_mat != null:
+		var fc: Color = felt_mat.get_shader_parameter("felt_color")
+		_expect(absf(fc.g - fc.b) < 0.02 and fc.g > 0.30 and fc.g < 0.38, "vilt is teeal/gedempt (#2F8080-achtig: %.2f, %.2f, %.2f)" % [fc.r, fc.g, fc.b])
 
 # ------------------------------------------------------------------ cameramodi
 
@@ -106,10 +132,12 @@ func _test_modes() -> void:
 	v._process(DT)
 	var cpos: Vector3 = (v.rig.transform * v.camera.transform).origin
 	var fwd: Vector3 = -(v.rig.transform * v.camera.transform).basis.z
-	_expect(absf(cpos.y - SeatCam.OVERVIEW_HEIGHT) < 0.05, "overview hoog ~3,2 m (%.2f)" % cpos.y)
+	_expect(absf(cpos.y - SeatCam.OVERVIEW_HEIGHT) < 0.03, "overview hoog 2,9 m (%.2f)" % cpos.y)
 	var pitch: float = rad_to_deg(asin(clampf(-fwd.y, -1.0, 1.0)))
-	_expect(absf(pitch - SeatCam.OVERVIEW_PITCH) < 1.5, "overview ~50 gr omlaag (%.1f)" % pitch)
-	_expect(cpos.distance_to(SeatCam.OVERVIEW_CENTER) > 3.0 and cpos.distance_to(SeatCam.OVERVIEW_CENTER) < 4.6, "overview afstand rond 3-4,6 m (%.2f)" % cpos.distance_to(SeatCam.OVERVIEW_CENTER))
+	_expect(absf(pitch - SeatCam.OVERVIEW_PITCH) < 0.6, "overview 35 gr omlaag (%.1f)" % pitch)
+	_expect(cpos.distance_to(SeatCam.OVERVIEW_CENTER) > 3.7 and cpos.distance_to(SeatCam.OVERVIEW_CENTER) < 4.0, "overview afstand 3,7-4,0 m (%.2f)" % cpos.distance_to(SeatCam.OVERVIEW_CENTER))
+	_expect(cpos.z > 2.8 and cpos.z < 3.5, "overview staat achter de eigen stoel, boven de terrasvloer (z %.2f)" % cpos.z)
+	_expect(_shots_max_head(cpos) > 0.55, "overview blijft ruim boven de hoofden (%.2f m)" % _shots_max_head(cpos))
 	_expect(v.overview, "overview-stand zet de HUD-vlag overview")
 	# first_person
 	v.set_camera_mode("first_person", true)
