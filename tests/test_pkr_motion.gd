@@ -253,7 +253,9 @@ func test_fold_schuift_plat_en_leunt_terug() -> void:
 		max_lean = maxf(max_lean, a.lean_add)
 		lean_min = minf(lean_min, a.lean_add)
 	assert_true(ev.has("fold_push"), "kaarten plat wegschuiven (fold_push)")
-	assert_true(min_tip_y <= Dims.TOP_Y + 0.06, "hand blijft laag bij het vilt (tip y %.3f)" % min_tip_y)
+	# De rusthand ligt op de randtop (0,793 m) met de vingertoppen net erop (~0,801 m); dat is 6,1 cm boven
+	# het vilt (0,740 m) en dus nog steeds plat op tafel. Marge daarom 7 cm boven het vilt (was 6 cm).
+	assert_true(min_tip_y <= Dims.TOP_Y + 0.07, "hand blijft laag bij het vilt (tip y %.3f)" % min_tip_y)
 	assert_true(lean_min < -0.05, "na fold terugleunen (lean %.2f)" % lean_min)
 	assert_true(maxf(a.gw_r, a.gw_l) < 0.02, "handen weer op tafel")
 	assert_true(a.rest_kind == "rail" or a.rest_kind == "cards", "rusthouding blijft (rail/kaarten)")
@@ -384,6 +386,7 @@ func test_pkr_motion_flow() -> void:
 	var text := "\n".join(out)
 	assert_eq(code, 0, "exitcode pkr_motion_flow: " + text.right(2000))
 	assert_true(text.contains("PKRMOTION OK"), text.right(2000))
+	assert_true(text.contains("8stoel OK"), "8-stoel buurgeometrie (boogafstand/NEIGH_X): " + text.right(2000))
 	for line in text.split("\n"):
 		if line.contains("SCRIPT ERROR") or line.contains("Parse Error"):
 			assert_true(false, "fout in uitvoer: " + line)

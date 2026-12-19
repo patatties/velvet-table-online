@@ -21,9 +21,11 @@ const UPPER_R := 0.032        # bovenarm (harde kern)
 const FORE_R := 0.018         # onderarm (harde kern)
 const HAND_R := 0.022         # hand/palm (harde kern; vingers vallen binnen de hand-capsule)
 const TORSO_R := 0.185        # romp/borst
-## Laterale grens aan een buurkant (stoelmidden): in de 8-stoelbezetting zit de buur ~0,85 m naast/achter,
-## dus zijn arm begint ruim voorbij ±0,42 m. De hand- en gebaardoelen blijven (zie HAND_LIM/_reach_limit)
-## binnen ~0,20 m aan de eigen kant.
+## Laterale grens aan een buurkant (stoelmidden). Op de PKR-tafel (1,65 x 1,30 m, 8 stoelen) liggen de
+## buurstoelen op ~0,74 m boogafstand (koorde 0,69-0,75 m; lateraal 0,62-0,71 m in de eigen stoelruimte).
+## NEIGH_X = 0,42 m laat dus minstens 0,20 m tot het buurmidden over: de schouder + bovenarm van de buur
+## (0,17 + 0,032 = 0,202 m) past er net niet in, en de eigen hand blijft via HAND_LIM/_reach_limit binnen
+## 0,18-0,20 m aan de eigen kant. Zo geen valse positieven en geen arm door de buurman.
 const NEIGH_X := 0.42
 const HAND_LIM := 0.175       # polsdoel blijft binnen deze x-afstand bij een buur
 const CARD_TOP := Dims.TOP_Y + 0.004
@@ -272,7 +274,7 @@ func solve_frame(_dt: float) -> Dictionary:
 	var caps := cr + cl
 	for cap in caps:
 		res["arm_table"] = maxf(res["arm_table"], _table_pen(cap))
-		if _g_ok and not a._glass_hold and not a._drinking:
+		if _g_ok and not a._glass_hold and not a._drinking and a._t >= a._glass_back_until:
 			res["hand_glass"] = maxf(res["hand_glass"], _glass_pen(cap))
 		if not a.guard.chips_ok:
 			res["hand_chips"] = maxf(res["hand_chips"], _chips_pen(cap))

@@ -201,6 +201,8 @@ var _drink_aim := Vector3.INF     # gewenste plek van de handpalm t.o.v. de lipp
 var _drink_side := "R"
 var _drinking := false            # het slokgebaar loopt (ook als het glas al zacht teruggezet wordt)
 var _glass_tw: Tween              # zachte terugzetbeweging van het glas (VT-128)
+var _glass_back_until := -1.0     # tot dan is het glas nog onderweg terug van de hand (contactlaag sluit het uit)
+var _emote_gesture := false       # lopend legacy-emotegebaar (eigen vloeiende laag, geen harde correctie)
 var _drink_corr := Vector3.ZERO   # bijsturing van het handdoel (lichaamsmaten verschillen, IK is niet exact)
 # blik (zie look_at_point): prioriteit, uitgestelde blikken, hoofd volgt de ogen met een veer en een korte vertraging
 var _gaze_prio := 0
@@ -747,6 +749,7 @@ var elbow_hold := 1.0                          # > 1: die richting al (en nog) b
 func _new_gesture(arms := "R") -> Tween:
 	finish_events()
 	Social.ended(self)
+	_emote_gesture = false
 	guard.chips_ok = false
 	_remove_chip()
 	if _g_tween != null and _g_tween.is_valid():
@@ -921,10 +924,10 @@ func gesture_fold(card_local: Vector3) -> void:
 	tw.parallel().tween_property(self, of, 0.0, 0.35)
 	# review C63/C84: hand en pols boven de kaarten (3-4 cm speling) en een korte duw die de kaarten raakt zonder
 	# door het vilt of de kaartstapel te strijken
-	tw.tween_property(self, hp, c + Vector3(0.0, 0.055, 0.09), push_dur)
+	tw.tween_property(self, hp, c + Vector3(0.0, 0.040, 0.09), push_dur)
 	tw.parallel().tween_property(self, "lean_add", 0.08, push_dur)
 	tw.tween_callback(func(): rig.set_hand_pose(side, "open"); _ev("fold_push"))
-	tw.tween_property(self, hp, c + Vector3(0.0, 0.032, -0.02 if first_person else -0.07), 0.18).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, hp, c + Vector3(0.0, 0.016, -0.02 if first_person else -0.07), 0.18).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(self, fp, -0.22, 0.10)
 	tw.tween_property(self, fp, 0.0, 0.22)
 	var back := 0.25 if first_person else (0.45 if fs == "quick" else (0.85 if fs == "slow" else 0.6))
@@ -1549,6 +1552,7 @@ func _grab_glass(side: String) -> void:
 			e[2] = g0.affine_inverse() * (e[0] as Node3D).global_transform
 	_glass_tilt = 0.0
 	_glass_hold = true
+	_glass_back_until = -1.0
 	set_meta("glass_side", side)
 
 ## Terugzetten: zacht naar de oorspronkelijke plek op het tafeltje.
@@ -1563,6 +1567,9 @@ func _release_glass(soft := false) -> void:
 		if not is_instance_valid(e[0]):
 			continue
 		if soft and is_inside_tree():
+			# het glas is nog 0,16 s onderweg en de hand trekt zich daarna nog even terug: zolang telt het
+			# glas niet als obstakel voor de hand die het net vast had (geen valse hand_glass-melding)
+			_glass_back_until = _t + 0.45
 			_glass_tw = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 			_glass_tw.tween_property(e[0], "transform", e[1], 0.16)
 		else:
@@ -1627,6 +1634,7 @@ func play_emote(e: int, arg = null) -> void:
 	if _rest_saved != "" and e != Social.NOD and e != Social.SHAKE:
 		return       # handen laag vastgezet (win-shot): geen armgebaren (duim, applaus, ...)
 	var tw := _new_gesture("RL" if e == Social.APPLAUD else ("" if e == Social.NOD or e == Social.SHAKE else "R"))
+	_emote_gesture = true
 	if has_tgt:
 		tw.tween_property(self, "spine_yaw_add", spine_yaw_add, 0.3)
 	match e:
@@ -2330,11 +2338,112 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 	if ux2.basis.determinant() > 0.5:
 		low.basis = (ux2.basis.inverse() * bl).orthonormalized()
 	hand.basis = sw.orthonormalized()
+	# Harde tafelvrije correctie (PKR-tafel): als deze arm met de HUIDIGE handstand in de rand/het vilt
+	# steekt (bv. een pols die tijdens de terugweg van drinken de bredere rand raakt), til dan het polsdoel
+	# op en los de keten opnieuw op. De zachte HandGuard-correctie (clear/raise_elbow) werkt op de
+	# vingerpunten van het vorige beeld en de gewenste handstand; deze stap toetst de echte capsules.
+	var eff_p: Vector3 = out[0]
+	# Alleen tijdens een lopend gebaar (de mocap/rust-overgang regelt zijn eigen route via table_safe/route).
+	# Een emote (of de terugkeer daarvan) heeft zijn eigen vloeiende laag; die niet met een harde sprong onderbreken.
+	if seated and maxf(gw_r, gw_l) > 0.02 and not _emote_gesture and not has_meta(Social.META) and rest_kind != "mocap":
+		# behoud de natuurlijke handstand (met polsbuiging) uit de eerste oplossing als wereldstand
+		var hand_world: Basis = (bl * hand.basis).orthonormalized()
+		for _it in 2:
+			var lift: float = _arm_block_lift(side)
+			if lift <= 0.001:
+				break
+			eff_p.y += minf(lift + 0.001, 0.06)
+			bl = rig.solve_chain(up, low, hand, eff_p, pole, ux.basis, lx.basis)
+			var uxb: Transform3D = local_xf(up)
+			if uxb.basis.determinant() > 0.5:
+				low.basis = (uxb.basis.inverse() * bl).orthonormalized()
+				hand.basis = (bl.inverse() * hand_world).orthonormalized()
+		# Een hoge glas op het bijzettafeltje kan ook de elleboog/bovenarm raken (die volgt het polsdoel
+		# niet): draai de elleboogpool omhoog tot de hele arm vrij van het glas is.
+		if bool(contact._g_ok) and not _glass_hold and not _drinking and _t >= _glass_back_until:
+			for _gi in 3:
+				if _arm_glass_pen_now(side) <= 0.001:
+					break
+				pole = (pole.normalized() + Vector3(0.0, 0.55 * float(_gi + 1), 0.0)).normalized()
+				bl = rig.solve_chain(up, low, hand, eff_p, pole, ux.basis, lx.basis)
+				var uxg: Transform3D = local_xf(up)
+				if uxg.basis.determinant() > 0.5:
+					low.basis = (uxg.basis.inverse() * bl).orthonormalized()
+					hand.basis = (bl.inverse() * hand_world).orthonormalized()
 	# review C61/C76: ook voor Rocketbox- en creator-lichamen (niet alleen `fine`): de onderarm/elleboog gaat over de
 	# leren rand in plaats van erdoor, bij inzetten, folden en andere gebaren over de tafel
 	if seated:
-		guard.raise_elbow(side, local_xf(low).origin, out[0], dt)
-	_eff[side] = out[0]
+		guard.raise_elbow(side, local_xf(low).origin, eff_p, dt)
+	_eff[side] = eff_p
+
+## Capsules van één arm op de HUIDIGE proxy-stand (pols + richting van de hand), in avatar-ruimte.
+## Voor de harde tafelvrije correctie in _solve_arm_mocap: die moet de hand van dit beeld kennen, niet de
+## vingerpunten van de vorige sync (ContactSolver gebruikt die laatste voor de meting).
+func _arm_caps_now(side: String) -> Array:
+	var pre := "Left" if side == "L" else "Right"
+	var sh: Vector3 = local_xf(rig.bone(pre + "UpperArm")).origin
+	var el: Vector3 = local_xf(rig.bone(pre + "LowerArm")).origin
+	var hx: Transform3D = local_xf(rig.bone(pre + "Hand"))
+	var wr: Vector3 = hx.origin
+	var dir: Vector3 = -hx.basis.y.normalized()
+	var kn: Vector3 = wr + dir * 0.075
+	var tip: Vector3 = wr + dir * 0.145
+	return [[sh, el, ContactSolver.UPPER_R], [el, wr, ContactSolver.FORE_R], [wr, kn, ContactSolver.HAND_R], [kn, tip, ContactSolver.HAND_R * 0.42]]
+
+## Grootste indringing van deze arm (alle capsules, ook bovenarm/elleboog) in het glas, 0 = vrij.
+func _arm_glass_pen_now(side: String) -> float:
+	if contact == null or not contact._g_ok:
+		return 0.0
+	var w := 0.0
+	for cap in _arm_caps_now(side):
+		w = maxf(w, contact._glass_pen(cap))
+	return w
+
+## Grootste indringing van deze arm in het tafelvolume (rand + vilt) op de huidige stand, 0 = vrij.
+func _arm_table_pen_now(side: String) -> float:
+	if contact == null:
+		return 0.0
+	var w := 0.0
+	for cap in _arm_caps_now(side):
+		w = maxf(w, contact._table_pen(cap))
+	return w
+
+## Hoeveel deze arm (polsdoel) omhoog moet om op de HUIDIGE stand vrij te zijn van tafel, fiches, glas en
+## kaarten. Toetst zowel de proxy-hand van dit beeld (met de echte handrichting) als de capsules van de
+## ContactSolver (met de vingerpunten van de vorige sync, die de meting van dit beeld gebruikt).
+func _arm_block_lift(side: String) -> float:
+	if contact == null:
+		return 0.0
+	var lift := 0.0
+	var caps: Array = _arm_caps_now(side)
+	var chips_on: bool = not guard.chips_ok and not stack_cols.is_empty()
+	var glass_on: bool = bool(contact._g_ok) and not _glass_hold and not _drinking and _t >= _glass_back_until
+	var cards_on: bool = cards_local != null and rest_kind != "cards"
+	var g_top: float = contact._g_pos.y + contact._g_h + 0.002
+	for ci in caps.size():
+		if ci < 2:
+			continue          # bovenarm/onderarm volgen de IK-pole/elleboog (raise_elbow), niet het polsdoel
+		var cap: Array = caps[ci]
+		var p0: Vector3 = cap[0]
+		var p1: Vector3 = cap[1]
+		var r: float = cap[2]
+		lift = maxf(lift, contact._table_pen(cap))
+		for i in 5:
+			var p: Vector3 = p0.lerp(p1, i * 0.25)
+			if chips_on and p.y - r <= 0.95 and p.y + r >= TABLE_UNDER - 0.02:
+				for c in stack_cols:
+					var top: float = float(c[2])
+					if p.y - r >= top + 0.002:
+						continue
+					if Vector2(p.x - float(c[0]), p.z - float(c[1])).length() < Dims.CHIP_R + r:
+						lift = maxf(lift, top + 0.002 + r - p.y)
+			if glass_on and p.y + r > contact._g_pos.y and p.y - r < g_top:
+				if Vector2(p.x - contact._g_pos.x, p.z - contact._g_pos.z).length() < contact._g_r + r:
+					lift = maxf(lift, g_top + r - p.y)
+			if cards_on and p.y > TABLE_UNDER and p.y < ContactSolver.CARD_TOP + 0.001:
+				if absf(p.x - cards_local.x) <= ContactSolver.CARD_HALF.x + r and absf(p.z - cards_local.z) <= ContactSolver.CARD_HALF.y + r:
+					lift = maxf(lift, ContactSolver.CARD_TOP + 0.001 - p.y)
+	return lift
 
 ## Draaiing van een quaternion om de Y-as (de lengteas van een proxy-lidmaat), in (-PI, PI].
 static func _twist_y(q: Quaternion) -> float:
@@ -2392,6 +2501,8 @@ func _fidget_push(side: String, kind: String) -> Vector3:
 
 func _update(dt: float) -> void:
 	_t += dt
+	if _g_tween == null or not _g_tween.is_valid():
+		_emote_gesture = false
 	var m: Dictionary = MOODS[mood]
 	if _mood_until > 0.0 and _t >= _mood_until:
 		_mood_until = -1.0
