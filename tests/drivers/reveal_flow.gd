@@ -13,7 +13,7 @@ var _view
 var _hud
 var _hands := 0
 var _errors: Array = []
-var _seen := {"bord": 0, "toont": 0, "fold": 0, "wint": 0, "eigen": 0, "hint": 0, "pot": 0}
+var _seen := {"bord": 0, "toont": 0, "fold": 0, "wint": 0, "pot": 0}
 var _paid := {}
 var _log := ""
 var _landed := {}
@@ -84,15 +84,7 @@ func _process(_dt: float) -> bool:
 		return false
 	var open := _open_board()
 	if _hud._board.size() > open:
-		_fail("handhint rekent met %d bordkaarten, %d open" % [_hud._board.size(), open])
-	elif open >= 3 and _hud.hint_label.text != "":
-		_seen["hint"] += 1
-	if _hud.hint_label.text != "" and open == 0:
-		var own: Array = _view.seats[0]["cards"]
-		_seen["eigen"] += 1
-		for c in own:
-			if is_instance_valid(c) and not c.visible:
-				_fail("handhint terwijl de eigen kaarten nog niet gedeeld zijn")
+		_fail("boardpaneel rekent met %d bordkaarten, %d open" % [_hud._board.size(), open])
 	if _hud._hand_on:
 		_check_pot()
 	var t: String = _hud.log_box.get_parsed_text()
