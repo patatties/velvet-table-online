@@ -29,7 +29,7 @@ static var upscaler := -1         # --upscaler fsr|fsr2; -1 = uit instellingen
 static var time_override := -1.0  # 0..1; -1 = uit instellingen
 static var freeze_time := false
 static var no_sway := false
-static var stage_id := "yacht"    # stage (locatie), zie game/stages.gd; --stage <id>
+static var stage_id := "terrace"    # stage (locatie), zie game/stages.gd; standaard terrace (WP4); --stage <id>
 static var stage_from_cli := false  # --stage is meegegeven (testmodus / scripts)
 static var cinematic_off := false
 static var window_size := Vector2i.ZERO

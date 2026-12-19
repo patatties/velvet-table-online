@@ -162,12 +162,21 @@ func test_salon_strijklicht_ook_in_het_midden() -> void:
 	_free(m)
 
 func test_tafelstijlen_blijven_verschillen() -> void:
-	var rails: Array = []
+	var rails := {}
 	for id in Stages.ids():
 		var st := _stage(id)
 		assert_true(st.has_method("table_style"), "%s heeft table_style" % id)
 		var style: Dictionary = st.table_style()
-		assert_true(style.has("rail") and not style.has("felt_color"), "%s: eigen rand, gelijk vilt" % id)
-		rails.append(style["rail"])
+		assert_true(style.has("rail"), "%s: eigen rand" % id)
+		if id == "terrace":
+			# WP4: de standaardstage (PKR-terras) heeft teal vilt; de drie bestaande stages houden hun vilt gelijk
+			assert_true(style.has("felt_color"), "terrace: teal vilt in de tafelstijl")
+			if style.has("felt_color"):
+				var fc: Color = style["felt_color"]
+				assert_true(absf(fc.r - 0.184) < 0.02 and absf(fc.g - 0.502) < 0.02 and absf(fc.b - 0.502) < 0.02, "terrace: vilt #2F8080 (kreeg %s)" % str(fc))
+		else:
+			assert_true(not style.has("felt_color"), "%s: leesbaar vilt blijft gelijk" % id)
+		rails[id] = style["rail"]
 		_free(st)
-	assert_true(rails[0] != rails[1] and rails[1] != rails[2] and rails[0] != rails[2], "drie verschillende tafelranden")
+	assert_true(rails["yacht"] != rails["penthouse"] and rails["penthouse"] != rails["montecarlo"] and rails["yacht"] != rails["montecarlo"], "drie verschillende tafelranden")
+	assert_true(rails["terrace"] != rails["yacht"] and rails["terrace"] != rails["penthouse"] and rails["terrace"] != rails["montecarlo"], "terras heeft een eigen tafelrand")

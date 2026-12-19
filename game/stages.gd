@@ -6,9 +6,13 @@ extends RefCounted
 const Yacht = preload("yacht.gd")
 const Penthouse = preload("res://game/env/penthouse.gd")
 const MonteCarlo = preload("res://game/env/monte_carlo.gd")
+const Terrace = preload("res://game/env/terrace.gd")
 
-const IDS := ["yacht", "penthouse", "montecarlo"]
-const TITLES := ["Yacht at Sunset", "Penthouse Lounge", "Monte Carlo Salon"]
+## Standaardstage voor nieuwe sessies (WP4: PKR-terras in helder daglicht). Staat eerst; onbekende/lege ids
+## vallen hierop terug. Bestaande opgeslagen keuzes (Settings.last_stage) blijven werken.
+const DEFAULT_ID := "terrace"
+const IDS := ["terrace", "yacht", "penthouse", "montecarlo"]
+const TITLES := ["Seaside Terrace", "Yacht at Sunset", "Penthouse Lounge", "Monte Carlo Salon"]
 
 static func ids() -> Array:
 	return IDS.duplicate()
@@ -20,9 +24,9 @@ static func titles() -> Array:
 static func is_valid(id: String) -> bool:
 	return IDS.has(id)
 
-## Onbekende of lege id valt terug op het jacht (de standaardstage).
+## Onbekende of lege id valt terug op de standaardstage (terrace).
 static func resolve(id: String) -> String:
-	return id if IDS.has(id) else String(IDS[0])
+	return id if IDS.has(id) else DEFAULT_ID
 
 static func title(id: String) -> String:
 	var i := IDS.find(resolve(id))
@@ -31,6 +35,8 @@ static func title(id: String) -> String:
 ## Maakt de stage-node (zonder te bouwen; de aanroeper zet hem in de boom en roept build()).
 static func make(id: String) -> Node3D:
 	match resolve(id):
+		"terrace":
+			return Terrace.new()
 		"penthouse":
 			return Penthouse.new()
 		"montecarlo":

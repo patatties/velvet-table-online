@@ -157,7 +157,7 @@ func test_stofdeeltjes_buiten_de_speelbaan_en_optioneel() -> void:
 
 func test_tafelstijl_per_locatie() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	var rails := []
+	var rails := {}
 	for id in Stages.ids():
 		var st = Stages.make(id)
 		tree.root.add_child(st)
@@ -165,11 +165,16 @@ func test_tafelstijl_per_locatie() -> void:
 		assert_true(st.has_method("table_style"), "%s heeft table_style" % id)
 		var style: Dictionary = st.table_style()
 		assert_true(style.has("rail"), "%s: eigen randmateriaal" % id)
-		assert_true(not style.has("felt_color"), "%s: leesbaar vilt blijft gelijk" % id)
-		rails.append(style["rail"])
+		if id == "terrace":
+			# WP4: de nieuwe standaardstage heeft een eigen teal vilt (PKR-terras); de drie bestaande stages niet
+			assert_true(style.has("felt_color"), "%s: terrace heeft eigen viltkleur" % id)
+		else:
+			assert_true(not style.has("felt_color"), "%s: leesbaar vilt blijft gelijk" % id)
+		rails[id] = style["rail"]
 		tree.root.remove_child(st)
 		st.free()
-	assert_true(rails[0] != rails[1] and rails[1] != rails[2] and rails[0] != rails[2], "drie verschillende tafelranden")
+	assert_true(rails["yacht"] != rails["penthouse"] and rails["penthouse"] != rails["montecarlo"] and rails["yacht"] != rails["montecarlo"], "drie verschillende tafelranden")
+	assert_true(rails["terrace"] != rails["yacht"] and rails["terrace"] != rails["penthouse"] and rails["terrace"] != rails["montecarlo"], "terras heeft een eigen rand")
 
 func test_geen_locatietitel_in_de_build() -> void:
 	var hud_src := FileAccess.get_file_as_string("res://game/hud.gd")

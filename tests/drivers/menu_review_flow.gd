@@ -227,7 +227,7 @@ func check_stage_picker(menu) -> void:
 	_check(menu._stage_option.selected == Stages.ids().find("montecarlo"), "kaartklik werkt de locatiekeuze bij")
 	menu._stage_option.select(0)
 	menu._stage_option.item_selected.emit(0)
-	_check(picker.current() == "yacht", "keuze in de lijst werkt de kaart bij")
+	_check(picker.current() == Stages.ids()[0], "keuze in de lijst werkt de kaart bij")
 
 func check_map(menu) -> void:
 	var mp = menu._map

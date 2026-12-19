@@ -16,8 +16,8 @@ const NEEDS_TREE := true
 func test_ids_en_titels() -> void:
 	var ids := Stages.ids()
 	var titles := Stages.titles()
-	assert_true(ids.size() >= 3, "minstens drie stages")
-	assert_eq(ids[0], "yacht", "standaardstage staat eerst")
+	assert_true(ids.size() >= 4, "minstens vier stages")
+	assert_eq(ids[0], "terrace", "standaardstage (terrace) staat eerst")
 	assert_eq(titles.size(), ids.size(), "evenveel titels als ids")
 	var seen := {}
 	for i in ids.size():
@@ -26,8 +26,12 @@ func test_ids_en_titels() -> void:
 		assert_true(Stages.is_valid(ids[i]), "id %s geldig" % ids[i])
 		assert_true(String(titles[i]).length() > 3, "titel %s niet leeg" % ids[i])
 		assert_eq(Stages.title(ids[i]), titles[i], "titel op id")
-	assert_eq(Stages.resolve("bestaat-niet"), "yacht", "onbekende id valt terug op het jacht")
-	assert_eq(Stages.resolve(""), "yacht", "lege id valt terug op het jacht")
+	assert_eq(Stages.resolve("bestaat-niet"), "terrace", "onbekende id valt terug op terrace")
+	assert_eq(Stages.resolve(""), "terrace", "lege id valt terug op terrace")
+	for old in ["yacht", "penthouse", "montecarlo"]:
+		assert_true(Stages.is_valid(old), "bestaande stage %s blijft bestaan" % old)
+		assert_eq(Stages.resolve(old), old, "bestaande stage %s blijft kiesbaar" % old)
+	assert_eq(Stages.title("terrace"), "Seaside Terrace", "terrassentitel")
 
 func test_elke_stage_interface_en_bouw() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
@@ -108,13 +112,13 @@ func test_cli_en_gekozen_stage() -> void:
 	assert_true(Session.stage_from_cli, "--stage gemarkeerd")
 	assert_eq(TableView.chosen_stage(), "penthouse", "table_view gebruikt de CLI-stage")
 	Session.parse_args(PackedStringArray(["--test", "--stage", "onbekend"]))
-	assert_eq(TableView.chosen_stage(), "yacht", "onbekende CLI-stage valt terug op het jacht")
+	assert_eq(TableView.chosen_stage(), "terrace", "onbekende CLI-stage valt terug op terrace")
 	Session.stage_from_cli = false
 	Session.test_mode = true
 	Settings.last_stage = "penthouse"
 	assert_eq(TableView.chosen_stage(), "penthouse", "testmodus gebruikt de onthouden stage")
 	Settings.last_stage = "salon-bestaat-niet"
-	assert_eq(TableView.chosen_stage(), "yacht", "onbekende onthouden stage valt terug op het jacht")
+	assert_eq(TableView.chosen_stage(), "terrace", "onbekende onthouden stage valt terug op terrace")
 	Session.stage_id = old_id
 	Session.stage_from_cli = old_cli
 	Session.test_mode = old_test

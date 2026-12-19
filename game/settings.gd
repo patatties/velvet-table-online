@@ -43,7 +43,7 @@ static var quality_index := 2          # 0 Laag, 1 Middel, 2 Hoog, 3 Ultra
 static var render_scale_index := 0     # "Render scale": index in RENDER_SCALES (0 = Auto)
 static var upscaler_index := 0         # "Upscaling": 0 FSR 1.0 (scherp, licht), 1 FSR 2.2 (temporeel, eigen anti-aliasing)
 static var ship_sway := true           # schommelen van het schip (uit tegen bewegingsziekte)
-static var last_stage := "yacht"       # laatst gekozen stage (id uit game/stages.gd)
+static var last_stage := "terrace"       # laatst gekozen stage (id uit game/stages.gd); standaard terrace (WP4)
 static var cinematic := true           # automatische filmische shots
 static var time_mode := 0              # 0 langzaam, 1 sneller, 2 bevroren
 static var start_time_index := 0       # 0 gouden uur, 1 zonsondergang, 2 blauw uur, 3 avond
@@ -96,7 +96,7 @@ static func load_settings() -> void:
 	ship_sway = bool(cfg.get_value("graphics", "ship_sway", ship_sway))
 	last_stage = str(cfg.get_value("game", "stage", last_stage)).left(40)
 	if last_stage == "":
-		last_stage = "yacht"
+		last_stage = "terrace"
 	cinematic = bool(cfg.get_value("graphics", "cinematic", cinematic))
 	time_mode = clampi(int(cfg.get_value("graphics", "time_mode", time_mode)), 0, 2)
 	start_time_index = clampi(int(cfg.get_value("graphics", "start_time", start_time_index)), 0, 3)

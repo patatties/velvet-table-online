@@ -23,13 +23,15 @@ func _init() -> void:
 
 func _ready() -> void:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	# WP4: met vier locaties (terrace, yacht, penthouse, montecarlo) moeten de kaarten in dezelfde kolom passen;
+	# daarom delen ze de breedte (geen vaste 122 px meer) in plaats van de kolom breder te maken.
+	row.add_theme_constant_override("separation", 6)
 	add_child(row)
 	for id in Stages.ids():
 		var b := Button.new()
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_ALL
-		b.custom_minimum_size = Vector2(122, 78)
+		b.custom_minimum_size = Vector2(0, 78)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.tooltip_text = _desc(id)
 		var sid: String = str(id)
@@ -47,7 +49,7 @@ func _ready() -> void:
 		var tex := TextureRect.new()
 		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		tex.custom_minimum_size = Vector2(100, 46)
+		tex.custom_minimum_size = Vector2(0, 46)
 		tex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tex.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		tex.clip_contents = true
@@ -96,6 +98,8 @@ func current() -> String:
 
 func _desc(id: String) -> String:
 	match Stages.resolve(id):
+		"terrace":
+			return tr("Seaside Terrace: a bright open terrace above the sea.")
 		"penthouse":
 			return tr("Penthouse Lounge: evening skyline above the lounge.")
 		"montecarlo":

@@ -183,3 +183,155 @@ static func emissive(col: Color, energy: float, key: String) -> StandardMaterial
 	m.roughness = 0.4
 	_cache[key] = m
 	return m
+
+# ------------------------------------------------------------------ PKR-terras (Seaside Terrace, WP4)
+
+## Teal-vilt voor de terrasstage (PKR-achtig): #2F8080. De overige stages houden hun donkergroene vilt.
+const TERRACE_FELT := Color(0.184, 0.502, 0.502)
+
+static func terrace_felt_color() -> Color:
+	return TERRACE_FELT
+
+## Donker, mat gelakt hout voor de tafelzijde, tafelvoet en het dienblad (PKR-terras).
+static func terrace_table_wood() -> StandardMaterial3D:
+	return pbr("teak_veneer", Color(0.16, 0.10, 0.07), 1.4, -0.1, true, "terrace_table_wood")
+
+## Donkere houten tafelrand met een zachte glans (PKR: donker hout, geen rood leer).
+static func terrace_table_rail() -> StandardMaterial3D:
+	return pbr("teak_veneer", Color(0.075, 0.052, 0.04), 1.2, -0.32, true, "terrace_table_rail")
+
+## Zilveren trim (biezen, binnenring, fichebakstrip) in plaats van messing.
+static func terrace_table_trim() -> StandardMaterial3D:
+	return metal(Color(0.82, 0.84, 0.86), 0.18, "terrace_silver")
+
+## Groen kussenleer voor de stoelen (PKR: groene kussens op een houten frame).
+static func terrace_chair_cushion() -> ShaderMaterial:
+	if _cache.has("terrace_chair_cushion"):
+		return _cache["terrace_chair_cushion"]
+	_hook()
+	var m := ShaderMaterial.new()
+	m.shader = load("res://game/shaders/leather.gdshader")
+	m.set_shader_parameter("leather_color", Color(0.04, 0.28, 0.17))
+	m.set_shader_parameter("stitches", true)
+	m.set_shader_parameter("stitch_v", Vector2(0.12, 0.88))
+	m.set_shader_parameter("stitch_density", 14.0)
+	m.set_shader_parameter("thread_color", Color(0.72, 0.66, 0.46))
+	_cache["terrace_chair_cushion"] = m
+	return m
+
+## Warm houten stoelframe (teakhout).
+static func terrace_chair_frame() -> StandardMaterial3D:
+	return pbr("teak_veneer", Color(0.48, 0.31, 0.19), 2.2, 0.02, true, "terrace_chair_frame")
+
+## Bewerkte zandkleurige steen (balustrade, vloer, plint). Fijne ruwe korrel via procedurele normaal.
+static func sandstone(tint := Color(0.80, 0.73, 0.60), key := "terrace_sandstone", rough := 0.88) -> StandardMaterial3D:
+	if _cache.has(key):
+		return _cache[key]
+	_hook()
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.roughness = rough
+	m.metallic_specular = 0.32
+	var n := FastNoiseLite.new()
+	n.frequency = 0.09
+	n.fractal_octaves = 4
+	var nt := NoiseTexture2D.new()
+	nt.noise = n
+	nt.width = 256
+	nt.height = 256
+	nt.seamless = true
+	nt.as_normal_map = true
+	nt.bump_strength = 1.2
+	m.normal_enabled = true
+	m.normal_texture = nt
+	m.normal_scale = 0.45
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.5, 0.5, 0.5)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_cache[key] = m
+	return m
+
+## Terracotta (planters, vloerband, dakpannen).
+static func terracotta(tint := Color(0.68, 0.33, 0.19), key := "terrace_terracotta", rough := 0.78) -> StandardMaterial3D:
+	if _cache.has(key):
+		return _cache[key]
+	_hook()
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.roughness = rough
+	m.metallic_specular = 0.3
+	var n := FastNoiseLite.new()
+	n.frequency = 0.16
+	n.fractal_octaves = 3
+	var nt := NoiseTexture2D.new()
+	nt.noise = n
+	nt.width = 128
+	nt.height = 128
+	nt.seamless = true
+	nt.as_normal_map = true
+	nt.bump_strength = 0.8
+	m.normal_enabled = true
+	m.normal_texture = nt
+	m.normal_scale = 0.4
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(1.0, 1.0, 1.0)
+	_cache[key] = m
+	return m
+
+## Palmblad: dubbelzijdig, licht doorschijnend groen (geen schaduw op de bladen zelf).
+static func palm_leaf() -> StandardMaterial3D:
+	if _cache.has("terrace_palm_leaf"):
+		return _cache["terrace_palm_leaf"]
+	_hook()
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.18, 0.42, 0.15)
+	m.roughness = 0.62
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.vertex_color_use_as_albedo = true
+	m.backlight_enabled = true
+	m.backlight = Color(0.42, 0.58, 0.22)
+	m.rim_enabled = true
+	m.rim = 0.2
+	m.rim_tint = 0.4
+	_cache["terrace_palm_leaf"] = m
+	return m
+
+## Palmstam (ringschors).
+static func palm_trunk() -> StandardMaterial3D:
+	return pbr("teak_veneer", Color(0.78, 0.64, 0.46), 2.0, 0.28, true, "terrace_palm_trunk")
+
+## Houten vlonder rond het terras: warm teakhout met fijne nerf (foto-PBR, triplanaal; geen fijne planklijnen die op
+## afstand gaan zinderen in de schaduw van de balustrade).
+static func terrace_deck() -> StandardMaterial3D:
+	var k := "terrace_deck_wood"
+	if _cache.has(k):
+		return _cache[k]
+	_hook()
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.26, 0.145, 0.08)
+	m.roughness = 0.82
+	m.metallic_specular = 0.3
+	var n := FastNoiseLite.new()
+	n.frequency = 0.12
+	n.fractal_type = FastNoiseLite.FRACTAL_FBM
+	var nt := NoiseTexture2D.new()
+	nt.noise = n
+	nt.width = 256
+	nt.height = 256
+	nt.seamless = true
+	nt.as_normal_map = true
+	nt.bump_strength = 1.4
+	m.normal_enabled = true
+	m.normal_texture = nt
+	m.normal_scale = 0.5
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.6, 0.6, 0.6)
+	_cache[k] = m
+	return m
+
+## Witte stuc (villa's op de achtergrond) en mediterraan dakgroen/donkergroen.
+static func stucco() -> StandardMaterial3D:
+	return plain(Color(0.92, 0.89, 0.82), 0.82, 0.0, "terrace_stucco")
+
+static func shrub_green() -> StandardMaterial3D:
+	return plain(Color(0.12, 0.30, 0.12), 0.78, 0.0, "terrace_shrub")
