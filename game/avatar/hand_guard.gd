@@ -622,7 +622,9 @@ func _ease(side: String, i: int, want: float, up: float, down: float, dt: float)
 	var l: Array = _fix[side]
 	var v: float = l[i]
 	if v != want:
-		l[i] = want if _off else move_toward(v, want, (up if want > v else down) * dt)
+		# ook buiten beeld rustig meelopen (2x tempo): geen sprong als de hand weer in beeld komt of de
+		# correctie vervalt (de vorige snap gaf tot 8 cm teleport bij de nieuwe, bredere rand)
+		l[i] = move_toward(v, want, (up if want > v else down) * dt * (2.0 if _off else 1.0))
 		if l[i] != want:
 			_busy = true
 	return l[i]
