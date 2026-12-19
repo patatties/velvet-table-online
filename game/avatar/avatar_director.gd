@@ -128,11 +128,16 @@ var _bet_react_until := -100.0
 var preview_on := true
 var preview_inset = null
 var last_preview: Dictionary = {}
+# PKR-stille rust (WP3): zet de idle-planner en willekeurige routines uit voor de hele tafel; alleen ademen, knipperen
+# en blik op actie/board/kaarten (events en expliciete emotes blijven werken).
+var quiet_mode := false
+var rng_q := RandomNumberGenerator.new()   # eigen RNG voor de stille blik-planning (bestaande rng blijft gelijk)
 
 func setup(p_view) -> void:
 	view = p_view
 	emotes = EmotePlay.new(self)
 	rng.randomize()
+	rng_q.seed = 1907
 	for i in view.seats.size():
 		_next_glance.append(rng.randf_range(0.5, 3.0))
 		_folded.append(false)
@@ -153,6 +158,18 @@ func setup(p_view) -> void:
 		if ha.has_method("set_base_mood"):
 			ha.set_base_mood(Settings.mood)
 			ha.set_mood(Settings.mood)
+
+## Stille rust aan de hele tafel (WP3): `set_quiet(true)` zet alle actoren in de stille laag en de idle-planner uit.
+## Blik blijft (alleen actie/board/kaarten/pot), ademen en knipperen blijven; events en expliciete emotes werken door.
+func set_quiet(on: bool) -> void:
+	quiet_mode = on
+	for i in view.seats.size() if view != null else 0:
+		var a = actor(i)
+		if a != null and a.has_method("set_quiet"):
+			a.set_quiet(on)
+	if on:
+		idle.hush(_t, 1.0e9)
+	_log("STILLE RUST %s" % ("aan" if on else "uit"))
 
 func _human_seat() -> int:
 	if view != null and view.get("ctrl") != null and view.ctrl.get("human_seat") != null:
@@ -387,12 +404,29 @@ func tick(delta: float) -> void:
 	_tick_folded_glances()
 	_tick_idles()
 	emotes.tick()
+	if view == null:
+		return
 	for i in view.seats.size():
-		if _t < _next_glance[i]:
-			continue
 		var a = actor(i)
 		if a == null or not _visible(i):
 			_next_glance[i] = _t + 1.0
+			continue
+		if quiet_mode:
+			# stille rust: alleen blik op actie (aan de beurt), bord, eigen kaarten en pot; geen willekeurige rondkijk
+			if _t < _next_glance[i]:
+				continue
+			if not view.board_cards.is_empty():
+				_next_glance[i] = _t + rng_q.randf_range(1.8, 3.6)
+				var pick := rng_q.randi() % 3
+				var pos: Vector3 = _pot_point() if pick == 0 else (_board_point() if pick == 1 else (_seat_head(_turn if _turn >= 0 and _turn != i else i)))
+				a.look_at_point(pos, rng_q.randf_range(1.1, 1.9), 0, 0.08)
+			elif _turn >= 0 and _turn != i:
+				_next_glance[i] = _t + rng_q.randf_range(1.8, 3.6)
+				a.look_at_point(_seat_head(_turn), rng_q.randf_range(1.2, 2.0), 0, 0.08)
+			else:
+				_next_glance[i] = _t + rng_q.randf_range(2.0, 3.8)
+			continue
+		if _t < _next_glance[i]:
 			continue
 		_next_glance[i] = _t + rng.randf_range(2.0, 5.5) * (a.glance_scale() if a.has_method("glance_scale") else 1.0)
 		var r := rng.randf()
@@ -598,6 +632,8 @@ func welcome(seat: int) -> bool:
 ## of iedereen alleen op de speler zat te wachten. De dealer doet gewoon zijn eigen werk.
 func arrival_life(seed_value := -1) -> Array:
 	last_arrival_life = []
+	if quiet_mode:
+		return last_arrival_life      # stille rust: bij aankomst doet niemand al een friemel/slokje
 	var rng2 := RandomNumberGenerator.new()
 	if seed_value >= 0:
 		rng2.seed = seed_value
@@ -698,6 +734,8 @@ func on_turn_started(seat: int, _is_human: bool) -> void:
 			a.cancel_drink_soft()      # VT-128: glas zacht terug, hand vrij voor de beurt
 		Social.stop(a)            # een emote of truc houdt de beurt niet op
 		a.set_active(true)
+		if a.has_method("set_turn_focus"):
+			a.set_turn_focus(true)     # PKR: eigen beurt = 6-8 gr naar voren leunen
 		if _bot(seat):
 			_pre_action_look(seat)
 		var tl = _read_tell(seat, false)
@@ -726,6 +764,8 @@ func on_turn_ended(seat: int) -> void:
 	var a = actor(seat)
 	if a != null:
 		a.set_active(false)
+		if a.has_method("set_turn_focus"):
+			a.set_turn_focus(false)
 
 func on_action(seat: int, entry: Dictionary) -> void:
 	var a = actor(seat)
@@ -783,7 +823,13 @@ func on_action(seat: int, entry: Dictionary) -> void:
 		"allin":
 			a.gesture_allin(stack_l, bet_l)
 			_schedule_post_bet(seat)
-		"call", "bet", "raise", "post_sb", "post_bb":
+		"call":
+			if a.has_method("gesture_call"):
+				a.gesture_call(stack_l, bet_l)
+			else:
+				a.gesture_bet(stack_l, bet_l)
+			_schedule_post_bet(seat)
+		"bet", "raise", "post_sb", "post_bb":
 			a.gesture_bet(stack_l, bet_l)
 			_schedule_post_bet(seat)
 
@@ -801,12 +847,16 @@ func _fold_target(seat: int) -> Vector3:
 ## R2-074: na een bet geen lege kom-handen meer. De vrije arm zakt terug naar de rand (de andere rust op de schoot
 ## in een gekozen houding); de rustwissel wordt even vastgezet zodat de mocap-kom niet terugkomt.
 func _schedule_post_bet(seat: int) -> void:
+	if quiet_mode:
+		return      # stille rust: de handen blijven op de vaste tafelrandhouding (geen recline-wissel, R2-074)
 	var spd := maxf(view.spd(), 0.1)
 	_later(2.6 / spd, func():
 		if seat >= 0 and seat < view.seats.size() and not view.seats[seat]["folded"]:
 			_settle_after_bet(seat))
 
 func _settle_after_bet(seat: int) -> bool:
+	if quiet_mode:
+		return false
 	var a = actor(seat)
 	if a == null or not is_instance_valid(a) or not _visible(seat):
 		return false
@@ -851,6 +901,8 @@ func _in_showdown_freeze() -> bool:
 ## Na het inzetten: wegkijken (bluf) of de volgende speler aankijken (sterk), of een slokje nemen.
 func _after_tell(seat: int, tl: Dictionary, aggressive: bool) -> void:
 	var a = actor(seat)
+	if quiet_mode:
+		return      # stille rust: geen wegdraaiblikken of slokjes na een inzet (alleen events/blik op tafel)
 	var spd := maxf(view.spd(), 0.1)
 	var look: String = tl["look_after"]
 	if look == "away" and aggressive:
@@ -898,7 +950,7 @@ func on_board(_phase: int, _cards: Array) -> void:
 	glance_all(_board_point(), 1.5, 0.78, -1, 1, 0.45, 0.18)
 	# na nieuwe kaarten: sommigen kijken hun eigen kaarten nog eens na (nerveus vaker dan zelfverzekerd; met een tell
 	# vaker bij een zwakke of trekkende hand, nooit bij een sterke)
-	if not gestures_on():
+	if not gestures_on() or quiet_mode:
 		return
 	for i in range(1, view.seats.size()):
 		var a = actor(i)
@@ -930,6 +982,8 @@ func _busy(i: int) -> bool:
 ## Mag stoel i nu een zelfstandige idle kiezen? (testbaar; gebruikt door _tick_idles)
 func idle_eligible(i: int) -> bool:
 	var a = actor(i)
+	if quiet_mode:
+		return false      # stille rust: geen zelfstandige idles
 	# R2-076: gefolde spelers doen geen idles (geen drinken, fiches, armen); alleen kleine oog/hoofdbewegingen.
 	return i != 0 and a != null and _bot(i) and _visible(i) and a.has_method("gesture_stack") \
 			and not _busy(i) and not _next_to_act(i) and not _folded[i]
@@ -937,7 +991,7 @@ func idle_eligible(i: int) -> bool:
 ## Wachtende bots doen af en toe iets kleins (zie avatar_idle.gd): hooguit twee tegelijk, nooit wie aan de beurt is of
 ## de volgende, en niet tijdens gebaren.
 func _tick_idles() -> void:
-	if not gestures_on():
+	if not gestures_on() or quiet_mode:
 		return
 	var n: int = view.seats.size()
 	var eligible: Array = []

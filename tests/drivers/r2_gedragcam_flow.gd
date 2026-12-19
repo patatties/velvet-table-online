@@ -220,8 +220,12 @@ func _run() -> void:
 	b3._rest_next = 0.0
 	d._t = 60.0
 	b3._t = 60.0
+	# WP3 (PKR-stille rust): na de aankomst staat de tafel in de stille modus en blijft de rust op de rail (geen
+	# recline-wissel na een inzet). Deze oude check (R2-074) test die oude wissel apart: even de stille modus uit.
+	d.set_quiet(false)
 	var settled: bool = d._settle_after_bet(3)
 	_expect(settled and b3.rest_kind == "recline" and b3._rest_next > b3._t + 5.0, "R2-074: na een bet duidelijke eindpose, geen lege kom-handen (rest %s)" % b3.rest_kind)
+	d.set_quiet(true)
 	# R2-077: showdown-freeze stopt nieuwe routines maar maakt een lopende slok niet af
 	var drinker = null
 	var drinker_seat := -1
