@@ -25,6 +25,11 @@ const BADGE_PX := 10            # D/SB/BB klein (A5)
 const ACT_PX := 12              # actiepil (A5)
 const BOT_CLOCK_MIN := 20.0     # seconden: de klok van een bot loopt minstens zo lang; een bot beslist veel sneller
 const BASE_H := 1080.0
+const ACT_HOLD_SECS := 2.0      # PKR/CLD-015: actie 2 s in het naamplaatje met groene gloed
+const CLOCK_WARN_SECS := 5.0    # tijdsbalk: laatste 5 s rood
+## CLD-015 gevraagde labels (PKR-termen; via een constante zodat het .pot-sjabloon Engels blijft).
+const SHOW_LABEL := "TOONT"
+const MUCK_LABEL := "NIET TONEN"
 
 ## Schaal van de naamplaatjes met de viewporthoogte (A31): 720p kleiner, 1440p iets groter. Buiten de boom (tests) 1.0.
 func _ui_scale() -> float:
@@ -53,18 +58,142 @@ func setup(p_view) -> void:
 	root.add_child(_leader_layer)
 	for i in view.seats.size():
 		plates.append(_make_plate(root))
-	# beurt-ring rond het plaatje: met beurttijd loopt hij leeg, zonder (bots) pulseert hij
-	view.ctrl.turn_started.connect(func(seat: int, _h: bool, secs: float):
-		if seat >= 0 and seat < plates.size():
-			# bots hebben geen echte beurttijd: dezelfde klok als bij een mens laten lopen (loopt nooit af op het moment van
-			# de actie, dus verraadt de uitkomst niet)
-			plates[seat]["ring"].start(secs if secs > 0.0 else maxf(float(view.ctrl.get("turn_time") if view.ctrl.get("turn_time") != null else 0.0), BOT_CLOCK_MIN)))
-	view.ctrl.turn_ended.connect(func(seat: int):
-		if seat >= 0 and seat < plates.size():
-			plates[seat]["ring"].stop())
-	view.ctrl.hand_finished.connect(func(_r):
-		for p in plates:
-			p["ring"].stop())
+	# beurt-ring rond het plaatje: met beurttijd loopt hij leeg, zonder (bots) pulseert hij; ook de tijdsbalk in het plaatje
+	view.ctrl.turn_started.connect(_on_turn_started)
+	view.ctrl.turn_ended.connect(_on_turn_ended)
+	view.ctrl.hand_finished.connect(_on_hand_finished)
+	# PKR: actie 2 s groot in het naamplaatje met groene gloed (CLD-015)
+	if view.ctrl.has_signal("action_taken"):
+		view.ctrl.action_taken.connect(_on_action)
+	if view.ctrl.has_signal("show_choice"):
+		view.ctrl.show_choice.connect(func(seat: int, shown: bool): show_choice(seat, shown))
+
+func _on_turn_started(seat: int, _human: bool, secs: float) -> void:
+	if seat < 0 or seat >= plates.size():
+		return
+	# bots hebben geen echte beurttijd: dezelfde klok als bij een mens laten lopen (loopt nooit af op het moment van
+	# de actie, dus verraadt de uitkomst niet)
+	var tt = view.ctrl.get("turn_time")
+	var base: float = float(tt) if tt != null else 0.0
+	var total: float = secs if secs > 0.0 else maxf(base, BOT_CLOCK_MIN)
+	plates[seat]["ring"].start(total)
+	plates[seat]["clock_on"] = true
+	plates[seat]["clock_total"] = total
+	plates[seat]["clock_end_ms"] = Time.get_ticks_msec() + int(total * 1000.0)
+
+func _on_turn_ended(seat: int) -> void:
+	if seat < 0 or seat >= plates.size():
+		return
+	plates[seat]["ring"].stop()
+	plates[seat]["clock_on"] = false
+	if plates[seat].has("bar"):
+		(plates[seat]["bar"] as Control).visible = false
+
+func _on_hand_finished(_r) -> void:
+	for p in plates:
+		p["ring"].stop()
+		p["clock_on"] = false
+		if p.has("bar"):
+			(p["bar"] as Control).visible = false
+
+## Wordt aangeroepen als de controller een actie meldt: het naamplaatje toont die 2 s met groene gloed.
+func _on_action(seat: int, entry: Dictionary) -> void:
+	if seat < 0 or seat >= plates.size():
+		return
+	var kind: String = str(entry.get("t", ""))
+	if kind == "" or kind.begins_with("post_"):
+		return
+	var p: Dictionary = plates[seat]
+	p["act_override_kind"] = kind
+	p["act_override"] = pk_action_text(kind, int(entry.get("amount", 0)), int(entry.get("to", 0)))
+	p["act_hold_until"] = _t + ACT_HOLD_SECS
+	p["act_expired"] = false
+	p["expired_kind"] = ""
+	p["act_glow"] = 1.0
+	p["flash"] = 0.0
+	_refresh_override_now(p, seat)
+
+## Toont CHECK/CALL/FOLD/RAISE/ALL-IN (of TOONT/NIET TONEN bij het showdown-moment).
+func _refresh_override_now(p: Dictionary, seat: int) -> void:
+	if not p.has("args"):
+		return
+	var a: Array = p["args"]
+	refresh(seat, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
+
+static func pk_action_text(kind: String, amount: int, to: int) -> String:
+	match kind:
+		"check": return "CHECK"
+		"fold": return "FOLD"
+		"call": return "CALL %s" % ChipStack.format_amount(amount) if amount > 0 else "CALL"
+		"bet": return "RAISE %s" % ChipStack.format_amount(to if to > 0 else amount)
+		"raise": return "RAISE TO %s" % ChipStack.format_amount(to if to > 0 else amount)
+		"allin": return "ALL-IN"
+		"show": return str(SHOW_LABEL).to_upper()
+		"muck": return str(MUCK_LABEL).to_upper()
+	return kind.to_upper()
+
+## Showdown-keuze (toont / niet tonen): 2 s in het naamplaatje met groene gloed. Controller kan dit later aanroepen.
+func show_choice(seat: int, shown: bool) -> void:
+	if seat < 0 or seat >= plates.size():
+		return
+	var p: Dictionary = plates[seat]
+	p["act_override_kind"] = "show" if shown else "muck"
+	p["act_override"] = str(SHOW_LABEL).to_upper() if shown else str(MUCK_LABEL).to_upper()
+	p["act_hold_until"] = _t + ACT_HOLD_SECS
+	p["act_expired"] = false
+	p["expired_kind"] = ""
+	p["act_glow"] = 1.0
+	p["flash"] = 0.0
+	if p.has("args"):
+		var a: Array = p["args"]
+		refresh(seat, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
+
+func _tick(dt: float) -> void:
+	_clock_tick(dt)
+
+## Tijdstap voor de actie-houdtijd en de tijdsbalk (los van de 3D-projectie, zodat tests hem deterministisch kunnen sturen).
+func _clock_tick(dt: float) -> void:
+	_t += dt
+	for i in plates.size():
+		var p: Dictionary = plates[i]
+		var until: float = float(p.get("act_hold_until", -1.0))
+		if until >= 0.0 and _t >= until and not bool(p.get("act_expired", false)):
+			p["act_expired"] = true
+			p["expired_kind"] = str(p.get("act_override_kind", ""))
+			p["act_glow"] = 0.0
+			if p.has("pill"):
+				(p["pill"] as Control).visible = false
+		if p.has("bar") and bool(p.get("clock_on", false)):
+			_update_clock_bar(p)
+
+func _update_clock_bar(p: Dictionary) -> void:
+	var bar_bg: Control = p["bar"]
+	var fill: ColorRect = p["bar_fill"]
+	var total: float = maxf(float(p.get("clock_total", 0.0)), 0.001)
+	var left: float = maxf(0.0, (float(p.get("clock_end_ms", 0)) - Time.get_ticks_msec()) / 1000.0)
+	var frac: float = clampf(left / total, 0.0, 1.0)
+	bar_bg.visible = true
+	fill.color = clock_color(left)
+	var w: float = maxf(bar_bg.size.x, 40.0)
+	fill.position = Vector2.ZERO
+	fill.size = Vector2(round(w * frac), bar_bg.size.y if bar_bg.size.y > 0.0 else 3.0)
+	p["clock_left"] = left
+
+## Tijdsbalk-kleur: goudgeel, laatste 5 s rood.
+static func clock_color(left_secs: float) -> Color:
+	return Color(0.95, 0.28, 0.24) if left_secs <= CLOCK_WARN_SECS else Color(1.0, 0.84, 0.35)
+
+static func _clock_frac(left: float, total: float) -> float:
+	return clampf(left / maxf(total, 0.001), 0.0, 1.0)
+
+## Resterende beurttijd van een stoel in seconden (of -1 als er geen klok loopt).
+func seat_time_left(seat: int) -> float:
+	if seat < 0 or seat >= plates.size():
+		return -1.0
+	var p: Dictionary = plates[seat]
+	if not bool(p.get("clock_on", false)):
+		return -1.0
+	return maxf(0.0, (float(p.get("clock_end_ms", 0)) - Time.get_ticks_msec()) / 1000.0)
 
 func _make_plate(parent: Control) -> Dictionary:
 	var holder := Control.new()
@@ -122,6 +251,22 @@ func _make_plate(parent: Control) -> Dictionary:
 	stack_l.add_theme_constant_override("outline_size", 3)
 	stack_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(stack_l)
+	# tijdsbalk in het naamplaatje (beurtklok): goudgeel, laatste 5 s rood (CLD-015)
+	var bar := Control.new()
+	bar.name = "TimeBar"
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.custom_minimum_size = Vector2(0, 3)
+	bar.visible = false
+	v.add_child(bar)
+	var bar_bg := ColorRect.new()
+	bar_bg.color = Color(0, 0, 0, 0.55)
+	bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bar.add_child(bar_bg)
+	var bar_fill := ColorRect.new()
+	bar_fill.color = Color(1.0, 0.84, 0.35)
+	bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(bar_fill)
 	# actie-label: klein pilletje onder het plaatje, altijd vast aan het plaatje (A8/A9)
 	var pill := PanelContainer.new()
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -141,7 +286,10 @@ func _make_plate(parent: Control) -> Dictionary:
 	act_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pill.add_child(act_l)
 	pill.visible = false
-	return {"holder": holder, "panel": panel, "sb": sb, "name": name_l, "stack": stack_l, "badge": badge, "badge_l": badge_l, "bsb": bsb, "stack_val": -1, "counting": false, "pill": pill, "psb": psb,
+	return {"holder": holder, "panel": panel, "sb": sb, "name": name_l, "stack": stack_l, "bar": bar, "bar_bg": bar_bg, "bar_fill": bar_fill,
+		"clock_on": false, "clock_total": 0.0, "clock_end_ms": 0, "clock_left": -1.0,
+		"act_hold_until": -1.0, "act_override": "", "act_override_kind": "", "act_expired": false, "expired_kind": "", "act_glow": 0.0,
+		"badge": badge, "badge_l": badge_l, "bsb": bsb, "stack_val": -1, "counting": false, "pill": pill, "psb": psb,
 		"act": act_l, "ring": ring, "turn": false, "fade": 1.0, "fade_to": 1.0, "win": false, "shown": true, "last_act": "",
 		"flash": 0.0}
 
@@ -259,10 +407,13 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		stack_text = ChipStack.format_amount(stack_val)
 	var sitting := state == "out"
 	var folded := state == "folded"
+	# PKR: een verse actie staat 2 s met groene gloed in het naamplaatje (ook bij fold, i.p.v. de compacte strook).
+	var holding: bool = _t < float(p.get("act_hold_until", -1.0)) and str(p.get("act_override", "")) != ""
+	var folded_style: bool = folded and not holding
 	var sc := _ui_scale()
 	# een uitgeschakelde of gevouwen speler: klein en stil plaatje (leesbaar, maar het neemt geen ruimte in)
-	p["name"].add_theme_font_size_override("font_size", int(round((12 if (sitting or folded) else NAME_PX) * sc)))
-	(p["panel"] as Control).custom_minimum_size.x = 0.0 if (sitting or folded) else round(PLATE_W * sc)
+	p["name"].add_theme_font_size_override("font_size", int(round((12 if (sitting or folded_style) else NAME_PX) * sc)))
+	(p["panel"] as Control).custom_minimum_size.x = 0.0 if (sitting or folded_style) else round(PLATE_W * sc)
 	p["badge_l"].add_theme_font_size_override("font_size", int(round(BADGE_PX * sc)))
 	var sl: Label = p["stack"]
 	if sitting:
@@ -271,7 +422,7 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		sl.add_theme_font_size_override("font_size", int(round(11 * sc)))
 		sl.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.92))
 		sl.add_theme_constant_override("outline_size", 0)
-	elif folded:
+	elif folded_style:
 		# gevouwen: discrete naamstrook; saldo klein en gedimd (blijft afleesbaar)
 		sl.add_theme_font_size_override("font_size", int(round(10 * sc)))
 		sl.add_theme_color_override("font_color", Color(UiTheme.CREAM, 0.55))
@@ -291,30 +442,45 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 		var bsb: StyleBoxFlat = p["bsb"]
 		bsb.bg_color = Color(0.88, 0.91, 0.94) if badge.begins_with("D") else (Color(0.55, 0.72, 0.95) if badge == "SB" else Color(0.95, 0.72, 0.36))
 	# R2-008: de eigen stoel blijft neutraal; de eigen beurtfocus is de actiebalk (en het bovenste vak).
+	# CLD-015: wie aan de beurt is krijgt een goudgele rand (ook het eigen plaatje in het bovenaanzicht).
 	p["turn"] = state == "turn" and not own_human
 	p["win"] = state == "win"
-	p["fade_to"] = FOLD_DIM if folded else (OUT_DIM if sitting else 1.0)
+	p["fade_to"] = FOLD_DIM if folded_style else (OUT_DIM if sitting else 1.0)
 	var act := (action if action != "" else status) if not sitting else ""
 	# aan de beurt: niet de vorige actie laten staan (bv. "Check" terwijl er inmiddels een inzet ligt), maar
 	# "To act" of de prijs die je moet betalen (review VT-019).
 	if state == "turn" and not sitting and not own_human:
 		act = _turn_text(i)
 		kind = "turn"
+	# 2-s actie (CHECK/CALL/FOLD/RAISE/TOONT/NIET TONEN) wint van de gewone status; daarna verdwijnt hij weer.
+	if holding:
+		act = str(p.get("act_override", ""))
+		kind = str(p.get("act_override_kind", kind))
+	elif bool(p.get("act_expired", false)):
+		if str(p.get("expired_kind", "")) == kind:
+			act = ""
+		else:
+			p["act_expired"] = false
+	elif float(p.get("act_hold_until", -1.0)) >= 0.0 and _t >= float(p.get("act_hold_until", -1.0)):
+		p["act_expired"] = true
+		p["expired_kind"] = str(p.get("act_override_kind", ""))
+		act = ""
 	# R2-030: een nieuwe actie verschijnt pas als de fiches van de stapel zijn (de bedragen kloppen dan ook).
 	var pending := _seat_pending(i)
 	p["pending_act"] = pending
-	if pending:
+	if pending and not holding:
 		act = ""
 	if act != p["last_act"] or p.get("pop", false):
 		p["last_act"] = act
 		var was_vis: bool = p["pill"].visible
 		# A8: een gevouwen speler heeft geen los "Fold"-label meer op het vilt; alleen de compacte naamstrook.
-		p["pill"].visible = act != "" and not folded
+		# CLD-015: tijdens de 2-s actie (ook FOLD) staat het wel in het naamplaatje.
+		p["pill"].visible = act != "" and (not folded or holding)
 		if act != "":
 			p["act"].text = act
 			# een lange handnaam met kickers ("Two Pair, Jacks and Threes, Queen kicker") iets kleiner, zodat het plaatje niet te breed wordt
 			var fs := ACT_PX if act.length() <= 30 else 10
-			if folded:
+			if folded_style:
 				fs = 10
 			fs = int(round(fs * _ui_scale()))
 			p["act"].add_theme_font_size_override("font_size", fs)
@@ -332,7 +498,12 @@ func refresh(i: int, name: String, stack_text: String, action: String, state: St
 				tw2.tween_property(pill, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	p["pop"] = false
 	var psb: StyleBoxFlat = p["psb"]
-	if state == "win":
+	if holding:
+		# groene gloed bij een verse actie
+		psb.bg_color = Color(0.07, 0.24, 0.12, 0.96)
+		psb.border_color = Color(0.36, 0.92, 0.46)
+		p["act"].add_theme_color_override("font_color", Color(0.93, 1.0, 0.95))
+	elif state == "win":
 		psb.bg_color = Color(0.80, 0.62, 0.26, 0.95)
 		psb.border_color = PkrSkin.SILVER_BRIGHT
 		p["act"].add_theme_color_override("font_color", Color(0.05, 0.06, 0.07))
@@ -402,7 +573,7 @@ func _reuse_avoid(vis: Array) -> bool:
 	return true
 
 func _process(delta: float) -> void:
-	_t += delta
+	_clock_tick(delta)
 	if view == null or view.camera == null:
 		return
 	var cam: Camera3D = view.camera
@@ -499,15 +670,23 @@ func _process(delta: float) -> void:
 		ring.position = rr.position
 		ring.size = rr.size
 		if p["turn"]:
-			# aan de beurt: warmer glas, gouden gloed; de ring eromheen telt de tijd af (of pulseert)
+			# aan de beurt: warmer glas, goudgele gloed; de ring eromheen telt de tijd af (of pulseert)
 			var pulse := 0.5 + 0.5 * sin(_t * 3.6)
 			sb.bg_color = Color(0.16, 0.10, 0.05, 0.92)
-			sb.border_color = UiTheme.GOLD
+			sb.border_color = Color(1.0, 0.85, 0.30)
 			sb.set_border_width_all(1)
-			sb.shadow_color = Color(1.0, 0.78, 0.35, 0.28 + 0.14 * pulse)
+			sb.shadow_color = Color(1.0, 0.80, 0.32, 0.28 + 0.14 * pulse)
 			sb.shadow_size = 14
 			if not ring.visible:
 				ring.start(0.0)
+		elif _t < float(p.get("act_hold_until", -1.0)) and str(p.get("act_override", "")) != "":
+			# PKR: verse actie 2 s met groene gloed (CLD-015)
+			sb.border_color = Color(0.36, 0.92, 0.46)
+			sb.set_border_width_all(2)
+			sb.shadow_color = Color(0.30, 0.90, 0.42, 0.48)
+			sb.shadow_size = 12
+			sb.bg_color = Color(0.05, 0.14, 0.08, 0.94)
+			ring.visible = false
 		elif p["win"]:
 			sb.border_color = UiTheme.GOLD_BRIGHT
 			sb.set_border_width_all(2)
@@ -526,7 +705,9 @@ func _process(delta: float) -> void:
 			sb.shadow_color = Color(0, 0, 0, 0.45)
 			sb.shadow_size = 6
 		if not p["turn"]:
-			sb.bg_color = Color(0.016, 0.037, 0.030, 0.82).lerp(Color(0.18, 0.12, 0.05, 0.92), p["flash"])
+			var act_holding: bool = _t < float(p.get("act_hold_until", -1.0)) and str(p.get("act_override", "")) != ""
+			if not act_holding:
+				sb.bg_color = Color(0.016, 0.037, 0.030, 0.82).lerp(Color(0.18, 0.12, 0.05, 0.92), p["flash"])
 			ring.visible = false
 
 	var over: bool = view.overview and not cine

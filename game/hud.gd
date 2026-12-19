@@ -38,6 +38,7 @@ const CardRef = preload("res://core/card.gd")
 const PkrSkin = preload("res://game/ui/pkr_skin.gd")
 const PkrWidgets = preload("res://game/ui/pkr_widgets.gd")
 const PkrEmoteList = preload("res://game/ui/pkr_emote_list.gd")
+const AudioRef = preload("res://game/audio.gd")
 
 const BankNote = preload("res://game/store/bank_note.gd")      # balans en gratis fiches op het eindscherm
 
@@ -46,7 +47,14 @@ signal restart_requested
 signal camera_requested
 signal mood_requested(mood: int)
 signal emote_requested(emote: int)
+signal directed_emote(emote: int, target_seat: int)      # gerichte reactie (openbaar signaal voor later netwerk)
 
+const SHORTCUTS := {
+	"F": "fold", "C": "check_call", "R": "raise", "Space": "peek", "P": "peek_alias",
+	"1-5": "quick_emote_groups", "Tab": "next_camera", "Enter": "chat_focus",
+	"K": "check_call_alias", "A": "all_in", "N": "skip_hand", "E/G": "emote_list", "6-0": "quick_reactions",
+	"L": "toggle_log", "V": "cycle_posture",
+}
 const MIN_LABEL := 12          # kleinste lettergrootte (virtuele ontwerppixels, 1080p-basis)
 const PRE_DELAY := 0.35        # voor-actie: even zichtbaar wachten voor hij verstuurd wordt
 ## Dekking van de panelen onderin (eigen kaarten, acties, voor-acties, log): fiches en tafel erachter mogen de tekst niet storen.
@@ -291,6 +299,19 @@ var win_click_label: Label
 var _banner_is_win := false
 var _cam_modes: Array = []
 var _cam_index := 0
+## PKR-HUD-aanvullingen (pkr-hud2): chatkleuren, groene emote-logregels, opties, handgeschiedenis.
+const LOG_COLORS := {"emote": "5ee06a", "chat": "c9d6e8", "info": "f2f4f6", "win": "f4f6f8", "show": "f4f6f8",
+	"board": "f4f6f8", "header": "c8d0d8", "returned": "f4f6f8"}
+var _hand_history: Array = []
+var _history_mode := false
+var recap_close: Button
+var _emote_pending := {}
+var _emote_tok := 0
+var _emote_seen_tok := -1
+var _suppress_emote_once := false
+var _social_sound_last := ""
+var _social_sound_count := 0
+var _social_log_last := ""
 
 func setup(controller) -> void:
 	ctrl = controller
@@ -362,6 +383,15 @@ func setup(controller) -> void:
 				_bloom_stack(s))
 	if ctrl.has_signal("emote_played"):
 		ctrl.emote_played.connect(func(seat: int, e: int, _lv: int = 1):
+			_emote_seen_tok = _emote_tok
+			if _emote_pending.is_empty() or int(_emote_pending.get("e", -1)) != e or Time.get_ticks_msec() - int(_emote_pending.get("t", 0)) > 500 or seat != ctrl.human_seat:
+				# een emote/truc van iemand anders (of buiten de lijst om): ook een groene logregel
+				var cat: Dictionary = _catalog_entry(e)
+				if not cat.is_empty():
+					var nm: String = ctrl.seat_name(seat)
+					var line: String = tr(str(cat.get("log", "%s reacts"))) % nm
+					_social_log_last = line
+					_add_log(line, "emote")
 			if seat == ctrl.human_seat and view != null and view.own_body != null and not view.own_body.hands_seen():
 				_show_note(tr("You: %s") % AvatarSocial.emote_names()[clampi(e, 0, AvatarSocial.emote_names().size() - 1)], 2.0)
 			elif seat != ctrl.human_seat:
@@ -539,7 +569,7 @@ func _build_board_footer() -> void:
 	# oogknop + label LOOK AT CARDS, linksboven het boardpaneel
 	btn_look = Button.new()
 	btn_look.name = "LookAtCards"
-	btn_look.tooltip_text = tr("Look at your cards (P)")
+	btn_look.tooltip_text = tr("Look at your cards (Space or P)")
 	btn_look.focus_mode = Control.FOCUS_ALL
 	btn_look.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	btn_look.position = Vector2(HudLayout.ZONE_SIDE, -(215.0 + 18.0 + 32.0 + 6.0 + 8.0 + 30.0))
@@ -714,13 +744,130 @@ func _on_peek(seat: int) -> void:
 	_start_peek()
 
 ## Opties top-right (sessiegebonden, geen nieuwe instellingen): AWAY FROM TABLE, ALWAYS MUCK LOSING HANDS,
-## NEVER SHOW UNCALLED HANDS, AUTO POST BLINDS.
+## NEVER SHOW UNCALLED HANDS, AUTO POST BLINDS. Ze werken echt: HUD-gedrag (SAT OUT, muck/uncalled-regels,
+## blinds altijd automatisch) plus een dunne controller-API met guards (set_option/set_away/set_muck_losing/
+## set_never_show_uncalled/set_auto_post_blinds) wanneer de controller die later levert.
 func _toggle_option(id: String) -> void:
-	options_state[id] = not bool(options_state.get(id, false))
-	PkrWidgets.set_option(option_buttons.get(id), bool(options_state[id]))
-	if id == "away" and ctrl != null and ctrl.has_method("set_away"):
-		ctrl.set_away(bool(options_state[id]))
+	set_option(id, not bool(options_state.get(id, false)))
+
+func set_option(id: String, on: bool) -> void:
+	options_state[id] = on
+	if option_buttons.has(id):
+		PkrWidgets.set_option(option_buttons.get(id), on)
+	_apply_option(id, on)
 	_refresh_players()
+
+func _apply_option(id: String, on: bool) -> void:
+	if ctrl == null:
+		return
+	if ctrl.has_method("set_option"):
+		ctrl.set_option(id, on)
+	match id:
+		"away":
+			if ctrl.has_method("set_away"):
+				ctrl.set_away(on)
+		"muck":
+			if ctrl.has_method("set_muck_losing"):
+				ctrl.set_muck_losing(on)
+		"uncalled":
+			if ctrl.has_method("set_never_show_uncalled"):
+				ctrl.set_never_show_uncalled(on)
+		"autoblinds":
+			if ctrl.has_method("set_auto_post_blinds"):
+				ctrl.set_auto_post_blinds(on)
+
+func option_on(id: String) -> bool:
+	return bool(options_state.get(id, false))
+
+## Gedragsregels die de HUD zelf toepast (en tests/controller kunnen gebruiken).
+func should_muck_losing(seat: int, result: Dictionary) -> bool:
+	if not option_on("muck") or ctrl == null or seat != ctrl.human_seat:
+		return false
+	if _folded:
+		return false
+	if not bool(result.get("showdown", false)):
+		return false
+	return not Winnings.winners(result).has(seat)
+
+func should_show_uncalled(result: Dictionary) -> bool:
+	## NEVER SHOW UNCALLED HANDS: een niet-gecallde inzet/ongeziene hand blijft verborgen.
+	if not option_on("uncalled"):
+		return true
+	if bool(result.get("showdown", false)):
+		return true
+	var refunds: Array = Winnings.refunds(result)
+	if ctrl != null and ctrl.human_seat < refunds.size() and int(refunds[ctrl.human_seat]) > 0:
+		return false
+	return not Winnings.winners(result).has(ctrl.human_seat) if ctrl != null else true
+
+func auto_post_blinds() -> bool:
+	return option_on("autoblinds")
+
+func _catalog_entry(e: int) -> Dictionary:
+	for it in PkrEmoteList.catalog():
+		if int(it["e"]) == e and bool(it.get("base", false)):
+			return it
+	return {}
+
+## Groene logregel + geluid + animatie voor een keuze uit de emotelijst.
+func _on_emote_choice(entry: Dictionary, target_seat: int) -> void:
+	if ctrl == null:
+		return
+	_clear_reply()
+	var seat: int = ctrl.human_seat
+	var who: String = ctrl.seat_name(seat)
+	var e: int = int(entry.get("e", -1))
+	var directed: bool = bool(entry.get("directed", false)) and target_seat >= 0 and target_seat != seat
+	var text := ""
+	if directed:
+		text = tr(str(entry.get("log_to", "%s reacts to %s"))) % [who, ctrl.seat_name(target_seat)]
+	else:
+		text = tr(str(entry.get("log", "%s reacts"))) % who
+	_social_log_last = text
+	_add_log(text, "emote")
+	_play_social_sound(str(entry.get("sound", "knock")))
+	_emote_pending = {"e": e, "t": Time.get_ticks_msec()}
+	_suppress_emote_once = false
+	if directed:
+		directed_emote.emit(e, target_seat)
+		if view != null and view.get("director") != null and view.director.has_method("on_emote_to"):
+			_suppress_emote_once = true
+			view.director.on_emote_to(seat, e, target_seat)
+			_emote_seen_tok = _emote_tok
+
+func _play_social_sound(ev: String) -> void:
+	if ev == "":
+		return
+	_social_sound_last = ev
+	_social_sound_count += 1
+	if AudioRef != null:
+		AudioRef.event(ev)
+
+func _on_emote_chosen(e: int) -> void:
+	if _suppress_emote_once:
+		_suppress_emote_once = false
+		return
+	_emote_tok += 1
+	var tok := _emote_tok
+	emote_requested.emit(e)
+	if _emote_seen_tok != tok:
+		# de controller weigerde (niet in bezit/wachttijd) of er is geen controller-weg: de lijst zelf zorgt dat
+		# de emote/truc toch speelt (animatie via de avatar/director).
+		_fallback_emote(e)
+
+func _fallback_emote(e: int) -> void:
+	if ctrl == null:
+		return
+	if view != null and view.get("director") != null:
+		var d = view.director
+		if d.has_method("on_emote_to") and not _emote_pending.is_empty() and int(_emote_pending.get("e", -1)) == e:
+			d.on_emote_to(ctrl.human_seat, e, -1)
+		elif d.has_method("on_emote"):
+			d.on_emote(ctrl.human_seat, e, 1)
+	elif view != null and view.get("seats") != null and ctrl.human_seat < view.seats.size():
+		var a = view.seats[ctrl.human_seat].get("actor")
+		if a != null and is_instance_valid(a) and a.has_method("play_emote"):
+			a.play_emote(e, 1)
 
 ## Vijf ronde emote-knoppen openen elk hun groep in de verticale emotelijst.
 func _open_emote_group(gid: String) -> void:
@@ -791,6 +938,8 @@ func _refresh_players() -> void:
 		var active := (not hand_over) and i == cur
 		(pr["status"] as Label).text = txt
 		(pr["status"] as Label).visible = txt != ""
+		# PKR: gevouwen spelers verdwijnen uit de spelerslijst (CLD-015). De rij blijft bestaan voor de index/status.
+		(pr["row"] as Control).visible = not folded
 		var barc: Color = PkrSkin.SILVER_DIM if txt == "" else (PkrSkin.GREEN if not folded else Color(PkrSkin.MUTED, 0.7))
 		(pr["bar"] as ColorRect).color = barc
 		var sb: StyleBoxFlat = pr["sb"]
@@ -1064,10 +1213,20 @@ func _build_recap() -> void:
 	recap_box.add_theme_constant_override("separation", 3)
 	recap_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	recap_scroll.add_child(recap_box)
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 8)
+	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(foot)
 	recap_hint = UiTheme.label(tr("R: hide · Esc: close"), 10, Color(UiTheme.GOLD_DIM, 0.85))
-	recap_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	recap_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	recap_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(recap_hint)
+	foot.add_child(recap_hint)
+	recap_close = PkrWidgets.button(tr("Close"), Callable(), Vector2(70, 24), 9)
+	recap_close.name = "HistoryClose"
+	recap_close.add_theme_stylebox_override("normal", PkrSkin.button_box(Color(PkrSkin.GLASS, 0.8), Color(PkrSkin.SILVER_EDGE, 0.55), 4, 6, 2))
+	recap_close.add_theme_stylebox_override("hover", PkrSkin.button_box(Color(0.06, 0.09, 0.10, 0.95), PkrSkin.SILVER_BRIGHT, 4, 6, 2))
+	recap_close.pressed.connect(func(): close_recap())
+	foot.add_child(recap_close)
 
 func _recap_can_open() -> bool:
 	if view == null or view.get("director") == null:
@@ -1081,6 +1240,8 @@ func recap_open() -> bool:
 func open_recap() -> void:
 	if not _recap_can_open():
 		return
+	_history_mode = false
+	recap_hint.text = tr("R: hide · Esc: close")
 	var r: Dictionary = view.director.last_recap
 	var names := _seat_names()
 	recap_title.text = tr("Last hand · Hand %d") % int(r.get("hand", 0))
@@ -1110,16 +1271,108 @@ func open_recap() -> void:
 	recap_panel.size = Vector2(360, minf(recap_panel.get_combined_minimum_size().y, 420.0))
 	# de lijst scrollt binnen de vaste hoogte; de knoppen en het spel blijven gewoon bruikbaar
 	recap_scroll.custom_minimum_size.y = clampf(recap_panel.size.y - 84.0, 40.0, 320.0)
+	_place_recap_panel(recap_panel.size.y, false)
 
 func close_recap() -> void:
 	if recap_panel != null:
 		recap_panel.visible = false
+	_history_mode = false
 
 func _toggle_recap() -> void:
-	if recap_open():
+	if recap_open() and not _history_mode:
 		close_recap()
 	else:
 		open_recap()
+
+## HAND HISTORY-tab: schuift het paneel met de handgeschiedenis uit (huidige + afgelopen handen, winnaar/pot/handnaam).
+func _history_can_open() -> bool:
+	return not _hand_history.is_empty() or _hand_on
+
+func _toggle_history() -> void:
+	if recap_open() and _history_mode:
+		close_recap()
+	else:
+		open_history()
+
+## Zet het terugblik/geschiedenis-paneel rechts-midden in het veilige vlak (anchors top-right; schuift van rechts in).
+func _place_recap_panel(h: float, slide_in := false) -> void:
+	var pw := 360.0
+	var ph: float = minf(maxf(h, 120.0), 460.0)
+	recap_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	recap_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	recap_panel.grow_vertical = Control.GROW_DIRECTION_END
+	var x0: float = -HudLayout.ZONE_SIDE
+	if slide_in:
+		recap_panel.offset_left = x0 - pw + 26.0
+		recap_panel.offset_right = x0 + 26.0
+		recap_panel.offset_top = 260.0
+		recap_panel.offset_bottom = 260.0 + ph
+		var tw := recap_panel.create_tween()
+		tw.tween_property(recap_panel, "offset_left", x0 - pw, 0.18).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(recap_panel, "offset_right", x0, 0.18).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	else:
+		recap_panel.offset_left = x0 - pw
+		recap_panel.offset_right = x0
+		recap_panel.offset_top = 260.0
+		recap_panel.offset_bottom = 260.0 + ph
+
+func open_history() -> void:
+	if not _history_can_open():
+		close_recap()
+		return
+	_history_mode = true
+	recap_hint.text = tr("Esc: close · click Close or the tab")
+	recap_title.text = tr("Hand history")
+	recap_sub.text = tr("%d hands this session") % _hand_history.size()
+	for c in recap_box.get_children():
+		recap_box.remove_child(c)
+		c.queue_free()
+	if _hand_on and ctrl != null:
+		var cur_no: int = int(ctrl.hands_played) if ctrl.get("hands_played") != null else _hand_history.size() + 1
+		var parts: Array = [tr("HAND %d") % cur_no, tr("CURRENT"), tr("Pot %s") % ChipStack.format_amount(_shown_pot_value())]
+		if not _board.is_empty() or _board_all > 0:
+			parts.append(tr("%d cards on the board") % _board_all)
+		recap_box.add_child(_history_row(" / ".join(parts), tr("Hand in progress"), true))
+	for hi in range(_hand_history.size() - 1, -1, -1):
+		var h: Dictionary = _hand_history[hi]
+		var who: String = tr("No winner")
+		var wn: Array = h.get("winners", [])
+		if wn.size() == 1:
+			who = str(wn[0])
+		elif wn.size() > 1:
+			who = tr("%s split") % " + ".join(wn)
+		var line: String = tr("HAND %d") % int(h.get("hand", 0)) + " · " + who
+		var bits: Array = [tr("Pot %s") % ChipStack.format_amount(int(h.get("pot", 0)))]
+		if str(h.get("hand_name", "")) != "":
+			bits.append(str(h["hand_name"]))
+		elif not bool(h.get("showdown", false)):
+			bits.append(tr("Everyone folded"))
+		if bool(h.get("mucked", false)):
+			bits.append(tr("not shown"))
+		recap_box.add_child(_history_row(line, "  ·  ".join(bits), false))
+	# openen schuift het paneel uit (rechts-midden)
+	recap_panel.visible = true
+	emote_panel.visible = false
+	recap_panel.reset_size()
+	var hh: float = recap_panel.get_combined_minimum_size().y
+	recap_panel.size = Vector2(360, minf(hh, 460.0))
+	recap_scroll.custom_minimum_size.y = clampf(recap_panel.size.y - 84.0, 60.0, 360.0)
+	_place_recap_panel(recap_panel.size.y, true)
+
+func _history_row(title: String, sub: String, current: bool) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 1)
+	var t := UiTheme.label(title, 13, UiTheme.GOLD_BRIGHT if current else PkrSkin.SILVER_BRIGHT)
+	t.add_theme_font_override("font", PkrSkin.caps_font(600, 0.5))
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(t)
+	var s := UiTheme.label(sub, 11, PkrSkin.SILVER)
+	s.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	s.custom_minimum_size.x = 280
+	s.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(s)
+	return box
 
 func _seat_names() -> Array:
 	var out: Array = []
@@ -1400,7 +1653,7 @@ func _build_history_tab() -> void:
 	l.pivot_offset = Vector2(66, 13)
 	l.rotation = -PI * 0.5
 	history_tab.add_child(l)
-	history_tab.pressed.connect(_toggle_recap)
+	history_tab.pressed.connect(_toggle_history)
 
 func _toggle_log() -> void:
 	_log_expanded = not _log_expanded
@@ -1462,12 +1715,26 @@ static func winner_hands(result: Dictionary, shown: Dictionary) -> Array:
 				out.append([w, preview_order(cards)])
 	return out
 
+## Chatkleuren (CLD-017): systeemregels wit, emote/truc groen, getypte chat lichtblauw, handresultaten wit.
+static func log_bbcode(text: String, kind := "") -> String:
+	if kind == "":
+		kind = HudText.classify(text)
+	var safe := text.replace("[", "[lb]")
+	if kind in ["board", "show", "win"]:
+		safe = HudText.card_symbols(safe)
+	var col: String = str(LOG_COLORS.get(kind, str(HudText.KIND_COLORS.get(kind, "f2f4f6"))))
+	if kind == "header":
+		return "[font_size=11][color=#%s]%s[/color][/font_size]" % [col, safe.trim_prefix("--- ").trim_suffix(" ---").to_upper()]
+	if kind == "win":
+		return "[b][color=#%s]%s[/color][/b]" % [col, safe]
+	return "[color=#%s]%s[/color]" % [col, safe]
+
 func _update_compact_log() -> void:
 	if log_compact == null:
 		return
 	var out := ""
 	for s in compact_tail(_compact_lines, _last_raw, 2):
-		out += HudText.log_bbcode(str(s)) + "\n"
+		out += log_bbcode(str(s)) + "\n"
 	log_compact.text = out.strip_edges(false, true)
 
 ## Eigen kaarten: klein en rustig gedockt onderin het midden (A16/A17), met handsterkte, stack en de beurt-ring.
@@ -1656,7 +1923,7 @@ func _build_actions() -> void:
 	row.custom_minimum_size.y = 46
 	v.add_child(row)
 	btn_fold = _money_button(tr("Fold"), tr("Fold and give up this hand (F)"), row, _on_fold)
-	btn_call = _money_button(tr("Check"), tr("Check, or call the current bet (K)"), row, _on_call)
+	btn_call = _money_button(tr("Check"), tr("Check, or call the current bet (C or K)"), row, _on_call)
 	btn_raise = _money_button(tr("Raise to"), tr("Bet or raise to the amount shown (R)"), row, _on_raise)
 	btn_more = PkrWidgets.button("⋯", Callable(), Vector2(46, 46), 18)
 	btn_more.name = "MoreButton"
@@ -1922,7 +2189,15 @@ func _build_emote_menu() -> void:
 	emote_panel.add_to_group("plate_avoid")
 	emote_panel.others = func() -> Array:
 		return range(ctrl.table.seats.size()).filter(func(i): return i != ctrl.human_seat and ctrl.table.seats[i].name != "").map(func(i): return ctrl.table.seats[i].name)
-	emote_panel.emote_chosen.connect(func(e): emote_requested.emit(e))
+	emote_panel.targets = func() -> Array:
+		var out: Array = []
+		if ctrl != null and ctrl.get("table") != null and ctrl.table.get("seats") != null:
+			for i in ctrl.table.seats.size():
+				if i != ctrl.human_seat and ctrl.table.seats[i].name != "":
+					out.append({"seat": i, "name": ctrl.table.seats[i].name})
+		return out
+	emote_panel.choice_made.connect(_on_emote_choice)
+	emote_panel.emote_chosen.connect(_on_emote_chosen)
 	emote_panel.mood_chosen.connect(func(m): _set_mood(m))
 	safe.add_child(emote_panel)
 	emote_panel.visibility_changed.connect(func():
@@ -1939,21 +2214,26 @@ func _toggle_emotes() -> void:
 	if emote_panel.visible:
 		emote_panel.close()
 	else:
-		emote_panel.open_group("emotes")
-		_place_emote_wheel()
+		_open_emote_group("emotes")
 
-## Emotelijst midden-onder boven de rij ronde emote-knoppen; nooit over de actiebalk of het boardpaneel.
+## Emotelijst midden-onder boven de rij ronde emote-knoppen of de actiebalk; twee kolommen, vult bijna de schermhoogte.
 func _place_emote_wheel() -> void:
 	if emote_panel == null or not emote_panel.visible or safe == null:
 		return
+	var act_h := 0.0
+	if action_panel != null and action_panel.visible:
+		act_h = maxf(action_panel.size.y, action_panel.get_combined_minimum_size().y)
+	var reserve: float = HudLayout.ZONE_SIDE + (act_h + 12.0 if act_h > 0.0 else 46.0 + 8.0)
+	emote_panel.bottom_reserve = reserve
+	emote_panel._fit()
 	emote_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	emote_panel.reset_size()
-	var w: float = maxf(emote_panel.get_combined_minimum_size().x, 236.0)
-	var h: float = maxf(emote_panel.get_combined_minimum_size().y, 120.0)
+	var w: float = maxf(emote_panel.get_combined_minimum_size().x, 446.0)
+	var h: float = maxf(emote_panel.get_combined_minimum_size().y, 160.0)
 	emote_panel.offset_left = -w * 0.5
 	emote_panel.offset_right = w * 0.5
-	emote_panel.offset_top = -(HudLayout.ZONE_SIDE + 46.0 + 8.0 + h)
-	emote_panel.offset_bottom = -(HudLayout.ZONE_SIDE + 46.0 + 8.0)
+	emote_panel.offset_top = -(reserve + h)
+	emote_panel.offset_bottom = -reserve
 
 func _build_note() -> void:
 	note_panel = PanelContainer.new()
@@ -2797,8 +3077,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	match event.keycode:
-		KEY_TAB, KEY_C: _cycle_camera()
-		KEY_P: _request_peek()
+		# C-05 / CLD-007 toetsenmatrix: F fold, C check/call, R raise, Space/P peek, 1-5 snelknoppen (emote-groepen),
+		# Tab volgende camera, Enter chatfocus; K blijft check-alias, A all-in, N doorspoelen, E/G emotelijst.
+		KEY_TAB: _cycle_camera()
+		KEY_P, KEY_SPACE: _request_peek()
+		KEY_C: if _human_turn and not btn_call.disabled: _press(btn_call, _on_call)
+		KEY_ENTER: _focus_chat()
 		KEY_ESCAPE:
 			# D89: Escape sluit elk HUD-paneel (emotelijst, terugblik, tips, uitgeklapt log) voor het menu.
 			if emote_panel != null and emote_panel.visible:
@@ -2828,9 +3112,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_L: _toggle_log()
 		KEY_V: _cycle_posture()
 		KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
-			# stemming met 1-5 (het emotewiel gebruikt dezelfde toetsen als het open staat)
-			if not emote_panel.key(event.keycode):
-				_set_mood(event.keycode - KEY_1)
+			# 1-5 = de vijf ronde snelknoppen: open (of wissel naar) de bijbehorende emotegroep.
+			if emote_panel != null and emote_panel.key(event.keycode):
+				_place_emote_wheel()
+			elif emote_panel != null:
+				emote_panel.open_group_index(event.keycode - KEY_1)
+				_place_emote_wheel()
 		KEY_6, KEY_7, KEY_8:
 			# snelreacties altijd met één toets (review VT-136); nooit een inzet bevestigen
 			_quick_emote(event.keycode - KEY_6)
@@ -2840,8 +3127,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_quick_emote(4)
 		KEY_G, KEY_E:
 			emote_panel.key(event.keycode)
+			_place_emote_wheel()
 		_: return
 	get_viewport().set_input_as_handled()
+
+func _focus_chat() -> void:
+	if chat_input != null and chat_input.visible:
+		chat_input.grab_focus()
 
 ## Sneltoets: dezelfde klik-animatie en hetzelfde geluid als met de muis.
 func _press(b: Button, cb: Callable) -> void:
@@ -3082,7 +3374,7 @@ func _on_hand_started(hand) -> void:
 	_last_raw = ""
 	if last_action != null:
 		var btn_name: String = ctrl.seat_name(ctrl.hand.button) if ctrl.hand != null and ctrl.hand.seats.size() > ctrl.hand.button else ""
-		last_action.text = HudText.log_bbcode(tr("--- Hand %d, button: %s ---") % [int(ctrl.hands_played if ctrl.get("hands_played") != null else 0), btn_name], "header")
+		last_action.text = log_bbcode(tr("--- Hand %d, button: %s ---") % [int(ctrl.hands_played if ctrl.get("hands_played") != null else 0), btn_name], "header")
 		last_action.visible = not _log_expanded and last_action.text != ""
 	_update_compact_log()
 	_apply_social()
@@ -3299,7 +3591,7 @@ func _enable_turn(_seat: int) -> void:
 	btn_call.disabled = not (_lg["can_check"] or _lg["can_call"])
 	# R2-017/R2-018: de uitleg van Call staat in de vaste uitlegregel boven de knoppen (met de potbalkwaarden),
 	# niet in een muisvolgende tooltip die Raise afdekt.
-	btn_call.set_meta("help", tr("Check, or call the current bet (K)"))
+	btn_call.set_meta("help", tr("Check, or call the current bet (C or K)"))
 	var can_raise: bool = _lg["can_raise"] and _lg["max_raise_to"] > ctrl.hand.current_bet
 	btn_raise.disabled = not can_raise
 	btn_raise.visible = can_raise
@@ -3476,6 +3768,13 @@ func _on_allin() -> void:
 func _on_hand_finished(result: Dictionary) -> void:
 	if ctrl.human_controlled:
 		stats.add(result, ctrl.human_seat)
+	_record_hand_history(result)
+	if should_muck_losing(ctrl.human_seat, result):
+		# ALWAYS MUCK LOSING HANDS: de verliezende hand wordt niet getoond (logregel; controller/view volgen via guard).
+		var hn: String = ctrl.seat_name(ctrl.human_seat)
+		_add_log(tr("%s mucks the losing hand") % hn, "info")
+		if view != null and view.has_method("muck_human_hand"):
+			view.muck_human_hand()
 	board_panel.visible = false
 	_refresh_players()
 	_refresh_info()
@@ -3526,6 +3825,39 @@ func _on_hand_finished(result: Dictionary) -> void:
 		_set_banner_cards(wh)
 		show_banner(bn["title"], bn["sub"], bn["secs"], bn["extra"])
 		_hold_banner_for_payout(bn["secs"]))
+
+## Handgeschiedenis in het geheugen (alleen deze sessie, geen nieuwe opslag): handnummer, winnaars, pot, handnaam.
+func _record_hand_history(result: Dictionary) -> void:
+	if ctrl == null:
+		return
+	var hand_no: int = int(ctrl.hands_played) if ctrl.get("hands_played") != null else _hand_history.size() + 1
+	var names := _seat_names()
+	var wins := Winnings.winners(result)
+	var wn: Array = []
+	for w in wins:
+		if int(w) < names.size():
+			wn.append(str(names[int(w)]))
+	var descs: Dictionary = result.get("descriptions", {})
+	var hand_name := ""
+	for w in wins:
+		if str(descs.get(w, "")) != "":
+			hand_name = str(descs[w])
+			break
+	var pot := 0
+	for p in result.get("pots", []):
+		pot += int(p.get("amount", 0))
+	if pot <= 0:
+		for v in Winnings.won(result):
+			pot += int(v)
+		for v in Winnings.refunds(result):
+			pot += int(v)
+	var mucked: bool = false
+	if not _folded:
+		mucked = should_muck_losing(ctrl.human_seat, result) or (not bool(result.get("showdown", false)) and not should_show_uncalled(result))
+	_hand_history.append({"hand": hand_no, "winners": wn, "pot": pot, "hand_name": hand_name,
+		"showdown": bool(result.get("showdown", false)), "mucked": mucked, "human_won": wins.has(ctrl.human_seat)})
+	while _hand_history.size() > 40:
+		_hand_history.pop_front()
 
 ## R2-039: toont de getoonde kaarten van de winnaar(s) in de uitslagbalk, op leesgrootte.
 func _set_banner_cards(hands: Array) -> void:
@@ -3579,25 +3911,25 @@ func _update_log_ctx() -> void:
 		parts.append(tr("BUTTON: %s") % ctrl.seat_name(ctrl.hand.button).to_upper())
 	log_ctx.text = "  ·  ".join(parts)
 
-func _add_log(text: String) -> void:
-	log_box.append_text(HudText.log_bbcode(text) + "\n")
-	var kind := HudText.classify(text)
+func _add_log(text: String, kind_override := "") -> void:
+	var kind: String = kind_override if kind_override != "" else HudText.classify(text)
+	log_box.append_text(log_bbcode(text, kind) + "\n")
 	# A15: de uitslag staat in de banner; het log bewaart hem wel in de geschiedenis, maar de compacte
 	# weergave herhaalt hem niet.
 	if kind != "win" and kind != "header":
 		_compact_lines.append(text)
 		if _compact_lines.size() > 40:
 			_compact_lines.pop_front()
-	_show_last(text)
+	_show_last(text, kind)
 	_update_compact_log()
 	_apply_log_state()
 
 ## Laatste handeling bovenaan het log ("Malik raises to 80"), met een rustige kleurovergang (geen flits, D94).
 const LAST_KINDS := ["fold", "check", "call", "bet", "raise", "allin", "board", "show", "out"]
-func _show_last(text: String) -> void:
+func _show_last(text: String, kind_override := "") -> void:
 	if last_action == null:
 		return
-	var kind := HudText.classify(text)
+	var kind: String = kind_override if kind_override != "" else HudText.classify(text)
 	if kind == "header":
 		# nieuwe hand: de vorige actie blijft staan tot de eerste regel van de nieuwe hand hem vervangt
 		# (review VT-006: de kop verdween anders even bij elke handstart)
@@ -3605,7 +3937,7 @@ func _show_last(text: String) -> void:
 	if not LAST_KINDS.has(kind):
 		return
 	_last_raw = text
-	last_action.text = HudText.log_bbcode(text, kind)
+	last_action.text = log_bbcode(text, kind)
 	last_action.visible = not _log_expanded
 	# meteen leesbaar (alpha 1), alleen een zachte kleurovergang; geen felle flits
 	last_action.modulate = Color(1.12, 1.08, 1.0, 1.0)

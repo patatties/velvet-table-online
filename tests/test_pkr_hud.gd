@@ -144,6 +144,152 @@ func test_naamplaatje_pkr_stijl() -> void:
 	root.queue_free()
 	np.free()
 
+## Emotelijst (C-06/CLD-008): >= 40 items, twee kolommen, alfabetisch, geluid + log per item, doelkeuze en toetsen 1-5.
+func test_emotelijst_veertig_twee_kolommen_alfabetisch() -> void:
+	var all: Array = PkrEmoteList.catalog()
+	assert_true(all.size() >= 40, "minstens 40 emote/truc-items (%d)" % all.size())
+	var names: Array = []
+	for it in all:
+		assert_true(str(it.get("sound", "")) != "", "geluid per item (%s)" % str(it.get("id", "")))
+		assert_true(str(it.get("log", "")).contains("%s"), "logregel per item (%s)" % str(it.get("id", "")))
+		assert_true(str(it.get("log_to", "")).contains("%s"), "gerichte logregel per item (%s)" % str(it.get("id", "")))
+		assert_true(int(it.get("e", -1)) >= 0, "bestaand wire-nummer (%s)" % str(it.get("id", "")))
+		names.append(String(TranslationServer.translate(str(it.get("name", "")))))
+	var sorted := names.duplicate()
+	sorted.sort_custom(func(a, b): return String(a).naturalnocasecmp_to(String(b)) < 0)
+	assert_eq(names, sorted, "de volledige lijst is alfabetisch")
+	var soc: Array = PkrEmoteList.entries_for("social")
+	assert_true(soc.size() >= 10, "social-groep heeft keuzes (%d)" % soc.size())
+	for it in soc:
+		assert_true(int(it["e"]) >= 200 and int(it["e"]) <= 299, "social-item in 200-299 (%d)" % int(it["e"]))
+	var list = PkrEmoteList.new()
+	var root := Control.new()
+	Engine.get_main_loop().root.add_child(root)
+	root.add_child(list)
+	list.targets = func() -> Array: return [{"seat": 1, "name": "Bruno"}, {"seat": 2, "name": "Cara"}]
+	list.open_group("emotes")
+	assert_true(list.visible and list.list_box.columns == 2, "twee kolommen")
+	assert_true(list.list_box.get_child_count() >= 40, "lange lijst (%d)" % list.list_box.get_child_count())
+	assert_eq(list.row_count(), list.list_box.get_child_count(), "row_count telt alle items")
+	var cols: Array = list.column_rows()
+	assert_true(cols[0].size() >= 20 and cols[1].size() >= 19, "beide kolommen gevuld (%d/%d)" % [cols[0].size(), cols[1].size()])
+	# doelkeuze: Anyone -> speler -> speler -> Anyone
+	assert_eq(list.target_seat, -1, "standaard geen doel")
+	list._cycle_target()
+	assert_eq(list.target_seat, 1, "doelkeuze cyclet naar speler 1")
+	list._cycle_target()
+	assert_eq(list.target_seat, 2, "doelkeuze cyclet naar speler 2")
+	list._cycle_target()
+	assert_eq(list.target_seat, -1, "doelkeuze terug naar Anyone")
+	assert_true(list.target_btn.text.to_upper().contains("ANYONE"), "knop toont ANYONE (%s)" % list.target_btn.text)
+	# keuze: choice_made (met doel) vóór emote_chosen, lijst sluit
+	var seq: Array = []
+	list.choice_made.connect(func(entry, t): seq.append(["choice", int(entry["e"]), t, str(entry["id"])]))
+	list.emote_chosen.connect(func(e): seq.append(["emote", e]))
+	var good_job: Button = null
+	for c in list.list_box.get_children():
+		if c is Button and (c as Button).text == "GOOD JOB":
+			good_job = c
+	assert_true(good_job != null, "GOOD JOB in de lijst")
+	list.set_target(1)
+	if good_job != null:
+		good_job.pressed.emit()
+	assert_eq(seq.size(), 2, "twee signalen per keuze")
+	assert_eq(seq[0][0], "choice", "eerst choice_made")
+	assert_eq(seq[0][2], 1, "doel meegegeven")
+	assert_eq(seq[0][3], "good_job")
+	assert_eq(seq[1][0], "emote", "daarna emote_chosen")
+	assert_true(not list.visible, "lijst sluit na keuze")
+	# toetsen: E/G toggle, 1-5 openen groepen, 6-0 basisemotes
+	assert_true(list.key(KEY_E) and list.visible, "E opent de lijst")
+	assert_true(list.key(KEY_2) and list.group == "tricks", "toets 2 opent tricks")
+	assert_true(list.key(KEY_5) and list.group == "moods", "toets 5 opent moods")
+	assert_true(list.key(KEY_ESCAPE) and not list.visible, "Esc sluit de lijst")
+	root.queue_free()
+	list.free()
+
+## Naamplaatje (CLD-015): actie 2 s met groene gloed, beurt goudgeel, tijdsbalk laatste 5 s rood, TOONT/NIET TONEN.
+class ClockCtrl:
+	var turn_time := 30.0
+class ClockView:
+	var ctrl = ClockCtrl.new()
+
+func test_naamplaatje_actie_tijd_en_show() -> void:
+	var np = NamePlates.new()
+	np.view = ClockView.new()
+	var root := Control.new()
+	Engine.get_main_loop().root.add_child(root)
+	var p: Dictionary = np._make_plate(root)
+	np.plates.append(p)
+	assert_eq(NamePlates.ACT_HOLD_SECS, 2.0, "actie houdt 2 s")
+	np.refresh(0, "Kenji", "945", "", "normal", true, "", "", "", 945)
+	np._on_action(0, {"t": "raise", "amount": 0, "to": 80})
+	assert_eq(p["act"].text, "RAISE TO 80", "actie in het naamplaatje")
+	assert_true(p["pill"].visible, "actiepil zichtbaar")
+	assert_true(p["psb"].border_color.g > p["psb"].border_color.r + 0.2, "groene actiepil")
+	np._on_action(0, {"t": "check"})
+	assert_eq(p["act"].text, "CHECK", "CHECK in het naamplaatje")
+	np._on_action(0, {"t": "fold"})
+	assert_eq(p["act"].text, "FOLD", "FOLD in het naamplaatje")
+	np.refresh(0, "Kenji", "945", "Fold", "folded", true, "fold", "", "", 945)
+	assert_true(p["pill"].visible, "FOLD ook zichtbaar bij gevouwen speler tijdens de 2 s")
+	np._clock_tick(1.0)
+	assert_true(p["pill"].visible, "na 1 s staat de actie er nog")
+	np._clock_tick(1.2)
+	assert_true(not p["pill"].visible, "na 2 s verdwijnt de actie")
+	np.refresh(0, "Kenji", "945", "", "normal", true, "", "", "", 945)
+	np.show_choice(0, true)
+	assert_eq(p["act"].text, NamePlates.SHOW_LABEL.to_upper(), "TOONT")
+	np._clock_tick(2.1)
+	np.show_choice(0, false)
+	assert_eq(p["act"].text, NamePlates.MUCK_LABEL.to_upper(), "NIET TONEN")
+	np._clock_tick(2.1)
+	np.refresh(0, "Kenji", "945", "", "normal", true, "", "", "", 945)
+	var red := NamePlates.clock_color(4.0)
+	var gold := NamePlates.clock_color(6.0)
+	assert_true(red.r > red.g + 0.3, "laatste 5 s rood")
+	assert_true(gold.r > 0.9 and gold.g > 0.75 and gold.b < 0.5, "daarvoor goudgeel")
+	np._on_turn_started(0, false, 20.0)
+	np.refresh(0, "Kenji", "945", "", "turn", true, "", "", "", 945)
+	np._clock_tick(0.0)
+	assert_true(bool(p["clock_on"]) and p["bar"].visible, "tijdsbalk in het naamplaatje")
+	assert_true(p["clock_total"] == 20.0, "beurtklok 20 s")
+	assert_true(np.seat_time_left(0) > 15.0, "klok loopt")
+	p["clock_end_ms"] = Time.get_ticks_msec() + 4000
+	np._clock_tick(0.0)
+	assert_true(p["bar_fill"].color.r > p["bar_fill"].color.g + 0.3, "balk kleurt rood in de laatste 5 s")
+	np._on_turn_ended(0)
+	assert_true(not bool(p["clock_on"]) and not p["bar"].visible, "balk uit na de beurt")
+	root.queue_free()
+	np.free()
+
+## Chatkleuren (CLD-017) en de toetsenmatrix (C-05/CLD-007).
+func test_chatkleuren_en_toetsenmatrix() -> void:
+	assert_true(Hud.log_bbcode("Table notice", "info").contains("#f2f4f6"), "systeemregel wit")
+	assert_true(Hud.log_bbcode("Ana wins 40", "win").contains("#f4f6f8"), "handresultaat wit")
+	assert_true(Hud.log_bbcode("Ana shows Ah Kd", "show").contains("#f4f6f8"), "showdown wit")
+	assert_true(Hud.log_bbcode("Hester: hi", "chat").contains("#c9d6e8"), "getypte chat lichtblauw")
+	assert_true(Hud.log_bbcode("Hester: hi").contains("#c9d6e8"), "getypte chat herkend")
+	assert_true(Hud.log_bbcode("Ana supports Bo", "emote").contains("#5ee06a"), "emote/truc groen")
+	var S: Dictionary = Hud.SHORTCUTS
+	assert_eq(S.get("F"), "fold", "F fold")
+	assert_eq(S.get("C"), "check_call", "C check/call")
+	assert_eq(S.get("R"), "raise", "R raise")
+	assert_eq(S.get("Space"), "peek", "Space peek")
+	assert_eq(S.get("P"), "peek_alias", "P peek-alias")
+	assert_eq(S.get("K"), "check_call_alias", "K check-alias")
+	assert_eq(S.get("1-5"), "quick_emote_groups", "1-5 snelknoppen")
+	assert_eq(S.get("Tab"), "next_camera", "Tab camera")
+	assert_eq(S.get("Enter"), "chat_focus", "Enter chatfocus")
+	var src := FileAccess.get_file_as_string("res://game/hud.gd")
+	assert_true(not src.contains("KEY_TAB, KEY_C"), "geen dubbele toewijzing C (geen C-camera-cyclus)")
+	assert_true(src.contains("KEY_TAB: _cycle_camera()"), "Tab cyclet camera")
+	assert_true(src.contains("KEY_C: if _human_turn and not btn_call.disabled"), "C is check/call")
+	assert_true(src.contains("KEY_P, KEY_SPACE: _request_peek()"), "Space/P peek")
+	assert_true(src.contains("KEY_ENTER: _focus_chat()"), "Enter chatfocus")
+	assert_true(src.contains("KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:"), "1-5 snelknoppen")
+	assert_true(src.contains("func open_history()") and src.contains("recap_close"), "HAND HISTORY-paneel met sluitknop")
+
 ## Volledige tafeldriver op vier resoluties.
 func test_pkr_hud_flow() -> void:
 	var out: Array = []
