@@ -2295,6 +2295,13 @@ func _solve_arm_mocap(side: String, gesture_target: Vector3, pron: float, flex: 
 		tgt = table_safe(tgt) if tgt.y < gesture_target.y else tgt
 	elif rb > 0.0:
 		tgt = table_safe(tgt)    # overgang mocap <-> rust: nooit door de rand heen
+		# Uitfaden van de rust naar de mocap (bv. een shrug-fidget terwijl de hand op de rand ligt): de hand
+		# kantelt terug naar de mocap-stand en de duim/vingers zwaaien daarbij langs de binnenrand. Op de
+		# bredere, platte PKR-rand steekt een grote MetaHuman-hand dan één beeld ~1 cm in de rand. Til het
+		# polsdoel tijdens de overgang licht op (12 mm, bell-curve: 0 bij rust en bij mocap) zodat de hand
+		# erboven langs gaat. Alleen bij een echte overgang (0 < _rest_w < 1), niet in rust of in de mocap.
+		if _rest_w > 0.02 and _rest_w < 0.98 and maxf(gw_r, gw_l) <= 0.02:
+			tgt.y += 0.012 * sin(PI * _rest_w)
 	# review VT-061: de arm strekt hooguit tot ARM_EXT_MAX van de armlengte, zodat de elleboog altijd wat
 	# gebogen blijft (de romp leunt mee via _reach_lean)
 	var arm_len: float = rig.dims["upper_len"] + rig.dims["fore_len"]
